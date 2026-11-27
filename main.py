@@ -1,5 +1,5 @@
-from caoatrevido_os.ui import launch
+from caoatrevido_os.cli import TerminalApp
 
 
 if __name__ == "__main__":
-    launch()
+    TerminalApp().run()
