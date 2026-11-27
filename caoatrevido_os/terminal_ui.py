@@ -119,7 +119,7 @@ class CursesTerminal:
         self.active_game = None
         self.logout_requested = False
         history = self.backend.store.get_history(username, limit=100)
-        self.command_history = [command for command, _output in history]
+        self.command_history = [entry[0] for entry in history]
         self.history_cursor = len(self.command_history)
         self._append_output("Sessão local iniciada. Use off para sair.", "system")
         for command, output in history[-8:]:
@@ -222,36 +222,12 @@ class CursesTerminal:
             return items
         if self.view == "settings":
             safe_state = "ATIVADO" if self.backend.safe_mode else "desativado"
-            palette = "clara" if self.light_mode else "escura"
             return [
                 ("Modo de segurança: " + safe_state, "Bloqueia comandos operacionais.", "toggle:safe"),
-                ("Paleta: " + palette, "Alterna o tema do terminal.", "toggle:palette"),
+                ("Alto contraste: " + ("ativo" if self.light_mode else "inativo"), "Aumenta o contraste do texto.", "toggle:palette"),
                 ("Voltar", "Regressar ao menu principal.", "view:desktop"),
             ]
         return []
-
-    def _activate_selection(self, username: str) -> None:
-        items = self._items_for_view()
-        if not items:
-            return
-        self.selected_index %= len(items)
-        action = items[self.selected_index][2]
-        if action.startswith("view:"):
-            self.view = action.split(":", 1)[1]
-            self.selected_index = 0
-        elif action == "logout":
-            self.logout_requested = True
-        elif action.startswith("command:"):
-            self.view = "shell"
-            self._execute_command(username, action.split(":", 1)[1])
-        elif action.startswith("load:"):
-            self._start_game(action.split(":", 1)[1])
-        elif action.startswith("file:"):
-            self._open_file_selection(int(action.split(":", 1)[1]))
-        elif action == "toggle:safe":
-            self.backend.safe_mode = not self.backend.safe_mode
-        elif action == "toggle:palette":
-            self.light_mode = not self.light_mode
 
     def _open_file_selection(self, index: int) -> None:
         entries = sorted(
@@ -277,30 +253,6 @@ class CursesTerminal:
         self.view = "shell"
         self._append_output("Pré-visualização: " + path.name, "system")
         self._append_output(content, "output")
-
-    def _start_game(self, slug: str) -> None:
-        self.active_game = start_game(slug, self.rng)
-        self.view = "games"
-        self.game_message = (
-            "Número de 1 a 20. Escreve q para voltar."
-            if slug == "guess"
-            else "Resolve a soma. Escreve q para voltar."
-        )
-
-    def _handle_game_input(self, answer: str) -> None:
-        if self.active_game is None:
-            return
-        if answer.strip().lower() in {"q", "quit", "exit"}:
-            self.active_game = None
-            self.view = "games"
-            self.game_message = "Jogo fechado. Escolhe outro ou carrega load <nome>."
-            return
-        self.game_message, finished = submit_game_answer(
-            self.active_game, answer, self.rng
-        )
-        if finished:
-            self.active_game = None
-            self.view = "games"
 
     def _draw_login(self, first_run: bool, error: str) -> None:
         self.screen.erase()
@@ -329,11 +281,11 @@ class CursesTerminal:
         height, width = self.screen.getmaxyx()
         mode = "SAFETY MODE" if self.backend.safe_mode else "NORMAL MODE"
         if self.light_mode:
-            mode += "  /  LIGHT"
+            mode += "  /  HIGH CONTRAST"
         self._draw_header("SESSION: " + self.username.upper() + "  /  " + mode)
 
         if self.active_game is not None:
-            self._draw_game_view(width, height)
+            self._draw_game_view(height)
         elif self.view == "shell":
             self._draw_shell_output(width, height)
         else:
@@ -381,7 +333,8 @@ class CursesTerminal:
         self._safe_addstr(6, 3, "↑/↓ selecionar", sidebar_width - 5, 0)
         self._safe_addstr(7, 3, "Enter abrir", sidebar_width - 5, 0)
         max_rows = max(1, height - 14)
-        for index, (label, _description, _action) in enumerate(items[:max_rows]):
+        for index, item in enumerate(items[:max_rows]):
+            label = item[0]
             row = 9 + index
             is_selected = index == self.selected_index
             marker = "> " if is_selected else "  "
@@ -412,7 +365,7 @@ class CursesTerminal:
                     if self.game_message:
                         self._safe_addstr(19, detail_x, self.game_message, detail_width, 4)
 
-    def _draw_game_view(self, width: int, height: int) -> None:
+    def _draw_game_view(self, height: int) -> None:
         if self.active_game is None:
             return
         title = "ADIVINHA O NÚMERO" if self.active_game.slug == "guess" else "CONTA RELÂMPAGO"
@@ -577,6 +530,10 @@ class CursesTerminal:
     def _start_game(self, slug: str) -> None:
         self.active_game = start_game(slug, self.rng)
         self.view = "games"
+        self.selected_index = next(
+            (index for index, game in enumerate(GAME_CATALOG) if game.slug == slug),
+            0,
+        )
         self.game_message = (
             "Número de 1 a 20. Escreve q para voltar."
             if slug == "guess"
@@ -658,7 +615,7 @@ class CursesTerminal:
         if limit <= 0 or y < 0 or x < 0:
             return
         attributes = curses.color_pair(pair) if curses.has_colors() and pair else curses.A_NORMAL
-        if bold:
+        if bold or self.light_mode:
             attributes |= curses.A_BOLD
         try:
             self.screen.addnstr(y, x, self._clean_text(text), limit, attributes)

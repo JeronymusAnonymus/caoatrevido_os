@@ -22,7 +22,7 @@ On Windows:
 py main.py
 ```
 
-The first run asks you to create a local account. Password input is masked. In the full-screen text interface, use `off` to close C_A OS, `logout` to return to the local login, `Esc` to clear the current input, or `Ctrl+C` to return to the shell. The operating system's own window controls and security shortcuts remain available; this is a full-screen terminal, not a locked-down device mode.
+The first run asks you to create a local account. Password input is masked. In the full-screen text interface, use `↑`/`↓` to move through menus, `Enter` to open the selected item, and `Esc` to return to the previous menu. Use `off` to close C_A OS, `logout` to return to the local login, or `Ctrl+C` to return to the shell. The operating system's own window controls and security shortcuts remain available; this is a full-screen terminal, not a locked-down device mode.
 
 If you prefer the simpler line-by-line REPL:
 
@@ -38,15 +38,16 @@ Password input is hidden, and the local password is stored as a salted PBKDF2 ha
 - `osaccess normal` or `osaccess safety-mode`
 - `winaccess editor`, `winaccess browser`, `winaccess files`
 - `browse https://example.com`, `files`, `bbEditor`
-- `load <game>`, `PAixel <question>`, `USCinfo <topic>`, `SOS`
+- `load` opens the game catalog; `load guess` and `load math` start built-in games.
+- `PAixel <question>`, `USCinfo <topic>`, `SOS`
 - `uimode`, `update_check`, `.lunar.client.files`, `.minecraft.files`
 - `cloud.register email@example.com`, `cloud.login email@example.com`, `cloud.logout`
 - `implode false` creates a local SQLite backup; `implode true` uploads the cloud snapshot.
 - `cloud.refresh` downloads and restores the cloud snapshot.
 
-`files` lists the local C_A workspace. `bbEditor` opens a note prompt; finish with `.save` or `.cancel`. `uimode` toggles the terminal palette. `browse` opens only an `http://` or `https://` address in the default browser. `winaccess` maps to built-in C_A features and never executes arbitrary OS commands. `off` stops C_A OS; it does not shut down the computer.
+`files` lists the local C_A workspace. `bbEditor` opens a note prompt; finish with `.save` or `.cancel`. `uimode` toggles high-contrast text. The built-in `guess` and `math` games need no downloads; type `q` in a game to return. `browse` opens only an `http://` or `https://` address in the default browser. `winaccess` maps to built-in C_A features and never executes arbitrary OS commands. `off` stops C_A OS; it does not shut down the computer.
 
-The game, AI, information, and update commands are offline placeholders. Automatic startup is not included; launch the app from a terminal window when needed. The `.command` launcher opens the app in Terminal.app; it does not disable Alt+F4, Ctrl+Alt+Del, or macOS system shortcuts.
+AI, information, and update commands are offline placeholders. Automatic startup is not included; launch the app from a terminal window when needed. The `.command` launcher opens the app in Terminal.app; it does not disable Alt+F4, Ctrl+Alt+Del, or macOS system shortcuts.
 
 ## Firebase Cloud Sync
 
