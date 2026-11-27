@@ -83,7 +83,8 @@ class FirebaseClientTests(unittest.TestCase):
             request = urlopen.call_args.args[0]
             document = json.loads(request.data.decode("utf-8"))
             stored = json.loads(document["fields"]["payload"]["stringValue"])
-            self.assertIn("/users/uid-private/security/accessKeys", request.full_url)
+            self.assertIn("/documents/systemConfig/accessKeys", request.full_url)
+            self.assertNotIn("uid-private", request.full_url)
             self.assertEqual(stored, hashes)
             self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
 

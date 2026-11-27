@@ -150,16 +150,13 @@ class FirebaseClient:
         )
 
     def _security_document_url(self) -> str:
-        if not self.is_authenticated or self.local_id is None:
+        if not self.is_authenticated:
             raise FirebaseError("Faça login no Firebase antes de usar as chaves de acesso.")
-        uid = urllib.parse.quote(self.local_id, safe="")
         return (
             self.FIRESTORE_BASE
             + "/projects/"
             + urllib.parse.quote(str(self.project_id), safe="")
-            + "/databases/(default)/documents/users/"
-            + uid
-            + "/security/accessKeys"
+            + "/databases/(default)/documents/systemConfig/accessKeys"
         )
 
     def _request(
