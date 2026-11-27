@@ -60,9 +60,11 @@ class CursesTerminal:
                 user_id = self._login()
                 if user_id is None:
                     break
+                self.backend.current_user_id = user_id
                 self.backend.safe_mode = False
                 if not self._session(user_id):
                     break
+                self.backend.current_user_id = ""
         except (KeyboardInterrupt, EOFError):
             self.should_exit = True
 

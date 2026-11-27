@@ -27,6 +27,8 @@ class FakeFirebaseClient:
 
     def login(self, email, password):
         self.email = email
+        if email == "other@example.com":
+            self.local_id = "other-firebase-uid"
         self.signed_in.append((email, password))
 
     def upload_snapshot(self, snapshot):
@@ -253,6 +255,25 @@ class TerminalAppTests(unittest.TestCase):
             self.assertEqual(firebase.signed_in, [("cloud@example.com", "cloud-password")])
             self.assertNotIn("paper-secret", "\n".join(output))
             self.assertNotIn("cloud-password", "\n".join(output))
+
+    def test_cloud_login_cannot_switch_the_active_local_session_uid(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            firebase = FakeFirebaseClient()
+            firebase.access_key_hashes = hash_access_keys(["paper-secret"])
+            secrets = iter(["paper-secret", "", "other-password"])
+            output = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                password_fn=lambda _prompt: next(secrets),
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+            app.current_user_id = "firebase-uid-1"
+
+            app._cloud_authenticate("cloud_login:other@example.com")
+
+            self.assertTrue(firebase.logged_out)
+            self.assertTrue(any("outra conta Firebase" in line for line in output))
 
     def test_operator_provisions_shared_key_hashes_without_saving_raw_values(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

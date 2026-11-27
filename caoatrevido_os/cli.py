@@ -8,7 +8,7 @@ from pathlib import Path
 from pathlib import PurePosixPath
 from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 
-from .access_keys import hash_access_keys, verify_access_keys
+from .access_keys import MIN_ACCESS_KEY_LENGTH, hash_access_keys, verify_access_keys
 from .commands import CommandEngine, CommandResult
 from .firebase_client import FirebaseClient, FirebaseError
 from .games import GAME_CATALOG, start_game, submit_game_answer
@@ -43,6 +43,7 @@ class TerminalApp:
         self.firebase_client = firebase_client
         self.firebase_error: Optional[str] = None
         self.current_user_email = ""
+        self.current_user_id = ""
         if self.firebase_client is None:
             try:
                 self.firebase_client = FirebaseClient(
@@ -62,6 +63,7 @@ class TerminalApp:
                     return
                 if not self._session(username):
                     return
+                self.current_user_id = ""
         except (EOFError, KeyboardInterrupt):
             self.output_fn("Sessão encerrada.")
 
@@ -95,6 +97,7 @@ class TerminalApp:
                 self.firebase_logout()
                 self.output_fn("Firebase: " + str(error))
                 continue
+            self.current_user_id = user_id
             self.output_fn("Sessão Firebase iniciada para " + self.current_user_email + ".")
             return user_id
 
@@ -102,14 +105,18 @@ class TerminalApp:
         values: List[str] = []
         for index in range(1, 11):
             value = self.password_fn(
-                "Chave fixa " + str(index) + "/10 (Enter vazio termina): "
+                "Chave fixa " + str(index) + "/10 (mín. 12; Enter vazio termina): "
             )
             if not value:
                 if values:
                     return values
                 raise ValueError("Introduz pelo menos uma chave fixa.")
-            if len(value) < 8:
-                raise ValueError("Cada chave fixa precisa de pelo menos 8 caracteres.")
+            if len(value) < MIN_ACCESS_KEY_LENGTH:
+                raise ValueError(
+                    "Cada chave fixa precisa de pelo menos "
+                    + str(MIN_ACCESS_KEY_LENGTH)
+                    + " caracteres."
+                )
             values.append(value)
         return values
 
@@ -253,9 +260,14 @@ class TerminalApp:
             if not password:
                 self.output_fn("Autenticação Firebase cancelada.")
                 return
-            self.authenticate_firebase(
+            authenticated_user_id = self.authenticate_firebase(
                 email, password, register=operation == "cloud_register"
             )
+            if self.current_user_id and authenticated_user_id != self.current_user_id:
+                self.firebase_logout()
+                raise FirebaseError(
+                    "Esta sessão local pertence a outra conta Firebase; termina-a antes de trocar de conta."
+                )
             self.verify_access_keys(access_keys)
         except (FirebaseError, ValueError) as error:
             self.firebase_logout()

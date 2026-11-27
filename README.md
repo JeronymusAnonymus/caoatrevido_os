@@ -22,7 +22,7 @@ On Windows:
 py main.py
 ```
 
-At startup, enter the same 1–10 fixed access keys for all users, one at a time; each is hidden, needs at least 8 characters, and the empty Enter ends the list. Then choose `1` to sign in or `2` to create a Firebase Authentication account and enter its email/password. Access-key order matters. Firebase password input is masked and sent over HTTPS; neither it nor raw access keys are saved locally. The raw keys remain in process memory only while login is being verified. These extra keys are an application gate, not a replacement for Firebase MFA. Email/Password sign-in must be enabled in the Firebase Console. In the full-screen text interface, use `↑`/`↓` to move through menus, `Enter` to open the selected item, and `Esc` to return to the previous menu. Use `off` to close C_A OS, `logout` to return to Firebase sign-in, or `Ctrl+C` to return to the shell. The operating system's own window controls and security shortcuts remain available; this is a full-screen terminal, not a locked-down device mode.
+At startup, enter the same 1–10 fixed access keys for all users, one at a time; each is hidden, needs at least 12 characters, and the empty Enter ends the list. Then choose `1` to sign in or `2` to create a Firebase Authentication account and enter its email/password. Access-key order matters. Firebase password input is masked and sent over HTTPS; neither it nor raw access keys are saved locally. The raw keys remain in process memory only while login is being verified. These extra keys are an application gate, not a replacement for Firebase MFA. Email/Password sign-in must be enabled in the Firebase Console. In the full-screen text interface, use `↑`/`↓` to move through menus, `Enter` to open the selected item, and `Esc` to return to the previous menu. Use `off` to close C_A OS, `logout` to return to Firebase sign-in, or `Ctrl+C` to return to the shell. The operating system's own window controls and security shortcuts remain available; this is a full-screen terminal, not a locked-down device mode.
 
 If you prefer the simpler line-by-line REPL:
 
@@ -74,20 +74,13 @@ service cloud.firestore {
 }
 ```
 
-Then, in C_A OS, create or sign in to a Firebase account and upload:
-
-```text
-cloud.register email@example.com
-implode true
-```
-
 Before users sign in, create the operator's Firebase Authentication account in the Console, copy its UID into the `OPERATOR_FIREBASE_UID` rule above, publish the rules, then run:
 
 ```sh
 python3 main.py --provision-access-keys
 ```
 
-The operator signs into Firebase and enters the shared keys. The command stores salted PBKDF2 hashes in the global document `systemConfig/accessKeys`, never the raw values. If a global set already exists, replacing it requires typing `SUBSTITUIR`. Users then enter those same keys in the same order before their own email/password. Keep the raw keys on paper; they cannot be recovered from Firestore. To rotate a lost set, the operator reruns the provision command and confirms replacement.
+The operator signs into Firebase and enters the shared keys. The command stores salted PBKDF2 hashes in the global document `systemConfig/accessKeys`, never the raw values. If a global set already exists, replacing it requires typing `SUBSTITUIR`. After provisioning, users can launch C_A OS, enter those same keys in the same order, then choose `1` to sign in or `2` to create their Firebase account. Once signed in, `implode true` uploads the workspace snapshot. Keep the raw keys on paper; they cannot be recovered from Firestore. To rotate a lost set, the operator reruns the provision command and confirms replacement.
 
 Firebase passwords are managed by Firebase Authentication and never saved in the local SQLite database. Raw access keys are discarded after verification; Firestore holds only their hashes. The Firebase ID token stays in memory until logout or session end.
 

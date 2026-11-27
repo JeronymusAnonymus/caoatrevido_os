@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Sequence, cast
 
 
 MAX_ACCESS_KEYS = 10
-MIN_ACCESS_KEY_LENGTH = 8
+MIN_ACCESS_KEY_LENGTH = 12
 PBKDF2_ITERATIONS = 180_000
 
 
