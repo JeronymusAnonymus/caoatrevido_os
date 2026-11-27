@@ -110,6 +110,25 @@ class LocalStore:
             ).fetchall()
         return [(row["command"], row["output"]) for row in reversed(rows)]
 
+    def replace_history(self, username: str, history: List[Tuple[str, str]]) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "DELETE FROM command_history WHERE username = ?", (username,)
+            )
+            connection.executemany(
+                "INSERT INTO command_history (username, command, output, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                [
+                    (
+                        username,
+                        command,
+                        output,
+                        datetime.now(timezone.utc).isoformat(),
+                    )
+                    for command, output in history[-500:]
+                ],
+            )
+
     def create_backup(self, destination: Path) -> Path:
         destination = Path(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)

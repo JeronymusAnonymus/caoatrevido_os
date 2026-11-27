@@ -18,7 +18,7 @@ class CommandEngine:
         "help", "logout", "off", "load", "winaccess", "osaccess", "browse",
         "files", "bbEditor", "PAixel", "USCinfo", "SOS", "uimode",
         "update_check", ".lunar.client.files", ".minecraft.files", "implode",
-        "cloud.refresh",
+        "cloud.login", "cloud.register", "cloud.logout", "cloud.refresh",
     )
     SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "SOS", "update_check"}
 
@@ -103,10 +103,17 @@ class CommandEngine:
             return CommandResult("Conteúdo local de " + area + ":", action="list:" + area)
         if command == "implode":
             if len(arguments) != 1 or arguments[0].lower() not in {"true", "false"}:
-                return CommandResult("Uso: implode true|false (true exige um serviço de nuvem configurado)")
+                return CommandResult("Uso: implode true|false")
             if arguments[0].lower() == "true":
-                return CommandResult("Backup em nuvem não configurado. Use implode false para backup local.")
+                return CommandResult("Enviando backup para o Firestore...", action="cloud_backup")
             return CommandResult("Criando backup local...", action="backup")
+        if command in {"cloud.login", "cloud.register"}:
+            if len(arguments) != 1 or "@" not in arguments[0]:
+                return CommandResult("Uso: " + command + " email@example.com")
+            action = "cloud_register" if command == "cloud.register" else "cloud_login"
+            return CommandResult("Autenticando no Firebase...", action=action + ":" + arguments[0])
+        if command == "cloud.logout":
+            return CommandResult("Sessão Firebase encerrada.", action="cloud_logout")
         if command == "cloud.refresh":
-            return CommandResult("Nuvem não configurada; os dados permanecem nesta pasta.")
+            return CommandResult("Buscando snapshot no Firestore...", action="cloud_restore")
         return CommandResult("Comando desconhecido. Digite help para ver a lista disponível.")

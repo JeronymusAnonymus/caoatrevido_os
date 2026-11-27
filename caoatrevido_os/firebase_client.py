@@ -1,0 +1,160 @@
+"""Firebase Authentication and Firestore REST client using urllib only."""
+
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+
+class FirebaseError(Exception):
+    """A Firebase request or configuration error safe to show in the terminal."""
+
+
+class FirebaseClient:
+    AUTH_BASE = "https://identitytoolkit.googleapis.com/v1"
+    FIRESTORE_BASE = "https://firestore.googleapis.com/v1"
+
+    def __init__(self, config_path: Path) -> None:
+        self.config_path = Path(config_path)
+        try:
+            self.config = json.loads(self.config_path.read_text(encoding="utf-8"))
+        except FileNotFoundError as error:
+            raise FirebaseError(
+                "Config Firebase não encontrado em " + str(self.config_path)
+            ) from error
+        except (OSError, json.JSONDecodeError) as error:
+            raise FirebaseError("Não foi possível ler firebase_config.json.") from error
+
+        self.api_key = self.config.get("apiKey")
+        self.project_id = self.config.get("projectId")
+        if not self.api_key or not self.project_id:
+            raise FirebaseError("firebase_config.json precisa de apiKey e projectId.")
+        self.id_token: Optional[str] = None
+        self.local_id: Optional[str] = None
+        self.email: Optional[str] = None
+
+    @property
+    def is_authenticated(self) -> bool:
+        return bool(self.id_token and self.local_id)
+
+    def register(self, email: str, password: str) -> None:
+        self._authenticate("accounts:signUp", email, password)
+
+    def login(self, email: str, password: str) -> None:
+        self._authenticate("accounts:signInWithPassword", email, password)
+
+    def logout(self) -> None:
+        self.id_token = None
+        self.local_id = None
+        self.email = None
+
+    def _authenticate(self, endpoint: str, email: str, password: str) -> None:
+        url = self.AUTH_BASE + "/" + endpoint + "?" + urllib.parse.urlencode(
+            {"key": self.api_key}
+        )
+        response = self._request(
+            url,
+            method="POST",
+            payload={"email": email, "password": password, "returnSecureToken": True},
+        )
+        self.id_token = response.get("idToken")
+        self.local_id = response.get("localId")
+        self.email = response.get("email", email)
+        if not self.id_token or not self.local_id:
+            self.logout()
+            raise FirebaseError("Firebase Authentication não retornou uma sessão válida.")
+
+    def upload_snapshot(self, snapshot: Dict[str, Any]) -> None:
+        document_url = self._document_url()
+        fields = {
+            "payload": {"stringValue": json.dumps(snapshot, ensure_ascii=False)},
+            "updatedAt": {"timestampValue": datetime.now(timezone.utc).isoformat()},
+        }
+        self._request(
+            document_url,
+            method="PATCH",
+            payload={"fields": fields},
+            authenticated=True,
+        )
+
+    def download_snapshot(self) -> Optional[Dict[str, Any]]:
+        try:
+            document = self._request(self._document_url(), authenticated=True)
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return None
+            raise
+        fields = document.get("fields", {})
+        encoded = fields.get("payload", {}).get("stringValue")
+        if not encoded:
+            return None
+        try:
+            snapshot = json.loads(encoded)
+        except json.JSONDecodeError as error:
+            raise FirebaseError("O snapshot remoto não contém JSON válido.") from error
+        if not isinstance(snapshot, dict):
+            raise FirebaseError("Formato de snapshot remoto inválido.")
+        return snapshot
+
+    def _document_url(self) -> str:
+        if not self.is_authenticated or self.local_id is None:
+            raise FirebaseError("Faça cloud.login email@example.com primeiro.")
+        uid = urllib.parse.quote(self.local_id, safe="")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + uid
+            + "/sync/state"
+        )
+
+    def _request(
+        self,
+        url: str,
+        method: str = "GET",
+        payload: Optional[Dict[str, Any]] = None,
+        authenticated: bool = False,
+    ) -> Dict[str, Any]:
+        headers = {"Accept": "application/json"}
+        data = None
+        if payload is not None:
+            headers["Content-Type"] = "application/json; charset=utf-8"
+            data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        if authenticated:
+            if not self.id_token:
+                raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+            headers["Authorization"] = "Bearer " + self.id_token
+        request = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                body = response.read()
+        except urllib.error.HTTPError as error:
+            body = error.read()
+            detail = self._error_message(body)
+            raise FirebaseError("HTTP " + str(error.code) + ": " + detail) from error
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            raise FirebaseError("Falha de ligação ao Firebase: " + str(error)) from error
+        if not body:
+            return {}
+        try:
+            result = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise FirebaseError("O Firebase devolveu uma resposta inválida.") from error
+        if not isinstance(result, dict):
+            raise FirebaseError("O Firebase devolveu uma resposta inesperada.")
+        return result
+
+    @staticmethod
+    def _error_message(body: bytes) -> str:
+        try:
+            payload = json.loads(body.decode("utf-8"))
+            message = payload.get("error", {}).get("message")
+            if message:
+                return str(message)
+        except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+            pass
+        return "pedido rejeitado pelo Firebase"

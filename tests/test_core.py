@@ -51,6 +51,18 @@ class CommandEngineTests(unittest.TestCase):
         self.assertIn("bloqueado", blocked.output)
         self.assertIsNone(self.engine.execute("SOS", safe_mode=True).action)
 
+    def test_cloud_commands_map_to_auth_and_sync_actions(self):
+        self.assertEqual(
+            self.engine.execute("cloud.login user@example.com").action,
+            "cloud_login:user@example.com",
+        )
+        self.assertEqual(
+            self.engine.execute("cloud.register user@example.com").action,
+            "cloud_register:user@example.com",
+        )
+        self.assertEqual(self.engine.execute("implode true").action, "cloud_backup")
+        self.assertEqual(self.engine.execute("cloud.refresh").action, "cloud_restore")
+
 
 if __name__ == "__main__":
     unittest.main()

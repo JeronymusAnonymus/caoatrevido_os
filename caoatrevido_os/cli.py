@@ -1,12 +1,14 @@
 """Interactive terminal application built only with the Python standard library."""
 
 import getpass
+import json
 import webbrowser
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 
 from .commands import CommandEngine, CommandResult
+from .firebase_client import FirebaseClient, FirebaseError
 from .storage import LocalStore
 
 
@@ -19,6 +21,7 @@ class TerminalApp:
         password_fn: Optional[Callable[[str], str]] = None,
         output_fn: Optional[Callable[[str], None]] = None,
         browser_open: Optional[Callable[..., bool]] = None,
+        firebase_client: Optional[FirebaseClient] = None,
     ) -> None:
         self.project_root = (
             Path(project_root).resolve()
@@ -34,6 +37,15 @@ class TerminalApp:
         self.password_fn = password_fn or getpass.getpass
         self.output_fn = output_fn or print
         self.browser_open = browser_open or webbrowser.open_new_tab
+        self.firebase_client = firebase_client
+        self.firebase_error: Optional[str] = None
+        if self.firebase_client is None:
+            try:
+                self.firebase_client = FirebaseClient(
+                    self.project_root / "firebase_config.json"
+                )
+            except FirebaseError as error:
+                self.firebase_error = str(error)
         self.safe_mode = False
         self.color_enabled = True
 
@@ -89,9 +101,11 @@ class TerminalApp:
                 self.safe_mode = result.safe_mode
 
             self.store.add_history(username, command, result.output)
-            if not self._perform_action(result):
+            if not self._perform_action(result, username):
+                self._firebase_logout()
                 return False
             if result.action == "logout":
+                self._firebase_logout()
                 self.output_fn("")
                 return True
 
@@ -101,10 +115,19 @@ class TerminalApp:
             return "\033[32m" + prompt + "\033[0m"
         return prompt
 
-    def _perform_action(self, result: CommandResult) -> bool:
+    def _perform_action(self, result: CommandResult, username: str) -> bool:
         action = result.action or ""
         if action == "shutdown":
             return False
+        if action.startswith("cloud_login:") or action.startswith("cloud_register:"):
+            self._cloud_authenticate(action)
+        elif action == "cloud_logout":
+            self._firebase_logout()
+            self.output_fn("Sessão Firebase encerrada.")
+        elif action == "cloud_backup":
+            self._cloud_backup(username)
+        elif action == "cloud_restore":
+            self._cloud_restore(username)
         if action.startswith("browse:"):
             try:
                 opened = self.browser_open(action[len("browse:"):])
@@ -127,6 +150,84 @@ class TerminalApp:
             state = "ativadas" if self.color_enabled else "desativadas"
             self.output_fn("Cores ANSI " + state + ".")
         return True
+
+    def _firebase_logout(self) -> None:
+        if self.firebase_client is not None:
+            self.firebase_client.logout()
+
+    def _cloud_authenticate(self, action: str) -> None:
+        if self.firebase_client is None:
+            self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
+            return
+        operation, email = action.split(":", 1)
+        password = self.password_fn("Senha Firebase para " + email + ": ")
+        try:
+            if operation == "cloud_register":
+                self.firebase_client.register(email, password)
+            else:
+                self.firebase_client.login(email, password)
+        except FirebaseError as error:
+            self.output_fn("Firebase: " + str(error))
+            return
+        self.output_fn("Firebase ligado como " + (self.firebase_client.email or email) + ".")
+
+    def _cloud_backup(self, username: str) -> None:
+        if self.firebase_client is None:
+            self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
+            return
+        if not self.firebase_client.is_authenticated:
+            self.output_fn("Faça cloud.login email@example.com primeiro.")
+            return
+        note_path = self.workspace_path / "nota.txt"
+        try:
+            note = note_path.read_text(encoding="utf-8") if note_path.exists() else ""
+            history = [
+                {"command": command, "output": output}
+                for command, output in self.store.get_history(username, limit=500)
+            ]
+            snapshot = {"version": 1, "note": note, "history": history}
+            snapshot_size = len(json.dumps(snapshot, ensure_ascii=False).encode("utf-8"))
+            if snapshot_size > 700 * 1024:
+                raise FirebaseError("Snapshot excede o limite seguro de 700 KiB do Firestore.")
+            self.firebase_client.upload_snapshot(snapshot)
+        except (FirebaseError, OSError, UnicodeError) as error:
+            self.output_fn("Falha no backup Firebase: " + str(error))
+            return
+        self.output_fn("Nota e histórico enviados ao Firestore para a conta Firebase autenticada.")
+
+    def _cloud_restore(self, username: str) -> None:
+        if self.firebase_client is None:
+            self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
+            return
+        if not self.firebase_client.is_authenticated:
+            self.output_fn("Faça cloud.login email@example.com primeiro.")
+            return
+        try:
+            snapshot = self.firebase_client.download_snapshot()
+            if snapshot is None:
+                self.output_fn("Não há snapshot Firestore para esta conta Firebase.")
+                return
+            if snapshot.get("version") != 1:
+                raise FirebaseError("Versão de snapshot incompatível.")
+            note = snapshot.get("note", "")
+            raw_history = snapshot.get("history", [])
+            if not isinstance(note, str) or not isinstance(raw_history, list):
+                raise FirebaseError("Formato de snapshot remoto inválido.")
+            history = []
+            for entry in raw_history:
+                if not isinstance(entry, dict):
+                    raise FirebaseError("Formato de histórico remoto inválido.")
+                command = entry.get("command")
+                output = entry.get("output")
+                if not isinstance(command, str) or not isinstance(output, str):
+                    raise FirebaseError("Formato de histórico remoto inválido.")
+                history.append((command, output))
+            (self.workspace_path / "nota.txt").write_text(note, encoding="utf-8")
+            self.store.replace_history(username, history)
+        except (FirebaseError, OSError, UnicodeError) as error:
+            self.output_fn("Falha ao restaurar do Firebase: " + str(error))
+            return
+        self.output_fn("Nota e histórico restaurados do Firestore.")
 
     def _list_files(self, folder: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)

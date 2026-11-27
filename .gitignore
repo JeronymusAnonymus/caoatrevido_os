@@ -1,5 +1,6 @@
 __pycache__/
 *.py[cod]
 .venv/
+firebase_config.json
 data/*
 !data/.gitkeep
