@@ -2,6 +2,7 @@
 
 import getpass
 import json
+import secrets
 import webbrowser
 from datetime import datetime
 from pathlib import Path
@@ -131,9 +132,12 @@ class TerminalApp:
         if not verify_access_keys(values, stored):
             raise FirebaseError("As chaves fixas não correspondem a esta conta Firebase.")
 
-    def provision_global_access_keys(self) -> None:
+    def provision_global_access_keys(self, key_count: int = 10) -> None:
         if self.firebase_client is None:
             self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
+            return
+        if not 1 <= key_count <= 10:
+            self.output_fn("O número de chaves tem de estar entre 1 e 10.")
             return
         values: List[str] = []
         try:
@@ -148,12 +152,17 @@ class TerminalApp:
                 if confirmation != "SUBSTITUIR":
                     self.output_fn("Provisionamento cancelado; as chaves atuais foram mantidas.")
                     return
-            values = self.collect_access_keys()
+            values = [secrets.token_urlsafe(18) for _ in range(key_count)]
             self.firebase_client.upload_access_key_hashes(hash_access_keys(values))
             self.output_fn(
                 "Hashes das chaves globais guardados em systemConfig/accessKeys."
             )
-            self.output_fn("Os valores crus não foram guardados; conserva-os em papel.")
+            self.output_fn("Copia agora estas chaves para papel; não serão escritas em ficheiro:")
+            for index, value in enumerate(values, start=1):
+                self.output_fn(str(index).zfill(2) + ": " + value)
+            self.input_fn("Depois de copiares as chaves para papel, pressiona Enter para limpar o ecrã: ")
+            self.output_fn("\033[2J\033[3J\033[H")
+            self.output_fn("Chaves globais provisionadas; ecrã limpo.")
         except (FirebaseError, ValueError) as error:
             self.output_fn("Falha ao provisionar chaves globais: " + str(error))
         finally:

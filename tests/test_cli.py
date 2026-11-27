@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from caoatrevido_os.access_keys import hash_access_keys
+from caoatrevido_os.access_keys import hash_access_keys, verify_access_keys
 from caoatrevido_os.cli import TerminalApp
 from caoatrevido_os.firebase_client import FirebaseError
 from caoatrevido_os.storage import LocalStore
@@ -278,21 +278,27 @@ class TerminalAppTests(unittest.TestCase):
     def test_operator_provisions_shared_key_hashes_without_saving_raw_values(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             firebase = FakeFirebaseClient()
-            inputs = iter(["operator@example.com"])
-            secrets = iter(["operator-password", "paper-global-key", ""])
+            inputs = iter(["operator@example.com", ""])
             output = []
             app = TerminalApp(
                 project_root=Path(temporary_directory),
                 input_fn=lambda _prompt: next(inputs),
-                password_fn=lambda _prompt: next(secrets),
+                password_fn=lambda _prompt: "operator-password",
                 output_fn=output.append,
                 firebase_client=firebase,
             )
 
-            app.provision_global_access_keys()
+            app.provision_global_access_keys(key_count=2)
 
-            self.assertEqual(len(firebase.access_key_hashes["keys"]), 1)
-            self.assertNotIn("paper-global-key", str(firebase.access_key_hashes))
+            self.assertEqual(len(firebase.access_key_hashes["keys"]), 2)
+            generated = [
+                line.split(": ", 1)[1]
+                for line in output
+                if len(line) > 4 and line[:2].isdigit() and line[2:4] == ": "
+            ]
+            self.assertEqual(len(generated), 2)
+            self.assertTrue(verify_access_keys(generated, firebase.access_key_hashes))
+            self.assertTrue(all(value not in str(firebase.access_key_hashes) for value in generated))
             self.assertTrue(firebase.logged_out)
 
     def test_saving_note_uploads_text_snapshot_when_firebase_is_authenticated(self):

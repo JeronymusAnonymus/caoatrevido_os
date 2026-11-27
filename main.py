@@ -13,11 +13,15 @@ if __name__ == "__main__":
     modes.add_argument(
         "--provision-access-keys",
         action="store_true",
-        help="provision the shared Firestore access-key hashes as operator",
+        help="generate and provision shared Firestore access keys as operator",
+    )
+    parser.add_argument(
+        "--key-count", type=int, default=10,
+        help="number of shared access keys to provision (1-10; default: 10)",
     )
     arguments = parser.parse_args()
     if arguments.provision_access_keys:
-        TerminalApp().provision_global_access_keys()
+        TerminalApp().provision_global_access_keys(arguments.key_count)
     elif arguments.terminal:
         TerminalApp().run()
     elif not sys.stdin.isatty() or not sys.stdout.isatty():
