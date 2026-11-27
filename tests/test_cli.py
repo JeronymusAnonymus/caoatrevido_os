@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 from caoatrevido_os.access_keys import hash_access_keys, verify_access_keys
 from caoatrevido_os.cli import TerminalApp
@@ -9,41 +10,41 @@ from caoatrevido_os.storage import LocalStore
 
 
 class FakeFirebaseClient:
-    is_authenticated = True
-    email = "cloud@example.com"
-    local_id = "firebase-uid-1"
+    is_authenticated: bool = True
+    email: str = "cloud@example.com"
+    local_id: str = "firebase-uid-1"
 
-    def __init__(self):
-        self.uploaded_snapshot = None
-        self.snapshot_to_download = None
-        self.logged_out = False
-        self.registered = []
-        self.signed_in = []
-        self.access_key_hashes = None
+    def __init__(self) -> None:
+        self.uploaded_snapshot: Optional[Dict[str, Any]] = None
+        self.snapshot_to_download: Optional[Dict[str, Any]] = None
+        self.logged_out: bool = False
+        self.registered: List[Tuple[str, str]] = []
+        self.signed_in: List[Tuple[str, str]] = []
+        self.access_key_hashes: Optional[Dict[str, Any]] = None
 
-    def register(self, email, password):
+    def register(self, email: str, password: str) -> None:
         self.email = email
         self.registered.append((email, password))
 
-    def login(self, email, password):
+    def login(self, email: str, password: str) -> None:
         self.email = email
         if email == "other@example.com":
             self.local_id = "other-firebase-uid"
         self.signed_in.append((email, password))
 
-    def upload_snapshot(self, snapshot):
+    def upload_snapshot(self, snapshot: Dict[str, Any]) -> None:
         self.uploaded_snapshot = snapshot
 
-    def download_snapshot(self):
+    def download_snapshot(self) -> Optional[Dict[str, Any]]:
         return self.snapshot_to_download
 
-    def logout(self):
+    def logout(self) -> None:
         self.logged_out = True
 
-    def download_access_key_hashes(self):
+    def download_access_key_hashes(self) -> Optional[Dict[str, Any]]:
         return self.access_key_hashes
 
-    def upload_access_key_hashes(self, access_key_hashes):
+    def upload_access_key_hashes(self, access_key_hashes: Dict[str, Any]) -> None:
         self.access_key_hashes = access_key_hashes
 
 
