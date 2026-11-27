@@ -99,6 +99,43 @@ class FirebaseClient:
             raise FirebaseError("Formato de snapshot remoto inválido.")
         return snapshot
 
+    def upload_access_key_hashes(self, access_key_hashes: Dict[str, Any]) -> None:
+        self._request(
+            self._security_document_url(),
+            method="PATCH",
+            payload={
+                "fields": {
+                    "payload": {
+                        "stringValue": json.dumps(access_key_hashes, ensure_ascii=False)
+                    },
+                    "updatedAt": {
+                        "timestampValue": datetime.now(timezone.utc).isoformat()
+                    },
+                }
+            },
+            authenticated=True,
+        )
+
+    def download_access_key_hashes(self) -> Optional[Dict[str, Any]]:
+        try:
+            document = self._request(
+                self._security_document_url(), authenticated=True
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return None
+            raise
+        encoded = document.get("fields", {}).get("payload", {}).get("stringValue")
+        if not encoded:
+            return None
+        try:
+            access_key_hashes = json.loads(encoded)
+        except json.JSONDecodeError as error:
+            raise FirebaseError("As chaves remotas não contêm JSON válido.") from error
+        if not isinstance(access_key_hashes, dict):
+            raise FirebaseError("Formato de chaves remotas inválido.")
+        return access_key_hashes
+
     def _document_url(self) -> str:
         if not self.is_authenticated or self.local_id is None:
             raise FirebaseError("Faça cloud.login email@example.com primeiro.")
@@ -110,6 +147,19 @@ class FirebaseClient:
             + "/databases/(default)/documents/users/"
             + uid
             + "/sync/state"
+        )
+
+    def _security_document_url(self) -> str:
+        if not self.is_authenticated or self.local_id is None:
+            raise FirebaseError("Faça login no Firebase antes de usar as chaves de acesso.")
+        uid = urllib.parse.quote(self.local_id, safe="")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + uid
+            + "/security/accessKeys"
         )
 
     def _request(

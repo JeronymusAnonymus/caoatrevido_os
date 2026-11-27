@@ -9,11 +9,23 @@ from caoatrevido_os.storage import LocalStore
 class FakeFirebaseClient:
     is_authenticated = True
     email = "cloud@example.com"
+    local_id = "firebase-uid-1"
 
     def __init__(self):
         self.uploaded_snapshot = None
         self.snapshot_to_download = None
         self.logged_out = False
+        self.registered = []
+        self.signed_in = []
+        self.access_key_hashes = None
+
+    def register(self, email, password):
+        self.email = email
+        self.registered.append((email, password))
+
+    def login(self, email, password):
+        self.email = email
+        self.signed_in.append((email, password))
 
     def upload_snapshot(self, snapshot):
         self.uploaded_snapshot = snapshot
@@ -24,15 +36,22 @@ class FakeFirebaseClient:
     def logout(self):
         self.logged_out = True
 
+    def download_access_key_hashes(self):
+        return self.access_key_hashes
+
+    def upload_access_key_hashes(self, access_key_hashes):
+        self.access_key_hashes = access_key_hashes
+
 
 class TerminalAppTests(unittest.TestCase):
-    def test_first_run_creates_local_account_and_accepts_commands(self):
+    def test_first_run_registers_firebase_account_without_local_password(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             store = LocalStore(root / "data" / "caoatrevido.db")
-            inputs = iter(["admin", "help", "off"])
-            passwords = iter(["correct-horse", "correct-horse"])
+            inputs = iter(["2", "admin@example.com", "help", "off"])
+            passwords = iter(["paper-key-01", "", "correct-horse", "correct-horse"])
             output = []
+            firebase = FakeFirebaseClient()
 
             def next_input(prompt):
                 del prompt
@@ -48,14 +67,18 @@ class TerminalAppTests(unittest.TestCase):
                 input_fn=next_input,
                 password_fn=next_password,
                 output_fn=output.append,
+                firebase_client=firebase,
             )
 
             app.run()
 
-            self.assertTrue(store.verify_account("admin", "correct-horse"))
+            self.assertEqual(firebase.registered, [("admin@example.com", "correct-horse")])
+            self.assertFalse(store.has_accounts())
+            self.assertNotIn("paper-key-01", str(firebase.access_key_hashes))
+            self.assertEqual(len(firebase.access_key_hashes["keys"]), 1)
             self.assertTrue(any(item.startswith("Comandos:") for item in output))
             self.assertEqual(
-                [command for command, _ in store.get_history("admin")],
+                [command for command, _ in store.get_history("firebase-uid-1")],
                 ["help", "off"],
             )
 
@@ -73,12 +96,13 @@ class TerminalAppTests(unittest.TestCase):
                 input_fn=no_input,
                 password_fn=no_input,
                 output_fn=output.append,
+                firebase_client=FakeFirebaseClient(),
             )
             app.run()
 
             self.assertIn("Sessão encerrada.", output)
 
-    def test_cloud_snapshot_contains_note_and_history_but_not_local_account_data(self):
+    def test_cloud_snapshot_contains_text_files_and_history_but_not_local_account_data(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             store = LocalStore(root / "data" / "caoatrevido.db")
@@ -88,12 +112,25 @@ class TerminalAppTests(unittest.TestCase):
             (root / "data" / "workspace" / "nota.txt").write_text(
                 "nota cloud", encoding="utf-8"
             )
+            (root / "data" / "workspace" / "manual.md").write_text(
+                "not synced", encoding="utf-8"
+            )
+            (root / "data" / "workspace" / "todo.txt").write_text(
+                "buy milk", encoding="utf-8"
+            )
             firebase = FakeFirebaseClient()
             app = TerminalApp(project_root=root, store=store, firebase_client=firebase)
 
             app._cloud_backup("admin")
 
-            self.assertEqual(firebase.uploaded_snapshot["note"], "nota cloud")
+            self.assertEqual(firebase.uploaded_snapshot["version"], 2)
+            self.assertEqual(
+                firebase.uploaded_snapshot["files"],
+                [
+                    {"path": "nota.txt", "content": "nota cloud"},
+                    {"path": "todo.txt", "content": "buy milk"},
+                ],
+            )
             self.assertEqual(
                 firebase.uploaded_snapshot["history"],
                 [{"command": "help", "output": "Comandos"}],
@@ -123,6 +160,55 @@ class TerminalAppTests(unittest.TestCase):
             )
             self.assertEqual(
                 store.get_history("admin"), [("help", "remote output")]
+            )
+
+    def test_cloud_restore_writes_safe_nested_text_files_and_keeps_extra_local_files(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            store = LocalStore(root / "data" / "caoatrevido.db")
+            (root / "data" / "workspace").mkdir(parents=True)
+            (root / "data" / "workspace" / "keep.txt").write_text(
+                "local extra", encoding="utf-8"
+            )
+            firebase = FakeFirebaseClient()
+            firebase.snapshot_to_download = {
+                "version": 2,
+                "files": [
+                    {"path": "docs/nota.txt", "content": "remote note"},
+                    {"path": "../outside.txt", "content": "unsafe"},
+                ],
+                "history": [],
+            }
+            app = TerminalApp(project_root=root, store=store, firebase_client=firebase)
+
+            app._cloud_restore("firebase-uid-1")
+
+            self.assertFalse((root / "data" / "outside.txt").exists())
+            self.assertTrue(
+                (root / "data" / "workspace" / "keep.txt").exists()
+            )
+            self.assertFalse(
+                (root / "data" / "workspace" / "docs" / "nota.txt").exists()
+            )
+
+    def test_saving_note_uploads_text_snapshot_when_firebase_is_authenticated(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            firebase = FakeFirebaseClient()
+            inputs = iter(["linha local", ".save"])
+            output = []
+            app = TerminalApp(
+                project_root=root,
+                input_fn=lambda _prompt: next(inputs),
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+
+            app._edit_note("firebase-uid-1")
+
+            self.assertEqual(
+                firebase.uploaded_snapshot["files"],
+                [{"path": "nota.txt", "content": "linha local\n"}],
             )
 
 

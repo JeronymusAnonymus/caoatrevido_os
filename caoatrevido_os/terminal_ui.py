@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, List, Optional, Tuple
 
 from .cli import TerminalApp
+from .firebase_client import FirebaseError
 from .games import GAME_CATALOG, GameState, start_game, submit_game_answer
 
 
@@ -39,6 +40,7 @@ class CursesTerminal:
         self.command_history: List[str] = []
         self.history_cursor = 0
         self.rng = random.Random()
+        self.login_stage = "keys"
 
     def run(self) -> None:
         curses.wrapper(self._main)
@@ -55,12 +57,11 @@ class CursesTerminal:
         self._append_output("Terminal local. Digite help para ver os comandos.", "system")
         try:
             while not self.should_exit:
-                username = self._login()
-                if username is None:
+                user_id = self._login()
+                if user_id is None:
                     break
-                self.username = username
                 self.backend.safe_mode = False
-                if not self._session(username):
+                if not self._session(user_id):
                     break
         except (KeyboardInterrupt, EOFError):
             self.should_exit = True
@@ -79,39 +80,70 @@ class CursesTerminal:
             pass
 
     def _login(self) -> Optional[str]:
-        first_run = not self.backend.store.has_accounts()
+        if self.backend.firebase_client is None:
+            self._draw_login(self.backend.firebase_error or "Configuração Firebase indisponível.")
+            self._wait_for_key()
+            return None
         while True:
-            self._draw_login(first_run, "")
-            self.cursor_y = max(8, self.screen.getmaxyx()[0] // 2 - 2)
-            username = self._read_field("Utilizador: ", max_length=32)
-            if username is None:
+            self.login_stage = "keys"
+            self._draw_login("")
+            self.cursor_y = max(8, self.screen.getmaxyx()[0] // 2 - 4)
+            try:
+                access_keys = self.backend.collect_access_keys()
+            except ValueError as error:
+                self._draw_login(str(error))
+                self._wait_for_key()
+                continue
+
+            self.login_stage = "credentials"
+            self._draw_login("")
+            self.cursor_y = max(8, self.screen.getmaxyx()[0] // 2 - 4)
+            mode = self._read_field("1 Entrar  /  2 Criar conta: ", max_length=1)
+            if mode is None:
                 return None
-            password = self._read_field("Palavra-passe: ", hidden=True, max_length=256)
+            mode = mode or "1"
+            if mode not in {"1", "2"}:
+                self._draw_login("Escolhe 1 para entrar ou 2 para criar uma conta.")
+                self._wait_for_key()
+                continue
+            email = self._read_field("Email Firebase: ", max_length=254)
+            if email is None:
+                return None
+            password = self._read_field("Palavra-passe Firebase: ", hidden=True, max_length=256)
             if password is None:
                 return None
-            if first_run:
+            if mode == "2":
                 confirmation = self._read_field(
                     "Confirmar palavra-passe: ", hidden=True, max_length=256
                 )
                 if confirmation is None:
                     return None
                 if password != confirmation:
-                    self._draw_login(first_run, "As palavras-passe não coincidem.")
+                    self._draw_login("As palavras-passe não coincidem.")
                     self._wait_for_key()
                     continue
                 try:
-                    self.backend.store.create_account(username, password)
-                except ValueError as error:
-                    self._draw_login(first_run, str(error))
+                    user_id = self.backend.authenticate_firebase(email, password, register=True)
+                    self.backend.verify_or_provision_access_keys(access_keys)
+                except FirebaseError as error:
+                    self.backend.firebase_logout()
+                    self._draw_login(str(error))
                     self._wait_for_key()
                     continue
-                self._append_output("Conta criada. Bem-vindo, " + username + ".", "system")
-                return username
-            if self.backend.store.verify_account(username, password):
-                self._append_output("Sessão iniciada para " + username + ".", "system")
-                return username
-            self._draw_login(first_run, "Utilizador ou palavra-passe incorretos.")
-            self._wait_for_key()
+                self.username = self.backend.current_user_email
+                self._append_output("Conta Firebase criada para " + self.username + ".", "system")
+                return user_id
+            try:
+                user_id = self.backend.authenticate_firebase(email, password)
+                self.backend.verify_or_provision_access_keys(access_keys)
+            except FirebaseError as error:
+                self.backend.firebase_logout()
+                self._draw_login(str(error))
+                self._wait_for_key()
+                continue
+            self.username = self.backend.current_user_email
+            self._append_output("Sessão Firebase iniciada para " + self.username + ".", "system")
+            return user_id
 
     def _session(self, username: str) -> bool:
         self.view = "desktop"
@@ -127,7 +159,7 @@ class CursesTerminal:
             self._append_output(output, "output")
 
         while True:
-            command = self._read_command(username)
+            command = self._read_command(self.username or username)
             if command is None:
                 if self.logout_requested:
                     self.backend.firebase_logout()
@@ -149,7 +181,7 @@ class CursesTerminal:
                 return True
 
     def _execute_command(self, username: str, command: str) -> None:
-        self._append_output("C_A:" + username + "> " + command, "command")
+        self._append_output("C_A:" + (self.username or username) + "> " + command, "command")
         result = self.backend.engine.execute(command, safe_mode=self.backend.safe_mode)
         if result.output:
             self._append_output(result.output, "output")
@@ -254,19 +286,25 @@ class CursesTerminal:
         self._append_output("Pré-visualização: " + path.name, "system")
         self._append_output(content, "output")
 
-    def _draw_login(self, first_run: bool, error: str) -> None:
+    def _draw_login(self, error: str) -> None:
         self.screen.erase()
         height, width = self.screen.getmaxyx()
-        self._draw_header("C_A OS  /  LOCAL SESSION")
-        title = "CRIAR CONTA LOCAL" if first_run else "INICIAR SESSAO"
+        if self.login_stage == "keys":
+            self._draw_header("C_A OS  /  SYSTEM ACCESS KEYS")
+            title = "CHAVES FIXAS"
+            description = "1 a 10 chaves; vazio termina. Escreve cada valor no papel."
+        else:
+            self._draw_header("C_A OS  /  FIREBASE AUTH")
+            title = "INICIAR SESSAO CLOUD"
+            description = "1 entra  /  2 cria conta  |  password managed by Firebase"
         self._draw_center(max(3, height // 2 - 6), "C_A OS", 1, bold=True)
         self._draw_center(max(5, height // 2 - 4), title, 2)
-        self._draw_center(max(6, height // 2 - 3), "Os dados ficam nesta pasta. A palavra-passe nunca aparece.", 0)
+        self._draw_center(max(6, height // 2 - 3), description, 0)
         if width >= 50:
             self._draw_center(max(7, height // 2 - 2), "-" * min(48, width - 8), 0)
         if error:
             self._draw_center(min(height - 3, height // 2 + 5), error, 3)
-        self._draw_footer("Esc cancela  |  Ctrl+C encerra  |  off fecha C_A OS")
+        self._draw_footer("A palavra-passe nunca fica local  |  Esc cancela  |  Ctrl+C sai")
         self.screen.refresh()
 
     def _draw_header(self, status: str) -> None:
@@ -419,7 +457,7 @@ class CursesTerminal:
                     pass
             else:
                 self.screen.erase()
-                self._draw_login(not self.backend.store.has_accounts(), "")
+                self._draw_login("")
                 y = min(self.screen.getmaxyx()[0] - 2, max(4, self.cursor_y))
                 x = min(self.screen.getmaxyx()[1] - 2, len(prompt) + 2)
                 try:

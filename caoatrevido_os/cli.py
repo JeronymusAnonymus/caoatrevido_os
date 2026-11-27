@@ -5,8 +5,10 @@ import json
 import webbrowser
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Optional
+from pathlib import PurePosixPath
+from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 
+from .access_keys import hash_access_keys, verify_access_keys
 from .commands import CommandEngine, CommandResult
 from .firebase_client import FirebaseClient, FirebaseError
 from .games import GAME_CATALOG, start_game, submit_game_answer
@@ -68,6 +70,11 @@ class TerminalApp:
             self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
             return None
         while True:
+            try:
+                access_keys = self.collect_access_keys()
+            except ValueError as error:
+                self.output_fn(str(error))
+                continue
             mode = self.input_fn("Firebase: [1] entrar  [2] criar conta: ").strip() or "1"
             if mode not in {"1", "2"}:
                 self.output_fn("Escolhe 1 para entrar ou 2 para criar uma conta.")
@@ -80,14 +87,42 @@ class TerminalApp:
                     self.output_fn("As palavras-passe não coincidem.")
                     continue
             try:
-                self.current_user_email = self.authenticate_firebase(
+                user_id = self.authenticate_firebase(
                     email, password, register=mode == "2"
                 )
+                self.verify_or_provision_access_keys(access_keys)
             except FirebaseError as error:
+                self.firebase_logout()
                 self.output_fn("Firebase: " + str(error))
                 continue
             self.output_fn("Sessão Firebase iniciada para " + self.current_user_email + ".")
-            return self.firebase_client.local_id
+            return user_id
+
+    def collect_access_keys(self) -> List[str]:
+        values = []
+        for index in range(1, 11):
+            value = self.password_fn(
+                "Chave fixa " + str(index) + "/10 (Enter vazio termina): "
+            )
+            if not value:
+                if values:
+                    return values
+                raise ValueError("Introduz pelo menos uma chave fixa.")
+            if len(value) < 8:
+                raise ValueError("Cada chave fixa precisa de pelo menos 8 caracteres.")
+            values.append(value)
+        return values
+
+    def verify_or_provision_access_keys(self, values: List[str]) -> None:
+        if self.firebase_client is None:
+            raise FirebaseError(self.firebase_error or "Configuração Firebase indisponível.")
+        stored = self.firebase_client.download_access_key_hashes()
+        if stored is None:
+            self.firebase_client.upload_access_key_hashes(hash_access_keys(values))
+            self.output_fn("Hashes das chaves fixas guardados no Firestore.")
+            return
+        if not verify_access_keys(values, stored):
+            raise FirebaseError("As chaves fixas não correspondem a esta conta Firebase.")
 
     def authenticate_firebase(self, email: str, password: str, register: bool = False) -> str:
         if self.firebase_client is None:
@@ -153,7 +188,7 @@ class TerminalApp:
         elif action in {"files", "open:files"}:
             self._list_files(self.workspace_path)
         elif action in {"editor", "open:editor"}:
-            self._edit_note()
+            self._edit_note(username)
         elif action == "open:browser":
             self.output_fn("Use browse https://endereco.example para abrir um endereço.")
         elif action.startswith("list:"):
@@ -176,6 +211,7 @@ class TerminalApp:
     def firebase_logout(self) -> None:
         if self.firebase_client is not None:
             self.firebase_client.logout()
+        self.current_user_email = ""
 
     def _cloud_authenticate(self, action: str) -> None:
         if self.firebase_client is None:
@@ -202,14 +238,17 @@ class TerminalApp:
         if not self.firebase_client.is_authenticated:
             self.output_fn("Faça cloud.login email@example.com primeiro.")
             return
-        note_path = self.workspace_path / "nota.txt"
         try:
-            note = note_path.read_text(encoding="utf-8") if note_path.exists() else ""
-            history = [
+            files = self._workspace_text_files()
+            history: List[Dict[str, str]] = [
                 {"command": command, "output": output}
                 for command, output in self.store.get_history(username, limit=500)
             ]
-            snapshot = {"version": 1, "note": note, "history": history}
+            snapshot: Dict[str, Any] = {
+                "version": 2,
+                "files": files,
+                "history": history,
+            }
             snapshot_size = len(json.dumps(snapshot, ensure_ascii=False).encode("utf-8"))
             if snapshot_size > 700 * 1024:
                 raise FirebaseError("Snapshot excede o limite seguro de 700 KiB do Firestore.")
@@ -217,7 +256,26 @@ class TerminalApp:
         except (FirebaseError, OSError, UnicodeError) as error:
             self.output_fn("Falha no backup Firebase: " + str(error))
             return
-        self.output_fn("Nota e histórico enviados ao Firestore para a conta Firebase autenticada.")
+        self.output_fn("Ficheiros .txt da workspace e histórico enviados ao Firestore.")
+
+    def _workspace_text_files(self) -> List[Dict[str, str]]:
+        workspace = self.workspace_path.resolve()
+        files: List[Dict[str, str]] = []
+        for path in sorted(workspace.rglob("*.txt")):
+            resolved = path.resolve()
+            if workspace not in resolved.parents or not resolved.is_file():
+                continue
+            if resolved.stat().st_size > 700 * 1024:
+                raise FirebaseError("Um ficheiro .txt excede o limite seguro do Firestore.")
+            files.append(
+                {
+                    "path": path.relative_to(workspace).as_posix(),
+                    "content": resolved.read_text(encoding="utf-8"),
+                }
+            )
+            if len(files) > 200:
+                raise FirebaseError("A workspace excede o limite de 200 ficheiros .txt por snapshot.")
+        return files
 
     def _cloud_restore(self, username: str) -> None:
         if self.firebase_client is None:
@@ -231,27 +289,73 @@ class TerminalApp:
             if snapshot is None:
                 self.output_fn("Não há snapshot Firestore para esta conta Firebase.")
                 return
-            if snapshot.get("version") != 1:
+            version = snapshot.get("version")
+            if version not in {1, 2}:
                 raise FirebaseError("Versão de snapshot incompatível.")
-            note = snapshot.get("note", "")
-            raw_history = snapshot.get("history", [])
-            if not isinstance(note, str) or not isinstance(raw_history, list):
-                raise FirebaseError("Formato de snapshot remoto inválido.")
-            history = []
+            raw_history_value: Any = snapshot.get("history", [])
+            if not isinstance(raw_history_value, list):
+                raise FirebaseError("Formato de histórico remoto inválido.")
+            raw_history = cast(List[Any], raw_history_value)
+            history: List[Tuple[str, str]] = []
             for entry in raw_history:
                 if not isinstance(entry, dict):
                     raise FirebaseError("Formato de histórico remoto inválido.")
-                command = entry.get("command")
-                output = entry.get("output")
+                entry_data = cast(Dict[str, Any], entry)
+                command = entry_data.get("command")
+                output = entry_data.get("output")
                 if not isinstance(command, str) or not isinstance(output, str):
                     raise FirebaseError("Formato de histórico remoto inválido.")
                 history.append((command, output))
-            (self.workspace_path / "nota.txt").write_text(note, encoding="utf-8")
+
+            if version == 1:
+                note = snapshot.get("note", "")
+                if not isinstance(note, str):
+                    raise FirebaseError("Formato de nota remota inválido.")
+                raw_files_value: Any = [{"path": "nota.txt", "content": note}]
+            else:
+                raw_files_value = snapshot.get("files", [])
+            if not isinstance(raw_files_value, list):
+                raise FirebaseError("Formato de ficheiros remoto inválido.")
+            raw_files = cast(List[Any], raw_files_value)
+            if len(raw_files) > 200:
+                raise FirebaseError("Formato de ficheiros remoto inválido.")
+
+            workspace = self.workspace_path.resolve()
+            validated_files: List[Tuple[Path, str]] = []
+            total_file_bytes = 0
+            for entry in raw_files:
+                if not isinstance(entry, dict):
+                    raise FirebaseError("Formato de ficheiro remoto inválido.")
+                entry_data = cast(Dict[str, Any], entry)
+                relative_name = entry_data.get("path")
+                content = entry_data.get("content")
+                if not isinstance(relative_name, str) or not isinstance(content, str):
+                    raise FirebaseError("Formato de ficheiro remoto inválido.")
+                relative_path = PurePosixPath(relative_name)
+                if (
+                    relative_path.is_absolute()
+                    or ".." in relative_path.parts
+                    or "\\" in relative_name
+                    or "\x00" in relative_name
+                    or relative_path.suffix.lower() != ".txt"
+                ):
+                    raise FirebaseError("Caminho de ficheiro remoto inválido.")
+                destination = (workspace / Path(*relative_path.parts)).resolve()
+                if workspace not in destination.parents:
+                    raise FirebaseError("Ficheiro remoto fora da workspace.")
+                total_file_bytes += len(content.encode("utf-8"))
+                if total_file_bytes > 700 * 1024:
+                    raise FirebaseError("Ficheiros remotos excedem 700 KiB.")
+                validated_files.append((destination, content))
+
+            for destination, content in validated_files:
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_text(content, encoding="utf-8")
             self.store.replace_history(username, history)
         except (FirebaseError, OSError, UnicodeError) as error:
             self.output_fn("Falha ao restaurar do Firebase: " + str(error))
             return
-        self.output_fn("Nota e histórico restaurados do Firestore.")
+        self.output_fn("Ficheiros .txt e histórico restaurados do Firestore; ficheiros locais extra foram mantidos.")
 
     def _list_files(self, folder: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
@@ -269,16 +373,18 @@ class TerminalApp:
         self.output_fn("Arquivos locais de " + area + ":")
         self._list_files(folder)
 
-    def _edit_note(self) -> None:
+    def _edit_note(self, username: str) -> None:
         path = self.workspace_path / "nota.txt"
         self.output_fn("bbEditor local: digite .save para salvar ou .cancel para sair.")
         self.output_fn("O texto digitado substituirá a nota atual.")
-        lines = []
+        lines: List[str] = []
         while True:
             line = self.input_fn("| ")
             if line == ".save":
                 path.write_text("\n".join(lines) + "\n", encoding="utf-8")
                 self.output_fn("Nota salva em data/workspace/nota.txt.")
+                if self.firebase_client is not None and self.firebase_client.is_authenticated:
+                    self._cloud_backup(username)
                 return
             if line == ".cancel":
                 self.output_fn("Edição cancelada.")

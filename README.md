@@ -22,7 +22,7 @@ On Windows:
 py main.py
 ```
 
-The first run asks you to create a local account. Password input is masked. In the full-screen text interface, use `↑`/`↓` to move through menus, `Enter` to open the selected item, and `Esc` to return to the previous menu. Use `off` to close C_A OS, `logout` to return to the local login, or `Ctrl+C` to return to the shell. The operating system's own window controls and security shortcuts remain available; this is a full-screen terminal, not a locked-down device mode.
+At startup, choose `1` to sign in or `2` to create a Firebase Authentication account, then enter its email and password. Password input is masked and sent to Firebase over HTTPS; C_A OS does not save it locally. Email/Password sign-in must be enabled in the Firebase Console. In the full-screen text interface, use `↑`/`↓` to move through menus, `Enter` to open the selected item, and `Esc` to return to the previous menu. Use `off` to close C_A OS, `logout` to return to Firebase sign-in, or `Ctrl+C` to return to the shell. The operating system's own window controls and security shortcuts remain available; this is a full-screen terminal, not a locked-down device mode.
 
 If you prefer the simpler line-by-line REPL:
 
@@ -30,7 +30,7 @@ If you prefer the simpler line-by-line REPL:
 python3 main.py --terminal
 ```
 
-Password input is hidden, and the local password is stored as a salted PBKDF2 hash. The SQLite database, command history, notes, and local backups stay inside `data/` in this project folder. Firebase sign-in is a separate, optional account.
+The line-by-line mode uses the same Firebase sign-in. SQLite stores command history keyed by Firebase UID, plus local app data. Existing local account rows from earlier versions are retained but are no longer used to authenticate; they are never uploaded.
 
 ## Commands
 
@@ -79,7 +79,7 @@ implode true
 
 On later sessions, use `cloud.login email@example.com`. The Firebase password is requested invisibly and is never stored. The ID token exists only in memory until `cloud.logout` or the local C_A session ends.
 
-The Firestore document is `users/{Firebase UID}/sync/state`. It contains only the C_A note and up to 500 command/output history entries; it never includes local account records, salts, or password hashes. `cloud.refresh` replaces the current local note and command history with that snapshot. Uploads larger than 700 KiB are rejected. Firebase API keys identify the client app and are not secret; access control is enforced by Authentication and Firestore Security Rules.
+The Firestore document is `users/{Firebase UID}/sync/state`. It contains up to 200 UTF-8 `.txt` files from `data/workspace/` (including `nota.txt`) and up to 500 command/output history entries; no local account records, salts, or password hashes are uploaded. Saving a note in `bbEditor` uploads the text snapshot when online; `implode true` uploads it manually. `cloud.refresh` overwrites matching remote `.txt` paths and restores history, but leaves extra local files untouched. Uploads larger than 700 KiB are rejected. Firebase API keys identify the client app and are not secret; access control is enforced by Authentication and Firestore Security Rules.
 
 ## Tests
 
