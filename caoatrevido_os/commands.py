@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import urlparse
 
+from .games import GAME_BY_SLUG
+
 
 @dataclass(frozen=True)
 class CommandResult:
@@ -74,10 +76,16 @@ class CommandEngine:
             return CommandResult("Abrindo o editor local...", action="editor")
         if command == "load":
             if not arguments:
-                return CommandResult("Uso: load <game>")
-            return CommandResult(
-                "Catálogo de jogos ainda não configurado. Nenhum programa externo foi iniciado."
-            )
+                return CommandResult("Abrindo catálogo de jogos...", action="game_menu")
+            if len(arguments) != 1:
+                return CommandResult("Uso: load [guess|math]")
+            slug = arguments[0].lower()
+            game = GAME_BY_SLUG.get(slug)
+            if game is None:
+                return CommandResult(
+                    "Jogo desconhecido. Disponíveis: " + ", ".join(GAME_BY_SLUG)
+                )
+            return CommandResult("A carregar " + game.title + "...", action="load_game:" + slug)
         if command == "PAixel":
             if not " ".join(arguments).strip():
                 return CommandResult("Uso: PAixel <pergunta>")

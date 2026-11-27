@@ -1,8 +1,10 @@
 import tempfile
 import unittest
+import random
 from pathlib import Path
 
 from caoatrevido_os.commands import CommandEngine
+from caoatrevido_os.games import start_game, submit_game_answer
 from caoatrevido_os.storage import LocalStore
 
 
@@ -62,6 +64,32 @@ class CommandEngineTests(unittest.TestCase):
         )
         self.assertEqual(self.engine.execute("implode true").action, "cloud_backup")
         self.assertEqual(self.engine.execute("cloud.refresh").action, "cloud_restore")
+
+    def test_load_opens_catalog_and_only_accepts_registered_games(self):
+        self.assertEqual(self.engine.execute("load").action, "game_menu")
+        self.assertEqual(self.engine.execute("load GUESS").action, "load_game:guess")
+        unknown = self.engine.execute("load ../../some_file.py")
+        self.assertIsNone(unknown.action)
+        self.assertIn("Jogo desconhecido", unknown.output)
+
+
+class BuiltInGameTests(unittest.TestCase):
+    def test_guess_game_gives_direction_and_finishes_on_correct_answer(self):
+        state = start_game("guess", random.Random(7))
+        hint, finished = submit_game_answer(state, str(state.target - 1))
+        self.assertEqual(hint, "É mais alto.")
+        self.assertFalse(finished)
+        result, finished = submit_game_answer(state, str(state.target))
+        self.assertIn("tentativas", result)
+        self.assertTrue(finished)
+
+    def test_math_game_tracks_score(self):
+        rng = random.Random(11)
+        state = start_game("math", rng)
+        result, finished = submit_game_answer(state, str(state.left + state.right), rng)
+        self.assertIn("Pontuação: 1", result)
+        self.assertFalse(finished)
+        self.assertEqual(state.score, 1)
 
 
 if __name__ == "__main__":

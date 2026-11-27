@@ -9,6 +9,7 @@ from typing import Callable, Optional
 
 from .commands import CommandEngine, CommandResult
 from .firebase_client import FirebaseClient, FirebaseError
+from .games import GAME_CATALOG, start_game, submit_game_answer
 from .storage import LocalStore
 
 
@@ -145,6 +146,13 @@ class TerminalApp:
             self._list_app_files(action.split(":", 1)[1])
         elif action == "backup":
             self._create_backup()
+        elif action == "game_menu":
+            self.output_fn("Jogos locais:")
+            for game in GAME_CATALOG:
+                self.output_fn("  " + game.slug + "  " + game.title + " - " + game.description)
+            self.output_fn("Use load <nome> para iniciar um jogo.")
+        elif action.startswith("load_game:"):
+            self._play_text_game(action.split(":", 1)[1])
         elif action == "toggle_ui":
             self.color_enabled = not self.color_enabled
             state = "ativadas" if self.color_enabled else "desativadas"
@@ -275,3 +283,24 @@ class TerminalApp:
             return
         relative_path = destination.relative_to(self.project_root)
         self.output_fn("Backup local salvo em " + str(relative_path))
+
+    def _play_text_game(self, slug: str) -> None:
+        state = start_game(slug)
+        if slug == "guess":
+            self.output_fn("Adivinha o número entre 1 e 20. Escreve q para voltar.")
+        else:
+            self.output_fn("Conta relâmpago. Resolve a soma; escreve q para voltar.")
+        while True:
+            if slug == "guess":
+                answer = self.input_fn("guess> ")
+            else:
+                answer = self.input_fn(
+                    "math> " + str(state.left) + " + " + str(state.right) + " = "
+                )
+            if answer.strip().lower() in {"q", "quit", "exit"}:
+                self.output_fn("Regressaste ao terminal.")
+                return
+            message, finished = submit_game_answer(state, answer)
+            self.output_fn(message)
+            if finished:
+                return
