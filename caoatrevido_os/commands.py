@@ -1,0 +1,112 @@
+"""A deliberately limited command interpreter; it never invokes a system shell."""
+
+import shlex
+from dataclasses import dataclass
+from typing import Optional
+from urllib.parse import urlparse
+
+
+@dataclass(frozen=True)
+class CommandResult:
+    output: str
+    action: Optional[str] = None
+    safe_mode: Optional[bool] = None
+
+
+class CommandEngine:
+    COMMANDS = (
+        "help", "logout", "off", "load", "winaccess", "osaccess", "browse",
+        "files", "bbEditor", "PAixel", "USCinfo", "SOS", "uimode",
+        "update_check", ".lunar.client.files", ".minecraft.files", "implode",
+        "cloud.refresh",
+    )
+    SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "SOS", "update_check"}
+
+    def execute(self, text: str, safe_mode: bool = False) -> CommandResult:
+        try:
+            parts = shlex.split(text)
+        except ValueError:
+            return CommandResult("Sintaxe inválida: confira as aspas do comando.")
+        if not parts:
+            return CommandResult("")
+
+        command = parts[0]
+        arguments = parts[1:]
+        if safe_mode and command not in self.SAFE_COMMANDS:
+            return CommandResult("Modo de segurança ativo: esse comando está bloqueado.")
+
+        if command == "help":
+            return CommandResult("Comandos: " + ", ".join(self.COMMANDS))
+        if command == "logout":
+            return CommandResult("Sessão encerrada.", action="logout")
+        if command == "off":
+            return CommandResult("C_A OS foi desligado.", action="shutdown")
+        if command == "osaccess":
+            if len(arguments) != 1 or arguments[0] not in {"normal", "safety-mode"}:
+                return CommandResult("Uso: osaccess normal | safety-mode")
+            enabled = arguments[0] == "safety-mode"
+            label = "ativado" if enabled else "desativado"
+            return CommandResult(
+                "Modo de segurança " + label + ".", safe_mode=enabled
+            )
+        if command == "winaccess":
+            if len(arguments) != 1:
+                return CommandResult(
+                    "Uso: winaccess editor | browser | files. Comandos do Windows não são executados."
+                )
+            targets = {"editor": "editor", "browser": "browser", "files": "files"}
+            target = targets.get(arguments[0].lower())
+            if target is None:
+                return CommandResult(
+                    "Acesso negado: apenas editor, browser e files estão na allowlist."
+                )
+            return CommandResult("Abrindo " + arguments[0] + "...", action="open:" + target)
+        if command == "browse":
+            if len(arguments) != 1:
+                return CommandResult("Uso: browse https://endereco.example")
+            parsed = urlparse(arguments[0])
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                return CommandResult("Por segurança, browse aceita somente URLs http:// ou https://.")
+            return CommandResult("Abrindo no navegador padrão: " + arguments[0], action="browse:" + arguments[0])
+        if command == "files":
+            return CommandResult("Arquivos locais do C_A OS:", action="files")
+        if command == "bbEditor":
+            return CommandResult("Abrindo o editor local...", action="editor")
+        if command == "load":
+            if not arguments:
+                return CommandResult("Uso: load <game>")
+            return CommandResult(
+                "Catálogo de jogos ainda não configurado. Nenhum programa externo foi iniciado."
+            )
+        if command == "PAixel":
+            if not " ".join(arguments).strip():
+                return CommandResult("Uso: PAixel <pergunta>")
+            return CommandResult(
+                "PAixel está em modo local demonstrativo; nenhum serviço de IA foi configurado."
+            )
+        if command == "USCinfo":
+            if not arguments:
+                return CommandResult("Uso: USCinfo <assunto>")
+            return CommandResult(
+                "USCinfo está offline. Nenhuma informação foi enviada a serviços externos."
+            )
+        if command == "SOS":
+            return CommandResult(
+                "Diagnóstico local concluído. Para uma emergência real, contate os serviços locais."
+            )
+        if command == "uimode":
+            return CommandResult("Alternando modo de interface...", action="toggle_ui")
+        if command == "update_check":
+            return CommandResult("Verificação local concluída; atualizações online não configuradas.")
+        if command in {".lunar.client.files", ".minecraft.files"}:
+            area = "lunar" if command.startswith(".lunar") else "minecraft"
+            return CommandResult("Conteúdo local de " + area + ":", action="list:" + area)
+        if command == "implode":
+            if len(arguments) != 1 or arguments[0].lower() not in {"true", "false"}:
+                return CommandResult("Uso: implode true|false (true exige um serviço de nuvem configurado)")
+            if arguments[0].lower() == "true":
+                return CommandResult("Backup em nuvem não configurado. Use implode false para backup local.")
+            return CommandResult("Criando backup local...", action="backup")
+        if command == "cloud.refresh":
+            return CommandResult("Nuvem não configurada; os dados permanecem nesta pasta.")
+        return CommandResult("Comando desconhecido. Digite help para ver a lista disponível.")
