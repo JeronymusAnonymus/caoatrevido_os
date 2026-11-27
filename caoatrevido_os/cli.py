@@ -99,7 +99,7 @@ class TerminalApp:
             return user_id
 
     def collect_access_keys(self) -> List[str]:
-        values = []
+        values: List[str] = []
         for index in range(1, 11):
             value = self.password_fn(
                 "Chave fixa " + str(index) + "/10 (Enter vazio termina): "
@@ -218,15 +218,18 @@ class TerminalApp:
             self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
             return
         operation, email = action.split(":", 1)
-        password = self.password_fn("Senha Firebase para " + email + ": ")
-        if not password:
-            self.output_fn("Autenticação Firebase cancelada.")
-            return
         try:
+            access_keys = self.collect_access_keys()
+            password = self.password_fn("Palavra-passe Firebase para " + email + ": ")
+            if not password:
+                self.output_fn("Autenticação Firebase cancelada.")
+                return
             self.authenticate_firebase(
                 email, password, register=operation == "cloud_register"
             )
-        except FirebaseError as error:
+            self.verify_or_provision_access_keys(access_keys)
+        except (FirebaseError, ValueError) as error:
+            self.firebase_logout()
             self.output_fn("Firebase: " + str(error))
             return
         self.output_fn("Firebase ligado como " + (self.firebase_client.email or email) + ".")

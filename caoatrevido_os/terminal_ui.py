@@ -80,8 +80,9 @@ class CursesTerminal:
             pass
 
     def _login(self) -> Optional[str]:
-        if self.backend.firebase_client is None:
-            self._draw_login(self.backend.firebase_error or "Configuração Firebase indisponível.")
+        if self.backend.firebase_error:
+            self.login_stage = "credentials"
+            self._draw_login(self.backend.firebase_error)
             self._wait_for_key()
             return None
         while True:

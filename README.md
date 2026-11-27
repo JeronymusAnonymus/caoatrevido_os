@@ -22,7 +22,7 @@ On Windows:
 py main.py
 ```
 
-At startup, choose `1` to sign in or `2` to create a Firebase Authentication account, then enter its email and password. Password input is masked and sent to Firebase over HTTPS; C_A OS does not save it locally. Email/Password sign-in must be enabled in the Firebase Console. In the full-screen text interface, use `↑`/`↓` to move through menus, `Enter` to open the selected item, and `Esc` to return to the previous menu. Use `off` to close C_A OS, `logout` to return to Firebase sign-in, or `Ctrl+C` to return to the shell. The operating system's own window controls and security shortcuts remain available; this is a full-screen terminal, not a locked-down device mode.
+At startup, enter 1–10 fixed access keys, one at a time; each is hidden, needs at least 8 characters, and the empty Enter ends the list. Then choose `1` to sign in or `2` to create a Firebase Authentication account and enter its email/password. Access-key order matters. Firebase password input is masked and sent over HTTPS; neither it nor raw access keys are saved locally. The raw keys remain in process memory only while login is being verified. These extra keys are an application gate, not a replacement for Firebase MFA. Email/Password sign-in must be enabled in the Firebase Console. In the full-screen text interface, use `↑`/`↓` to move through menus, `Enter` to open the selected item, and `Esc` to return to the previous menu. Use `off` to close C_A OS, `logout` to return to Firebase sign-in, or `Ctrl+C` to return to the shell. The operating system's own window controls and security shortcuts remain available; this is a full-screen terminal, not a locked-down device mode.
 
 If you prefer the simpler line-by-line REPL:
 
@@ -30,7 +30,7 @@ If you prefer the simpler line-by-line REPL:
 python3 main.py --terminal
 ```
 
-The line-by-line mode uses the same Firebase sign-in. SQLite stores command history keyed by Firebase UID, plus local app data. Existing local account rows from earlier versions are retained but are no longer used to authenticate; they are never uploaded.
+The line-by-line mode uses the same access-key and Firebase sign-in flow. SQLite stores command history keyed by Firebase UID, plus local app data. Existing local account rows from earlier versions are retained but are no longer used to authenticate; they are never uploaded.
 
 ## Commands
 
@@ -57,13 +57,16 @@ In the Firebase Console for `pixelcloudarchive`:
 
 1. Enable **Authentication > Sign-in method > Email/Password**.
 2. Create the default **Cloud Firestore** database.
-3. Publish rules that restrict each account to its own document path:
+3. Publish rules that restrict sync data and access-key hashes to their account UID:
 
 ```text
 rules_version = '2';
 service cloud.firestore {
 	match /databases/{database}/documents {
 		match /users/{userId}/sync/{documentId} {
+			allow read, write: if request.auth != null && request.auth.uid == userId;
+		}
+		match /users/{userId}/security/{documentId} {
 			allow read, write: if request.auth != null && request.auth.uid == userId;
 		}
 	}
@@ -77,9 +80,9 @@ cloud.register email@example.com
 implode true
 ```
 
-On later sessions, use `cloud.login email@example.com`. The Firebase password is requested invisibly and is never stored. The ID token exists only in memory until `cloud.logout` or the local C_A session ends.
+On the first successful Firebase sign-in, the operator provisions the entered access keys for that Firebase UID. Firestore stores a random salt and PBKDF2 hash per key, never the raw value. Later starts require the same keys in the same order before the email/password prompt. The ID token stays in memory until logout or session end; raw keys are discarded after verification. Keep the raw keys on paper; they cannot be recovered from Firestore. To replace a lost set, an operator with Firebase Console access can delete `users/{Firebase UID}/security/accessKeys`; the next successful sign-in provisions a new set.
 
-The Firestore document is `users/{Firebase UID}/sync/state`. It contains up to 200 UTF-8 `.txt` files from `data/workspace/` (including `nota.txt`) and up to 500 command/output history entries; no local account records, salts, or password hashes are uploaded. Saving a note in `bbEditor` uploads the text snapshot when online; `implode true` uploads it manually. `cloud.refresh` overwrites matching remote `.txt` paths and restores history, but leaves extra local files untouched. Uploads larger than 700 KiB are rejected. Firebase API keys identify the client app and are not secret; access control is enforced by Authentication and Firestore Security Rules.
+The sync document is `users/{Firebase UID}/sync/state`; the separate key document is `users/{Firebase UID}/security/accessKeys`. The sync snapshot contains up to 200 UTF-8 `.txt` files from `data/workspace/` (including nested folders) and up to 500 command/output history entries; no local account records or password hashes are uploaded. Saving a note in `bbEditor` uploads the text snapshot when online; `implode true` uploads it manually. `cloud.refresh` overwrites matching remote `.txt` paths and restores history, but leaves extra local files untouched. Uploads larger than 700 KiB are rejected. Firebase API keys identify the client app and are not secret; access control is enforced by Authentication and Firestore Security Rules.
 
 ## Tests
 

@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import secrets
 from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Sequence, cast
 
 
 MAX_ACCESS_KEYS = 10
@@ -14,7 +15,7 @@ PBKDF2_ITERATIONS = 180_000
 def hash_access_keys(values: Sequence[str]) -> Dict[str, Any]:
     if not 1 <= len(values) <= MAX_ACCESS_KEYS:
         raise ValueError("Configura entre 1 e 10 chaves de acesso.")
-    if any(not isinstance(value, str) or len(value) < MIN_ACCESS_KEY_LENGTH for value in values):
+    if any(len(value) < MIN_ACCESS_KEY_LENGTH for value in values):
         raise ValueError("Cada chave de acesso precisa de pelo menos 8 caracteres.")
 
     hashed_keys: List[Dict[str, str]] = []
@@ -35,17 +36,21 @@ def verify_access_keys(values: Sequence[str], stored: Dict[str, Any]) -> bool:
     if not 1 <= len(values) <= MAX_ACCESS_KEYS or stored.get("version") != 1:
         return False
     iterations = stored.get("iterations")
-    records = stored.get("keys")
+    records_value: Any = stored.get("keys")
     if not isinstance(iterations, int) or not 100_000 <= iterations <= 600_000:
         return False
-    if not isinstance(records, list) or len(records) != len(values):
+    if not isinstance(records_value, list):
+        return False
+    records = cast(List[Any], records_value)
+    if len(records) != len(values):
         return False
 
     for value, record in zip(values, records):
-        if not isinstance(value, str) or not isinstance(record, dict):
+        if not isinstance(record, dict):
             return False
-        salt_text = record.get("salt")
-        digest_text = record.get("digest")
+        record_data = cast(Dict[str, Any], record)
+        salt_text = record_data.get("salt")
+        digest_text = record_data.get("digest")
         if not isinstance(salt_text, str) or not isinstance(digest_text, str):
             return False
         try:

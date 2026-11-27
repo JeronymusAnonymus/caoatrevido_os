@@ -66,6 +66,41 @@ class FirebaseClientTests(unittest.TestCase):
             self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
             self.assertEqual(snapshot, {"version": 1, "note": "hello", "history": []})
 
+    @patch("urllib.request.urlopen")
+    def test_access_key_hashes_use_uid_scoped_security_document(self, urlopen):
+        urlopen.return_value = FakeResponse(b"{}")
+        hashes = {
+            "version": 1,
+            "iterations": 180000,
+            "keys": [{"salt": "aabb", "digest": "ccdd"}],
+        }
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            client = self.make_client(temporary_directory)
+            client.id_token = "test-token"
+            client.local_id = "uid-private"
+            client.upload_access_key_hashes(hashes)
+
+            request = urlopen.call_args.args[0]
+            document = json.loads(request.data.decode("utf-8"))
+            stored = json.loads(document["fields"]["payload"]["stringValue"])
+            self.assertIn("/users/uid-private/security/accessKeys", request.full_url)
+            self.assertEqual(stored, hashes)
+            self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
+
+    @patch("urllib.request.urlopen")
+    def test_download_access_key_hashes_reads_the_firestore_payload(self, urlopen):
+        hashes = {"version": 1, "iterations": 180000, "keys": []}
+        body = json.dumps(
+            {"fields": {"payload": {"stringValue": json.dumps(hashes)}}}
+        ).encode("utf-8")
+        urlopen.return_value = FakeResponse(body)
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            client = self.make_client(temporary_directory)
+            client.id_token = "test-token"
+            client.local_id = "uid-private"
+
+            self.assertEqual(client.download_access_key_hashes(), hashes)
+
 
 if __name__ == "__main__":
     unittest.main()

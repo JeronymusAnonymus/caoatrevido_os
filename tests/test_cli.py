@@ -2,7 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from caoatrevido_os.access_keys import hash_access_keys
 from caoatrevido_os.cli import TerminalApp
+from caoatrevido_os.firebase_client import FirebaseError
 from caoatrevido_os.storage import LocalStore
 
 
@@ -190,6 +192,65 @@ class TerminalAppTests(unittest.TestCase):
             self.assertFalse(
                 (root / "data" / "workspace" / "docs" / "nota.txt").exists()
             )
+
+    def test_cloud_restore_accepts_safe_v2_nested_text_file(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            store = LocalStore(root / "data" / "caoatrevido.db")
+            (root / "data" / "workspace").mkdir(parents=True)
+            (root / "data" / "workspace" / "local-only.txt").write_text(
+                "keep me", encoding="utf-8"
+            )
+            firebase = FakeFirebaseClient()
+            firebase.snapshot_to_download = {
+                "version": 2,
+                "files": [{"path": "docs/nota.txt", "content": "remote note"}],
+                "history": [],
+            }
+            app = TerminalApp(project_root=root, store=store, firebase_client=firebase)
+
+            app._cloud_restore("firebase-uid-1")
+
+            self.assertEqual(
+                (root / "data" / "workspace" / "docs" / "nota.txt").read_text(
+                    encoding="utf-8"
+                ),
+                "remote note",
+            )
+            self.assertEqual(
+                (root / "data" / "workspace" / "local-only.txt").read_text(
+                    encoding="utf-8"
+                ),
+                "keep me",
+            )
+
+    def test_extra_access_keys_are_verified_against_firestore_hashes(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            firebase = FakeFirebaseClient()
+            firebase.access_key_hashes = hash_access_keys(["paper-secret-01"])
+            app = TerminalApp(project_root=Path(temporary_directory), firebase_client=firebase)
+
+            app.verify_or_provision_access_keys(["paper-secret-01"])
+            with self.assertRaises(FirebaseError):
+                app.verify_or_provision_access_keys(["wrong-paper-key"])
+
+    def test_cloud_login_prompts_access_keys_before_firebase_password(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            firebase = FakeFirebaseClient()
+            secrets = iter(["paper-secret", "", "cloud-password"])
+            output = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                password_fn=lambda _prompt: next(secrets),
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+
+            app._cloud_authenticate("cloud_login:cloud@example.com")
+
+            self.assertEqual(firebase.signed_in, [("cloud@example.com", "cloud-password")])
+            self.assertNotIn("paper-secret", "\n".join(output))
+            self.assertNotIn("cloud-password", "\n".join(output))
 
     def test_saving_note_uploads_text_snapshot_when_firebase_is_authenticated(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

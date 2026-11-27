@@ -6,7 +6,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, cast
 
 
 class FirebaseError(Exception):
@@ -97,7 +97,7 @@ class FirebaseClient:
             raise FirebaseError("O snapshot remoto não contém JSON válido.") from error
         if not isinstance(snapshot, dict):
             raise FirebaseError("Formato de snapshot remoto inválido.")
-        return snapshot
+        return cast(Dict[str, Any], snapshot)
 
     def upload_access_key_hashes(self, access_key_hashes: Dict[str, Any]) -> None:
         self._request(
@@ -134,7 +134,7 @@ class FirebaseClient:
             raise FirebaseError("As chaves remotas não contêm JSON válido.") from error
         if not isinstance(access_key_hashes, dict):
             raise FirebaseError("Formato de chaves remotas inválido.")
-        return access_key_hashes
+        return cast(Dict[str, Any], access_key_hashes)
 
     def _document_url(self) -> str:
         if not self.is_authenticated or self.local_id is None:
@@ -196,7 +196,7 @@ class FirebaseClient:
             raise FirebaseError("O Firebase devolveu uma resposta inválida.") from error
         if not isinstance(result, dict):
             raise FirebaseError("O Firebase devolveu uma resposta inesperada.")
-        return result
+        return cast(Dict[str, Any], result)
 
     @staticmethod
     def _error_message(body: bytes) -> str:
