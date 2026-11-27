@@ -40,6 +40,7 @@ class TerminalApp:
         self.browser_open = browser_open or webbrowser.open_new_tab
         self.firebase_client = firebase_client
         self.firebase_error: Optional[str] = None
+        self.current_user_email = ""
         if self.firebase_client is None:
             try:
                 self.firebase_client = FirebaseClient(
@@ -63,30 +64,43 @@ class TerminalApp:
             self.output_fn("Sessão encerrada.")
 
     def _login(self) -> Optional[str]:
-        if not self.store.has_accounts():
-            self.output_fn("Primeiro acesso: crie uma conta local.")
-            while True:
-                username = self.input_fn("Usuário: ").strip()
-                password = self.password_fn("Senha (mínimo 8 caracteres): ")
-                confirmation = self.password_fn("Confirme a senha: ")
-                if password != confirmation:
-                    self.output_fn("As senhas não coincidem.")
-                    continue
-                try:
-                    self.store.create_account(username, password)
-                except ValueError as error:
-                    self.output_fn(str(error))
-                    continue
-                self.output_fn("Conta criada. Bem-vindo, " + username + ".")
-                return username
-
+        if self.firebase_client is None:
+            self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
+            return None
         while True:
-            username = self.input_fn("Usuário: ").strip()
-            password = self.password_fn("Senha: ")
-            if self.store.verify_account(username, password):
-                self.output_fn("Bem-vindo, " + username + ".")
-                return username
-            self.output_fn("Usuário ou senha incorretos.")
+            mode = self.input_fn("Firebase: [1] entrar  [2] criar conta: ").strip() or "1"
+            if mode not in {"1", "2"}:
+                self.output_fn("Escolhe 1 para entrar ou 2 para criar uma conta.")
+                continue
+            email = self.input_fn("Email: ").strip()
+            password = self.password_fn("Palavra-passe Firebase: ")
+            if mode == "2":
+                confirmation = self.password_fn("Confirma a palavra-passe: ")
+                if password != confirmation:
+                    self.output_fn("As palavras-passe não coincidem.")
+                    continue
+            try:
+                self.current_user_email = self.authenticate_firebase(
+                    email, password, register=mode == "2"
+                )
+            except FirebaseError as error:
+                self.output_fn("Firebase: " + str(error))
+                continue
+            self.output_fn("Sessão Firebase iniciada para " + self.current_user_email + ".")
+            return self.firebase_client.local_id
+
+    def authenticate_firebase(self, email: str, password: str, register: bool = False) -> str:
+        if self.firebase_client is None:
+            raise FirebaseError(self.firebase_error or "Configuração Firebase indisponível.")
+        if register:
+            self.firebase_client.register(email, password)
+        else:
+            self.firebase_client.login(email, password)
+        if not self.firebase_client.local_id:
+            self.firebase_client.logout()
+            raise FirebaseError("Firebase Authentication não devolveu o UID da conta.")
+        self.current_user_email = self.firebase_client.email or email
+        return self.firebase_client.local_id
 
     def _session(self, username: str) -> bool:
         self.safe_mode = False
@@ -111,7 +125,7 @@ class TerminalApp:
                 return True
 
     def _prompt(self, username: str) -> str:
-        prompt = "C_A:" + username + "> "
+        prompt = "C_A:" + (self.current_user_email or username) + "> "
         if self.color_enabled:
             return "\033[32m" + prompt + "\033[0m"
         return prompt
@@ -173,10 +187,9 @@ class TerminalApp:
             self.output_fn("Autenticação Firebase cancelada.")
             return
         try:
-            if operation == "cloud_register":
-                self.firebase_client.register(email, password)
-            else:
-                self.firebase_client.login(email, password)
+            self.authenticate_firebase(
+                email, password, register=operation == "cloud_register"
+            )
         except FirebaseError as error:
             self.output_fn("Firebase: " + str(error))
             return
