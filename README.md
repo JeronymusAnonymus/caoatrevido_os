@@ -2,7 +2,7 @@
 
 The most sofisticated OS from the C_A Studios.
 
-C_A OS is an interactive terminal program, not a replacement operating system. It uses only Python's standard library: no Tkinter, pip packages, Homebrew, npm, or administrator access is required.
+C_A OS is a local text terminal, similar to a DOS prompt, not a replacement operating system. It uses only Python's standard library, with no HTML, Tkinter, pip packages, Homebrew, npm, or administrator access.
 
 ## Run
 
@@ -14,13 +14,23 @@ On macOS:
 python3 main.py
 ```
 
+This opens the curses text interface in the current terminal. To open a separate native Terminal.app window from Finder, double-click `C_A_OS.command` (or run `chmod +x C_A_OS.command` once if macOS asks for permission, then double-click it). Enter macOS Terminal fullscreen with `Control+Command+F`.
+
 On Windows:
 
 ```powershell
 py main.py
 ```
 
-The first run asks you to create a local account. Password input is hidden, and the password is stored as a salted PBKDF2 hash. The SQLite database, command history, notes, and local backups stay inside `data/` in this project folder. Firebase sign-in is a separate, optional account.
+The first run asks you to create a local account. Password input is masked. In the full-screen text interface, use `off` to close C_A OS, `logout` to return to the local login, `Esc` to clear the current input, or `Ctrl+C` to return to the shell. The operating system's own window controls and security shortcuts remain available; this is a full-screen terminal, not a locked-down device mode.
+
+If you prefer the simpler line-by-line REPL:
+
+```sh
+python3 main.py --terminal
+```
+
+Password input is hidden, and the local password is stored as a salted PBKDF2 hash. The SQLite database, command history, notes, and local backups stay inside `data/` in this project folder. Firebase sign-in is a separate, optional account.
 
 ## Commands
 
@@ -34,9 +44,9 @@ The first run asks you to create a local account. Password input is hidden, and 
 - `implode false` creates a local SQLite backup; `implode true` uploads the cloud snapshot.
 - `cloud.refresh` downloads and restores the cloud snapshot.
 
-`files` lists the local C_A workspace. `bbEditor` accepts lines until `.save` or `.cancel`. `uimode` toggles ANSI prompt color. `browse` opens only an `http://` or `https://` address in the default browser. `winaccess` maps to built-in C_A terminal features and never executes arbitrary OS commands. `off` closes C_A OS; it does not shut down the computer.
+`files` lists the local C_A workspace. `bbEditor` opens a note prompt; finish with `.save` or `.cancel`. `uimode` toggles the terminal palette. `browse` opens only an `http://` or `https://` address in the default browser. `winaccess` maps to built-in C_A features and never executes arbitrary OS commands. `off` stops C_A OS; it does not shut down the computer.
 
-The game, AI, information, and update commands are offline placeholders. Automatic startup is not included in this terminal-only version because it needs an interactive terminal for login and commands.
+The game, AI, information, and update commands are offline placeholders. Automatic startup is not included; launch the app from a terminal window when needed. The `.command` launcher opens the app in Terminal.app; it does not disable Alt+F4, Ctrl+Alt+Del, or macOS system shortcuts.
 
 ## Firebase Cloud Sync
 

@@ -101,11 +101,11 @@ class TerminalApp:
                 self.safe_mode = result.safe_mode
 
             self.store.add_history(username, command, result.output)
-            if not self._perform_action(result, username):
-                self._firebase_logout()
+            if not self.perform_action(result, username):
+                self.firebase_logout()
                 return False
             if result.action == "logout":
-                self._firebase_logout()
+                self.firebase_logout()
                 self.output_fn("")
                 return True
 
@@ -115,14 +115,14 @@ class TerminalApp:
             return "\033[32m" + prompt + "\033[0m"
         return prompt
 
-    def _perform_action(self, result: CommandResult, username: str) -> bool:
+    def perform_action(self, result: CommandResult, username: str) -> bool:
         action = result.action or ""
         if action == "shutdown":
             return False
         if action.startswith("cloud_login:") or action.startswith("cloud_register:"):
             self._cloud_authenticate(action)
         elif action == "cloud_logout":
-            self._firebase_logout()
+            self.firebase_logout()
             self.output_fn("Sessão Firebase encerrada.")
         elif action == "cloud_backup":
             self._cloud_backup(username)
@@ -151,7 +151,7 @@ class TerminalApp:
             self.output_fn("Cores ANSI " + state + ".")
         return True
 
-    def _firebase_logout(self) -> None:
+    def firebase_logout(self) -> None:
         if self.firebase_client is not None:
             self.firebase_client.logout()
 
@@ -161,6 +161,9 @@ class TerminalApp:
             return
         operation, email = action.split(":", 1)
         password = self.password_fn("Senha Firebase para " + email + ": ")
+        if not password:
+            self.output_fn("Autenticação Firebase cancelada.")
+            return
         try:
             if operation == "cloud_register":
                 self.firebase_client.register(email, password)
