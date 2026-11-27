@@ -90,7 +90,7 @@ class TerminalApp:
                 user_id = self.authenticate_firebase(
                     email, password, register=mode == "2"
                 )
-                self.verify_or_provision_access_keys(access_keys)
+                self.verify_access_keys(access_keys)
             except FirebaseError as error:
                 self.firebase_logout()
                 self.output_fn("Firebase: " + str(error))
@@ -113,16 +113,45 @@ class TerminalApp:
             values.append(value)
         return values
 
-    def verify_or_provision_access_keys(self, values: List[str]) -> None:
+    def verify_access_keys(self, values: List[str]) -> None:
         if self.firebase_client is None:
             raise FirebaseError(self.firebase_error or "Configuração Firebase indisponível.")
         stored = self.firebase_client.download_access_key_hashes()
         if stored is None:
-            self.firebase_client.upload_access_key_hashes(hash_access_keys(values))
-            self.output_fn("Hashes das chaves fixas guardados no Firestore.")
-            return
+            raise FirebaseError(
+                "As chaves globais ainda não foram provisionadas pelo operador."
+            )
         if not verify_access_keys(values, stored):
             raise FirebaseError("As chaves fixas não correspondem a esta conta Firebase.")
+
+    def provision_global_access_keys(self) -> None:
+        if self.firebase_client is None:
+            self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
+            return
+        values: List[str] = []
+        try:
+            email = self.input_fn("Email do operador Firebase: ").strip()
+            password = self.password_fn("Palavra-passe Firebase do operador: ")
+            self.authenticate_firebase(email, password)
+            existing = self.firebase_client.download_access_key_hashes()
+            if existing is not None:
+                confirmation = self.input_fn(
+                    "Chaves globais já existem. Escreve SUBSTITUIR para rodar as chaves: "
+                )
+                if confirmation != "SUBSTITUIR":
+                    self.output_fn("Provisionamento cancelado; as chaves atuais foram mantidas.")
+                    return
+            values = self.collect_access_keys()
+            self.firebase_client.upload_access_key_hashes(hash_access_keys(values))
+            self.output_fn(
+                "Hashes das chaves globais guardados em systemConfig/accessKeys."
+            )
+            self.output_fn("Os valores crus não foram guardados; conserva-os em papel.")
+        except (FirebaseError, ValueError) as error:
+            self.output_fn("Falha ao provisionar chaves globais: " + str(error))
+        finally:
+            values.clear()
+            self.firebase_logout()
 
     def authenticate_firebase(self, email: str, password: str, register: bool = False) -> str:
         if self.firebase_client is None:
@@ -227,7 +256,7 @@ class TerminalApp:
             self.authenticate_firebase(
                 email, password, register=operation == "cloud_register"
             )
-            self.verify_or_provision_access_keys(access_keys)
+            self.verify_access_keys(access_keys)
         except (FirebaseError, ValueError) as error:
             self.firebase_logout()
             self.output_fn("Firebase: " + str(error))

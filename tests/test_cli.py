@@ -54,6 +54,7 @@ class TerminalAppTests(unittest.TestCase):
             passwords = iter(["paper-key-01", "", "correct-horse", "correct-horse"])
             output = []
             firebase = FakeFirebaseClient()
+            firebase.access_key_hashes = hash_access_keys(["paper-key-01"])
 
             def next_input(prompt):
                 del prompt
@@ -230,13 +231,14 @@ class TerminalAppTests(unittest.TestCase):
             firebase.access_key_hashes = hash_access_keys(["paper-secret-01"])
             app = TerminalApp(project_root=Path(temporary_directory), firebase_client=firebase)
 
-            app.verify_or_provision_access_keys(["paper-secret-01"])
+            app.verify_access_keys(["paper-secret-01"])
             with self.assertRaises(FirebaseError):
-                app.verify_or_provision_access_keys(["wrong-paper-key"])
+                app.verify_access_keys(["wrong-paper-key"])
 
     def test_cloud_login_prompts_access_keys_before_firebase_password(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             firebase = FakeFirebaseClient()
+            firebase.access_key_hashes = hash_access_keys(["paper-secret"])
             secrets = iter(["paper-secret", "", "cloud-password"])
             output = []
             app = TerminalApp(
@@ -251,6 +253,26 @@ class TerminalAppTests(unittest.TestCase):
             self.assertEqual(firebase.signed_in, [("cloud@example.com", "cloud-password")])
             self.assertNotIn("paper-secret", "\n".join(output))
             self.assertNotIn("cloud-password", "\n".join(output))
+
+    def test_operator_provisions_shared_key_hashes_without_saving_raw_values(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            firebase = FakeFirebaseClient()
+            inputs = iter(["operator@example.com"])
+            secrets = iter(["operator-password", "paper-global-key", ""])
+            output = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: next(inputs),
+                password_fn=lambda _prompt: next(secrets),
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+
+            app.provision_global_access_keys()
+
+            self.assertEqual(len(firebase.access_key_hashes["keys"]), 1)
+            self.assertNotIn("paper-global-key", str(firebase.access_key_hashes))
+            self.assertTrue(firebase.logged_out)
 
     def test_saving_note_uploads_text_snapshot_when_firebase_is_authenticated(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

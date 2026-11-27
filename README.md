@@ -22,7 +22,7 @@ On Windows:
 py main.py
 ```
 
-At startup, enter 1–10 fixed access keys, one at a time; each is hidden, needs at least 8 characters, and the empty Enter ends the list. Then choose `1` to sign in or `2` to create a Firebase Authentication account and enter its email/password. Access-key order matters. Firebase password input is masked and sent over HTTPS; neither it nor raw access keys are saved locally. The raw keys remain in process memory only while login is being verified. These extra keys are an application gate, not a replacement for Firebase MFA. Email/Password sign-in must be enabled in the Firebase Console. In the full-screen text interface, use `↑`/`↓` to move through menus, `Enter` to open the selected item, and `Esc` to return to the previous menu. Use `off` to close C_A OS, `logout` to return to Firebase sign-in, or `Ctrl+C` to return to the shell. The operating system's own window controls and security shortcuts remain available; this is a full-screen terminal, not a locked-down device mode.
+At startup, enter the same 1–10 fixed access keys for all users, one at a time; each is hidden, needs at least 8 characters, and the empty Enter ends the list. Then choose `1` to sign in or `2` to create a Firebase Authentication account and enter its email/password. Access-key order matters. Firebase password input is masked and sent over HTTPS; neither it nor raw access keys are saved locally. The raw keys remain in process memory only while login is being verified. These extra keys are an application gate, not a replacement for Firebase MFA. Email/Password sign-in must be enabled in the Firebase Console. In the full-screen text interface, use `↑`/`↓` to move through menus, `Enter` to open the selected item, and `Esc` to return to the previous menu. Use `off` to close C_A OS, `logout` to return to Firebase sign-in, or `Ctrl+C` to return to the shell. The operating system's own window controls and security shortcuts remain available; this is a full-screen terminal, not a locked-down device mode.
 
 If you prefer the simpler line-by-line REPL:
 
@@ -57,7 +57,7 @@ In the Firebase Console for `pixelcloudarchive`:
 
 1. Enable **Authentication > Sign-in method > Email/Password**.
 2. Create the default **Cloud Firestore** database.
-3. Publish rules that restrict sync data and access-key hashes to their account UID:
+3. Publish rules that restrict sync data per user and allow only the operator UID to update shared access-key hashes:
 
 ```text
 rules_version = '2';
@@ -66,8 +66,9 @@ service cloud.firestore {
 		match /users/{userId}/sync/{documentId} {
 			allow read, write: if request.auth != null && request.auth.uid == userId;
 		}
-		match /users/{userId}/security/{documentId} {
-			allow read, write: if request.auth != null && request.auth.uid == userId;
+		match /systemConfig/accessKeys {
+			allow read: if request.auth != null;
+			allow write: if request.auth != null && request.auth.uid == "OPERATOR_FIREBASE_UID";
 		}
 	}
 }
@@ -80,9 +81,17 @@ cloud.register email@example.com
 implode true
 ```
 
-On the first successful Firebase sign-in, the operator provisions the entered access keys for that Firebase UID. Firestore stores a random salt and PBKDF2 hash per key, never the raw value. Later starts require the same keys in the same order before the email/password prompt. The ID token stays in memory until logout or session end; raw keys are discarded after verification. Keep the raw keys on paper; they cannot be recovered from Firestore. To replace a lost set, an operator with Firebase Console access can delete `users/{Firebase UID}/security/accessKeys`; the next successful sign-in provisions a new set.
+Before users sign in, create the operator's Firebase Authentication account in the Console, copy its UID into the `OPERATOR_FIREBASE_UID` rule above, publish the rules, then run:
 
-The sync document is `users/{Firebase UID}/sync/state`; the separate key document is `users/{Firebase UID}/security/accessKeys`. The sync snapshot contains up to 200 UTF-8 `.txt` files from `data/workspace/` (including nested folders) and up to 500 command/output history entries; no local account records or password hashes are uploaded. Saving a note in `bbEditor` uploads the text snapshot when online; `implode true` uploads it manually. `cloud.refresh` overwrites matching remote `.txt` paths and restores history, but leaves extra local files untouched. Uploads larger than 700 KiB are rejected. Firebase API keys identify the client app and are not secret; access control is enforced by Authentication and Firestore Security Rules.
+```sh
+python3 main.py --provision-access-keys
+```
+
+The operator signs into Firebase and enters the shared keys. The command stores salted PBKDF2 hashes in the global document `systemConfig/accessKeys`, never the raw values. If a global set already exists, replacing it requires typing `SUBSTITUIR`. Users then enter those same keys in the same order before their own email/password. Keep the raw keys on paper; they cannot be recovered from Firestore. To rotate a lost set, the operator reruns the provision command and confirms replacement.
+
+Firebase passwords are managed by Firebase Authentication and never saved in the local SQLite database. Raw access keys are discarded after verification; Firestore holds only their hashes. The Firebase ID token stays in memory until logout or session end.
+
+The sync document is `users/{Firebase UID}/sync/state`; shared hashes live at `systemConfig/accessKeys`. The sync snapshot contains up to 200 UTF-8 `.txt` files from `data/workspace/` (including nested folders) and up to 500 command/output history entries; no local account records or password hashes are uploaded. Saving a note in `bbEditor` uploads the text snapshot when online; `implode true` uploads it manually. `cloud.refresh` overwrites matching remote `.txt` paths and restores history, but leaves extra local files untouched. Uploads larger than 700 KiB are rejected. Firebase API keys identify the client app and are not secret; access control is enforced by Authentication and Firestore Security Rules.
 
 ## Tests
 

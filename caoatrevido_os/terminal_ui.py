@@ -125,7 +125,7 @@ class CursesTerminal:
                     continue
                 try:
                     user_id = self.backend.authenticate_firebase(email, password, register=True)
-                    self.backend.verify_or_provision_access_keys(access_keys)
+                    self.backend.verify_access_keys(access_keys)
                 except FirebaseError as error:
                     self.backend.firebase_logout()
                     self._draw_login(str(error))
@@ -136,7 +136,7 @@ class CursesTerminal:
                 return user_id
             try:
                 user_id = self.backend.authenticate_firebase(email, password)
-                self.backend.verify_or_provision_access_keys(access_keys)
+                self.backend.verify_access_keys(access_keys)
             except FirebaseError as error:
                 self.backend.firebase_logout()
                 self._draw_login(str(error))

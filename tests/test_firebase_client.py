@@ -67,7 +67,7 @@ class FirebaseClientTests(unittest.TestCase):
             self.assertEqual(snapshot, {"version": 1, "note": "hello", "history": []})
 
     @patch("urllib.request.urlopen")
-    def test_access_key_hashes_use_uid_scoped_security_document(self, urlopen):
+    def test_access_key_hashes_use_shared_system_document(self, urlopen):
         urlopen.return_value = FakeResponse(b"{}")
         hashes = {
             "version": 1,
