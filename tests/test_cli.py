@@ -92,6 +92,33 @@ class TerminalAppTests(unittest.TestCase):
                 ["help", "off"],
             )
 
+    def test_activation_uses_tokens_from_the_selected_file(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            path = root / "tokens.txt"
+            path.write_text(
+                "\n".join(
+                    "%02d: %s" % (index, value)
+                    for index, value in enumerate(TOKENS, start=1)
+                ),
+                encoding="utf-8",
+            )
+            firebase = FakeFirebaseClient()
+            firebase.access_key_hashes = hash_access_keys(TOKENS)
+            output = []
+            app = TerminalApp(
+                project_root=root,
+                firebase_client=firebase,
+                access_keys_file_fn=lambda: path,
+                output_fn=output.append,
+            )
+
+            app._activate_if_needed()
+
+            self.assertTrue(app.store.is_activated())
+            self.assertTrue(any("a validar os tokens" in line for line in output))
+            self.assertFalse(any(value in "\n".join(output) for value in TOKENS))
+
     def test_eof_exits_without_requiring_a_tty(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
@@ -111,6 +138,38 @@ class TerminalAppTests(unittest.TestCase):
             app.run()
 
             self.assertIn("Sessão encerrada.", output)
+
+    def test_missing_firebase_config_can_start_an_offline_session(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            inputs = iter(["wiki CAO26x00007", "s", "help", "off"])
+            output = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: next(inputs),
+                output_fn=output.append,
+            )
+
+            app.run()
+
+            self.assertTrue(any("CAO26x00007" in line for line in output))
+            self.assertTrue(any("Sessão offline iniciada" in line for line in output))
+            self.assertIn(
+                ("help", "Comandos: " + ", ".join(app.engine.COMMANDS)),
+                app.store.get_history("offline"),
+            )
+            self.assertFalse(app.store.is_activated())
+
+    def test_start_os_dispatches_to_the_tkinter_ui_handler(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            actions = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                ui_action_fn=actions.append,
+            )
+            result = app.engine.execute("start os")
+
+            self.assertTrue(app.perform_action(result, "offline"))
+            self.assertEqual(actions, ["start_os"])
 
     def test_cloud_snapshot_contains_text_files_and_history_but_not_local_account_data(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -239,8 +298,40 @@ class TerminalAppTests(unittest.TestCase):
             app = TerminalApp(project_root=Path(temporary_directory), firebase_client=firebase)
 
             app.verify_access_keys(TOKENS)
-            with self.assertRaises(FirebaseError):
+            with self.assertRaises(FirebaseError) as error:
                 app.verify_access_keys(TOKENS[:-1] + ["wrong-paper-key"])
+            self.assertIn("CAO26x00005", str(error.exception))
+
+    def test_missing_activation_document_has_wiki_error_id(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            firebase = FakeFirebaseClient()
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                firebase_client=firebase,
+            )
+
+            with self.assertRaises(FirebaseError) as error:
+                app.verify_access_keys(TOKENS)
+
+            self.assertIn("CAO26x00001", str(error.exception))
+
+    def test_wiki_command_is_available_before_firebase_login(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            firebase = FakeFirebaseClient()
+            inputs = iter(["wiki CAO26x00001", "1", "cloud@example.com"])
+            output = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: next(inputs),
+                password_fn=lambda _prompt: "cloud-password",
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+            app.store.activate()
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertTrue(any("CAO26x00001" in line for line in output))
+            self.assertTrue(any("Como resolver:" in line for line in output))
 
     def test_cloud_login_activates_once_after_firebase_password(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

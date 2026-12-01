@@ -6,6 +6,11 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from .games import GAME_BY_SLUG
+from .wiki import (
+    ERROR_WIKI_PAGE_NOT_FOUND,
+    format_error,
+    render_wiki,
+)
 
 
 @dataclass(frozen=True)
@@ -21,8 +26,9 @@ class CommandEngine:
         "files", "bbEditor", "PAixel", "USCinfo", "SOS", "uimode",
         "update_check", ".lunar.client.files", ".minecraft.files", "implode",
         "cloud.login", "cloud.register", "cloud.logout", "cloud.refresh",
+        "wiki", "start os",
     )
-    SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "SOS", "update_check"}
+    SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "SOS", "update_check", "wiki"}
 
     def execute(self, text: str, safe_mode: bool = False) -> CommandResult:
         try:
@@ -39,10 +45,25 @@ class CommandEngine:
 
         if command == "help":
             return CommandResult("Comandos: " + ", ".join(self.COMMANDS))
+        if command == "wiki":
+            if len(arguments) > 1:
+                return CommandResult(
+                    format_error(
+                        ERROR_WIKI_PAGE_NOT_FOUND,
+                        "Uso: wiki [ID]",
+                    )
+                )
+            return CommandResult(render_wiki(arguments[0] if arguments else None))
         if command == "logout":
             return CommandResult("Sessão encerrada.", action="logout")
         if command == "off":
             return CommandResult("C_A OS foi desligado.", action="shutdown")
+        if command == "start":
+            if len(arguments) != 1 or arguments[0].lower() != "os":
+                return CommandResult("Uso: start os")
+            return CommandResult(
+                "A iniciar Cão Atrevido OS...", action="start_os"
+            )
         if command == "osaccess":
             if len(arguments) != 1 or arguments[0] not in {"normal", "safety-mode"}:
                 return CommandResult("Uso: osaccess normal | safety-mode")

@@ -2,7 +2,7 @@
 
 The most sofisticated OS from the C_A Studios.
 
-C_A OS is a local text terminal in a native Tkinter window, not a replacement operating system. It uses only Python's standard library and does not require pip packages, Homebrew, npm, or administrator access.
+C_A OS is a fullscreen Tkinter desktop simulation with a command terminal, not a replacement for Windows or a real operating system. It uses only Python's standard library and does not require pip packages, Homebrew, npm, or administrator access.
 
 ## Run
 
@@ -23,7 +23,7 @@ On Windows:
 
 No pip packages are required. Tkinter is part of the Python installer; it is not installed with `pip`.
 
-Choose `1` to sign in or `2` to create a Firebase Authentication account, then enter its email/password. On first activation of a device, enter all 12 shared activation tokens in order; each token is hidden and must have at least 12 characters. The hashes are checked against Firebase, and only the activation flag is saved locally. The tokens are requested again only if the local app data is removed. Firebase password input is masked and sent over HTTPS; neither it nor raw tokens are saved locally. These tokens are an application gate, not a replacement for Firebase MFA. Email/Password sign-in must be enabled in the Firebase Console. Use `off` to close C_A OS or `logout` to return to Firebase sign-in. The fullscreen window ignores F11; Alt+F4 asks for confirmation, and the visible **Sair** button also offers a confirmed exit. This is not a locked-down device mode; operating-system security shortcuts remain available.
+Choose `1` to sign in or `2` to create a Firebase Authentication account, then enter its email/password. On first activation of a device in the fullscreen Tkinter mode, choose the provided `TOKENS_OS_CA.txt` in the file picker, or cancel to enter all 12 shared activation tokens manually. The line-by-line `--terminal` mode continues to use manual entry. The file must contain one token per line in order; numbered lines such as `01: token` are accepted. Tokens are hidden during manual entry, must have at least 12 characters, and are checked against Firebase. The file is read locally and its tokens are not saved or uploaded; only the activation flag is saved locally. The tokens are requested again only if the local app data is removed. The token file is excluded from Git to avoid committing shared credentials. If Firebase configuration is missing or invalid, choose `s` at the offline prompt to use local features without Firebase or token activation; cloud sign-in and sync are unavailable in that session. Firebase password input is masked and sent over HTTPS; neither it nor raw tokens are saved locally. These tokens are an application gate, not a replacement for Firebase MFA. Email/Password sign-in must be enabled in the Firebase Console. Use `off` to close C_A OS or `logout` to return to Firebase sign-in. The fullscreen Tkinter terminal uses a single black-and-white `Text` console with the `>>` prompt; F11 and Alt+F4 are ignored. Enter `start os` after login to open the Cão Atrevido desktop in the same window; its Start menu and taskbar provide local files, notes, settings, and a return to the terminal. The desktop's `Desligar` option closes the app. These window protections do not block Windows security shortcuts and are not a locked-down device mode.
 
 If you prefer the simpler line-by-line REPL:
 
@@ -36,6 +36,7 @@ The line-by-line mode uses the same first-activation token and Firebase sign-in 
 ## Commands
 
 - `help`, `logout`, `off`
+- `start os` opens the Cão Atrevido desktop from the Tkinter terminal. The desktop includes Ficheiros, a local text editor, the CodePode multi-tab editor, a safe scientific calculator, offline games, settings, and a return to the terminal. CodePode edits text files in the C_A workspace but does not execute them. The calculator evaluates a restricted arithmetic syntax rather than Python code. The MIROBOTS multiplayer entry was only a placeholder, so online multiplayer is not included.
 - `osaccess normal` or `osaccess safety-mode`
 - `winaccess editor`, `winaccess browser`, `winaccess files`
 - `browse https://example.com`, `files`, `bbEditor`
@@ -45,14 +46,19 @@ The line-by-line mode uses the same first-activation token and Firebase sign-in 
 - `cloud.register email@example.com`, `cloud.login email@example.com`, `cloud.logout`
 - `implode false` creates a local SQLite backup; `implode true` uploads the cloud snapshot.
 - `cloud.refresh` downloads and restores the cloud snapshot.
+- `wiki` lists registered error IDs; `wiki CAO26x00001` opens an error article.
 
 `files` lists the local C_A workspace. `bbEditor` opens a note prompt; finish with `.save` or `.cancel`. `uimode` toggles high-contrast text. The built-in `guess` and `math` games need no downloads; type `q` in a game to return. `browse` opens only an `http://` or `https://` address in the default browser. `winaccess` maps to built-in C_A features and never executes arbitrary OS commands. `off` stops C_A OS; it does not shut down the computer.
+
+Error IDs use the stable `CAO26xNNNNN` format. The first wiki entries cover Firebase configuration, the activation-token document and permissions, token payloads, and token input/mismatch errors. The `wiki` command is available at the Firebase sign-in prompt as well as after login.
 
 AI, information, and update commands are offline placeholders. Automatic startup is not included. The Windows `C_A_OS.bat` launcher starts the Tkinter window without leaving a console window open. The app does not disable operating-system security shortcuts.
 
 ## Firebase Cloud Sync
 
-The provided Firebase web-app config is in the local `firebase_config.json` file, which is ignored by Git. It contains a client API key, not an administrative credential. Firebase Analytics and Cloud Storage are not used by this terminal app.
+The provided Firebase web-app config is in the local `firebase_config.json` file, which is ignored by Git. It contains a client API key, not an administrative credential. The desktop reuses the authenticated C_A OS session; Firebase Analytics and Cloud Storage are not used.
+
+The desktop app set is a Python/Tkinter reimplementation inspired by the MIROBOTS apps (calculator, text editor, CodePode, settings, and games): [MCAI14/MIROBOTS](https://github.com/MCAI14/MIROBOTS), licensed under MIT. This desktop does not run host shutdown/restart commands.
 
 In the Firebase Console for `pixelcloudarchive`:
 
@@ -75,13 +81,30 @@ service cloud.firestore {
 }
 ```
 
-Before users sign in, create the operator's Firebase Authentication account in the Console, copy its UID into the `OPERATOR_FIREBASE_UID` rule above, publish the rules, then run:
+Before users sign in, create the operator's Firebase Authentication account in the Console, copy its UID into the `OPERATOR_FIREBASE_UID` rule above, and publish the rules.
+
+### Manually create the activation-token document
+
+The app expects one Firestore document at `systemConfig/accessKeys`. Do not put the raw tokens in Firestore: the rules allow every authenticated user to read this document. Instead, generate random tokens and their salted PBKDF2 hashes locally. From the repository root, run this once in PowerShell:
+
+```powershell
+python -c "import json,secrets; from caoatrevido_os.access_keys import hash_access_keys; tokens=[secrets.token_urlsafe(18) for _ in range(12)]; print(json.dumps(hash_access_keys(tokens),separators=(',',':'))); [print(f'{i:02}: {token}') for i,token in enumerate(tokens,1)]"
+```
+
+The first output line is the hash payload. Copy it; keep the following 12 raw token values private on paper. In Firebase Console, open **Firestore Database > Data**:
+
+1. Select **Start collection** and enter `systemConfig` as the collection ID.
+2. Set the document ID to `accessKeys`.
+3. Add a field named `payload`, choose **string**, and paste the complete first output line as its value.
+4. Save the document. No `updatedAt` field is required by the app.
+
+The `payload` string must contain the complete JSON object with `version`, `iterations`, and 12 ordered `{salt, digest}` entries. Do not paste the raw tokens into Firestore. If you lose the raw values or paste the wrong payload, generate a fresh set and replace the document. Alternatively, the operator can let the app create the same document automatically with:
 
 ```sh
 python3 main.py --provision-access-keys
 ```
 
-The operator signs into Firebase and the command generates exactly 12 shared random tokens. It writes only salted PBKDF2 hashes to the global document `systemConfig/accessKeys`, then displays the raw values in that local terminal window for the operator to copy to paper. Press Enter afterward to clear the terminal display/scrollback. The app does not generate tokens during normal user logins. If a global set already exists, replacing it requires typing `SUBSTITUIR`. On each device, the first authenticated user enters the 12 tokens in order; later logins on that device do not ask for them again. Once signed in, `implode true` uploads the workspace snapshot. Keep the raw tokens on paper; they cannot be recovered from Firestore. To rotate a lost set, the operator reruns the provision command and confirms replacement.
+That command signs the operator into Firebase, creates exactly 12 tokens, uploads only their salted PBKDF2 hashes, and displays the raw values once for copying to paper. It does not generate tokens during normal logins. If a document already exists, replacement requires typing `SUBSTITUIR`. On each device, the first authenticated user enters the 12 tokens in order; later logins on that device do not ask for them again. Once signed in, `implode true` uploads the workspace snapshot. Keep the raw tokens on paper; they cannot be recovered from Firestore.
 
 Firebase passwords are managed by Firebase Authentication and never saved in the local SQLite database. Raw activation tokens are discarded after verification; Firestore holds only their hashes. The Firebase ID token stays in memory until logout or session end.
 

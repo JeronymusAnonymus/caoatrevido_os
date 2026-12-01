@@ -1,10 +1,12 @@
+from io import BytesIO
 import json
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
-from caoatrevido_os.firebase_client import FirebaseClient
+from caoatrevido_os.firebase_client import FirebaseClient, FirebaseError
 
 
 class FakeResponse:
@@ -101,6 +103,41 @@ class FirebaseClientTests(unittest.TestCase):
             client.local_id = "uid-private"
 
             self.assertEqual(client.download_access_key_hashes(), hashes)
+
+    @patch("urllib.request.urlopen")
+    def test_firestore_permission_error_has_wiki_id(self, urlopen):
+        urlopen.side_effect = urllib.error.HTTPError(
+            "https://firestore.googleapis.com/v1/projects/test-project/"
+            "databases/(default)/documents/systemConfig/accessKeys",
+            403,
+            "PERMISSION_DENIED",
+            {},
+            BytesIO(b'{"error":{"message":"PERMISSION_DENIED"}}'),
+        )
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            client = self.make_client(temporary_directory)
+            client.id_token = "test-token"
+            client.local_id = "user-1"
+
+            with self.assertRaises(FirebaseError) as error:
+                client.download_access_key_hashes()
+
+            self.assertIn("CAO26x00002", str(error.exception))
+
+    @patch("urllib.request.urlopen")
+    def test_invalid_token_payload_json_has_wiki_id(self, urlopen):
+        urlopen.return_value = FakeResponse(
+            b'{"fields":{"payload":{"stringValue":"not-json"}}}'
+        )
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            client = self.make_client(temporary_directory)
+            client.id_token = "test-token"
+            client.local_id = "user-1"
+
+            with self.assertRaises(FirebaseError) as error:
+                client.download_access_key_hashes()
+
+            self.assertIn("CAO26x00003", str(error.exception))
 
 
 if __name__ == "__main__":

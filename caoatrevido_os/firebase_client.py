@@ -8,6 +8,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, cast
 
+from .wiki import (
+    ERROR_FIREBASE_CONFIG,
+    ERROR_FIRESTORE_PERMISSION_DENIED,
+    ERROR_TOKEN_PAYLOAD_FORMAT,
+    ERROR_TOKEN_PAYLOAD_JSON,
+    format_error,
+)
+
 
 class FirebaseError(Exception):
     """A Firebase request or configuration error safe to show in the terminal."""
@@ -23,15 +31,28 @@ class FirebaseClient:
             self.config = json.loads(self.config_path.read_text(encoding="utf-8"))
         except FileNotFoundError as error:
             raise FirebaseError(
-                "Config Firebase não encontrado em " + str(self.config_path)
+                format_error(
+                    ERROR_FIREBASE_CONFIG,
+                    "Config Firebase não encontrado em " + str(self.config_path),
+                )
             ) from error
         except (OSError, json.JSONDecodeError) as error:
-            raise FirebaseError("Não foi possível ler firebase_config.json.") from error
+            raise FirebaseError(
+                format_error(
+                    ERROR_FIREBASE_CONFIG,
+                    "Não foi possível ler firebase_config.json.",
+                )
+            ) from error
 
         self.api_key = self.config.get("apiKey")
         self.project_id = self.config.get("projectId")
         if not self.api_key or not self.project_id:
-            raise FirebaseError("firebase_config.json precisa de apiKey e projectId.")
+            raise FirebaseError(
+                format_error(
+                    ERROR_FIREBASE_CONFIG,
+                    "firebase_config.json precisa de apiKey e projectId.",
+                )
+            )
         self.id_token: Optional[str] = None
         self.local_id: Optional[str] = None
         self.email: Optional[str] = None
@@ -131,9 +152,19 @@ class FirebaseClient:
         try:
             access_key_hashes = json.loads(encoded)
         except json.JSONDecodeError as error:
-            raise FirebaseError("As chaves remotas não contêm JSON válido.") from error
+            raise FirebaseError(
+                format_error(
+                    ERROR_TOKEN_PAYLOAD_JSON,
+                    "O campo payload dos tokens não contém JSON válido.",
+                )
+            ) from error
         if not isinstance(access_key_hashes, dict):
-            raise FirebaseError("Formato de chaves remotas inválido.")
+            raise FirebaseError(
+                format_error(
+                    ERROR_TOKEN_PAYLOAD_FORMAT,
+                    "O payload dos tokens tem de ser um objeto JSON.",
+                )
+            )
         return cast(Dict[str, Any], access_key_hashes)
 
     def _document_url(self) -> str:
@@ -182,6 +213,14 @@ class FirebaseClient:
         except urllib.error.HTTPError as error:
             body = error.read()
             detail = self._error_message(body)
+            if (
+                error.code == 403
+                and urllib.parse.urlparse(url).hostname == "firestore.googleapis.com"
+            ):
+                detail = format_error(
+                    ERROR_FIRESTORE_PERMISSION_DENIED,
+                    "Firestore recusou o pedido: " + detail,
+                )
             raise FirebaseError("HTTP " + str(error.code) + ": " + detail) from error
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             raise FirebaseError("Falha de ligação ao Firebase: " + str(error)) from error

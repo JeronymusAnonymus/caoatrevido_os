@@ -13,12 +13,19 @@ from .access_keys import (
     ACCESS_TOKEN_COUNT,
     MIN_ACCESS_KEY_LENGTH,
     hash_access_keys,
+    load_access_keys_file,
     verify_access_keys,
 )
 from .commands import CommandEngine, CommandResult
 from .firebase_client import FirebaseClient, FirebaseError
 from .games import GAME_CATALOG, start_game, submit_game_answer
 from .storage import LocalStore
+from .wiki import (
+    ERROR_TOKEN_DOCUMENT_MISSING,
+    ERROR_TOKEN_INPUT,
+    ERROR_TOKENS_MISMATCH,
+    format_error,
+)
 
 
 class TerminalApp:
@@ -31,14 +38,16 @@ class TerminalApp:
         output_fn: Optional[Callable[[str], None]] = None,
         browser_open: Optional[Callable[..., bool]] = None,
         firebase_client: Optional[FirebaseClient] = None,
+        ui_action_fn: Optional[Callable[[str], None]] = None,
+        access_keys_file_fn: Optional[Callable[[], Optional[Path]]] = None,
     ) -> None:
         self.project_root = (
             Path(project_root).resolve()
             if project_root is not None
             else Path(__file__).resolve().parents[1]
         )
-        self.data_path = self.project_root / "data"
-        self.workspace_path = self.data_path / "workspace"
+        self.data_path: Path = self.project_root / "data"
+        self.workspace_path: Path = self.data_path / "workspace"
         self.workspace_path.mkdir(parents=True, exist_ok=True)
         self.store = store or LocalStore(self.data_path / "caoatrevido.db")
         self.engine = CommandEngine()
@@ -46,6 +55,8 @@ class TerminalApp:
         self.password_fn = password_fn or getpass.getpass
         self.output_fn = output_fn or print
         self.browser_open = browser_open or webbrowser.open_new_tab
+        self.ui_action_fn = ui_action_fn
+        self.access_keys_file_fn = access_keys_file_fn
         self.firebase_client = firebase_client
         self.firebase_error: Optional[str] = None
         self.current_user_email = ""
@@ -76,9 +87,32 @@ class TerminalApp:
     def _login(self) -> Optional[str]:
         if self.firebase_client is None:
             self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
-            return None
+            while True:
+                choice = self.input_fn(
+                    "Usar C_A OS offline? [s/N] (ou wiki): "
+                ).strip()
+                if choice.lower() == "wiki" or choice.lower().startswith("wiki "):
+                    self.output_fn(self.engine.execute(choice).output)
+                    continue
+                if choice.lower() in {"s", "sim", "y", "yes"}:
+                    self.current_user_email = "offline"
+                    self.current_user_id = "offline"
+                    self.output_fn(
+                        "Sessão offline iniciada. Firebase e sincronização estão indisponíveis."
+                    )
+                    return "offline"
+                if not choice or choice.lower() in {"n", "não", "nao", "off"}:
+                    self.current_user_id = "offline-exit"
+                    return None
+                self.output_fn("Responde s para usar offline ou n para sair.")
         while True:
-            mode = self.input_fn("Firebase: [1] entrar  [2] criar conta: ").strip() or "1"
+            mode_input = self.input_fn(
+                "Firebase: [1] entrar  [2] criar conta  [wiki]: "
+            ).strip()
+            if mode_input.lower() == "wiki" or mode_input.lower().startswith("wiki "):
+                self.output_fn(self.engine.execute(mode_input).output)
+                continue
+            mode = mode_input or "1"
             if mode not in {"1", "2"}:
                 self.output_fn("Escolhe 1 para entrar ou 2 para criar uma conta.")
                 continue
@@ -120,12 +154,20 @@ class TerminalApp:
                 + " caracteres): "
             )
             if not value:
-                raise ValueError("Os 12 tokens de ativação são obrigatórios.")
+                raise ValueError(
+                    format_error(
+                        ERROR_TOKEN_INPUT,
+                        "Os 12 tokens de ativação são obrigatórios.",
+                    )
+                )
             if len(value) < MIN_ACCESS_KEY_LENGTH:
                 raise ValueError(
-                    "Cada token de ativação precisa de pelo menos "
-                    + str(MIN_ACCESS_KEY_LENGTH)
-                    + " caracteres."
+                    format_error(
+                        ERROR_TOKEN_INPUT,
+                        "Cada token de ativação precisa de pelo menos "
+                        + str(MIN_ACCESS_KEY_LENGTH)
+                        + " caracteres.",
+                    )
                 )
             values.append(value)
         return values
@@ -136,16 +178,40 @@ class TerminalApp:
         stored = self.firebase_client.download_access_key_hashes()
         if stored is None:
             raise FirebaseError(
-                "Os tokens globais ainda não foram provisionados pelo operador."
+                format_error(
+                    ERROR_TOKEN_DOCUMENT_MISSING,
+                    "Os tokens globais ainda não foram provisionados ou o documento "
+                    "systemConfig/accessKeys não tem payload.",
+                )
             )
         if not verify_access_keys(values, stored):
-            raise FirebaseError("Os tokens de ativação não correspondem ao Firebase.")
+            raise FirebaseError(
+                format_error(
+                    ERROR_TOKENS_MISMATCH,
+                    "Os tokens de ativação não correspondem ao Firebase.",
+                )
+            )
 
     def _activate_if_needed(self) -> None:
         if self.store.is_activated():
             return
-        self.output_fn("Primeira ativação: introduz os 12 tokens de ativação.")
-        access_tokens = self.collect_access_keys()
+        self.output_fn(
+            "Primeira ativação: escolhe o ficheiro com os 12 tokens ou introdu-los manualmente."
+        )
+        selected_file = (
+            self.access_keys_file_fn()
+            if self.access_keys_file_fn is not None
+            else None
+        )
+        if selected_file is None:
+            if self.access_keys_file_fn is not None:
+                self.output_fn(
+                    "Nenhum ficheiro selecionado; introduz os tokens manualmente."
+                )
+            access_tokens = self.collect_access_keys()
+        else:
+            access_tokens = load_access_keys_file(selected_file)
+            self.output_fn("Ficheiro lido; a validar os tokens de ativação.")
         self.verify_access_keys(access_tokens)
         self.store.activate()
         self.output_fn("C_A OS ativado neste dispositivo.")
@@ -155,7 +221,12 @@ class TerminalApp:
             self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
             return
         if key_count != ACCESS_TOKEN_COUNT:
-            self.output_fn("O sistema exige exatamente 12 tokens de ativação.")
+            self.output_fn(
+                format_error(
+                    ERROR_TOKEN_INPUT,
+                    "O sistema exige exatamente 12 tokens de ativação.",
+                )
+            )
             return
         values: List[str] = []
         try:
@@ -269,6 +340,13 @@ class TerminalApp:
             self.color_enabled = not self.color_enabled
             state = "ativadas" if self.color_enabled else "desativadas"
             self.output_fn("Cores ANSI " + state + ".")
+        elif action == "start_os":
+            if self.ui_action_fn is None:
+                self.output_fn(
+                    "Cão Atrevido OS requer a interface Tkinter fullscreen."
+                )
+            else:
+                self.ui_action_fn(action)
         return True
 
     def firebase_logout(self) -> None:

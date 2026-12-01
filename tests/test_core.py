@@ -72,6 +72,28 @@ class CommandEngineTests(unittest.TestCase):
         self.assertIsNone(unknown.action)
         self.assertIn("Jogo desconhecido", unknown.output)
 
+    def test_start_os_only_accepts_the_os_target(self):
+        self.assertEqual(self.engine.execute("start os").action, "start_os")
+        invalid = self.engine.execute("start cmd")
+        self.assertIsNone(invalid.action)
+        self.assertEqual(invalid.output, "Uso: start os")
+
+    def test_wiki_lists_error_ids_and_shows_resolution(self):
+        index = self.engine.execute("wiki").output
+        self.assertIn("CAO26x00001", index)
+        self.assertIn("wiki <ID>", index)
+
+        page = self.engine.execute("wiki cao26x00001").output
+        self.assertIn("systemConfig/accessKeys", page)
+        self.assertIn("Como resolver:", page)
+
+        missing = self.engine.execute("wiki CAO26x99999").output
+        self.assertIn("CAO26x00008", missing)
+
+    def test_wiki_is_available_in_safety_mode_and_listed_in_help(self):
+        self.assertIn("wiki", self.engine.execute("help").output)
+        self.assertIn("Wiki", self.engine.execute("wiki", safe_mode=True).output)
+
 
 class BuiltInGameTests(unittest.TestCase):
     def test_guess_game_gives_direction_and_finishes_on_correct_answer(self):

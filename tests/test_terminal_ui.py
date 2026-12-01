@@ -5,6 +5,7 @@ from pathlib import Path
 from caoatrevido_os.games import GAME_CATALOG
 from caoatrevido_os.storage import LocalStore
 from caoatrevido_os.terminal_ui import CursesTerminal
+from caoatrevido_os.tk_terminal import TkTerminal
 
 
 class CursesNavigationTests(unittest.TestCase):
@@ -53,6 +54,36 @@ class CursesNavigationTests(unittest.TestCase):
             self.assertEqual(terminal._move_history(-1), "help")
             self.assertEqual(terminal._move_history(1), "files")
             self.assertEqual(terminal._move_history(1), "")
+
+
+class TkTerminalExitTests(unittest.TestCase):
+    def test_alt_f4_is_ignored_and_window_close_has_no_confirmation(self):
+        terminal = TkTerminal.__new__(TkTerminal)
+
+        self.assertEqual(terminal._on_alt_f4(None), "break")
+        self.assertIsNone(terminal._ignore_window_close())
+
+    def test_backend_shutdown_closes_the_window(self):
+        class FakeRoot:
+            destroyed = False
+
+            def destroy(self):
+                self.destroyed = True
+
+        class FakeBackend:
+            current_user_id = "firebase-uid"
+
+        terminal = TkTerminal.__new__(TkTerminal)
+        terminal.root = FakeRoot()
+        terminal.backend = FakeBackend()
+        terminal.closing = False
+        terminal.prompt_active = True
+        terminal.backend_done = False
+
+        terminal._backend_finished()
+
+        self.assertTrue(terminal.root.destroyed)
+        self.assertTrue(terminal.backend_done)
 
 
 if __name__ == "__main__":
