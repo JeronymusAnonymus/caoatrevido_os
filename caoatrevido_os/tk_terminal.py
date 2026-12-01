@@ -4,7 +4,7 @@ import queue
 import threading
 import tkinter as tk
 from tkinter import messagebox, scrolledtext
-from typing import Optional
+from typing import Callable, Optional
 
 from .cli import TerminalApp
 
@@ -199,7 +199,9 @@ class TkTerminal:
     def _block_fullscreen_toggle(_event: tk.Event) -> str:
         return "break"
 
-    def _schedule_on_ui(self, callback, *args) -> None:
+    def _schedule_on_ui(
+        self, callback: Callable[..., None], *args: object
+    ) -> None:
         if self.closing:
             return
         try:
