@@ -29,6 +29,8 @@ class TkTerminal:
         self.prompt_hidden = False
         self.hidden_input = ""
         self.desktop: Optional[DesktopShell] = None
+        self.boot_splash: Optional[tk.Frame] = None
+        self.boot_image: Optional[tk.PhotoImage] = None
         self.backend = TerminalApp(
             input_fn=self._read_input,
             password_fn=self._read_password,
@@ -242,12 +244,48 @@ class TkTerminal:
 
     def _handle_ui_action(self, action: str) -> None:
         if action == "start_os":
-            self._schedule_on_ui(self._show_desktop)
+            self._schedule_on_ui(self._show_boot_splash)
+
+    def _show_boot_splash(self) -> None:
+        if self.closing or self.desktop is not None:
+            return
+        self.terminal.pack_forget()
+        self.root.title("Cão Atrevido OS — Arranque")
+        self.boot_splash = tk.Frame(self.root, bg="#080d18")
+        self.boot_splash.pack(fill=tk.BOTH, expand=True)
+        try:
+            logo_path = self.backend.project_root / "bootlogo.png"
+            self.boot_image = tk.PhotoImage(file=str(logo_path)).zoom(3, 3)
+            tk.Label(
+                self.boot_splash,
+                image=self.boot_image,
+                bg="#080d18",
+            ).pack(expand=True, pady=(0, 18))
+        except (OSError, tk.TclError) as error:
+            self.boot_image = None
+            tk.Label(
+                self.boot_splash,
+                text="Não foi possível carregar bootlogo.png: " + str(error),
+                bg="#080d18",
+                fg="white",
+                font=("Segoe UI", 12),
+            ).pack(expand=True)
+        tk.Label(
+            self.boot_splash,
+            text="CÃO ATREVIDO OS  |  A iniciar...",
+            bg="#080d18",
+            fg="#d7e3ff",
+            font=("Segoe UI", 12),
+        ).pack(pady=(0, 32))
+        self.root.after(1800, self._show_desktop)
 
     def _show_desktop(self) -> None:
         if self.closing or self.desktop is not None:
             return
-        self.terminal.pack_forget()
+        if self.boot_splash is not None:
+            self.boot_splash.destroy()
+            self.boot_splash = None
+        self.boot_image = None
         self.root.title("Cão Atrevido OS")
         self.desktop = DesktopShell(
             self.root,
