@@ -1,7 +1,9 @@
 import tempfile
 import unittest
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from unittest.mock import patch
 
 from caoatrevido_os.access_keys import hash_access_keys, verify_access_keys
 from caoatrevido_os.cli import TerminalApp
@@ -52,6 +54,50 @@ class FakeFirebaseClient:
 
 
 class TerminalAppTests(unittest.TestCase):
+    def test_winaccess_runs_windows_command_and_displays_output(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            result = app.engine.execute("winaccess echo hello")
+            completed = subprocess.CompletedProcess(
+                args="echo hello", returncode=0, stdout="hello\r\n"
+            )
+
+            with patch("caoatrevido_os.cli.os.name", "nt"), patch(
+                "caoatrevido_os.cli.subprocess.run", return_value=completed
+            ) as run:
+                app.perform_action(result, "test-user")
+
+            self.assertIn("hello", output[-1])
+            self.assertTrue(run.call_args.kwargs["shell"])
+            self.assertEqual(run.call_args.kwargs["timeout"], 30)
+
+    def test_winaccess_command_is_redacted_from_persisted_history(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            commands = iter(["winaccess echo private-value", "off"])
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: next(commands),
+                output_fn=lambda _message: None,
+            )
+            completed = subprocess.CompletedProcess(
+                args="echo private-value", returncode=0, stdout=""
+            )
+
+            with patch("caoatrevido_os.cli.os.name", "nt"), patch(
+                "caoatrevido_os.cli.subprocess.run", return_value=completed
+            ):
+                app._session("test-user")
+
+            history = app.store.get_history("test-user")
+            self.assertIn("winaccess [comando Windows]", [item[0] for item in history])
+            self.assertNotIn(
+                "private-value", "\n".join(command for command, _ in history)
+            )
+
     def test_first_run_registers_firebase_account_without_local_password(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

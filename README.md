@@ -38,7 +38,7 @@ The line-by-line mode uses the same first-activation token and Firebase sign-in 
 - `help`, `logout`, `off`
 - `start os` opens the Cão Atrevido desktop from the Tkinter terminal. The desktop includes Ficheiros, a local text editor, the CodePode multi-tab editor, a safe scientific calculator, offline games, settings, and a return to the terminal. CodePode edits text files in the C_A workspace but does not execute them. The calculator evaluates a restricted arithmetic syntax rather than Python code. The MIROBOTS multiplayer entry was only a placeholder, so online multiplayer is not included.
 - `osaccess normal` or `osaccess safety-mode`
-- `winaccess editor`, `winaccess browser`, `winaccess files`
+- `winaccess <comando do Windows>`; por exemplo, `winaccess dir`, `winaccess ipconfig` ou `winaccess notepad`
 - `browse https://example.com`, `files`, `bbEditor`
 - `load` opens the game catalog; `load guess` and `load math` start built-in games.
 - `PAixel <question>`, `USCinfo <topic>`, `SOS`
@@ -48,7 +48,7 @@ The line-by-line mode uses the same first-activation token and Firebase sign-in 
 - `cloud.refresh` downloads and restores the cloud snapshot.
 - `wiki` lists registered error IDs; `wiki CAO26x00001` opens an error article.
 
-`files` lists the local C_A workspace. `bbEditor` opens a note prompt; finish with `.save` or `.cancel`. `uimode` toggles high-contrast text. The built-in `guess` and `math` games need no downloads; type `q` in a game to return. `browse` opens only an `http://` or `https://` address in the default browser. `winaccess` maps to built-in C_A features and never executes arbitrary OS commands. `off` stops C_A OS; it does not shut down the computer.
+`files` lists the local C_A workspace. `bbEditor` opens a note prompt; finish with `.save` or `.cancel`. `uimode` toggles high-contrast text. The built-in `guess` and `math` games need no downloads; type `q` in a game to return. `browse` opens only an `http://` or `https://` address in the default browser. `winaccess` runs the supplied command through Windows CMD from the C_A workspace, with a 30-second timeout; its raw command text is not saved in command history. Commands run with the current Windows user's permissions, so use only commands you understand. The `editor`, `browser`, and `files` shortcuts remain available. `winaccess` is blocked in safety mode. `off` stops C_A OS; it does not shut down the computer.
 
 Error IDs use the stable `CAO26xNNNNN` format. The first wiki entries cover Firebase configuration, the activation-token document and permissions, token payloads, and token input/mismatch errors. The `wiki` command is available at the Firebase sign-in prompt as well as after login.
 

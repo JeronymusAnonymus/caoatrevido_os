@@ -2,7 +2,9 @@
 
 import getpass
 import json
+import os
 import secrets
+import subprocess
 import webbrowser
 from datetime import datetime
 from pathlib import Path
@@ -314,7 +316,12 @@ class TerminalApp:
             if result.safe_mode is not None:
                 self.safe_mode = result.safe_mode
 
-            self.store.add_history(username, command, result.output)
+            history_command = (
+                "winaccess [comando Windows]"
+                if (result.action or "").startswith("windows_command:")
+                else command
+            )
+            self.store.add_history(username, history_command, result.output)
             if not self.perform_action(result, username):
                 self.firebase_logout()
                 return False
@@ -342,7 +349,9 @@ class TerminalApp:
             self._cloud_backup(username)
         elif action == "cloud_restore":
             self._cloud_restore(username)
-        if action.startswith("browse:"):
+        if action.startswith("windows_command:"):
+            self._run_windows_command(action[len("windows_command:"):])
+        elif action.startswith("browse:"):
             try:
                 opened = self.browser_open(action[len("browse:"):])
             except (webbrowser.Error, OSError):
@@ -378,6 +387,52 @@ class TerminalApp:
             else:
                 self.ui_action_fn(action)
         return True
+
+    def _run_windows_command(self, command: str) -> None:
+        if os.name != "nt":
+            self.output_fn("winaccess só está disponível no Windows.")
+            return
+        try:
+            result = subprocess.run(
+                command,
+                shell=True,
+                cwd=self.workspace_path,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                text=True,
+                errors="replace",
+                timeout=30,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as error:
+            partial_output = error.stdout or ""
+            if isinstance(partial_output, bytes):
+                partial_output = partial_output.decode(errors="replace")
+            output = partial_output[:20000]
+            if len(partial_output) > 20000:
+                output += "\n[Saída truncada.]"
+            self.output_fn(
+                (output + "\n" if output else "")
+                + "Comando interrompido após 30 segundos."
+            )
+            return
+        except OSError as error:
+            self.output_fn("Não foi possível executar o comando Windows: " + str(error))
+            return
+
+        output = result.stdout or ""
+        if len(output) > 20000:
+            output = output[:20000] + "\n[Saída truncada.]"
+        if result.returncode:
+            output += (
+                ("\n" if output else "")
+                + "Comando terminou com código de saída "
+                + str(result.returncode)
+                + "."
+            )
+        self.output_fn(output or "Comando concluído sem saída.")
 
     def firebase_logout(self) -> None:
         if self.firebase_client is not None:

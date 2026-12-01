@@ -186,7 +186,12 @@ class CursesTerminal:
             self._append_output(result.output, "output")
         if result.safe_mode is not None:
             self.backend.safe_mode = result.safe_mode
-        self.backend.store.add_history(username, command, result.output)
+        history_command = (
+            "winaccess [comando Windows]"
+            if (result.action or "").startswith("windows_command:")
+            else command
+        )
+        self.backend.store.add_history(username, history_command, result.output)
         self.command_history.append(command)
         self.history_cursor = len(self.command_history)
 

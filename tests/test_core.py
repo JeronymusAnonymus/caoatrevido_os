@@ -35,11 +35,15 @@ class CommandEngineTests(unittest.TestCase):
     def setUp(self):
         self.engine = CommandEngine()
 
-    def test_winaccess_only_returns_allowlisted_internal_actions(self):
+    def test_winaccess_runs_windows_commands_and_keeps_internal_shortcuts(self):
         self.assertEqual(self.engine.execute("winaccess editor").action, "open:editor")
-        rejected = self.engine.execute("winaccess cmd_normal=calc")
-        self.assertIsNone(rejected.action)
-        self.assertIn("Acesso negado", rejected.output)
+        result = self.engine.execute(r'winaccess dir "C:\Program Files"')
+        self.assertEqual(
+            result.action, r'windows_command:dir "C:\Program Files"'
+        )
+        blocked = self.engine.execute("winaccess dir", safe_mode=True)
+        self.assertIsNone(blocked.action)
+        self.assertIn("bloqueado", blocked.output)
 
     def test_browse_requires_http_url(self):
         self.assertIsNone(self.engine.execute("browse file:///etc/passwd").action)

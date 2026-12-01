@@ -1,4 +1,4 @@
-"""A deliberately limited command interpreter; it never invokes a system shell."""
+"""C_A command parser with explicit routing for Windows shell commands."""
 
 import shlex
 from dataclasses import dataclass
@@ -22,7 +22,7 @@ class CommandResult:
 
 class CommandEngine:
     COMMANDS = (
-        "help", "logout", "off", "load", "winaccess", "osaccess", "browse",
+        "help", "logout", "off", "load", "winaccess <comando Windows>", "osaccess", "browse",
         "files", "bbEditor", "PAixel", "USCinfo", "SOS", "uimode",
         "update_check", ".lunar.client.files", ".minecraft.files", "implode",
         "cloud.login", "cloud.register", "cloud.logout", "cloud.refresh",
@@ -31,6 +31,34 @@ class CommandEngine:
     SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "SOS", "update_check", "wiki"}
 
     def execute(self, text: str, safe_mode: bool = False) -> CommandResult:
+        stripped = text.strip()
+        if stripped[:9].lower() == "winaccess" and (
+            len(stripped) == 9 or stripped[9].isspace()
+        ):
+            if safe_mode:
+                return CommandResult(
+                    "Modo de segurança ativo: esse comando está bloqueado."
+                )
+            windows_command = stripped[9:].strip()
+            if not windows_command:
+                return CommandResult(
+                    "Uso: winaccess <comando do Windows>. Exemplo: winaccess dir"
+                )
+            targets = {
+                "editor": "editor",
+                "browser": "browser",
+                "files": "files",
+            }
+            target = targets.get(windows_command.lower())
+            if target is not None:
+                return CommandResult(
+                    "Abrindo " + windows_command + "...", action="open:" + target
+                )
+            return CommandResult(
+                "A executar comando do Windows...",
+                action="windows_command:" + windows_command,
+            )
+
         try:
             parts = shlex.split(text)
         except ValueError:
@@ -72,18 +100,6 @@ class CommandEngine:
             return CommandResult(
                 "Modo de segurança " + label + ".", safe_mode=enabled
             )
-        if command == "winaccess":
-            if len(arguments) != 1:
-                return CommandResult(
-                    "Uso: winaccess editor | browser | files. Comandos do Windows não são executados."
-                )
-            targets = {"editor": "editor", "browser": "browser", "files": "files"}
-            target = targets.get(arguments[0].lower())
-            if target is None:
-                return CommandResult(
-                    "Acesso negado: apenas editor, browser e files estão na allowlist."
-                )
-            return CommandResult("Abrindo " + arguments[0] + "...", action="open:" + target)
         if command == "browse":
             if len(arguments) != 1:
                 return CommandResult("Uso: browse https://endereco.example")
