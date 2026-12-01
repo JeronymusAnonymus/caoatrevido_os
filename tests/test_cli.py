@@ -119,6 +119,48 @@ class TerminalAppTests(unittest.TestCase):
             self.assertTrue(any("a validar os tokens" in line for line in output))
             self.assertFalse(any(value in "\n".join(output) for value in TOKENS))
 
+    def test_admin_can_skip_first_device_token_activation_without_activating_device(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            (root / "admin_email.txt").write_text(
+                "misha14@outlook.pt\n", encoding="utf-8"
+            )
+            admin_firebase = FakeFirebaseClient()
+            admin_firebase.email = "MISHA14@OUTLOOK.PT"
+            admin_app = TerminalApp(
+                project_root=root,
+                firebase_client=admin_firebase,
+                access_keys_file_fn=lambda: self.fail(
+                    "Admin should not have to select a token file"
+                ),
+            )
+
+            admin_app._activate_if_needed()
+
+            self.assertFalse(admin_app.store.is_activated())
+
+            token_path = root / "tokens.txt"
+            token_path.write_text(
+                "\n".join(
+                    "%02d: %s" % (index, value)
+                    for index, value in enumerate(TOKENS, start=1)
+                ),
+                encoding="utf-8",
+            )
+            user_firebase = FakeFirebaseClient()
+            user_firebase.email = "user@example.com"
+            user_firebase.access_key_hashes = hash_access_keys(TOKENS)
+            user_app = TerminalApp(
+                project_root=root,
+                firebase_client=user_firebase,
+                store=admin_app.store,
+                access_keys_file_fn=lambda: token_path,
+            )
+
+            user_app._activate_if_needed()
+
+            self.assertTrue(user_app.store.is_activated())
+
     def test_eof_exits_without_requiring_a_tty(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

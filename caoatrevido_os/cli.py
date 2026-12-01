@@ -195,6 +195,12 @@ class TerminalApp:
     def _activate_if_needed(self) -> None:
         if self.store.is_activated():
             return
+        if self._is_admin_account():
+            self.output_fn(
+                "Admin Firebase confirmado; tokens dispensados. "
+                "Este dispositivo continua por ativar para outras contas."
+            )
+            return
         self.output_fn(
             "Primeira ativação: escolhe o ficheiro com os 12 tokens ou introdu-los manualmente."
         )
@@ -215,6 +221,30 @@ class TerminalApp:
         self.verify_access_keys(access_tokens)
         self.store.activate()
         self.output_fn("C_A OS ativado neste dispositivo.")
+
+    def _is_admin_account(self) -> bool:
+        client = self.firebase_client
+        if client is None or not client.is_authenticated or not client.email:
+            return False
+        admin_email_path = self.project_root / "admin_email.txt"
+        try:
+            configured_emails = [
+                line.strip()
+                for line in admin_email_path.read_text(
+                    encoding="utf-8-sig"
+                ).splitlines()
+                if line.strip()
+            ]
+        except FileNotFoundError:
+            return False
+        except (OSError, UnicodeError) as error:
+            self.output_fn("Não foi possível ler admin_email.txt: " + str(error))
+            return False
+        return (
+            len(configured_emails) == 1
+            and "@" in configured_emails[0]
+            and configured_emails[0].casefold() == client.email.casefold()
+        )
 
     def provision_global_access_keys(self, key_count: int = ACCESS_TOKEN_COUNT) -> None:
         if self.firebase_client is None:
