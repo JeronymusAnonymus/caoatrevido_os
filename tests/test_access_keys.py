@@ -3,28 +3,30 @@ import unittest
 from caoatrevido_os.access_keys import hash_access_keys, verify_access_keys
 
 
+TOKENS = ["paper-secret-{0:02d}".format(index) for index in range(1, 13)]
+
+
 class AccessKeyTests(unittest.TestCase):
     def test_hashes_verify_without_containing_plaintext(self):
-        values = ["paper-secret-01", "paper-secret-02"]
-        stored = hash_access_keys(values)
+        stored = hash_access_keys(TOKENS)
 
-        self.assertTrue(verify_access_keys(values, stored))
-        self.assertFalse(verify_access_keys([values[0], "wrong-secret-02"], stored))
-        self.assertNotIn(values[0], str(stored))
-        self.assertNotIn(values[1], str(stored))
+        self.assertTrue(verify_access_keys(TOKENS, stored))
+        self.assertFalse(verify_access_keys(TOKENS[:-1] + ["wrong-secret"], stored))
+        self.assertTrue(all(value not in str(stored) for value in TOKENS))
 
-    def test_access_key_count_and_length_are_bounded(self):
+    def test_exactly_twelve_tokens_and_minimum_length_are_required(self):
         with self.assertRaises(ValueError):
             hash_access_keys([])
         with self.assertRaises(ValueError):
-            hash_access_keys(["short"])
+            hash_access_keys(TOKENS[:-1])
         with self.assertRaises(ValueError):
-            hash_access_keys(["long-enough"] * 11)
+            hash_access_keys(TOKENS + ["paper-secret-13"])
+        with self.assertRaises(ValueError):
+            hash_access_keys(TOKENS[:-1] + ["short"])
 
     def test_key_order_is_part_of_the_gate(self):
-        values = ["first-secret", "second-secret"]
-        stored = hash_access_keys(values)
-        self.assertFalse(verify_access_keys(list(reversed(values)), stored))
+        stored = hash_access_keys(TOKENS)
+        self.assertFalse(verify_access_keys(list(reversed(TOKENS)), stored))
 
 
 if __name__ == "__main__":

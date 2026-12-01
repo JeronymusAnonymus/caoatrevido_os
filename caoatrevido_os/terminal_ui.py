@@ -1,11 +1,15 @@
 """Full-screen text interface for a real terminal emulator window."""
 
-import curses
 import random
 import textwrap
 import unicodedata
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
+
+try:
+    import curses
+except ImportError:
+    curses = None
 
 from .cli import TerminalApp
 from .firebase_client import FirebaseError
@@ -43,6 +47,8 @@ class CursesTerminal:
         self.login_stage = "keys"
 
     def run(self) -> None:
+        if curses is None:
+            raise RuntimeError("A interface curses não está disponível neste sistema.")
         curses.wrapper(self._main)
 
     def _main(self, screen: Any) -> None:
@@ -88,16 +94,6 @@ class CursesTerminal:
             self._wait_for_key()
             return None
         while True:
-            self.login_stage = "keys"
-            self._draw_login("")
-            self.cursor_y = max(8, self.screen.getmaxyx()[0] // 2 - 4)
-            try:
-                access_keys = self.backend.collect_access_keys()
-            except ValueError as error:
-                self._draw_login(str(error))
-                self._wait_for_key()
-                continue
-
             self.login_stage = "credentials"
             self._draw_login("")
             self.cursor_y = max(8, self.screen.getmaxyx()[0] // 2 - 4)
@@ -127,8 +123,8 @@ class CursesTerminal:
                     continue
                 try:
                     user_id = self.backend.authenticate_firebase(email, password, register=True)
-                    self.backend.verify_access_keys(access_keys)
-                except FirebaseError as error:
+                    self.backend._activate_if_needed()
+                except (FirebaseError, ValueError) as error:
                     self.backend.firebase_logout()
                     self._draw_login(str(error))
                     self._wait_for_key()
@@ -138,8 +134,8 @@ class CursesTerminal:
                 return user_id
             try:
                 user_id = self.backend.authenticate_firebase(email, password)
-                self.backend.verify_access_keys(access_keys)
-            except FirebaseError as error:
+                self.backend._activate_if_needed()
+            except (FirebaseError, ValueError) as error:
                 self.backend.firebase_logout()
                 self._draw_login(str(error))
                 self._wait_for_key()
@@ -292,14 +288,9 @@ class CursesTerminal:
     def _draw_login(self, error: str) -> None:
         self.screen.erase()
         height, width = self.screen.getmaxyx()
-        if self.login_stage == "keys":
-            self._draw_header("C_A OS  /  SYSTEM ACCESS KEYS")
-            title = "CHAVES FIXAS"
-            description = "1 a 10 chaves; vazio termina. Escreve cada valor no papel."
-        else:
-            self._draw_header("C_A OS  /  FIREBASE AUTH")
-            title = "INICIAR SESSAO CLOUD"
-            description = "1 entra  /  2 cria conta  |  password managed by Firebase"
+        self._draw_header("C_A OS  /  FIREBASE AUTH")
+        title = "INICIAR SESSAO CLOUD"
+        description = "1 entra  /  2 cria conta  |  password managed by Firebase"
         self._draw_center(max(3, height // 2 - 6), "C_A OS", 1, bold=True)
         self._draw_center(max(5, height // 2 - 4), title, 2)
         self._draw_center(max(6, height // 2 - 3), description, 0)

@@ -1,22 +1,25 @@
-"""Hashing for optional, paper-backed C_A OS access phrases."""
+"""Hashing for paper-backed C_A OS activation tokens."""
 
 import hashlib
 import hmac
 import secrets
-from typing import Any, Dict, List, Sequence
 from typing import Any, Dict, List, Sequence, cast
 
 
-MAX_ACCESS_KEYS = 10
+ACCESS_TOKEN_COUNT = 12
 MIN_ACCESS_KEY_LENGTH = 12
 PBKDF2_ITERATIONS = 180_000
 
 
 def hash_access_keys(values: Sequence[str]) -> Dict[str, Any]:
-    if not 1 <= len(values) <= MAX_ACCESS_KEYS:
-        raise ValueError("Configura entre 1 e 10 chaves de acesso.")
+    if len(values) != ACCESS_TOKEN_COUNT:
+        raise ValueError("Configura exatamente 12 tokens de ativação.")
     if any(len(value) < MIN_ACCESS_KEY_LENGTH for value in values):
-        raise ValueError("Cada chave de acesso precisa de pelo menos 8 caracteres.")
+        raise ValueError(
+            "Cada token de ativação precisa de pelo menos "
+            + str(MIN_ACCESS_KEY_LENGTH)
+            + " caracteres."
+        )
 
     hashed_keys: List[Dict[str, str]] = []
     for value in values:
@@ -33,7 +36,7 @@ def hash_access_keys(values: Sequence[str]) -> Dict[str, Any]:
 
 
 def verify_access_keys(values: Sequence[str], stored: Dict[str, Any]) -> bool:
-    if not 1 <= len(values) <= MAX_ACCESS_KEYS or stored.get("version") != 1:
+    if len(values) != ACCESS_TOKEN_COUNT or stored.get("version") != 1:
         return False
     iterations = stored.get("iterations")
     records_value: Any = stored.get("keys")

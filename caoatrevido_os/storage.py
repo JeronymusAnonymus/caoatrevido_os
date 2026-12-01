@@ -4,23 +4,29 @@ import hashlib
 import hmac
 import secrets
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Tuple
+from typing import Iterator, List, Tuple
 
 
 class LocalStore:
-    """Store credentials and command history in a local SQLite database."""
+    """Store app state and command history in a local SQLite database."""
 
     def __init__(self, database_path: Path) -> None:
         self.database_path = Path(database_path)
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(str(self.database_path))
         connection.row_factory = sqlite3.Row
-        return connection
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
     def _initialize(self) -> None:
         with self._connect() as connection:
@@ -39,7 +45,25 @@ class LocalStore:
                     output TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS app_state (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
                 """
+            )
+
+    def is_activated(self) -> bool:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT value FROM app_state WHERE key = 'activated'"
+            ).fetchone()
+        return row is not None and row["value"] == "1"
+
+    def activate(self) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO app_state (key, value) VALUES ('activated', '1') "
+                "ON CONFLICT(key) DO UPDATE SET value = '1'"
             )
 
     @staticmethod

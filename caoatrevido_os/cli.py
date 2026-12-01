@@ -9,7 +9,12 @@ from pathlib import Path
 from pathlib import PurePosixPath
 from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 
-from .access_keys import MIN_ACCESS_KEY_LENGTH, hash_access_keys, verify_access_keys
+from .access_keys import (
+    ACCESS_TOKEN_COUNT,
+    MIN_ACCESS_KEY_LENGTH,
+    hash_access_keys,
+    verify_access_keys,
+)
 from .commands import CommandEngine, CommandResult
 from .firebase_client import FirebaseClient, FirebaseError
 from .games import GAME_CATALOG, start_game, submit_game_answer
@@ -73,11 +78,6 @@ class TerminalApp:
             self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
             return None
         while True:
-            try:
-                access_keys = self.collect_access_keys()
-            except ValueError as error:
-                self.output_fn(str(error))
-                continue
             mode = self.input_fn("Firebase: [1] entrar  [2] criar conta: ").strip() or "1"
             if mode not in {"1", "2"}:
                 self.output_fn("Escolhe 1 para entrar ou 2 para criar uma conta.")
@@ -93,10 +93,15 @@ class TerminalApp:
                 user_id = self.authenticate_firebase(
                     email, password, register=mode == "2"
                 )
-                self.verify_access_keys(access_keys)
             except FirebaseError as error:
                 self.firebase_logout()
                 self.output_fn("Firebase: " + str(error))
+                continue
+            try:
+                self._activate_if_needed()
+            except (FirebaseError, ValueError) as error:
+                self.firebase_logout()
+                self.output_fn("Ativação: " + str(error))
                 continue
             self.current_user_id = user_id
             self.output_fn("Sessão Firebase iniciada para " + self.current_user_email + ".")
@@ -104,17 +109,21 @@ class TerminalApp:
 
     def collect_access_keys(self) -> List[str]:
         values: List[str] = []
-        for index in range(1, 11):
+        for index in range(1, ACCESS_TOKEN_COUNT + 1):
             value = self.password_fn(
-                "Chave fixa " + str(index) + "/10 (mín. 12; Enter vazio termina): "
+                "Token de ativação "
+                + str(index)
+                + "/"
+                + str(ACCESS_TOKEN_COUNT)
+                + " (mín. "
+                + str(MIN_ACCESS_KEY_LENGTH)
+                + " caracteres): "
             )
             if not value:
-                if values:
-                    return values
-                raise ValueError("Introduz pelo menos uma chave fixa.")
+                raise ValueError("Os 12 tokens de ativação são obrigatórios.")
             if len(value) < MIN_ACCESS_KEY_LENGTH:
                 raise ValueError(
-                    "Cada chave fixa precisa de pelo menos "
+                    "Cada token de ativação precisa de pelo menos "
                     + str(MIN_ACCESS_KEY_LENGTH)
                     + " caracteres."
                 )
@@ -127,17 +136,26 @@ class TerminalApp:
         stored = self.firebase_client.download_access_key_hashes()
         if stored is None:
             raise FirebaseError(
-                "As chaves globais ainda não foram provisionadas pelo operador."
+                "Os tokens globais ainda não foram provisionados pelo operador."
             )
         if not verify_access_keys(values, stored):
-            raise FirebaseError("As chaves fixas não correspondem a esta conta Firebase.")
+            raise FirebaseError("Os tokens de ativação não correspondem ao Firebase.")
 
-    def provision_global_access_keys(self, key_count: int = 10) -> None:
+    def _activate_if_needed(self) -> None:
+        if self.store.is_activated():
+            return
+        self.output_fn("Primeira ativação: introduz os 12 tokens de ativação.")
+        access_tokens = self.collect_access_keys()
+        self.verify_access_keys(access_tokens)
+        self.store.activate()
+        self.output_fn("C_A OS ativado neste dispositivo.")
+
+    def provision_global_access_keys(self, key_count: int = ACCESS_TOKEN_COUNT) -> None:
         if self.firebase_client is None:
             self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
             return
-        if not 1 <= key_count <= 10:
-            self.output_fn("O número de chaves tem de estar entre 1 e 10.")
+        if key_count != ACCESS_TOKEN_COUNT:
+            self.output_fn("O sistema exige exatamente 12 tokens de ativação.")
             return
         values: List[str] = []
         try:
@@ -152,17 +170,17 @@ class TerminalApp:
                 if confirmation != "SUBSTITUIR":
                     self.output_fn("Provisionamento cancelado; as chaves atuais foram mantidas.")
                     return
-            values = [secrets.token_urlsafe(18) for _ in range(key_count)]
+            values = [secrets.token_urlsafe(18) for _ in range(ACCESS_TOKEN_COUNT)]
             self.firebase_client.upload_access_key_hashes(hash_access_keys(values))
             self.output_fn(
-                "Hashes das chaves globais guardados em systemConfig/accessKeys."
+                "Hashes dos 12 tokens guardados em systemConfig/accessKeys."
             )
-            self.output_fn("Copia agora estas chaves para papel; não serão escritas em ficheiro:")
+            self.output_fn("Copia agora estes tokens para papel; não serão escritos em ficheiro:")
             for index, value in enumerate(values, start=1):
                 self.output_fn(str(index).zfill(2) + ": " + value)
             self.input_fn("Depois de copiares as chaves para papel, pressiona Enter para limpar o ecrã: ")
             self.output_fn("\033[2J\033[3J\033[H")
-            self.output_fn("Chaves globais provisionadas; ecrã limpo.")
+            self.output_fn("Tokens globais provisionados; ecrã limpo.")
         except (FirebaseError, ValueError) as error:
             self.output_fn("Falha ao provisionar chaves globais: " + str(error))
         finally:
@@ -264,7 +282,6 @@ class TerminalApp:
             return
         operation, email = action.split(":", 1)
         try:
-            access_keys = self.collect_access_keys()
             password = self.password_fn("Palavra-passe Firebase para " + email + ": ")
             if not password:
                 self.output_fn("Autenticação Firebase cancelada.")
@@ -277,7 +294,7 @@ class TerminalApp:
                 raise FirebaseError(
                     "Esta sessão local pertence a outra conta Firebase; termina-a antes de trocar de conta."
                 )
-            self.verify_access_keys(access_keys)
+            self._activate_if_needed()
         except (FirebaseError, ValueError) as error:
             self.firebase_logout()
             self.output_fn("Firebase: " + str(error))
