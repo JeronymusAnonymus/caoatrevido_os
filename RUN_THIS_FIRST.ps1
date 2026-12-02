@@ -7,6 +7,7 @@ Add-Type -AssemblyName System.Drawing
 $script:pythonInfo = $null
 $script:installProcess = $null
 $script:installing = $false
+$script:installStartedAt = $null
 $script:page = 0
 
 function Test-PythonExecutable {
@@ -16,7 +17,7 @@ function Test-PythonExecutable {
         return $null
     }
 
-    $probe = "import sys, tkinter, pip; print(sys.executable + '|' + str(sys.version_info.major) + '.' + str(sys.version_info.minor))"
+    $probe = "import base64, sys, tkinter, pip; print(base64.b64encode(sys.executable.encode('utf-8')).decode('ascii') + '|' + str(sys.version_info.major) + '.' + str(sys.version_info.minor))"
     $output = & $Executable -c $probe 2>$null
     $exitCode = $LASTEXITCODE
     if ($exitCode -ne 0) {
@@ -24,14 +25,27 @@ function Test-PythonExecutable {
     }
 
     foreach ($line in $output) {
-        if ([string]$line -match "^(.*)\|(\d+)\.(\d+)$") {
+        if ([string]$line -match "^([A-Za-z0-9+/=]+)\|(\d+)\.(\d+)$") {
+            $pythonExecutable = [System.Text.Encoding]::UTF8.GetString(
+                [Convert]::FromBase64String($Matches[1])
+            )
             $major = [int]$Matches[2]
             $minor = [int]$Matches[3]
-            $pythonw = Join-Path (Split-Path -Parent $Matches[1]) "pythonw.exe"
+            $pythonw = Join-Path (Split-Path -Parent $pythonExecutable) "pythonw.exe"
+            if (-not (Test-Path -LiteralPath $pythonw -PathType Leaf) -and
+                $pythonExecutable -match "\\WindowsApps\\PythonSoftwareFoundation\.Python\.") {
+                $storePackage = Get-AppxPackage `
+                    -Name ("PythonSoftwareFoundation.Python.{0}.{1}" -f $major, $minor) `
+                    -ErrorAction SilentlyContinue |
+                    Select-Object -First 1
+                if ($storePackage) {
+                    $pythonw = Join-Path $storePackage.InstallLocation "pythonw.exe"
+                }
+            }
             if (($major -gt 3 -or ($major -eq 3 -and $minor -ge 9)) -and
                 (Test-Path -LiteralPath $pythonw -PathType Leaf)) {
                 return [PSCustomObject]@{
-                    Executable = $Matches[1]
+                    Executable = $Executable
                     Pythonw = $pythonw
                     Version = "$major.$minor"
                 }
@@ -45,7 +59,14 @@ function Get-PythonRuntime {
     $candidates = New-Object System.Collections.ArrayList
     foreach ($name in @("python.exe", "python")) {
         $command = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue
-        if ($command -and $command.Source -and $command.Source -notmatch "\\WindowsApps\\") {
+        $storePythonInstalled = @(
+            Get-AppxPackage -Name "PythonSoftwareFoundation.Python*" `
+                -ErrorAction SilentlyContinue
+        ).Count -gt 0
+        if (
+            $command -and $command.Source -and
+            ($command.Source -notmatch "\\WindowsApps\\" -or $storePythonInstalled)
+        ) {
             [void]$candidates.Add($command.Source)
         }
     }
@@ -74,13 +95,16 @@ function Get-PythonRuntime {
 
     $launcher = Get-Command "py.exe" -CommandType Application -ErrorAction SilentlyContinue
     if ($launcher) {
-        $probe = "import sys, tkinter, pip; print(sys.executable + '|' + str(sys.version_info.major) + '.' + str(sys.version_info.minor))"
+        $probe = "import base64, sys, tkinter, pip; print(base64.b64encode(sys.executable.encode('utf-8')).decode('ascii') + '|' + str(sys.version_info.major) + '.' + str(sys.version_info.minor))"
         $output = & $launcher.Source -3 -c $probe 2>$null
         $exitCode = $LASTEXITCODE
         if ($exitCode -eq 0) {
             foreach ($line in $output) {
-                if ([string]$line -match "^(.*)\|(\d+)\.(\d+)$") {
-                    $runtime = Test-PythonExecutable ([string]$Matches[1])
+                if ([string]$line -match "^([A-Za-z0-9+/=]+)\|(\d+)\.(\d+)$") {
+                    $pythonExecutable = [System.Text.Encoding]::UTF8.GetString(
+                        [Convert]::FromBase64String($Matches[1])
+                    )
+                    $runtime = Test-PythonExecutable $pythonExecutable
                     if ($runtime) {
                         return $runtime
                     }
@@ -186,8 +210,10 @@ $installTimer = New-Object System.Windows.Forms.Timer
 $installTimer.Interval = 500
 $installTimer.Add_Tick({
     if ($script:installProcess -and $script:installProcess.HasExited) {
+        $installExitCode = $script:installProcess.ExitCode
         $installTimer.Stop()
         $script:installing = $false
+        $script:installStartedAt = $null
         $progress.Visible = $false
         $cancelButton.Enabled = $true
         $script:pythonInfo = Get-PythonRuntime
@@ -197,13 +223,20 @@ $installTimer.Add_Tick({
             $nextButton.Enabled = $true
             $installButton.Visible = $false
         } else {
-            $statusText.Text = "Python setup did not complete. Check winget and internet access, then try again."
+            $statusText.Text = "Python was not detected after winget exited (code $installExitCode). Check the installer window and try again."
             $statusText.ForeColor = [System.Drawing.Color]::Firebrick
             $nextButton.Enabled = $false
             $installButton.Enabled = $true
         }
         $script:installProcess.Dispose()
         $script:installProcess = $null
+    } elseif ($script:installing -and $script:installStartedAt) {
+        $elapsedMinutes = [int][Math]::Floor(
+            ((Get-Date) - $script:installStartedAt).TotalMinutes
+        )
+        if ($elapsedMinutes -ge 1) {
+            $statusText.Text = "Installation is still running ($elapsedMinutes min). Check the winget or Python installer window for progress or prompts."
+        }
     }
 })
 
@@ -288,9 +321,11 @@ $installButton.Add_Click({
     try {
         $startInfo = New-Object System.Diagnostics.ProcessStartInfo
         $startInfo.FileName = $winget.Source
-        $startInfo.Arguments = "install --id Python.Python.3.12 --exact --scope user --silent --accept-package-agreements --accept-source-agreements"
+        $startInfo.Arguments = "install --id Python.Python.3.12 --exact --scope user --accept-package-agreements --accept-source-agreements"
         $startInfo.UseShellExecute = $false
-        $startInfo.CreateNoWindow = $true
+        $startInfo.CreateNoWindow = $false
+        $startInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Normal
+        $startInfo.WorkingDirectory = $PSScriptRoot
         $script:installProcess = New-Object System.Diagnostics.Process
         $script:installProcess.StartInfo = $startInfo
         if (-not $script:installProcess.Start()) {
@@ -298,10 +333,11 @@ $installButton.Add_Click({
         }
 
         $script:installing = $true
+        $script:installStartedAt = Get-Date
         $installButton.Enabled = $false
         $nextButton.Enabled = $false
         $cancelButton.Enabled = $false
-        $statusText.Text = "Installing Python 3.12 for your Windows user. This can take a few minutes..."
+        $statusText.Text = "Starting Python 3.12 setup. A winget/Python installer window will show its progress."
         $statusText.ForeColor = [System.Drawing.Color]::FromArgb(45, 70, 105)
         $progress.Visible = $true
         $installTimer.Start()
