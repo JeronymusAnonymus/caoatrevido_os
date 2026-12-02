@@ -142,7 +142,10 @@ class CommandEngine:
         if command == "uimode":
             return CommandResult("Alternando modo de interface...", action="toggle_ui")
         if command == "update_check":
-            return CommandResult("Verificação local concluída; atualizações online não configuradas.")
+            return CommandResult(
+                "A verificar atualizações no GitHub...",
+                action="update_check",
+            )
         if command in {".lunar.client.files", ".minecraft.files"}:
             area = "lunar" if command.startswith(".lunar") else "minecraft"
             return CommandResult("Conteúdo local de " + area + ":", action="list:" + area)

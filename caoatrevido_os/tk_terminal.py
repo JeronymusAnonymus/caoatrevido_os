@@ -61,7 +61,15 @@ class TkTerminal:
 
     def run(self) -> None:
         self.root.after(50, self._start_backend)
+        self.root.after(150, self._start_update_check)
         self.root.mainloop()
+
+    def _start_update_check(self) -> None:
+        worker = threading.Thread(
+            target=self.backend.notify_if_update_available,
+            daemon=True,
+        )
+        worker.start()
 
     def _start_backend(self) -> None:
         worker = threading.Thread(target=self._run_backend, daemon=True)

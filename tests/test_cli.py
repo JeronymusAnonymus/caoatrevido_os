@@ -9,6 +9,7 @@ from caoatrevido_os.access_keys import hash_access_keys, verify_access_keys
 from caoatrevido_os.cli import TerminalApp
 from caoatrevido_os.firebase_client import FirebaseError
 from caoatrevido_os.storage import LocalStore
+from caoatrevido_os.updater import UpdateInfo
 
 
 TOKENS = ["paper-secret-{0:02d}".format(index) for index in range(1, 13)]
@@ -54,6 +55,40 @@ class FakeFirebaseClient:
 
 
 class TerminalAppTests(unittest.TestCase):
+    def test_update_check_command_downloads_and_installs_latest_files(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            update = UpdateInfo("c" * 40, {"main.py": "d" * 40}, ["main.py"])
+
+            with patch.object(app.updater, "check", return_value=update), patch.object(
+                app.updater, "install", return_value=1
+            ) as install:
+                result = app.engine.execute("update_check")
+                app.perform_action(result, "test-user")
+
+            install.assert_called_once_with(update)
+            self.assertTrue(any("Reinicia a aplicação" in line for line in output))
+
+    def test_startup_notifies_when_github_has_new_application_files(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            update = UpdateInfo("e" * 40, {"main.py": "f" * 40}, ["main.py"])
+
+            with patch.object(app.updater, "check", return_value=update):
+                app.notify_if_update_available()
+
+            self.assertTrue(
+                any("Nova atualização do C_A OS disponível" in line for line in output)
+            )
+
     def test_winaccess_runs_windows_command_and_displays_output(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             output: List[str] = []

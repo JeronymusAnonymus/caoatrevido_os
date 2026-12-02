@@ -22,6 +22,7 @@ from .commands import CommandEngine, CommandResult
 from .firebase_client import FirebaseClient, FirebaseError
 from .games import GAME_CATALOG, start_game, submit_game_answer
 from .storage import LocalStore
+from .updater import GitHubUpdater, UpdateError
 from .wiki import (
     ERROR_TOKEN_DOCUMENT_MISSING,
     ERROR_TOKEN_INPUT,
@@ -53,6 +54,7 @@ class TerminalApp:
         self.workspace_path.mkdir(parents=True, exist_ok=True)
         self.store = store or LocalStore(self.data_path / "caoatrevido.db")
         self.engine = CommandEngine()
+        self.updater = GitHubUpdater(self.project_root)
         self.input_fn = input_fn or input
         self.password_fn = password_fn or getpass.getpass
         self.output_fn = output_fn or print
@@ -349,7 +351,9 @@ class TerminalApp:
             self._cloud_backup(username)
         elif action == "cloud_restore":
             self._cloud_restore(username)
-        if action.startswith("windows_command:"):
+        if action == "update_check":
+            self._update_from_github()
+        elif action.startswith("windows_command:"):
             self._run_windows_command(action[len("windows_command:"):])
         elif action.startswith("browse:"):
             try:
@@ -387,6 +391,49 @@ class TerminalApp:
             else:
                 self.ui_action_fn(action)
         return True
+
+    def notify_if_update_available(self) -> None:
+        try:
+            update = self.updater.check()
+        except UpdateError as error:
+            self.output_fn("Não foi possível verificar atualizações: " + str(error))
+            return
+        if update.available:
+            self.output_fn(
+                "Nova atualização do C_A OS disponível no GitHub "
+                + "("
+                + update.commit[:7]
+                + "). Executa update_check para instalar."
+            )
+
+    def _update_from_github(self) -> None:
+        try:
+            update = self.updater.check()
+            if not update.available:
+                self.output_fn(
+                    "C_A OS já está atualizado ("
+                    + update.commit[:7]
+                    + ")."
+                )
+                return
+            self.output_fn(
+                "A instalar a atualização "
+                + update.commit[:7]
+                + " ("
+                + str(len(update.changed_files))
+                + " ficheiros)..."
+            )
+            updated_count = self.updater.install(update)
+        except UpdateError as error:
+            self.output_fn("Falha na atualização: " + str(error))
+            return
+        self.output_fn(
+            "C_A OS atualizado para "
+            + update.commit[:7]
+            + " ("
+            + str(updated_count)
+            + " ficheiros). Reinicia a aplicação para carregar a nova versão."
+        )
 
     def _run_windows_command(self, command: str) -> None:
         if os.name != "nt":

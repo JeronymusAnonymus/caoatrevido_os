@@ -52,7 +52,7 @@ The line-by-line mode uses the same first-activation token and Firebase sign-in 
 
 Error IDs use the stable `CAO26xNNNNN` format. The first wiki entries cover Firebase configuration, the activation-token document and permissions, token payloads, and token input/mismatch errors. The `wiki` command is available at the Firebase sign-in prompt as well as after login.
 
-AI, information, and update commands are offline placeholders. Automatic startup is not included. The Windows `C_A_OS.bat` launcher starts the Tkinter window without leaving a console window open. The app does not disable operating-system security shortcuts.
+The Tkinter OS checks the public GitHub `main` branch on startup and displays a notice when application files differ from the latest commit. Run `update_check` to download and apply that commit; restart C_A OS afterward. The updater verifies downloaded application files against GitHub's tree hashes and only replaces application code/launchers, preserving local data, Firebase configuration, admin settings, and token files. Internet access and a public repository are required; if GitHub is unavailable, the updater reports the error and the OS remains usable. The Windows `C_A_OS.bat` launcher starts the Tkinter window without leaving a console window open. The app does not disable operating-system security shortcuts.
 
 ## Firebase Cloud Sync
 

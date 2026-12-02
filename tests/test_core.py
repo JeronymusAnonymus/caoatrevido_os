@@ -57,6 +57,14 @@ class CommandEngineTests(unittest.TestCase):
         self.assertIn("bloqueado", blocked.output)
         self.assertIsNone(self.engine.execute("SOS", safe_mode=True).action)
 
+    def test_update_check_is_available_and_runs_in_safe_mode(self):
+        result = self.engine.execute("update_check")
+        self.assertEqual(result.action, "update_check")
+        self.assertEqual(
+            self.engine.execute("update_check", safe_mode=True).action,
+            "update_check",
+        )
+
     def test_cloud_commands_map_to_auth_and_sync_actions(self):
         self.assertEqual(
             self.engine.execute("cloud.login user@example.com").action,
