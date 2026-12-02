@@ -33,6 +33,14 @@ class FirebaseClientTests(unittest.TestCase):
         )
         return FirebaseClient(config_path)
 
+    def test_repository_bundles_firebase_web_config(self):
+        config_path = Path(__file__).resolve().parents[1] / "firebase_config.json"
+
+        client = FirebaseClient(config_path)
+
+        self.assertTrue(client.api_key)
+        self.assertTrue(client.project_id)
+
     @patch("urllib.request.urlopen")
     def test_login_posts_credentials_to_firebase_auth(self, urlopen):
         urlopen.return_value = FakeResponse(

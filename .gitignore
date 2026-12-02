@@ -1,7 +1,6 @@
 __pycache__/
 *.py[cod]
 .venv/
-firebase_config.json
 TOKENS_OS_CA.txt
 data/*
 !data/.gitkeep

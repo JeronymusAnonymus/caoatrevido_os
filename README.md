@@ -56,7 +56,7 @@ The Tkinter OS checks the public GitHub `main` branch on startup and displays a 
 
 ## Firebase Cloud Sync
 
-The provided Firebase web-app config is in the local `firebase_config.json` file, which is ignored by Git. It contains a client API key, not an administrative credential. The desktop reuses the authenticated C_A OS session; Firebase Analytics and Cloud Storage are not used.
+The repository includes `firebase_config.json`, the public Firebase web-app configuration required for sign-in and cloud sync on fresh downloads. It contains a client API key, not an administrative credential or service-account key. Do not put private keys or service-account credentials in this file. The desktop reuses the authenticated C_A OS session; Firebase Analytics and Cloud Storage are not used.
 
 The desktop app set is a Python/Tkinter reimplementation inspired by the MIROBOTS apps (calculator, text editor, CodePode, settings, and games): [MCAI14/MIROBOTS](https://github.com/MCAI14/MIROBOTS), licensed under MIT. This desktop does not run host shutdown/restart commands.
 
