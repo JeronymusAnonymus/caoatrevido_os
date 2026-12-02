@@ -96,13 +96,19 @@ class GitHubUpdater:
     def _is_managed_file(path: str) -> bool:
         if path in ROOT_UPDATE_FILES:
             return True
-        if "\\" in path or not path.startswith("caoatrevido_os/"):
+        if "\\" in path:
             return False
         parts = PurePosixPath(path).parts
         return (
             all(part not in {"", ".", ".."} for part in parts)
-            and "__pycache__" not in parts
-            and not path.endswith((".pyc", ".pyo"))
+            and (
+                path.startswith("icons/")
+                or (
+                    path.startswith("caoatrevido_os/")
+                    and "__pycache__" not in parts
+                    and not path.endswith((".pyc", ".pyo"))
+                )
+            )
         )
 
     def _run_git(self, arguments: List[str]) -> subprocess.CompletedProcess[str]:

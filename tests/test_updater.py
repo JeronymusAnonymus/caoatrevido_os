@@ -19,9 +19,13 @@ class GitHubUpdaterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             (root / "caoatrevido_os").mkdir()
+            (root / "icons").mkdir()
             (root / "main.py").write_text("old main\n", encoding="utf-8")
             (root / "caoatrevido_os" / "__init__.py").write_text(
                 "old package\n", encoding="utf-8"
+            )
+            (root / "icons" / "File explorer ca_os icon.png").write_bytes(
+                b"old icon"
             )
             (root / "firebase_config.json").write_text(
                 '{"local": true}', encoding="utf-8"
@@ -35,6 +39,7 @@ class GitHubUpdaterTests(unittest.TestCase):
             contents = {
                 "main.py": b"new main\n",
                 "caoatrevido_os/__init__.py": b"new package\n",
+                "icons/File explorer ca_os icon.png": b"new icon",
             }
             commit = "a" * 40
             files = {
@@ -66,11 +71,15 @@ class GitHubUpdaterTests(unittest.TestCase):
                 update = updater.check()
                 updated_count = updater.install(update)
 
-            self.assertEqual(updated_count, 2)
+            self.assertEqual(updated_count, 3)
             self.assertEqual((root / "main.py").read_bytes(), contents["main.py"])
             self.assertEqual(
                 (root / "caoatrevido_os" / "__init__.py").read_bytes(),
                 contents["caoatrevido_os/__init__.py"],
+            )
+            self.assertEqual(
+                (root / "icons" / "File explorer ca_os icon.png").read_bytes(),
+                contents["icons/File explorer ca_os icon.png"],
             )
             self.assertEqual(
                 (root / "firebase_config.json").read_text(encoding="utf-8"),
