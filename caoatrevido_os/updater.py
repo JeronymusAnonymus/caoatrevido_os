@@ -24,6 +24,7 @@ ROOT_UPDATE_FILES = {
     "C_A_OS.command",
     "RUN_THIS_FIRST.bat",
     "RUN_THIS_FIRST.ps1",
+    "requirements.txt",
     "bootlogo.png",
 }
 

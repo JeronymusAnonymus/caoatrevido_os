@@ -2,7 +2,7 @@
 
 The most sofisticated OS from the C_A Studios.
 
-C_A OS is a fullscreen Tkinter desktop simulation with a command terminal, not a replacement for Windows or a real operating system. It uses only Python's standard library and does not require pip packages, Homebrew, npm, or administrator access.
+C_A OS is a fullscreen Tkinter desktop simulation with a command terminal, not a replacement for Windows or a real operating system. It uses Python's standard library plus Pillow for scaled wallpaper and JPEG support; no administrator access is required.
 
 ## Run
 
@@ -11,6 +11,7 @@ Python 3.9 or newer is sufficient.
 On macOS:
 
 ```sh
+python3 -m pip install -r requirements.txt
 python3 main.py
 ```
 
@@ -21,7 +22,7 @@ On Windows:
 1. Double-click `RUN_THIS_FIRST.bat` to open the setup assistant. It checks for Python 3.9 or newer with `pip`, `Tkinter`/Tcl-Tk, and `pythonw`. If a compatible runtime is missing, choose **Install Python 3.12** to install it for your Windows user with `winget`; an internet connection and App Installer/winget are required.
 2. Finish the wizard to optionally launch C_A OS, or double-click `C_A_OS.bat` later to start the fullscreen app without a console window.
 
-The assistant verifies Python and its bundled components and can start the app when setup finishes. C_A OS uses only the Python standard library: no third-party `pip` packages are required. Tkinter is included with the official Python installer; it is not installed with `pip`.
+The assistant verifies Python and its bundled components, installs Pillow for wallpaper support, and can start the app when setup finishes. Tkinter is included with the official Python installer; it is not installed with `pip`.
 
 Choose `1` to sign in or `2` to create a Firebase Authentication account, then enter its email/password. The Firebase account configured in `admin_email.txt` skips token entry, including on first use; the file contains only the admin email. This does not mark the device activated, so other accounts still need to pass the token check. On first activation of a device by other accounts in fullscreen Tkinter mode, choose the provided `TOKENS_OS_CA.txt` in the file picker, or cancel to enter all 12 shared activation tokens manually. The line-by-line `--terminal` mode continues to use manual entry. The file must contain one token per line in order; numbered lines such as `01: token` are accepted. Tokens are hidden during manual entry, must have at least 12 characters, and are checked against Firebase. The file is read locally and its tokens are not saved or uploaded; only the activation flag is saved locally. The tokens are requested again only if the local app data is removed. The token file is excluded from Git to avoid committing shared credentials. If Firebase configuration is missing or invalid, choose `s` at the offline prompt to use local features without Firebase or token activation; cloud sign-in and sync are unavailable in that session. Firebase password input is masked and sent over HTTPS; neither it nor raw tokens are saved locally. These tokens are an application gate, not a replacement for Firebase MFA. Email/Password sign-in must be enabled in the Firebase Console. Use `off` to close C_A OS or `logout` to return to Firebase sign-in. The fullscreen Tkinter terminal uses a single black-and-white `Text` console with the `>>` prompt; F11 and Alt+F4 are ignored. Enter `start os` after login to show the Minecraft-face `bootlogo.png` splash, then open the Cão Atrevido desktop in the same window; its Start menu and taskbar provide local files, notes, settings, and a return to the terminal. The desktop's `Desligar` option closes the app. These window protections do not block Windows security shortcuts and are not a locked-down device mode.
 
@@ -48,7 +49,7 @@ The line-by-line mode uses the same first-activation token and Firebase sign-in 
 - `cloud.refresh` downloads and restores the cloud snapshot.
 - `wiki` lists registered error IDs; `wiki CAO26x00001` opens an error article.
 
-`files` lists the local C_A workspace. `bbEditor` opens a note prompt; finish with `.save` or `.cancel`. `uimode` toggles high-contrast text. The built-in `guess` and `math` games need no downloads; type `q` in a game to return. Desktop wallpaper supports PNG, GIF, PPM, and PGM images through Tkinter; JPEG files need to be converted to PNG first. `Executar programa...` opens a file picker for a Windows `.exe` and launches it without shell arguments, using the current Windows user's permissions. Only run programs you trust. `browse` opens only an `http://` or `https://` address in the default browser. `winaccess` runs the supplied command through Windows CMD from the C_A workspace, with a 30-second timeout; its raw command text is not saved in command history. Commands run with the current Windows user's permissions, so use only commands you understand. The `editor`, `browser`, and `files` shortcuts remain available. `winaccess` is blocked in safety mode. `off` stops C_A OS; it does not shut down the computer.
+`files` lists the local C_A workspace. `bbEditor` opens a note prompt; finish with `.save` or `.cancel`. `uimode` toggles high-contrast text. The built-in `guess` and `math` games need no downloads; type `q` in a game to return. Wallpaper supports PNG, JPEG, GIF, BMP, WebP, TIFF, PPM, and PGM images when Pillow is installed; it scales to fill the desktop and keeps the selected preference locally. `RUN_THIS_FIRST.bat` installs Pillow on Windows; on macOS/Linux, install it with `python -m pip install -r requirements.txt`. `Executar programa...` opens a file picker for a Windows `.exe` and launches it without shell arguments, using the current Windows user's permissions. Only run programs you trust. `browse` opens only an `http://` or `https://` address in the default browser. `winaccess` runs the supplied command through Windows CMD from the C_A workspace, with a 30-second timeout; its raw command text is not saved in command history. Commands run with the current Windows user's permissions, so use only commands you understand. The `editor`, `browser`, and `files` shortcuts remain available. `winaccess` is blocked in safety mode. `off` stops C_A OS; it does not shut down the computer.
 
 Error IDs use the stable `CAO26xNNNNN` format. The first wiki entries cover Firebase configuration, the activation-token document and permissions, token payloads, and token input/mismatch errors. The `wiki` command is available at the Firebase sign-in prompt as well as after login.
 

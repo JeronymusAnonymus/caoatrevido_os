@@ -8,6 +8,7 @@ $script:pythonInfo = $null
 $script:installProcess = $null
 $script:installing = $false
 $script:installStartedAt = $null
+$script:installPurpose = $null
 $script:page = 0
 
 function Test-PythonExecutable {
@@ -211,22 +212,40 @@ $installTimer.Interval = 500
 $installTimer.Add_Tick({
     if ($script:installProcess -and $script:installProcess.HasExited) {
         $installExitCode = $script:installProcess.ExitCode
+        $installPurpose = $script:installPurpose
         $installTimer.Stop()
         $script:installing = $false
         $script:installStartedAt = $null
+        $script:installPurpose = $null
         $progress.Visible = $false
         $cancelButton.Enabled = $true
-        $script:pythonInfo = Get-PythonRuntime
-        if ($script:pythonInfo) {
-            $statusText.Text = "Python $($script:pythonInfo.Version), pip and Tkinter are ready."
-            $statusText.ForeColor = [System.Drawing.Color]::FromArgb(20, 120, 55)
-            $nextButton.Enabled = $true
-            $installButton.Visible = $false
+        if ($installPurpose -eq "pillow") {
+            $pillowReady = $false
+            if ($script:pythonInfo) {
+                & $script:pythonInfo.Executable -c "import PIL" 2>$null
+                $pillowReady = $LASTEXITCODE -eq 0
+            }
+            if ($installExitCode -eq 0 -and $pillowReady) {
+                $statusText.Text = "Pillow is ready. JPEG and scaled wallpapers are supported."
+                $statusText.ForeColor = [System.Drawing.Color]::FromArgb(20, 120, 55)
+                $nextButton.Enabled = $true
+            } else {
+                $statusText.Text = "Pillow installation failed (code $installExitCode). Check the pip window and internet connection, then go Back and retry."
+                $statusText.ForeColor = [System.Drawing.Color]::Firebrick
+                $nextButton.Enabled = $false
+                $backButton.Enabled = $true
+            }
         } else {
-            $statusText.Text = "Python was not detected after winget exited (code $installExitCode). Check the installer window and try again."
-            $statusText.ForeColor = [System.Drawing.Color]::Firebrick
-            $nextButton.Enabled = $false
-            $installButton.Enabled = $true
+            $script:pythonInfo = Get-PythonRuntime
+            if ($script:pythonInfo) {
+                $backButton.Enabled = $true
+                Show-SetupPage
+            } else {
+                $statusText.Text = "Python was not detected after winget exited (code $installExitCode). Check the installer window and try again."
+                $statusText.ForeColor = [System.Drawing.Color]::Firebrick
+                $nextButton.Enabled = $false
+                $installButton.Enabled = $true
+            }
         }
         $script:installProcess.Dispose()
         $script:installProcess = $null
@@ -239,6 +258,44 @@ $installTimer.Add_Tick({
         }
     }
 })
+
+function Start-PillowInstall {
+    try {
+        $requirementsPath = Join-Path $PSScriptRoot "requirements.txt"
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = $script:pythonInfo.Executable
+        $startInfo.Arguments = "-m pip install --disable-pip-version-check -r `"$requirementsPath`""
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $false
+        $startInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Normal
+        $startInfo.WorkingDirectory = $PSScriptRoot
+        $script:installProcess = New-Object System.Diagnostics.Process
+        $script:installProcess.StartInfo = $startInfo
+        if (-not $script:installProcess.Start()) {
+            throw "Pip could not be started."
+        }
+
+        $script:installPurpose = "pillow"
+        $script:installing = $true
+        $script:installStartedAt = Get-Date
+        $backButton.Enabled = $false
+        $installButton.Visible = $false
+        $nextButton.Enabled = $false
+        $cancelButton.Enabled = $false
+        $statusText.Text = "Installing Pillow image support. A pip window will show progress."
+        $statusText.ForeColor = [System.Drawing.Color]::FromArgb(45, 70, 105)
+        $progress.Visible = $true
+        $installTimer.Start()
+    } catch {
+        $script:installPurpose = $null
+        $script:installing = $false
+        $statusText.Text = "Could not install Pillow: $($_.Exception.Message)"
+        $statusText.ForeColor = [System.Drawing.Color]::Firebrick
+        $nextButton.Enabled = $false
+        $backButton.Enabled = $true
+        $cancelButton.Enabled = $true
+    }
+}
 
 function Show-SetupPage {
     if ($script:page -eq 0) {
@@ -253,7 +310,7 @@ function Show-SetupPage {
         $launchCheck.Visible = $false
     } elseif ($script:page -eq 1) {
         $pageTitle.Text = "Python and related components"
-        $pageText.Text = "The app uses Python's standard library. Tkinter is included with the official Python installer; no third-party pip packages are needed."
+        $pageText.Text = "Tkinter is included with Python. Pillow is installed for JPEG wallpaper support and automatic scaling."
         $backButton.Enabled = $true
         $nextButton.Text = "Next >"
         $nextButton.Enabled = $false
@@ -261,10 +318,15 @@ function Show-SetupPage {
         $progress.Visible = $false
         $script:pythonInfo = Get-PythonRuntime
         if ($script:pythonInfo) {
-            $statusText.Text = "Ready: Python $($script:pythonInfo.Version), pip and Tkinter.`r`n$($script:pythonInfo.Executable)"
-            $statusText.ForeColor = [System.Drawing.Color]::FromArgb(20, 120, 55)
-            $nextButton.Enabled = $true
-            $installButton.Visible = $false
+            & $script:pythonInfo.Executable -c "import PIL" 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                $statusText.Text = "Ready: Python $($script:pythonInfo.Version), pip, Tkinter and Pillow.`r`n$($script:pythonInfo.Executable)"
+                $statusText.ForeColor = [System.Drawing.Color]::FromArgb(20, 120, 55)
+                $nextButton.Enabled = $true
+                $installButton.Visible = $false
+            } else {
+                Start-PillowInstall
+            }
         } else {
             $statusText.Text = "A compatible Python with pip, Tkinter and pythonw was not found. Internet and winget are needed to install Python 3.12."
             $statusText.ForeColor = [System.Drawing.Color]::Firebrick
@@ -275,7 +337,7 @@ function Show-SetupPage {
     } else {
         $pageTitle.Text = "Setup complete"
         $pageText.Text = "Your computer is ready to run C_A OS. You can start it now or close this assistant and use C_A_OS.bat later."
-        $statusText.Text = "Verified Python $($script:pythonInfo.Version), pip, Tkinter and pythonw.`r`n$($script:pythonInfo.Executable)"
+        $statusText.Text = "Verified Python $($script:pythonInfo.Version), pip, Tkinter, Pillow and pythonw.`r`n$($script:pythonInfo.Executable)"
         $statusText.ForeColor = [System.Drawing.Color]::FromArgb(20, 120, 55)
         $backButton.Enabled = $true
         $installButton.Visible = $false
@@ -328,6 +390,7 @@ $installButton.Add_Click({
         $startInfo.WorkingDirectory = $PSScriptRoot
         $script:installProcess = New-Object System.Diagnostics.Process
         $script:installProcess.StartInfo = $startInfo
+        $script:installPurpose = "python"
         if (-not $script:installProcess.Start()) {
             throw "winget could not be started."
         }

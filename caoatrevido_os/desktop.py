@@ -44,9 +44,10 @@ class DesktopShell:
         self.game_state: Optional[GameState] = None
         self.settings_path = backend.data_path / "desktop_settings.json"
         self.desktop_settings = self._load_desktop_settings()
-        self.wallpaper_image: Optional[tk.PhotoImage] = None
+        self.wallpaper_image: Optional[object] = None
         self.wallpaper_item: Optional[int] = None
-        self.explorer_icon: Optional[tk.PhotoImage] = None
+        self.wallpaper_render_job: Optional[str] = None
+        self.explorer_icon: Optional[object] = None
         self.explorer_button: Optional[tk.Button] = None
         self.wallpaper_status: Optional[tk.StringVar] = None
 
@@ -112,47 +113,98 @@ class DesktopShell:
         return True
 
     def _restore_wallpaper(self) -> None:
-        wallpaper_path = self.desktop_settings.get("wallpaper")
-        if not wallpaper_path:
+        if not self.desktop_settings.get("wallpaper"):
             return
         try:
-            self.wallpaper_image = tk.PhotoImage(
-                master=self.root,
-                file=wallpaper_path,
-            )
-        except (OSError, tk.TclError) as error:
-            self.backend.output_fn(
-                "Wallpaper guardado indisponível: " + str(error)
-            )
+            self._render_wallpaper()
+        except (OSError, tk.TclError, ValueError) as error:
+            self.backend.output_fn("Wallpaper guardado indisponível: " + str(error))
             self.desktop_settings.pop("wallpaper", None)
-            return
-        self.wallpaper_item = self.wallpaper_canvas.create_image(
-            0,
-            0,
-            image=self.wallpaper_image,
-            anchor=tk.CENTER,
-        )
-        self._center_wallpaper()
 
     def _center_wallpaper(self, _event: Optional[tk.Event] = None) -> None:
-        if self.wallpaper_item is not None:
+        if not self.desktop_settings.get("wallpaper"):
+            return
+        if self.wallpaper_render_job is not None:
+            self.root.after_cancel(self.wallpaper_render_job)
+        self.wallpaper_render_job = self.root.after_idle(self._render_wallpaper_safely)
+
+    def _render_wallpaper_safely(self) -> None:
+        self.wallpaper_render_job = None
+        try:
+            self._render_wallpaper()
+        except (OSError, tk.TclError, ValueError) as error:
+            self.backend.output_fn("Wallpaper indisponível: " + str(error))
+
+    def _create_wallpaper_image(
+        self,
+        path: str,
+        width: int,
+        height: int,
+    ) -> Tuple[object, str, Tuple[int, int]]:
+        try:
+            from PIL import Image, ImageOps, ImageTk
+        except ImportError:
+            if Path(path).suffix.lower() in {".jpg", ".jpeg", ".webp", ".tif", ".tiff"}:
+                raise tk.TclError(
+                    "Este formato de wallpaper requer Pillow. Usa RUN_THIS_FIRST "
+                    "ou instala as dependências indicadas em requirements.txt."
+                )
+            photo = tk.PhotoImage(master=self.root, file=path)
+            return photo, tk.CENTER, (width // 2, height // 2)
+
+        with Image.open(path) as source:
+            fitted = ImageOps.fit(
+                source.convert("RGB"),
+                (width, height),
+                method=Image.Resampling.LANCZOS,
+            )
+        return ImageTk.PhotoImage(fitted, master=self.root), tk.NW, (0, 0)
+
+    def _render_wallpaper(self) -> None:
+        path = self.desktop_settings.get("wallpaper")
+        width = self.wallpaper_canvas.winfo_width()
+        height = self.wallpaper_canvas.winfo_height()
+        if not path or width < 2 or height < 2:
+            return
+        image, anchor, position = self._create_wallpaper_image(path, width, height)
+        self.wallpaper_image = image
+        if self.wallpaper_item is None:
+            self.wallpaper_item = self.wallpaper_canvas.create_image(
+                position[0],
+                position[1],
+                image=str(image),
+                anchor=anchor,
+            )
+        else:
+            self.wallpaper_canvas.itemconfigure(
+                self.wallpaper_item,
+                image=str(image),
+            )
             self.wallpaper_canvas.coords(
                 self.wallpaper_item,
-                self.wallpaper_canvas.winfo_width() // 2,
-                self.wallpaper_canvas.winfo_height() // 2,
+                position[0],
+                position[1],
             )
 
     def _default_explorer_icon_path(self) -> Path:
         return self.backend.project_root / "icons" / "File explorer ca_os icon.png"
 
-    def _load_explorer_icon(self, path: Path) -> tk.PhotoImage:
-        image = tk.PhotoImage(master=self.root, file=str(path))
-        maximum_size = 100
-        factor = max(
-            1,
-            (max(image.width(), image.height()) + maximum_size - 1) // maximum_size,
-        )
-        return image.subsample(factor, factor)
+    def _load_explorer_icon(self, path: Path) -> object:
+        try:
+            from PIL import Image, ImageTk
+        except ImportError:
+            image = tk.PhotoImage(master=self.root, file=str(path))
+            maximum_size = 160
+            factor = max(
+                1,
+                (max(image.width(), image.height()) + maximum_size - 1)
+                // maximum_size,
+            )
+            return image.subsample(factor, factor)
+        with Image.open(path) as source:
+            image = source.convert("RGBA")
+            image.thumbnail((160, 120), Image.Resampling.LANCZOS)
+        return ImageTk.PhotoImage(image, master=self.root)
 
     def _restore_explorer_icon(self) -> None:
         configured_path = self.desktop_settings.get("explorer_icon")
@@ -181,21 +233,25 @@ class DesktopShell:
             parent=self.root,
             title="Escolher wallpaper",
             filetypes=(
-                ("Imagens Tkinter", "*.png *.gif *.ppm *.pgm"),
-                ("PNG", "*.png"),
-                ("GIF", "*.gif"),
-                ("Todas as imagens suportadas", "*.png *.gif *.ppm *.pgm"),
+                (
+                    "Imagens",
+                    "*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tif *.tiff *.ppm *.pgm",
+                ),
+                ("Todos os ficheiros", "*.*"),
             ),
         )
         if not selected:
             return
         try:
-            image = tk.PhotoImage(master=self.root, file=selected)
-        except (OSError, tk.TclError) as error:
+            image, anchor, position = self._create_wallpaper_image(
+                selected,
+                max(2, self.wallpaper_canvas.winfo_width()),
+                max(2, self.wallpaper_canvas.winfo_height()),
+            )
+        except (OSError, tk.TclError, ValueError) as error:
             messagebox.showerror(
                 "Wallpaper",
-                "Não foi possível abrir esta imagem. Usa PNG, GIF, PPM ou PGM.\n"
-                + str(error),
+                "Não foi possível abrir esta imagem.\n" + str(error),
                 parent=self.root,
             )
             return
@@ -212,14 +268,21 @@ class DesktopShell:
         self.wallpaper_image = image
         if self.wallpaper_item is None:
             self.wallpaper_item = self.wallpaper_canvas.create_image(
-                0,
-                0,
-                image=image,
-                anchor=tk.CENTER,
+                position[0],
+                position[1],
+                image=str(image),
+                anchor=anchor,
             )
         else:
-            self.wallpaper_canvas.itemconfigure(self.wallpaper_item, image=image)
-        self._center_wallpaper()
+            self.wallpaper_canvas.itemconfigure(
+                self.wallpaper_item,
+                image=str(image),
+            )
+            self.wallpaper_canvas.coords(
+                self.wallpaper_item,
+                position[0],
+                position[1],
+            )
 
     def _remove_wallpaper(self) -> None:
         previous_value = self.desktop_settings.pop("wallpaper", None)
@@ -227,6 +290,9 @@ class DesktopShell:
             if previous_value is not None:
                 self.desktop_settings["wallpaper"] = previous_value
             return
+        if self.wallpaper_render_job is not None:
+            self.root.after_cancel(self.wallpaper_render_job)
+            self.wallpaper_render_job = None
         if self.wallpaper_item is not None:
             self.wallpaper_canvas.delete(self.wallpaper_item)
             self.wallpaper_item = None
@@ -238,7 +304,7 @@ class DesktopShell:
         selected = filedialog.askopenfilename(
             parent=self.root,
             title="Escolher ícone do Explorador",
-            filetypes=(("Imagens PNG/GIF", "*.png *.gif"),),
+            filetypes=(("Imagens PNG, JPEG ou GIF", "*.png *.jpg *.jpeg *.gif"),),
         )
         if not selected:
             return
@@ -261,7 +327,7 @@ class DesktopShell:
             return
         self.explorer_icon = icon
         if self.explorer_button is not None:
-            self.explorer_button.configure(image=icon)
+            self.explorer_button.configure(image=str(icon))
         if self.wallpaper_status is not None:
             self.wallpaper_status.set("Ícone do Explorador: " + Path(selected).name)
 
@@ -274,7 +340,9 @@ class DesktopShell:
         self.explorer_icon = None
         self._restore_explorer_icon()
         if self.explorer_button is not None:
-            self.explorer_button.configure(image=self.explorer_icon or "")
+            self.explorer_button.configure(
+                image=str(self.explorer_icon) if self.explorer_icon else "",
+            )
         if self.wallpaper_status is not None:
             self.wallpaper_status.set("Ícone predefinido do Explorador.")
 
@@ -346,9 +414,13 @@ class DesktopShell:
             )
             if label == "Este PC\nFicheiros" and self.explorer_icon is not None:
                 button.configure(
-                    image=self.explorer_icon,
+                    image=str(self.explorer_icon),
                     compound=tk.TOP,
-                    height=5,
+                    width=0,
+                    height=0,
+                    padx=8,
+                    pady=8,
+                    wraplength=180,
                 )
             if label == "Este PC\nFicheiros":
                 self.explorer_button = button
