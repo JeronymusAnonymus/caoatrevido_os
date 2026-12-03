@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import tkinter as tk
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -13,6 +14,7 @@ from typing import Callable, Dict, List, Optional, Tuple, cast
 from .calculator import evaluate_expression
 from .cli import TerminalApp
 from .games import GAME_CATALOG, GameState, start_game, submit_game_answer
+from .pixlet_go import PixletGoError
 
 
 class DesktopShell:
@@ -382,6 +384,26 @@ class DesktopShell:
                 parent=self.root,
             )
 
+    def _open_pixlet_go(self) -> None:
+        self._close_start_menu()
+        self.backend.output_fn("A iniciar Pixlet-Go...")
+        worker = threading.Thread(target=self._launch_pixlet_go, daemon=True)
+        worker.start()
+
+    def _launch_pixlet_go(self) -> None:
+        try:
+            self.backend.open_pixlet_go()
+        except PixletGoError as error:
+            self.root.after(0, self._show_pixlet_go_error, str(error))
+
+    def _show_pixlet_go_error(self, error: str) -> None:
+        if self.root.winfo_exists():
+            messagebox.showerror(
+                "Pixlet-Go",
+                "Não foi possível abrir o browser:\n" + error,
+                parent=self.root,
+            )
+
     def destroy(self) -> None:
         self.frame.destroy()
 
@@ -391,6 +413,7 @@ class DesktopShell:
         for label, command in (
             ("Este PC\nFicheiros", self._open_files),
             ("Notas\nbbEditor", self._open_notes),
+            ("Pixlet-Go\nBrowser", self._open_pixlet_go),
             ("CodePode\nEditor", self._open_codepode),
             ("Calculadora\nCientífica", self._open_calculator),
             ("Jogos\nOffline", self._open_games),
@@ -519,6 +542,7 @@ class DesktopShell:
         for label, command in (
             ("Ficheiros", self._open_files),
             ("Notas", self._open_notes),
+            ("Pixlet-Go Browser", self._open_pixlet_go),
             ("CodePode", self._open_codepode),
             ("Calculadora", self._open_calculator),
             ("Jogos offline", self._open_games),
@@ -563,7 +587,7 @@ class DesktopShell:
                 x=10,
                 y=-54,
                 width=230,
-                height=300,
+                height=390,
                 anchor="sw",
             )
             self.start_menu.lift()

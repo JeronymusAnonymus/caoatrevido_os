@@ -52,10 +52,22 @@ class CommandEngineTests(unittest.TestCase):
             "browse:https://example.com",
         )
 
+    def test_command_help_history_and_clear_are_available_case_insensitively(self):
+        help_result = self.engine.execute("HELP start os")
+        self.assertIn("start os", help_result.output)
+        self.assertEqual(self.engine.execute("PAIXEL olá").output,
+                         "PAixel está em modo local demonstrativo; nenhum serviço de IA foi configurado.")
+        self.assertEqual(self.engine.execute("history").action, "history:20")
+        self.assertEqual(self.engine.execute("history 100").action, "history:100")
+        self.assertIsNone(self.engine.execute("history 101").action)
+        self.assertEqual(self.engine.execute("CLS").action, "clear_terminal")
+        self.assertEqual(self.engine.execute("pixlet-go update").action, "pixlet_go:update")
+
     def test_safe_mode_blocks_operational_commands(self):
         blocked = self.engine.execute("files", safe_mode=True)
         self.assertIn("bloqueado", blocked.output)
         self.assertIsNone(self.engine.execute("SOS", safe_mode=True).action)
+        self.assertIsNone(self.engine.execute("pixlet-go", safe_mode=True).action)
 
     def test_update_check_is_available_and_runs_in_safe_mode(self):
         result = self.engine.execute("update_check")
@@ -101,6 +113,8 @@ class CommandEngineTests(unittest.TestCase):
 
         missing = self.engine.execute("wiki CAO26x99999").output
         self.assertIn("CAO26x00008", missing)
+        self.assertIn("history", self.engine.execute("wiki terminal").output)
+        self.assertIn("Pixlet-Go", self.engine.execute("wiki pixlet-go").output)
 
     def test_wiki_is_available_in_safety_mode_and_listed_in_help(self):
         self.assertIn("wiki", self.engine.execute("help").output)

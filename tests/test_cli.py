@@ -8,6 +8,7 @@ from unittest.mock import patch
 from caoatrevido_os.access_keys import hash_access_keys, verify_access_keys
 from caoatrevido_os.cli import TerminalApp
 from caoatrevido_os.firebase_client import FirebaseError
+from caoatrevido_os.pixlet_go import PixletGoUpdate
 from caoatrevido_os.storage import LocalStore
 from caoatrevido_os.updater import UpdateInfo
 
@@ -72,6 +73,46 @@ class TerminalAppTests(unittest.TestCase):
 
             install.assert_called_once_with(update)
             self.assertTrue(any("Reinicia a aplicação" in line for line in output))
+
+    def test_update_check_also_installs_pixlet_go_updates(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            os_update = UpdateInfo("c" * 40, {"main.py": "d" * 40}, ["main.py"])
+            browser_update = PixletGoUpdate("e" * 40, True)
+
+            with patch.object(app.updater, "check", return_value=os_update), patch.object(
+                app.updater, "install", return_value=1
+            ), patch.object(
+                app.pixlet_go_updater, "is_installed", return_value=True
+            ), patch.object(
+                app.pixlet_go_updater, "check", return_value=browser_update
+            ), patch.object(
+                app.pixlet_go_updater, "install", return_value=4
+            ) as browser_install:
+                app.perform_action(app.engine.execute("update_check"), "test-user")
+
+            browser_install.assert_called_once_with(browser_update, output.append)
+            self.assertTrue(any("Pixlet-Go atualizado" in line for line in output))
+
+    def test_history_command_displays_recent_saved_commands(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            app.store.add_history("test-user", "help", "Comandos disponíveis")
+
+            result = app.engine.execute("history 5")
+            app.perform_action(result, "test-user")
+
+            self.assertIn("Histórico recente:", output)
+            self.assertIn("> help", output)
+            self.assertIn("Comandos disponíveis", output)
 
     def test_startup_notifies_when_github_has_new_application_files(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -167,7 +208,9 @@ class TerminalAppTests(unittest.TestCase):
             self.assertTrue(all(value not in str(firebase.access_key_hashes) for value in TOKENS))
             self.assertEqual(len(firebase.access_key_hashes["keys"]), 12)
             self.assertTrue(store.is_activated())
-            self.assertTrue(any(item.startswith("Comandos:") for item in output))
+            self.assertTrue(
+                any(item.startswith("Comandos disponíveis:") for item in output)
+            )
             self.assertEqual(
                 [command for command, _ in store.get_history("firebase-uid-1")],
                 ["help", "off"],
@@ -276,9 +319,12 @@ class TerminalAppTests(unittest.TestCase):
 
             self.assertTrue(any("CAO26x00007" in line for line in output))
             self.assertTrue(any("Sessão offline iniciada" in line for line in output))
-            self.assertIn(
-                ("help", "Comandos: " + ", ".join(app.engine.COMMANDS)),
-                app.store.get_history("offline"),
+            history = app.store.get_history("offline")
+            self.assertTrue(
+                any(
+                    command == "help" and "Comandos disponíveis:" in result
+                    for command, result in history
+                )
             )
             self.assertFalse(app.store.is_activated())
 

@@ -21,6 +21,7 @@ from .access_keys import (
 from .commands import CommandEngine, CommandResult
 from .firebase_client import FirebaseClient, FirebaseError
 from .games import GAME_CATALOG, start_game, submit_game_answer
+from .pixlet_go import PixletGoError, PixletGoUpdater
 from .storage import LocalStore
 from .updater import GitHubUpdater, UpdateError
 from .wiki import (
@@ -52,6 +53,9 @@ class TerminalApp:
         self.data_path: Path = self.project_root / "data"
         self.workspace_path: Path = self.data_path / "workspace"
         self.workspace_path.mkdir(parents=True, exist_ok=True)
+        self.pixlet_go_updater = PixletGoUpdater(
+            self.data_path / "apps" / "pixlet_go"
+        )
         self.store = store or LocalStore(self.data_path / "caoatrevido.db")
         self.engine = CommandEngine()
         self.updater = GitHubUpdater(self.project_root)
@@ -353,6 +357,21 @@ class TerminalApp:
             self._cloud_restore(username)
         if action == "update_check":
             self._update_from_github()
+            self._update_pixlet_go(only_if_installed=True)
+        elif action == "pixlet_go:update":
+            self._update_pixlet_go()
+        elif action == "pixlet_go:launch":
+            try:
+                self.open_pixlet_go()
+            except PixletGoError as error:
+                self.output_fn("Falha ao abrir Pixlet-Go: " + str(error))
+        elif action.startswith("history:"):
+            self._show_history(username, int(action.split(":", 1)[1]))
+        elif action == "clear_terminal":
+            if self.ui_action_fn is not None:
+                self.ui_action_fn("clear_terminal")
+            else:
+                self.output_fn("\033[2J\033[H")
         elif action.startswith("windows_command:"):
             self._run_windows_command(action[len("windows_command:"):])
         elif action.startswith("browse:"):
@@ -405,6 +424,81 @@ class TerminalApp:
                 + update.commit[:7]
                 + "). Executa update_check para instalar."
             )
+        if self.pixlet_go_updater.is_installed():
+            try:
+                browser_update = self.pixlet_go_updater.check()
+            except PixletGoError as error:
+                self.output_fn(
+                    "Não foi possível verificar atualizações do Pixlet-Go: "
+                    + str(error)
+                )
+                return
+            if browser_update.available:
+                self.output_fn(
+                    "Nova atualização do Pixlet-Go disponível ("
+                    + browser_update.commit[:7]
+                    + "). Executa update_check ou pixlet-go update para instalar."
+                )
+
+    def open_pixlet_go(self) -> None:
+        installed = self.pixlet_go_updater.is_installed()
+        try:
+            update = self.pixlet_go_updater.check()
+            if update.available:
+                self.output_fn(
+                    "A instalar a versão Pixlet-Go " + update.commit[:7] + "..."
+                )
+                self.pixlet_go_updater.install(update, self.output_fn)
+        except PixletGoError as error:
+            if not installed:
+                raise
+            self.output_fn(
+                "Atualização Pixlet-Go indisponível; a abrir a versão instalada: "
+                + str(error)
+            )
+        self.pixlet_go_updater.launch()
+        self.output_fn("Pixlet-Go foi iniciado.")
+
+    def _update_pixlet_go(self, only_if_installed: bool = False) -> None:
+        try:
+            if only_if_installed and not self.pixlet_go_updater.is_installed():
+                self.output_fn(
+                    "Pixlet-Go ainda não está instalado. Usa pixlet-go para o preparar."
+                )
+                return
+            update = self.pixlet_go_updater.check()
+            if not update.available:
+                self.output_fn(
+                    "Pixlet-Go já está atualizado (" + update.commit[:7] + ")."
+                )
+                return
+            self.output_fn(
+                "A instalar a atualização Pixlet-Go "
+                + update.commit[:7]
+                + "..."
+            )
+            updated_count = self.pixlet_go_updater.install(update, self.output_fn)
+        except PixletGoError as error:
+            self.output_fn("Falha na atualização Pixlet-Go: " + str(error))
+            return
+        self.output_fn(
+            "Pixlet-Go atualizado ("
+            + update.commit[:7]
+            + "; "
+            + str(updated_count)
+            + " ficheiros)."
+        )
+
+    def _show_history(self, username: str, limit: int) -> None:
+        entries = self.store.get_history(username, limit=limit)
+        if not entries:
+            self.output_fn("O histórico está vazio.")
+            return
+        self.output_fn("Histórico recente:")
+        for command, output in entries:
+            self.output_fn("> " + command)
+            if output:
+                self.output_fn(output)
 
     def _update_from_github(self) -> None:
         try:

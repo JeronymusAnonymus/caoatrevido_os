@@ -253,6 +253,12 @@ class TkTerminal:
     def _handle_ui_action(self, action: str) -> None:
         if action == "start_os":
             self._schedule_on_ui(self._show_boot_splash)
+        elif action == "clear_terminal":
+            self._schedule_on_ui(self._clear_terminal)
+
+    def _clear_terminal(self) -> None:
+        if not self.closing:
+            self.terminal.delete("1.0", "end")
 
     def _show_boot_splash(self) -> None:
         if self.closing or self.desktop is not None:
