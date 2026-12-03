@@ -122,8 +122,8 @@ def render_wiki(page_id: Optional[str] = None) -> str:
         lines = ["C_A OS Wiki — guias e erros:"]
         lines.append("Guias:")
         lines.extend(
-            "  " + slug + " — " + title
-            for slug, (title, _content) in GUIDE_PAGES.items()
+            "  " + slug + " — " + article[0]
+            for slug, article in GUIDE_PAGES.items()
         )
         lines.append("Erros:")
         lines.extend(

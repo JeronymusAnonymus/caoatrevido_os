@@ -416,29 +416,33 @@ class TerminalApp:
             update = self.updater.check()
         except UpdateError as error:
             self.output_fn("Não foi possível verificar atualizações: " + str(error))
-            return
-        if update.available:
-            self.output_fn(
-                "Nova atualização do C_A OS disponível no GitHub "
-                + "("
-                + update.commit[:7]
-                + "). Executa update_check para instalar."
+        else:
+            if update.available:
+                self.output_fn(
+                    "Nova atualização do C_A OS disponível no GitHub "
+                    + "("
+                    + update.commit[:7]
+                    + "). Executa update_check para instalar."
+                )
+
+        try:
+            browser_update = (
+                self.pixlet_go_updater.check()
+                if self.pixlet_go_updater.is_installed()
+                else None
             )
-        if self.pixlet_go_updater.is_installed():
-            try:
-                browser_update = self.pixlet_go_updater.check()
-            except PixletGoError as error:
-                self.output_fn(
-                    "Não foi possível verificar atualizações do Pixlet-Go: "
-                    + str(error)
-                )
-                return
-            if browser_update.available:
-                self.output_fn(
-                    "Nova atualização do Pixlet-Go disponível ("
-                    + browser_update.commit[:7]
-                    + "). Executa update_check ou pixlet-go update para instalar."
-                )
+        except PixletGoError as error:
+            self.output_fn(
+                "Não foi possível verificar atualizações do Pixlet-Go: "
+                + str(error)
+            )
+            return
+        if browser_update is not None and browser_update.available:
+            self.output_fn(
+                "Nova atualização do Pixlet-Go disponível ("
+                + browser_update.commit[:7]
+                + "). Executa update_check ou pixlet-go update para instalar."
+            )
 
     def open_pixlet_go(self) -> None:
         installed = self.pixlet_go_updater.is_installed()

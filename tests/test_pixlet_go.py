@@ -100,6 +100,27 @@ class PixletGoUpdaterTests(unittest.TestCase):
             self.assertFalse(updater.source_dir.exists())
             self.assertFalse(updater.metadata_path.exists())
 
+    def test_launch_uses_the_dedicated_environment_and_browser_source(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            updater = PixletGoUpdater(Path(temporary_directory))
+            commit = "e" * 40
+            updater.source_dir.mkdir(parents=True)
+            (updater.source_dir / "qt_browser.py").write_text(
+                "print('browser')", encoding="utf-8"
+            )
+            updater.python_executable.parent.mkdir(parents=True)
+            updater.python_executable.write_bytes(b"python")
+            updater._write_metadata(commit, "f" * 64)
+
+            with patch("caoatrevido_os.pixlet_go.subprocess.Popen") as popen:
+                updater.launch()
+
+            arguments, options = popen.call_args
+            self.assertEqual(arguments[0][0], str(updater.python_executable))
+            self.assertEqual(arguments[0][1], str(updater.source_dir / "qt_browser.py"))
+            self.assertEqual(options["cwd"], str(updater.source_dir))
+            self.assertNotIn("shell", options)
+
 
 if __name__ == "__main__":
     unittest.main()

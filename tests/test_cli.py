@@ -10,7 +10,7 @@ from caoatrevido_os.cli import TerminalApp
 from caoatrevido_os.firebase_client import FirebaseError
 from caoatrevido_os.pixlet_go import PixletGoUpdate
 from caoatrevido_os.storage import LocalStore
-from caoatrevido_os.updater import UpdateInfo
+from caoatrevido_os.updater import UpdateError, UpdateInfo
 
 
 TOKENS = ["paper-secret-{0:02d}".format(index) for index in range(1, 13)]
@@ -98,6 +98,30 @@ class TerminalAppTests(unittest.TestCase):
             browser_install.assert_called_once_with(browser_update, output.append)
             self.assertTrue(any("Pixlet-Go atualizado" in line for line in output))
 
+    def test_open_pixlet_go_installs_first_run_before_launching(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            browser_update = PixletGoUpdate("f" * 40, True)
+
+            with patch.object(
+                app.pixlet_go_updater, "is_installed", return_value=False
+            ), patch.object(
+                app.pixlet_go_updater, "check", return_value=browser_update
+            ), patch.object(
+                app.pixlet_go_updater, "install", return_value=4
+            ) as install, patch.object(
+                app.pixlet_go_updater, "launch"
+            ) as launch:
+                app.open_pixlet_go()
+
+            install.assert_called_once_with(browser_update, output.append)
+            launch.assert_called_once_with()
+            self.assertIn("Pixlet-Go foi iniciado.", output)
+
     def test_history_command_displays_recent_saved_commands(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             output: List[str] = []
@@ -129,6 +153,32 @@ class TerminalAppTests(unittest.TestCase):
             self.assertTrue(
                 any("Nova atualização do C_A OS disponível" in line for line in output)
             )
+
+    def test_startup_checks_pixlet_go_even_if_os_update_check_fails(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            browser_update = PixletGoUpdate("a" * 40, True)
+
+            with patch.object(
+                app.updater, "check", side_effect=UpdateError("offline")
+            ), patch.object(
+                app.pixlet_go_updater, "is_installed", return_value=True
+            ), patch.object(
+                app.pixlet_go_updater, "check", return_value=browser_update
+            ):
+                app.notify_if_update_available()
+
+            self.assertTrue(
+                any(
+                    "Não foi possível verificar atualizações" in line
+                    for line in output
+                )
+            )
+            self.assertTrue(any("Nova atualização do Pixlet-Go" in line for line in output))
 
     def test_winaccess_runs_windows_command_and_displays_output(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

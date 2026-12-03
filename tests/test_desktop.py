@@ -45,6 +45,17 @@ class DesktopImageTests(unittest.TestCase):
                 desktop.explorer_button.winfo_reqwidth(),
                 desktop.explorer_icon.width(),
             )
+            desktop_icons = [
+                widget.cget("text")
+                for widget in desktop.explorer_button.master.winfo_children()
+            ]
+            start_menu_apps = [
+                widget.cget("text")
+                for widget in desktop.start_menu.winfo_children()
+                if isinstance(widget, tk.Button)
+            ]
+            self.assertIn("Pixlet-Go\nBrowser", desktop_icons)
+            self.assertIn("Pixlet-Go Browser", start_menu_apps)
             desktop.destroy()
 
     def test_jpeg_wallpaper_is_fitted_to_the_desktop_size(self):
