@@ -312,7 +312,21 @@ class TkTerminal:
             self.backend,
             on_terminal=self._return_to_terminal,
             on_shutdown=self._shutdown_from_desktop,
+            on_update=self._begin_update_from_desktop,
         )
+
+    def _begin_update_from_desktop(self) -> None:
+        if self.closing:
+            return
+        if not self.backend.start_update_supervisor():
+            messagebox.showerror(
+                "Atualizar C_A OS",
+                "Não foi possível iniciar o gestor de atualização. "
+                "Consulta o terminal para ver o erro.",
+                parent=self.root,
+            )
+            return
+        self._shutdown_from_desktop()
 
     def _return_to_terminal(self) -> None:
         if self.desktop is not None:

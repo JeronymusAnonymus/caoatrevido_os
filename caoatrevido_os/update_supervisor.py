@@ -124,9 +124,10 @@ def run_update_supervisor(
         + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     ]
     try:
-        update = GitHubUpdater(root).check()
+        updater = GitHubUpdater(root)
+        update = updater.check()
         if update.available:
-            updated_count = GitHubUpdater(root).install(update)
+            updated_count = updater.install(update)
             lines.append(
                 "C_A OS: atualizado para "
                 + update.commit[:7]
@@ -177,7 +178,9 @@ def run_update_supervisor(
             _launch_terminal(root)
         except OSError as error:
             summary += "\nTerminal: não foi possível reiniciar — " + str(error)
-            _write_reports(root, summary)
+            report_error = _write_reports(root, summary)
+            if report_error:
+                summary += "\n" + report_error
 
     print(summary, flush=True)
     return summary

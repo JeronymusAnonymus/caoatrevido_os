@@ -127,12 +127,14 @@ class DesktopShell:
         backend: TerminalApp,
         on_terminal: Callable[[], None],
         on_shutdown: Callable[[], None],
+        on_update: Optional[Callable[[], None]] = None,
     ) -> None:
         self.root = root
         self.backend = backend
         configure_mojangles(root)
         self.on_terminal = on_terminal
         self.on_shutdown = on_shutdown
+        self.on_update = on_update
         self.workspace: Path = backend.workspace_path.resolve()
         self.file_folder: Path = self.workspace
         self.file_entries: List[Path] = []
@@ -161,6 +163,10 @@ class DesktopShell:
         self.app_store_published: Optional[set[str]] = None
         self.app_store_status: Optional[tk.StringVar] = None
         self.app_store_list: Optional[tk.Frame] = None
+        self.notification_button: Optional[tk.Button] = None
+        self.notification_window: Optional[tk.Toplevel] = None
+        self.notification_status: Optional[tk.StringVar] = None
+        self.notification_update_button: Optional[tk.Button] = None
 
         self.frame = tk.Frame(root, bg=self.BACKGROUND)
         self.frame.pack(fill=tk.BOTH, expand=True)
@@ -850,6 +856,7 @@ class DesktopShell:
                 self.root.after_cancel(self.timer_job)
             except tk.TclError:
                 pass
+        self._close_notification_hub()
         self.frame.destroy()
 
     def _build_desktop(self) -> None:
@@ -973,6 +980,19 @@ class DesktopShell:
 
         right = tk.Frame(self.taskbar, bg=self.TASKBAR)
         right.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 8))
+        self.notification_button = tk.Button(
+            right,
+            text="Notificações (0)",
+            command=self._open_notification_hub,
+            bg=self.TASKBAR,
+            fg=self.TEXT,
+            activebackground=self.PANEL,
+            activeforeground=self.TEXT,
+            relief=tk.FLAT,
+            padx=8,
+            font=("Mojangles v2", 9),
+        )
+        self.notification_button.pack(side=tk.LEFT, padx=2, pady=7)
         tk.Button(
             right,
             text="Definições",
@@ -1007,6 +1027,126 @@ class DesktopShell:
             justify=tk.RIGHT,
         )
         self.clock_label.pack(side=tk.LEFT, padx=8)
+        self._refresh_notification_hub()
+
+    def _open_notification_hub(self) -> None:
+        if self.notification_window is not None:
+            try:
+                if self.notification_window.winfo_exists():
+                    self.notification_window.lift()
+                    self._refresh_notification_hub()
+                    return
+            except tk.TclError:
+                pass
+
+        window = tk.Toplevel(self.root)
+        window.title("Centro de notificações")
+        window.geometry("440x230")
+        window.configure(bg=self.PANEL)
+        self.notification_window = window
+        self.notification_status = tk.StringVar()
+        tk.Label(
+            window,
+            text="Centro de notificações",
+            bg=self.PANEL,
+            fg=self.TEXT,
+            font=("Mojangles v2", 15, "bold"),
+        ).pack(anchor="w", padx=18, pady=(16, 8))
+        tk.Label(
+            window,
+            textvariable=self.notification_status,
+            bg=self.PANEL,
+            fg=self.MUTED,
+            justify=tk.LEFT,
+            wraplength=400,
+            font=("Mojangles v2", 11),
+        ).pack(fill=tk.X, padx=18, pady=8)
+        controls = tk.Frame(window, bg=self.PANEL)
+        controls.pack(fill=tk.X, padx=18, pady=(10, 16))
+        self.notification_update_button = tk.Button(
+            controls,
+            text="Atualizar e reiniciar no terminal",
+            command=self._request_os_update,
+            bg=self.ACCENT,
+            fg=self.TEXT,
+            relief=tk.FLAT,
+            padx=10,
+            pady=6,
+        )
+        self.notification_update_button.pack(side=tk.LEFT)
+        tk.Button(
+            controls,
+            text="Fechar",
+            command=self._close_notification_hub,
+            bg=self.TASKBAR,
+            fg=self.TEXT,
+            relief=tk.FLAT,
+            padx=10,
+            pady=6,
+        ).pack(side=tk.RIGHT)
+        window.protocol("WM_DELETE_WINDOW", self._close_notification_hub)
+        self._refresh_notification_hub()
+
+    def _close_notification_hub(self) -> None:
+        window = self.notification_window
+        self.notification_window = None
+        self.notification_status = None
+        self.notification_update_button = None
+        if window is not None:
+            try:
+                window.destroy()
+            except tk.TclError:
+                pass
+
+    def _refresh_notification_hub(self) -> None:
+        available = self.backend.os_update_available
+        if self.notification_button is not None:
+            self.notification_button.configure(
+                text="Notificações (" + ("1" if available else "0") + ")"
+            )
+        if self.notification_status is not None:
+            if available and self.backend.os_update_commit:
+                status = (
+                    "Está disponível uma atualização da C_A OS ("
+                    + self.backend.os_update_commit[:7]
+                    + "). Ao continuar, o gestor fecha a instância atual e as "
+                    "apps C_A OS controladas, atualiza os ficheiros e reinicia "
+                    "o terminal."
+                )
+            elif self.backend.os_update_error:
+                status = (
+                    "Não foi possível verificar atualizações: "
+                    + self.backend.os_update_error
+                )
+            elif self.backend.os_update_check_completed:
+                status = "Não há atualizações da C_A OS pendentes."
+            else:
+                status = "A verificar atualizações da C_A OS..."
+            self.notification_status.set(status)
+        if self.notification_update_button is not None:
+            self.notification_update_button.configure(
+                state=tk.NORMAL if available else tk.DISABLED
+            )
+
+    def _request_os_update(self) -> None:
+        if not self.backend.os_update_available:
+            return
+        confirmed = messagebox.askyesno(
+            "Atualizar C_A OS",
+            "A atualização fecha esta sessão e as apps C_A OS controladas. "
+            "No final, será iniciado o terminal. Continuar?",
+            parent=self.root,
+        )
+        if not confirmed:
+            return
+        if self.on_update is None:
+            messagebox.showerror(
+                "Atualizar C_A OS",
+                "Não existe um gestor de atualização disponível.",
+                parent=self.root,
+            )
+            return
+        self.on_update()
 
     def _build_start_menu(self) -> None:
         self.start_menu = tk.Frame(
@@ -1308,6 +1448,7 @@ class DesktopShell:
         if not self.frame.winfo_exists():
             return
         self.clock_label.configure(text=datetime.now().strftime("%H:%M\n%d/%m/%Y"))
+        self._refresh_notification_hub()
         self.root.after(1000, self._update_clock)
 
     def _close_start_menu(self) -> None:
