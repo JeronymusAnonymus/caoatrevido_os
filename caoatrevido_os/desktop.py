@@ -11,9 +11,10 @@ import threading
 import tkinter as tk
 import tkinter.font as tkfont
 import time
+import webbrowser
 from datetime import date, datetime
 from pathlib import Path, PurePosixPath
-from tkinter import colorchooser, filedialog, messagebox, ttk
+from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 from typing import Callable, Dict, List, Optional, Tuple, cast
 
 from .calculator import evaluate_expression
@@ -25,6 +26,16 @@ from .app_store import (
 )
 from .cli import TerminalApp
 from .games import GAME_CATALOG, GameState, start_game, submit_game_answer
+from .file_formats import (
+    CAOFIDENCIAL_EXTENSION,
+    CAONOTE_EXTENSION,
+    CAOURL_EXTENSION,
+    MAX_CONFIDENTIAL_FILE_BYTES,
+    ConfidentialFileError,
+    decrypt_confidential_text,
+    encrypt_confidential_text,
+    parse_caourl,
+)
 from .pixlet_go import PixletGoError
 
 
@@ -83,7 +94,21 @@ APP_CATALOG = (
 
 class DesktopShell:
     TEXT_FILE_EXTENSIONS = frozenset(
-        {".txt", ".py", ".md", ".json", ".html", ".css", ".js", ".toml", ".ini", ".bat", ".sh"}
+        {
+            ".txt",
+            ".py",
+            ".md",
+            ".json",
+            ".html",
+            ".css",
+            ".js",
+            ".toml",
+            ".ini",
+            ".bat",
+            ".sh",
+            CAONOTE_EXTENSION,
+            CAOURL_EXTENSION,
+        }
     )
     BACKGROUND = "#0b1730"
     PANEL = "#142443"
@@ -1402,8 +1427,23 @@ class DesktopShell:
                     continue
                 if entry.is_dir():
                     label = "[Pasta] " + entry.name
-                elif entry.is_file() and entry.suffix.lower() in self.TEXT_FILE_EXTENSIONS:
-                    label = "[Texto] " + entry.name
+                elif (
+                    entry.is_file()
+                    and entry.suffix.lower() == CAOFIDENCIAL_EXTENSION
+                ):
+                    label = "[Confidencial C_A] " + entry.name
+                elif (
+                    entry.is_file()
+                    and entry.suffix.lower() in self.TEXT_FILE_EXTENSIONS
+                ):
+                    suffix = entry.suffix.lower()
+                    label = (
+                        "[Nota C_A] "
+                        if suffix == CAONOTE_EXTENSION
+                        else "[Atalho C_A] "
+                        if suffix == CAOURL_EXTENSION
+                        else "[Texto] "
+                    ) + entry.name
                 else:
                     continue
             except OSError:
@@ -1424,32 +1464,101 @@ class DesktopShell:
         if target.is_dir():
             self.file_folder = target
             self._refresh_files()
-        elif target.suffix.lower() == ".txt":
+        elif target.suffix.lower() in {".txt", CAONOTE_EXTENSION}:
+            self._open_notes(target)
+        elif target.suffix.lower() == CAOURL_EXTENSION:
+            self._open_caourl(target)
+        elif target.suffix.lower() == CAOFIDENCIAL_EXTENSION:
             self._open_notes(target)
         else:
             self._open_codepode()
             self._open_code_file(target)
 
+    def _open_caourl(self, path: Path) -> None:
+        try:
+            resolved = path.resolve()
+            if (
+                self.workspace not in resolved.parents
+                or resolved.suffix.lower() != CAOURL_EXTENSION
+            ):
+                raise ValueError("Só é possível abrir atalhos .caourl da workspace.")
+            if resolved.stat().st_size > 2048:
+                raise ValueError("O ficheiro .caourl excede o limite de 2048 bytes.")
+            url = parse_caourl(resolved.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, ValueError) as error:
+            messagebox.showerror(
+                "Atalho C_A", "Não foi possível abrir o ficheiro: " + str(error)
+            )
+            return
+
+        try:
+            opened = self.backend.browser_open(url)
+        except (webbrowser.Error, OSError) as error:
+            messagebox.showerror(
+                "Atalho C_A", "Não foi possível abrir o navegador: " + str(error)
+            )
+            return
+        if not opened:
+            messagebox.showerror("Atalho C_A", "Não foi possível abrir o navegador padrão.")
+
     def _open_notes(self, path: Optional[Path] = None) -> None:
-        self._close_start_menu()
-        body = self._show_app("Notas")
-        body.pack(fill=tk.BOTH, expand=True)
         relative_name = "nota.txt"
         content = ""
-        self.note_status = tk.StringVar(value="As alterações são guardadas localmente.")
+        is_confidential = False
+        load_error = ""
         if path is not None:
             try:
                 resolved = path.resolve()
-                if self.workspace not in resolved.parents or resolved.suffix.lower() != ".txt":
-                    raise ValueError("Só é possível editar ficheiros .txt da workspace.")
+                suffix = resolved.suffix.lower()
+                is_confidential = suffix == CAOFIDENCIAL_EXTENSION
+                if self.workspace not in resolved.parents or suffix not in {
+                    ".txt",
+                    CAONOTE_EXTENSION,
+                    CAOFIDENCIAL_EXTENSION,
+                }:
+                    raise ValueError(
+                        "Só é possível editar ficheiros suportados da workspace."
+                    )
                 relative_name = resolved.relative_to(self.workspace).as_posix()
-                content = resolved.read_text(encoding="utf-8")
+                if is_confidential:
+                    if resolved.stat().st_size > MAX_CONFIDENTIAL_FILE_BYTES:
+                        raise ConfidentialFileError(
+                            "O ficheiro confidencial excede o limite permitido."
+                        )
+                    password = simpledialog.askstring(
+                        "Abrir ficheiro confidencial",
+                        "Palavra-passe (mínimo 12 caracteres):",
+                        show="*",
+                        parent=self.root,
+                    )
+                    if password is None:
+                        return
+                    content = decrypt_confidential_text(
+                        resolved.read_bytes(), password
+                    )
+                else:
+                    content = resolved.read_text(encoding="utf-8")
             except (OSError, UnicodeError, ValueError) as error:
-                self.note_status.set("Não foi possível abrir o ficheiro: " + str(error))
+                if is_confidential:
+                    messagebox.showerror(
+                        "Ficheiro confidencial",
+                        "Não foi possível abrir o ficheiro: " + str(error),
+                        parent=self.root,
+                    )
+                    return
+                load_error = "Não foi possível abrir o ficheiro: " + str(error)
+
+        self._close_start_menu()
+        body = self._show_app("Notas")
+        body.pack(fill=tk.BOTH, expand=True)
+        self.note_status = tk.StringVar(
+            value=load_error or "As alterações são guardadas localmente."
+        )
+        self.note_requires_encryption = is_confidential
         self.note_name = tk.StringVar(value=relative_name)
         tk.Label(
             body,
-            text="Ficheiro .txt dentro da workspace:",
+            text="Ficheiro .txt, .caonote ou .caofidencial dentro da workspace:",
             bg=self.PANEL,
             fg=self.MUTED,
             anchor="w",
@@ -1500,17 +1609,58 @@ class DesktopShell:
             or relative.is_absolute()
             or ".." in relative.parts
             or any(":" in part for part in relative.parts)
-            or relative.suffix.lower() != ".txt"
+            or relative.suffix.lower()
+            not in {".txt", CAONOTE_EXTENSION, CAOFIDENCIAL_EXTENSION}
         ):
-            self.note_status.set("Usa um caminho .txt relativo dentro da workspace.")
+            self.note_status.set(
+                "Usa um caminho .txt, .caonote ou .caofidencial relativo à workspace."
+            )
+            return
+        suffix = relative.suffix.lower()
+        if self.note_requires_encryption and suffix != CAOFIDENCIAL_EXTENSION:
+            self.note_status.set(
+                "Um ficheiro confidencial só pode ser guardado como .caofidencial."
+            )
             return
         target = (self.workspace / Path(*relative.parts)).resolve()
         if self.workspace not in target.parents:
             self.note_status.set("O ficheiro tem de ficar dentro da workspace.")
             return
+
+        content = self.note_editor.get("1.0", "end-1c")
+        if suffix == CAOFIDENCIAL_EXTENSION:
+            password = simpledialog.askstring(
+                "Guardar ficheiro confidencial",
+                "Define a palavra-passe (mínimo 12 caracteres):",
+                show="*",
+                parent=self.root,
+            )
+            if password is None:
+                return
+            confirmation = simpledialog.askstring(
+                "Confirmar palavra-passe",
+                "Repete a palavra-passe:",
+                show="*",
+                parent=self.root,
+            )
+            if confirmation is None:
+                return
+            if password != confirmation:
+                self.note_status.set("As palavras-passe não coincidem.")
+                return
+            try:
+                encrypted_content = encrypt_confidential_text(content, password)
+            except ConfidentialFileError as error:
+                self.note_status.set("Falha ao encriptar: " + str(error))
+                return
+
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(self.note_editor.get("1.0", "end-1c"), encoding="utf-8")
+            if suffix == CAOFIDENCIAL_EXTENSION:
+                target.write_bytes(encrypted_content)
+                self.note_requires_encryption = True
+            else:
+                target.write_text(content, encoding="utf-8")
         except (OSError, UnicodeError) as error:
             self.note_status.set("Falha ao guardar: " + str(error))
             return

@@ -25,7 +25,7 @@ from .access_keys import (
     load_access_keys_file,
     verify_access_keys,
 )
-from .app_store import AppStoreManager
+from .app_store import STORE_APP_BY_ID, STORE_CATALOG, AppStoreError, AppStoreManager
 from .commands import CommandEngine, CommandResult
 from .firebase_client import FirebaseClient, FirebaseError
 from .games import GAME_CATALOG, start_game, submit_game_answer
@@ -80,6 +80,7 @@ class TerminalApp:
         self.input_fn = input_fn or input
         self._use_readline = input_fn is None and readline is not None
         self._completion_matches: List[str] = []
+        self._pixlet_go_process: Optional[subprocess.Popen[bytes]] = None
         self.password_fn = password_fn or getpass.getpass
         self.output_fn = output_fn or print
         self.browser_open = browser_open or webbrowser.open_new_tab
@@ -98,9 +99,14 @@ class TerminalApp:
                 self.firebase_error = str(error)
         self.safe_mode = False
         self.color_enabled = True
+        self.os_update_check_completed = False
+        self.os_update_available = False
+        self.os_update_commit: Optional[str] = None
+        self.os_update_error = ""
 
     def run(self) -> None:
         self.output_fn("C_A OS 0.1 | terminal local | biblioteca padrão do Python")
+        self._show_update_summary()
         try:
             while True:
                 username = self._login()
@@ -400,25 +406,41 @@ class TerminalApp:
             candidates = sorted(command_names, key=str.casefold)
         else:
             command, _separator, remaining = before_cursor.partition(" ")
-            if " " in remaining.strip():
-                return []
             command = command.casefold()
-            candidates = {
-                "help": sorted(command_names, key=str.casefold),
-                "load": ["guess", "math"],
-                "osaccess": ["normal", "safety-mode"],
-                "uscinfo": ["estado", "jogadores", "motd"],
-                "start": ["os"],
-                "pixlet-go": ["update"],
-                "implode": ["true", "false"],
-                "wiki": [
-                    "inicio",
-                    "terminal",
-                    "modo-seguro",
-                    "pixlet-go",
-                    "sincronizacao",
-                ],
-            }.get(command, [])
+            if command == "appstore":
+                words = remaining.split()
+                if not words:
+                    candidates = ["list", "installed", "install"]
+                elif len(words) == 1:
+                    candidates = (
+                        sorted(STORE_APP_BY_ID)
+                        if words[0].casefold() == "install"
+                        and remaining.rstrip().endswith(" ")
+                        else ["list", "installed", "install"]
+                    )
+                elif len(words) == 2 and words[0].casefold() == "install":
+                    candidates = sorted(STORE_APP_BY_ID)
+                else:
+                    return []
+            elif " " in remaining.strip():
+                return []
+            else:
+                candidates = {
+                    "help": sorted(command_names, key=str.casefold),
+                    "load": ["guess", "math"],
+                    "osaccess": ["normal", "safety-mode"],
+                    "uscinfo": ["estado", "jogadores", "motd"],
+                    "start": ["os"],
+                    "pixlet-go": ["update"],
+                    "implode": ["true", "false"],
+                    "wiki": [
+                        "inicio",
+                        "terminal",
+                        "modo-seguro",
+                        "pixlet-go",
+                        "sincronizacao",
+                    ],
+                }.get(command, [])
         current_word = before_cursor.rsplit(" ", 1)[-1]
         return [
             item
@@ -466,7 +488,8 @@ class TerminalApp:
         elif action == "cloud_restore":
             self._cloud_restore(username)
         if action == "update_check":
-            self._update_from_github()
+            if self._update_from_github():
+                return False
             self._update_pixlet_go(only_if_installed=True)
         elif action == "pixlet_go:update":
             self._update_pixlet_go()
@@ -477,6 +500,12 @@ class TerminalApp:
                 self.output_fn("Falha ao abrir Pixlet-Go: " + str(error))
         elif action.startswith("history:"):
             self._show_history(username, int(action.split(":", 1)[1]))
+        elif action == "appstore:list":
+            self._show_app_store()
+        elif action == "appstore:installed":
+            self._show_installed_apps()
+        elif action.startswith("appstore:install:"):
+            self._install_store_app(action.rsplit(":", 1)[1])
         elif action == "clear_terminal":
             if self.ui_action_fn is not None:
                 self.ui_action_fn("clear_terminal")
@@ -656,8 +685,16 @@ class TerminalApp:
         try:
             update = self.updater.check()
         except UpdateError as error:
+            self.os_update_check_completed = True
+            self.os_update_available = False
+            self.os_update_commit = None
+            self.os_update_error = str(error)
             self.output_fn("Não foi possível verificar atualizações: " + str(error))
         else:
+            self.os_update_check_completed = True
+            self.os_update_available = update.available
+            self.os_update_commit = update.commit if update.available else None
+            self.os_update_error = ""
             if update.available:
                 self.output_fn(
                     "Nova atualização do C_A OS disponível no GitHub "
@@ -701,7 +738,7 @@ class TerminalApp:
                 "Atualização Pixlet-Go indisponível; a abrir a versão instalada: "
                 + str(error)
             )
-        self.pixlet_go_updater.launch()
+        self._pixlet_go_process = self.pixlet_go_updater.launch()
         self.output_fn("Pixlet-Go foi iniciado.")
 
     def _update_pixlet_go(self, only_if_installed: bool = False) -> None:
@@ -745,34 +782,116 @@ class TerminalApp:
             if output:
                 self.output_fn(output)
 
-    def _update_from_github(self) -> None:
+    def _update_from_github(self) -> bool:
         try:
             update = self.updater.check()
-            if not update.available:
-                self.output_fn(
-                    "C_A OS já está atualizado ("
-                    + update.commit[:7]
-                    + ")."
-                )
-                return
-            self.output_fn(
-                "A instalar a atualização "
-                + update.commit[:7]
-                + " ("
-                + str(len(update.changed_files))
-                + " ficheiros)..."
-            )
-            updated_count = self.updater.install(update)
         except UpdateError as error:
             self.output_fn("Falha na atualização: " + str(error))
-            return
+            self.os_update_check_completed = True
+            self.os_update_available = False
+            self.os_update_commit = None
+            self.os_update_error = str(error)
+            return False
+
+        self.os_update_check_completed = True
+        self.os_update_available = update.available
+        self.os_update_commit = update.commit if update.available else None
+        self.os_update_error = ""
+        if not update.available:
+            self.output_fn(
+                "C_A OS já está atualizado (" + update.commit[:7] + ")."
+            )
+            return False
+
         self.output_fn(
-            "C_A OS atualizado para "
+            "Atualizar C_A OS para "
             + update.commit[:7]
-            + " ("
-            + str(updated_count)
-            + " ficheiros). Reinicia a aplicação para carregar a nova versão."
+            + " e reiniciar no terminal? As apps da App Store e o Pixlet-Go "
+            "serão encerrados. [s/N]"
         )
+        if self.input_fn("Confirmar atualização: ").strip().casefold() not in {
+            "s",
+            "sim",
+            "y",
+            "yes",
+        }:
+            self.output_fn("Atualização cancelada.")
+            return False
+        return self.start_update_supervisor()
+
+    def start_update_supervisor(self) -> bool:
+        try:
+            closed_apps = self.app_store.terminate_running_apps()
+            self._terminate_pixlet_go_process()
+        except (AppStoreError, UpdateError) as error:
+            self.output_fn("Não foi possível preparar a atualização: " + str(error))
+            return False
+
+        command = [
+            sys.executable,
+            "-m",
+            "caoatrevido_os.update_supervisor",
+            "--project-root",
+            str(self.project_root),
+            "--wait-for-parent",
+            "--update-pixlet-go",
+        ]
+        try:
+            self.update_supervisor_process = subprocess.Popen(
+                command,
+                cwd=str(self.project_root),
+                stdin=subprocess.PIPE,
+                shell=False,
+            )
+        except (OSError, ValueError) as error:
+            self.output_fn("Não foi possível iniciar o gestor de atualização: " + str(error))
+            return False
+        self.output_fn(
+            "Gestor de atualização iniciado; "
+            + str(closed_apps)
+            + " app(s) C_A OS encerrada(s). A reiniciar no terminal."
+        )
+        return True
+
+    def _terminate_pixlet_go_process(self) -> None:
+        process = self._pixlet_go_process
+        if process is None or process.poll() is not None:
+            return
+        try:
+            process.terminate()
+        except OSError as error:
+            if process.poll() is None:
+                raise UpdateError(
+                    "Não foi possível encerrar o Pixlet-Go: " + str(error)
+                ) from error
+            return
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            try:
+                process.kill()
+                process.wait(timeout=3)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                raise UpdateError(
+                    "O Pixlet-Go não encerrou após o pedido de fecho: " + str(error)
+                ) from error
+
+    def _show_update_summary(self) -> None:
+        summary_path = self.data_path / "update-summary.txt"
+        try:
+            summary = summary_path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return
+        except (OSError, UnicodeError) as error:
+            self.output_fn("Não foi possível ler o resumo da atualização: " + str(error))
+            return
+        if not summary:
+            return
+        self.output_fn("Resumo do gestor de atualização:\n" + summary.rstrip())
+        try:
+            summary_path.unlink()
+        except OSError as error:
+            self.output_fn("Não foi possível limpar o resumo pendente: " + str(error))
 
     def _run_windows_command(self, command: str) -> None:
         if os.name != "nt":
@@ -985,6 +1104,62 @@ class TerminalApp:
         for entry in entries:
             kind = "arquivo" if entry.is_file() else "pasta"
             self.output_fn(kind + "  " + entry.name)
+
+    def _show_app_store(self) -> None:
+        try:
+            published = self.app_store.published_apps()
+        except AppStoreError as error:
+            self.output_fn("Falha ao consultar a App Store: " + str(error))
+            return
+
+        installed = self.app_store.installed_apps()
+        self.output_fn("Aplicações disponíveis na App Store:")
+        for app in STORE_CATALOG:
+            current = installed.get(app.app_id)
+            if current is not None:
+                status = "instalada " + current.version
+            elif app.app_id in published:
+                status = "disponível — appstore install " + app.app_id
+            else:
+                status = "a aguardar publicação"
+            self.output_fn(
+                "  " + app.app_id + " — " + app.name + " — " + status
+            )
+
+    def _show_installed_apps(self) -> None:
+        installed = self.app_store.installed_apps()
+        if not installed:
+            self.output_fn("Não há aplicações da App Store instaladas.")
+            return
+        self.output_fn("Aplicações instaladas:")
+        for app_id, app in sorted(installed.items()):
+            self.output_fn("  " + app_id + " — " + app.name + " " + app.version)
+
+    def _install_store_app(self, app_id: str) -> None:
+        app = STORE_APP_BY_ID[app_id]
+        self.output_fn(
+            "Aviso: a aplicação executa código Python com as permissões do teu utilizador. "
+            "O ambiente virtual não é uma sandbox."
+        )
+        self.output_fn(
+            "A instalação pode descarregar dependências Python. Instalar "
+            + app.name
+            + "? [s/N]"
+        )
+        if self.input_fn("Confirmar: ").strip().casefold() not in {
+            "s",
+            "sim",
+            "y",
+            "yes",
+        }:
+            self.output_fn("Instalação cancelada.")
+            return
+        try:
+            installed = self.app_store.install(app_id, self.output_fn)
+        except AppStoreError as error:
+            self.output_fn("Falha ao instalar " + app.name + ": " + str(error))
+            return
+        self.output_fn(installed.name + " " + installed.version + " instalada.")
 
     def _list_app_files(self, area: str) -> None:
         folder = self.data_path / "apps" / area

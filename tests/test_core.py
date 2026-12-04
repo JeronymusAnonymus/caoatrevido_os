@@ -52,6 +52,24 @@ class CommandEngineTests(unittest.TestCase):
             "browse:https://example.com",
         )
 
+    def test_appstore_commands_list_install_and_respect_safety_mode(self):
+        self.assertEqual(
+            self.engine.execute("appstore list").action,
+            "appstore:list",
+        )
+        self.assertEqual(
+            self.engine.execute("appstore installed").action,
+            "appstore:installed",
+        )
+        self.assertEqual(
+            self.engine.execute("appstore install calculator").action,
+            "appstore:install:calculator",
+        )
+        self.assertIsNone(self.engine.execute("appstore install unknown").action)
+        blocked = self.engine.execute("appstore list", safe_mode=True)
+        self.assertIsNone(blocked.action)
+        self.assertIn("bloqueado", blocked.output)
+
     def test_command_help_history_and_clear_are_available_case_insensitively(self):
         help_result = self.engine.execute("HELP start os")
         self.assertIn("start os", help_result.output)

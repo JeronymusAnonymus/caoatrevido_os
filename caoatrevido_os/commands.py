@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import urlparse
 
+from .app_store import STORE_APP_BY_ID
 from .games import GAME_BY_SLUG
 from .wiki import (
     ERROR_WIKI_PAGE_NOT_FOUND,
@@ -32,6 +33,9 @@ class CommandEngine:
         "start os": "Abre o ambiente de trabalho Cão Atrevido.",
         "osaccess [normal|safety-mode]": "Consulta ou altera o modo de segurança.",
         "browse <URL>": "Abre um endereço HTTP ou HTTPS no browser predefinido.",
+        "appstore [list|installed|install <id>]": (
+            "Lista, instala ou consulta aplicações opcionais."
+        ),
         "pixlet-go [update]": "Abre ou atualiza o browser Pixlet-Go.",
         "files": "Lista os ficheiros do espaço de trabalho local.",
         "search <texto>": "Procura texto nos ficheiros da workspace.",
@@ -184,6 +188,30 @@ class CommandEngine:
             if parsed.scheme not in {"http", "https"} or not parsed.netloc:
                 return CommandResult("Por segurança, browse aceita somente URLs http:// ou https://.")
             return CommandResult("Abrindo no navegador padrão: " + arguments[0], action="browse:" + arguments[0])
+        if command_key == "appstore":
+            if not arguments or (
+                len(arguments) == 1 and arguments[0].casefold() == "list"
+            ):
+                return CommandResult(
+                    "A consultar as aplicações publicadas...", action="appstore:list"
+                )
+            if len(arguments) == 1 and arguments[0].casefold() == "installed":
+                return CommandResult(
+                    "Aplicações instaladas:", action="appstore:installed"
+                )
+            if (
+                len(arguments) == 2
+                and arguments[0].casefold() == "install"
+                and arguments[1].casefold() in STORE_APP_BY_ID
+            ):
+                return CommandResult(
+                    "A preparar a instalação...",
+                    action="appstore:install:" + arguments[1].casefold(),
+                )
+            return CommandResult(
+                "Uso: appstore [list|installed|install <id>]. "
+                "Use appstore list para ver os IDs disponíveis."
+            )
         if command_key == "pixlet-go":
             if len(arguments) > 1 or (arguments and arguments[0].casefold() != "update"):
                 return CommandResult("Uso: pixlet-go [update]")

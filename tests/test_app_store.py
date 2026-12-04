@@ -1,8 +1,10 @@
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 from unittest.mock import patch
 
 from caoatrevido_os.app_store import (
@@ -16,6 +18,24 @@ from caoatrevido_os.updater import git_blob_sha
 
 
 class AppStoreManagerTests(unittest.TestCase):
+    def test_terminate_running_apps_escalates_to_kill_after_timeout(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            manager = AppStoreManager(Path(temporary_directory))
+            process = Mock()
+            process.poll.side_effect = [None, 0]
+            process.wait.side_effect = [
+                subprocess.TimeoutExpired(["app"], timeout=3),
+                0,
+            ]
+            manager._running_processes.append(process)
+
+            count = manager.terminate_running_apps()
+
+            self.assertEqual(count, 1)
+            process.terminate.assert_called_once_with()
+            process.kill.assert_called_once_with()
+            self.assertEqual(manager._running_processes, [])
+
     def test_published_apps_are_limited_to_the_local_catalog(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             manager = AppStoreManager(Path(temporary_directory))

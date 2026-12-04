@@ -2,6 +2,7 @@ import tempfile
 import unittest
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 from unittest.mock import patch
 
@@ -157,6 +158,62 @@ class TerminalAppTests(unittest.TestCase):
                 app._completion_candidates("uscinfo jog"),
                 ["jogadores"],
             )
+            self.assertEqual(
+                app._completion_candidates("appstore "),
+                ["list", "installed", "install"],
+            )
+            self.assertIn(
+                "calculator",
+                app._completion_candidates("appstore install cal"),
+            )
+
+    def test_appstore_listing_and_install_confirmation(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: "sim",
+                output_fn=output.append,
+            )
+            with patch.object(
+                app.app_store,
+                "published_apps",
+                return_value={"calculator"},
+            ), patch.object(
+                app.app_store,
+                "installed_apps",
+                return_value={},
+            ):
+                app.perform_action(app.engine.execute("appstore list"), "test-user")
+            self.assertTrue(any("calculator" in line for line in output))
+            self.assertTrue(any("a aguardar publicação" in line for line in output))
+
+            output.clear()
+            installed = SimpleNamespace(name="Calculadora", version="1.2.0")
+            with patch.object(
+                app.app_store, "install", return_value=installed
+            ) as install:
+                app.perform_action(
+                    app.engine.execute("appstore install calculator"), "test-user"
+                )
+            install.assert_called_once_with("calculator", output.append)
+            self.assertTrue(any("não é uma sandbox" in line for line in output))
+            self.assertTrue(any("1.2.0 instalada" in line for line in output))
+
+    def test_appstore_install_can_be_cancelled_before_download(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: "n",
+                output_fn=output.append,
+            )
+            with patch.object(app.app_store, "install") as install:
+                app.perform_action(
+                    app.engine.execute("appstore install calculator"), "test-user"
+                )
+            install.assert_not_called()
+            self.assertIn("Instalação cancelada.", output)
 
     def test_update_check_command_downloads_and_installs_latest_files(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

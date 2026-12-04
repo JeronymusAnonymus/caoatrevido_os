@@ -77,6 +77,7 @@ class AppStoreManager:
     def __init__(self, install_root: Path) -> None:
         self.install_root = Path(install_root).resolve()
         self.metadata_path = self.install_root / "installed.json"
+        self._running_processes: List[subprocess.Popen[bytes]] = []
 
     @staticmethod
     def _fetch_bytes(url: str, limit: int) -> bytes:
@@ -462,7 +463,7 @@ class AppStoreManager:
         data_root = self.install_root / app.app_id / "data"
         data_root.mkdir(parents=True, exist_ok=True)
         try:
-            return subprocess.Popen(
+            process = subprocess.Popen(
                 [str(python_path), str(entrypoint)],
                 cwd=str(data_root),
                 shell=False,
@@ -471,6 +472,41 @@ class AppStoreManager:
             raise AppStoreError(
                 "Não foi possível iniciar " + app.name + ": " + str(error)
             ) from error
+        self._running_processes.append(process)
+        return process
+
+    def terminate_running_apps(self) -> int:
+        running = [
+            process for process in self._running_processes if process.poll() is None
+        ]
+        failures: List[str] = []
+        for process in running:
+            try:
+                process.terminate()
+            except OSError as error:
+                if process.poll() is None:
+                    failures.append(str(error))
+                continue
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                try:
+                    process.kill()
+                    process.wait(timeout=3)
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    failures.append(str(error))
+
+        self._running_processes = [
+            process
+            for process in self._running_processes
+            if process.poll() is None
+        ]
+        if failures:
+            raise AppStoreError(
+                "Não foi possível encerrar todas as apps da App Store: "
+                + "; ".join(failures)
+            )
+        return len(running)
 
     def _write_metadata(self, metadata: Dict[str, Dict[str, str]]) -> None:
         self.install_root.mkdir(parents=True, exist_ok=True)

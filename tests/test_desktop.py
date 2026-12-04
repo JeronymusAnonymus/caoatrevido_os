@@ -3,6 +3,7 @@ import tkinter as tk
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from caoatrevido_os.app_store import AppStoreManager, InstalledApp, STORE_CATALOG
 from caoatrevido_os.desktop import APP_CATALOG, DesktopShell
@@ -33,6 +34,29 @@ class DesktopCatalogTests(unittest.TestCase):
             self.assertTrue(callable(getattr(DesktopShell, launcher)))
         self.assertEqual(len(STORE_CATALOG), 15)
         self.assertIn("app_store", {entry[0] for entry in APP_CATALOG})
+
+    def test_caourl_opens_only_a_valid_workspace_url(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            workspace = Path(temporary_directory) / "workspace"
+            workspace.mkdir()
+            shortcut = workspace / "site.caourl"
+            shortcut.write_text("https://example.com\n", encoding="utf-8")
+            opened = []
+            desktop = DesktopShell.__new__(DesktopShell)
+            desktop.workspace = workspace
+            desktop.backend = SimpleNamespace(
+                browser_open=lambda url: opened.append(url) or True
+            )
+
+            desktop._open_caourl(shortcut)
+
+            self.assertEqual(opened, ["https://example.com"])
+
+            shortcut.write_text("file:///etc/passwd", encoding="utf-8")
+            with patch("caoatrevido_os.desktop.messagebox.showerror") as showerror:
+                desktop._open_caourl(shortcut)
+            self.assertEqual(opened, ["https://example.com"])
+            showerror.assert_called_once()
 
     def test_installed_store_app_replaces_its_builtin_desktop_entry(self):
         desktop = DesktopShell.__new__(DesktopShell)

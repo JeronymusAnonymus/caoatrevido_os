@@ -267,17 +267,17 @@ $installTimer.Add_Tick({
         $progress.Visible = $false
         $cancelButton.Enabled = $true
         if ($installPurpose -eq "pillow") {
-            $pillowReady = $false
+            $dependenciesReady = $false
             if ($script:pythonInfo) {
-                & $script:pythonInfo.Executable -c "import PIL" 2>$null
-                $pillowReady = $LASTEXITCODE -eq 0
+                & $script:pythonInfo.Executable -c "import PIL, cryptography" 2>$null
+                $dependenciesReady = $LASTEXITCODE -eq 0
             }
-            if ($installExitCode -eq 0 -and $pillowReady) {
-                $statusText.Text = "Pillow is ready. JPEG and scaled wallpapers are supported."
+            if ($installExitCode -eq 0 -and $dependenciesReady) {
+                $statusText.Text = "Pillow and cryptography are ready. Image support and confidential files are enabled."
                 $statusText.ForeColor = [System.Drawing.Color]::FromArgb(20, 120, 55)
                 $nextButton.Enabled = $true
             } else {
-                $statusText.Text = "Pillow installation failed (code $installExitCode). Check the pip window and internet connection, then go Back and retry."
+                $statusText.Text = "Dependency installation failed (code $installExitCode). Check the pip window and internet connection, then go Back and retry."
                 $statusText.ForeColor = [System.Drawing.Color]::Firebrick
                 $nextButton.Enabled = $false
                 $backButton.Enabled = $true
@@ -357,7 +357,7 @@ function Show-SetupPage {
         $launchCheck.Visible = $false
     } elseif ($script:page -eq 1) {
         $pageTitle.Text = "Python and related components"
-        $pageText.Text = "Tkinter is included with Python. Pillow is installed for JPEG wallpaper support and automatic scaling. Mojangles v2 is installed for your Windows user."
+        $pageText.Text = "Tkinter is included with Python. Pillow provides image support, and cryptography enables password-protected C_A files. Mojangles v2 is installed for your Windows user."
         $backButton.Enabled = $true
         $nextButton.Text = "Next >"
         $nextButton.Enabled = $false
@@ -370,9 +370,9 @@ function Show-SetupPage {
             $script:fontStatus = "Mojangles v2 could not be installed: $($_.Exception.Message)"
         }
         if ($script:pythonInfo) {
-            & $script:pythonInfo.Executable -c "import PIL" 2>$null
+            & $script:pythonInfo.Executable -c "import PIL, cryptography" 2>$null
             if ($LASTEXITCODE -eq 0) {
-                $statusText.Text = "Ready: Python $($script:pythonInfo.Version), pip, Tkinter and Pillow.`r`n$($script:pythonInfo.Executable)"
+                $statusText.Text = "Ready: Python $($script:pythonInfo.Version), pip, Tkinter, Pillow and cryptography.`r`n$($script:pythonInfo.Executable)"
                 $statusText.ForeColor = [System.Drawing.Color]::FromArgb(20, 120, 55)
                 $nextButton.Enabled = $true
                 $installButton.Visible = $false
@@ -394,7 +394,7 @@ function Show-SetupPage {
         } else {
             $pageText.Text = "Your computer is ready to run C_A OS. Mojangles v2 could not be installed; C_A OS will use the system font fallback. You can start it now or close this assistant and use C_A_OS.bat later."
         }
-        $statusText.Text = "Verified Python $($script:pythonInfo.Version), pip, Tkinter, Pillow and pythonw.`r`n$($script:pythonInfo.Executable)`r`n$script:fontStatus"
+        $statusText.Text = "Verified Python $($script:pythonInfo.Version), pip, Tkinter, Pillow, cryptography and pythonw.`r`n$($script:pythonInfo.Executable)`r`n$script:fontStatus"
         if ($script:fontStatus -like "Mojangles v2 installed*") {
             $statusText.ForeColor = [System.Drawing.Color]::FromArgb(20, 120, 55)
         } else {
