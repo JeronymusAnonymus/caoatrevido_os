@@ -81,6 +81,7 @@ class TerminalApp:
         self._use_readline = input_fn is None and readline is not None
         self._completion_matches: List[str] = []
         self._pixlet_go_process: Optional[subprocess.Popen[bytes]] = None
+        self.update_supervisor_process: Optional[subprocess.Popen[bytes]] = None
         self.password_fn = password_fn or getpass.getpass
         self.output_fn = output_fn or print
         self.browser_open = browser_open or webbrowser.open_new_tab
@@ -835,6 +836,7 @@ class TerminalApp:
             str(self.project_root),
             "--wait-for-parent",
             "--update-pixlet-go",
+            "--restart-terminal",
         ]
         try:
             self.update_supervisor_process = subprocess.Popen(
