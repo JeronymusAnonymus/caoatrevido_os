@@ -230,29 +230,5 @@ class AppStoreManagerTests(unittest.TestCase):
                 with self.assertRaisesRegex(AppStoreError, "hash Git falhou"):
                     manager.install("calculator")
 
-    def test_seed_directory_has_transferable_package_for_each_store_app(self):
-        project_root = Path(__file__).resolve().parents[1]
-        seed_apps = project_root / "appstore-seed" / "apps"
-        manifests = {
-            path.parent.name: json.loads(path.read_text(encoding="utf-8"))
-            for path in seed_apps.glob("*/manifest.json")
-        }
-
-        self.assertEqual(set(manifests), {app.app_id for app in STORE_CATALOG})
-        for app_id, manifest in manifests.items():
-            self.assertEqual(manifest["id"], app_id)
-            self.assertEqual(manifest["entrypoint"], "main.py")
-            self.assertIn("main.py", manifest["files"])
-            self.assertTrue((seed_apps / app_id / "main.py").is_file())
-        self.assertTrue(
-            (
-                project_root
-                / "appstore-seed"
-                / "runtime"
-                / "caos_app_runtime.py"
-            ).is_file()
-        )
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -14,7 +14,7 @@ import webbrowser
 from datetime import date
 from pathlib import Path
 from tkinter import colorchooser, filedialog, messagebox, ttk
-from typing import List, Optional
+from typing import Optional
 
 
 APP_NAMES = {
@@ -391,8 +391,8 @@ class CAAStoreApp:
         update()
 
     def _stopwatch(self):
-        elapsed: List[float] = [0.0]
-        started: List[Optional[float]] = [None]
+        elapsed = [0]
+        started = [None]
         label_var = tk.StringVar(value="00:00.0")
         tk.Label(
             self.body,

@@ -105,7 +105,6 @@ class GitHubUpdater:
             and (
                 path.startswith("icons/")
                 or path.startswith("assets/fonts/")
-                or path.startswith("appstore-seed/")
                 or (
                     path.startswith("caoatrevido_os/")
                     and "__pycache__" not in parts
