@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from caoatrevido_os.app_store import AppStoreManager, InstalledApp, STORE_CATALOG
 from caoatrevido_os.desktop import APP_CATALOG, DesktopShell
 
 
@@ -30,6 +31,42 @@ class DesktopCatalogTests(unittest.TestCase):
         self.assertEqual(len({app_id for app_id, *_rest in APP_CATALOG}), len(APP_CATALOG))
         for _app_id, _name, _label, launcher in APP_CATALOG:
             self.assertTrue(callable(getattr(DesktopShell, launcher)))
+        self.assertEqual(len(STORE_CATALOG), 15)
+        self.assertIn("app_store", {entry[0] for entry in APP_CATALOG})
+
+    def test_installed_store_app_replaces_its_builtin_desktop_entry(self):
+        desktop = DesktopShell.__new__(DesktopShell)
+        desktop.backend = SimpleNamespace(
+            app_store=SimpleNamespace(
+                installed_apps=lambda: {
+                    "calculator": InstalledApp(
+                        "calculator",
+                        "Calculadora comunitária",
+                        "2.0",
+                        "a" * 40,
+                        "main.py",
+                    )
+                }
+            ),
+            output_fn=lambda _message: None,
+        )
+
+        entries = desktop._visible_app_entries()
+        calculator_entries = [
+            entry for entry in entries if entry[0] == "calculator"
+        ]
+
+        self.assertEqual(
+            calculator_entries,
+            [
+                (
+                    "calculator",
+                    "Calculadora comunitária",
+                    "Calculadora comunitária",
+                    "_launch_store_app",
+                )
+            ],
+        )
 
     def test_color_and_duration_helpers_validate_and_format_values(self):
         self.assertTrue(DesktopShell._is_hex_color("#a1B2c3"))
@@ -90,6 +127,7 @@ class DesktopImageTests(unittest.TestCase):
                 firebase_client=None,
                 current_user_email="",
                 current_user_id="",
+                app_store=AppStoreManager(root / "data" / "apps" / "store"),
             )
 
             desktop = DesktopShell(self.root, backend, lambda: None, lambda: None)

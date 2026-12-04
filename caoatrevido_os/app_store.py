@@ -1,0 +1,460 @@
+"""Verified downloads and isolated runtimes for optional C_A OS apps."""
+
+import json
+import os
+import re
+import subprocess
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+import venv
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any, Callable, Dict, List, Optional, Set, cast
+
+from .updater import git_blob_sha
+
+
+APP_STORE_REPOSITORY = "JeronymusAnonymus/ca-os-appstore"
+APP_STORE_BRANCH = "main"
+APP_STORE_API = "https://api.github.com/repos/" + APP_STORE_REPOSITORY
+APP_STORE_RAW = "https://raw.githubusercontent.com/" + APP_STORE_REPOSITORY
+REQUEST_TIMEOUT_SECONDS = 20
+MAX_METADATA_BYTES = 2 * 1024 * 1024
+MAX_APP_FILE_BYTES = 10 * 1024 * 1024
+MAX_APP_TOTAL_BYTES = 30 * 1024 * 1024
+MAX_APP_FILES = 50
+DEPENDENCY_PATTERN = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9_.-]*(?:[<>=!~]=?[A-Za-z0-9][A-Za-z0-9_.-]*)?$"
+)
+
+
+@dataclass(frozen=True)
+class StoreApp:
+    app_id: str
+    name: str
+    description: str
+
+
+STORE_CATALOG = (
+    StoreApp("codepode", "CodePode", "Editor de texto e código do C_A OS."),
+    StoreApp("calculator", "Calculadora científica", "Calculadora para o desktop."),
+    StoreApp("games", "Jogos offline", "Jogos locais sem ligação à Internet."),
+    StoreApp("calendar", "Calendário", "Calendário mensal para o desktop."),
+    StoreApp("tasks", "Lista de tarefas", "Gestor local de tarefas."),
+    StoreApp("timer", "Temporizador", "Contagem decrescente."),
+    StoreApp("stopwatch", "Cronómetro", "Cronómetro com controlos."),
+    StoreApp("converter", "Conversor de unidades", "Conversão de unidades comuns."),
+    StoreApp("colors", "Paleta de cores", "Escolha e visualização de cores."),
+    StoreApp("text_stats", "Estatísticas de texto", "Análise local de texto."),
+    StoreApp("random", "Números aleatórios", "Geração local de números aleatórios."),
+    StoreApp("system", "Informação do sistema", "Resumo das informações do sistema."),
+    StoreApp("images", "Visualizador de imagens", "Visualização de imagens locais."),
+    StoreApp("pomodoro", "Pomodoro", "Temporizador de foco."),
+    StoreApp("paixel", "PAixel AI", "Atalho para o chat web oficial da PAixel."),
+)
+STORE_APP_BY_ID = {app.app_id: app for app in STORE_CATALOG}
+
+
+class AppStoreError(Exception):
+    """Raised when an app package cannot be verified, installed, or launched."""
+
+
+@dataclass(frozen=True)
+class InstalledApp:
+    app_id: str
+    name: str
+    version: str
+    commit: str
+    entrypoint: str
+
+
+class AppStoreManager:
+    def __init__(self, install_root: Path) -> None:
+        self.install_root = Path(install_root).resolve()
+        self.metadata_path = self.install_root / "installed.json"
+
+    @staticmethod
+    def _fetch_bytes(url: str, limit: int) -> bytes:
+        request = urllib.request.Request(
+            url,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "C-A-OS-App-Store",
+            },
+        )
+        try:
+            with urllib.request.urlopen(
+                request, timeout=REQUEST_TIMEOUT_SECONDS
+            ) as response:
+                body = response.read(limit + 1)
+        except urllib.error.HTTPError as error:
+            raise AppStoreError(
+                "O repositório App Store respondeu com HTTP "
+                + str(error.code)
+                + "."
+            ) from error
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            raise AppStoreError(
+                "Não foi possível consultar o repositório App Store: " + str(error)
+            ) from error
+        if len(body) > limit:
+            raise AppStoreError("A resposta do App Store excede o limite permitido.")
+        return body
+
+    @classmethod
+    def _fetch_json(cls, url: str) -> Dict[str, Any]:
+        try:
+            value = json.loads(cls._fetch_bytes(url, MAX_METADATA_BYTES).decode("utf-8"))
+        except (UnicodeError, ValueError) as error:
+            raise AppStoreError("O App Store devolveu JSON inválido.") from error
+        if not isinstance(value, dict):
+            raise AppStoreError("O App Store devolveu um formato de dados inesperado.")
+        return cast(Dict[str, Any], value)
+
+    def _latest_commit(self) -> str:
+        info = self._fetch_json(
+            APP_STORE_API + "/commits/" + urllib.parse.quote(APP_STORE_BRANCH)
+        )
+        commit = info.get("sha")
+        if not isinstance(commit, str) or re.fullmatch(r"[0-9a-fA-F]{40}", commit) is None:
+            raise AppStoreError("O App Store não devolveu um SHA de commit válido.")
+        return commit.lower()
+
+    def _tree(self, commit: str) -> Dict[str, Dict[str, Any]]:
+        tree_info = self._fetch_json(
+            APP_STORE_API
+            + "/git/trees/"
+            + commit
+            + "?recursive=1"
+        )
+        if tree_info.get("truncated") is True:
+            raise AppStoreError("A árvore de ficheiros do App Store está truncada.")
+        values = tree_info.get("tree")
+        if not isinstance(values, list):
+            raise AppStoreError("O App Store não devolveu a árvore de ficheiros.")
+        entries: Dict[str, Dict[str, Any]] = {}
+        for value in cast(List[Any], values):
+            if isinstance(value, dict) and isinstance(value.get("path"), str):
+                entries[cast(str, value["path"])] = cast(Dict[str, Any], value)
+        return entries
+
+    def published_apps(self) -> Set[str]:
+        commit = self._latest_commit()
+        tree = self._tree(commit)
+        return {
+            app.app_id
+            for app in STORE_CATALOG
+            if "apps/" + app.app_id + "/manifest.json" in tree
+        }
+
+    @staticmethod
+    def _safe_relative_path(value: object) -> str:
+        if not isinstance(value, str) or not value or "\\" in value or ":" in value:
+            raise AppStoreError("O manifesto contém um caminho inválido.")
+        path = PurePosixPath(value)
+        if (
+            path.is_absolute()
+            or any(part in {"", ".", ".."} for part in path.parts)
+            or path.as_posix() != value
+        ):
+            raise AppStoreError("O manifesto contém um caminho não seguro: " + value)
+        return value
+
+    @staticmethod
+    def _manifest_text(value: object, key: str) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise AppStoreError("O manifesto não contém o campo válido " + key + ".")
+        return value.strip()
+
+    def install(
+        self,
+        app_id: str,
+        output_fn: Optional[Callable[[str], None]] = None,
+    ) -> InstalledApp:
+        app = STORE_APP_BY_ID.get(app_id)
+        if app is None:
+            raise AppStoreError("Aplicação desconhecida no catálogo: " + app_id)
+
+        commit = self._latest_commit()
+        current = self.installed_apps().get(app_id)
+        if current is not None and current.commit == commit:
+            return current
+        tree = self._tree(commit)
+        app_prefix = "apps/" + app.app_id + "/"
+        manifest_path = app_prefix + "manifest.json"
+        manifest_entry = tree.get(manifest_path)
+        if manifest_entry is None:
+            raise AppStoreError(
+                "A aplicação ainda não foi publicada no repositório App Store."
+            )
+
+        manifest_bytes = self._download_verified(commit, manifest_path, manifest_entry)
+        try:
+            manifest_value = json.loads(manifest_bytes.decode("utf-8"))
+        except (UnicodeError, ValueError) as error:
+            raise AppStoreError("O manifesto da aplicação não contém JSON válido.") from error
+        if not isinstance(manifest_value, dict):
+            raise AppStoreError("O manifesto da aplicação tem um formato inválido.")
+        manifest = cast(Dict[str, Any], manifest_value)
+        if manifest.get("id") != app.app_id:
+            raise AppStoreError("O ID no manifesto não corresponde ao catálogo.")
+        version = self._manifest_text(manifest.get("version"), "version")
+        entrypoint = self._safe_relative_path(manifest.get("entrypoint"))
+        if not entrypoint.endswith(".py"):
+            raise AppStoreError("O entrypoint da aplicação tem de ser um ficheiro Python.")
+        file_values = manifest.get("files")
+        if not isinstance(file_values, list) or not file_values:
+            raise AppStoreError("O manifesto tem de declarar a lista de ficheiros.")
+        if len(file_values) > MAX_APP_FILES:
+            raise AppStoreError("O pacote excede o limite de ficheiros.")
+        files = [self._safe_relative_path(path) for path in file_values]
+        if len(set(files)) != len(files) or entrypoint not in files:
+            raise AppStoreError("O manifesto contém ficheiros repetidos ou sem entrypoint.")
+        if "manifest.json" in files:
+            raise AppStoreError("A lista de ficheiros não deve incluir manifest.json.")
+
+        dependencies = self._requirements_for_manifest(manifest)
+        package_files = {manifest_path: manifest_bytes}
+        total_size = len(manifest_bytes)
+        for relative_path in files:
+            repository_path = app_prefix + relative_path
+            entry = tree.get(repository_path)
+            if entry is None:
+                raise AppStoreError("Ficheiro em falta no repositório: " + relative_path)
+            content = self._download_verified(commit, repository_path, entry)
+            total_size += len(content)
+            if total_size > MAX_APP_TOTAL_BYTES:
+                raise AppStoreError("O pacote excede o limite total de tamanho.")
+            package_files[relative_path] = content
+
+        self.install_root.mkdir(parents=True, exist_ok=True)
+        app_root = self.install_root / app.app_id
+        app_root.mkdir(parents=True, exist_ok=True)
+        version_root = app_root / commit
+        source_root = version_root / "source"
+        environment_root = version_root / "venv"
+        if version_root.exists():
+            raise AppStoreError(
+                "Já existe uma instalação incompleta desta versão. "
+                "Remove apenas a pasta desta app e tenta novamente."
+            )
+        version_root.mkdir(parents=True)
+        with tempfile.TemporaryDirectory(
+            prefix=".install-", dir=str(app_root)
+        ) as temporary_directory:
+            stage = Path(temporary_directory)
+            staged_source = stage / "source"
+            for relative_path, content in package_files.items():
+                target = staged_source.joinpath(*PurePosixPath(relative_path).parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
+            os.replace(str(staged_source), str(source_root))
+        self._prepare_environment(
+            environment_root,
+            dependencies,
+            output_fn,
+        )
+        installed = InstalledApp(app.app_id, app.name, version, commit, entrypoint)
+        metadata = self._read_metadata()
+        metadata[app.app_id] = {
+            "name": installed.name,
+            "version": installed.version,
+            "commit": installed.commit,
+            "entrypoint": installed.entrypoint,
+        }
+        self._write_metadata(metadata)
+        if output_fn is not None:
+            output_fn(app.name + " " + version + " foi instalado.")
+        return installed
+
+    @staticmethod
+    def _requirements_for_manifest(manifest: Dict[str, Any]) -> List[str]:
+        values = manifest.get("dependencies", [])
+        if not isinstance(values, list):
+            raise AppStoreError("O campo dependencies tem de ser uma lista.")
+        dependencies: List[str] = []
+        for value in values:
+            if (
+                not isinstance(value, str)
+                or DEPENDENCY_PATTERN.fullmatch(value.strip()) is None
+            ):
+                raise AppStoreError(
+                    "Dependência inválida: use apenas nomes e versões do PyPI."
+                )
+            dependencies.append(value.strip())
+        return dependencies
+
+    @staticmethod
+    def _download_verified(
+        commit: str,
+        repository_path: str,
+        entry: Dict[str, Any],
+    ) -> bytes:
+        sha = entry.get("sha")
+        size = entry.get("size")
+        if (
+            entry.get("type") != "blob"
+            or entry.get("mode") != "100644"
+            or not isinstance(sha, str)
+            or re.fullmatch(r"[0-9a-fA-F]{40}", sha) is None
+            or not isinstance(size, int)
+            or size < 0
+            or size > MAX_APP_FILE_BYTES
+        ):
+            raise AppStoreError("Entrada de ficheiro inválida: " + repository_path)
+        encoded_path = urllib.parse.quote(repository_path, safe="/")
+        url = APP_STORE_RAW + "/" + commit + "/" + encoded_path
+        content = AppStoreManager._fetch_bytes(url, MAX_APP_FILE_BYTES)
+        if len(content) != size or git_blob_sha(content) != sha:
+            raise AppStoreError(
+                "A verificação do hash Git falhou para " + repository_path + "."
+            )
+        return content
+
+    @staticmethod
+    def _prepare_environment(
+        environment_root: Path,
+        dependencies: List[str],
+        output_fn: Optional[Callable[[str], None]],
+    ) -> None:
+        python_path = (
+            environment_root / "Scripts" / "python.exe"
+            if os.name == "nt"
+            else environment_root / "bin" / "python"
+        )
+        if python_path.is_file():
+            return
+        try:
+            venv.EnvBuilder(with_pip=True).create(str(environment_root))
+        except (OSError, ValueError) as error:
+            raise AppStoreError(
+                "Não foi possível criar o ambiente isolado da app: " + str(error)
+            ) from error
+        if not dependencies:
+            return
+        if output_fn is not None:
+            output_fn("A instalar dependências Python no ambiente isolado...")
+        try:
+            result = subprocess.run(
+                [
+                    str(python_path),
+                    "-m",
+                    "pip",
+                    "install",
+                    "--disable-pip-version-check",
+                    *dependencies,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=600,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise AppStoreError(
+                "Não foi possível instalar as dependências da app: " + str(error)
+            ) from error
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout).strip()
+            raise AppStoreError(
+                "Falha ao instalar dependências da app."
+                + ((" " + detail[-2000:]) if detail else "")
+            )
+
+    def _read_metadata(self) -> Dict[str, Dict[str, str]]:
+        try:
+            value = json.loads(self.metadata_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except (OSError, UnicodeError, ValueError) as error:
+            raise AppStoreError("O registo local da App Store está inválido.") from error
+        if not isinstance(value, dict):
+            raise AppStoreError("O registo local da App Store está inválido.")
+        installed: Dict[str, Dict[str, str]] = {}
+        for app_id, item in value.items():
+            if app_id not in STORE_APP_BY_ID or not isinstance(item, dict):
+                continue
+            commit = item.get("commit")
+            entrypoint = item.get("entrypoint")
+            version = item.get("version")
+            name = item.get("name")
+            if (
+                not isinstance(commit, str)
+                or re.fullmatch(r"[0-9a-f]{40}", commit) is None
+                or not isinstance(entrypoint, str)
+                or not isinstance(version, str)
+                or not isinstance(name, str)
+            ):
+                continue
+            installed[app_id] = {
+                "name": name,
+                "version": version,
+                "commit": commit,
+                "entrypoint": entrypoint,
+            }
+        return installed
+
+    def installed_apps(self) -> Dict[str, InstalledApp]:
+        installed: Dict[str, InstalledApp] = {}
+        for app_id, metadata in self._read_metadata().items():
+            app_root = self.install_root / app_id / metadata["commit"]
+            entrypoint = self._safe_relative_path(metadata["entrypoint"])
+            source = app_root / "source"
+            python_path = (
+                app_root / "venv" / "Scripts" / "python.exe"
+                if os.name == "nt"
+                else app_root / "venv" / "bin" / "python"
+            )
+            if (
+                source.joinpath(*PurePosixPath(entrypoint).parts).is_file()
+                and python_path.is_file()
+            ):
+                installed[app_id] = InstalledApp(
+                    app_id,
+                    metadata["name"],
+                    metadata["version"],
+                    metadata["commit"],
+                    entrypoint,
+                )
+        return installed
+
+    def launch(self, app_id: str) -> subprocess.Popen[bytes]:
+        app = self.installed_apps().get(app_id)
+        if app is None:
+            raise AppStoreError("A aplicação ainda não está instalada.")
+        app_root = self.install_root / app.app_id / app.commit
+        source_root = app_root / "source"
+        entrypoint = source_root.joinpath(*PurePosixPath(app.entrypoint).parts)
+        python_path = (
+            app_root / "venv" / "Scripts" / "python.exe"
+            if os.name == "nt"
+            else app_root / "venv" / "bin" / "python"
+        )
+        data_root = self.install_root / app.app_id / "data"
+        data_root.mkdir(parents=True, exist_ok=True)
+        try:
+            return subprocess.Popen(
+                [str(python_path), str(entrypoint)],
+                cwd=str(data_root),
+                shell=False,
+            )
+        except (OSError, ValueError) as error:
+            raise AppStoreError(
+                "Não foi possível iniciar " + app.name + ": " + str(error)
+            ) from error
+
+    def _write_metadata(self, metadata: Dict[str, Dict[str, str]]) -> None:
+        self.install_root.mkdir(parents=True, exist_ok=True)
+        temporary_path = self.metadata_path.with_suffix(".tmp")
+        try:
+            temporary_path.write_text(
+                json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            os.replace(str(temporary_path), str(self.metadata_path))
+        except OSError as error:
+            raise AppStoreError(
+                "Não foi possível guardar o catálogo de apps instaladas: "
+                + str(error)
+            ) from error

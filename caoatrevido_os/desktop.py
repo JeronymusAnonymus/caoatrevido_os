@@ -17,6 +17,12 @@ from tkinter import colorchooser, filedialog, messagebox, ttk
 from typing import Callable, Dict, List, Optional, Tuple, cast
 
 from .calculator import evaluate_expression
+from .app_store import (
+    STORE_APP_BY_ID,
+    STORE_CATALOG,
+    AppStoreError,
+    InstalledApp,
+)
 from .cli import TerminalApp
 from .games import GAME_CATALOG, GameState, start_game, submit_game_answer
 from .pixlet_go import PixletGoError
@@ -71,6 +77,7 @@ APP_CATALOG = (
     ("images", "Visualizador de imagens", "Visualizador\nde imagens", "_open_image_viewer"),
     ("pomodoro", "Pomodoro", "Foco\nPomodoro", "_open_pomodoro"),
     ("paixel", "PAixel AI", "PAixel\nAI", "_open_paixel"),
+    ("app_store", "App Store", "App Store\nAplicações", "_open_app_store"),
 )
 
 
@@ -126,6 +133,9 @@ class DesktopShell:
         self.stopwatch_started = 0.0
         self.stopwatch_elapsed = 0.0
         self.tasks: List[Dict[str, object]] = []
+        self.app_store_published: Optional[set[str]] = None
+        self.app_store_status: Optional[tk.StringVar] = None
+        self.app_store_list: Optional[tk.Frame] = None
 
         self.frame = tk.Frame(root, bg=self.BACKGROUND)
         self.frame.pack(fill=tk.BOTH, expand=True)
@@ -576,6 +586,224 @@ class DesktopShell:
         self._close_start_menu()
         self.backend.open_paixel()
 
+    def _open_app_store(self) -> None:
+        self._close_start_menu()
+        body = self._show_app("App Store")
+        body.pack(fill=tk.BOTH, expand=True)
+        self.app_store_status = tk.StringVar(
+            value="A carregar o catálogo público..."
+        )
+        tk.Label(
+            body,
+            textvariable=self.app_store_status,
+            bg=self.PANEL,
+            fg=self.MUTED,
+            anchor="w",
+            justify=tk.LEFT,
+            wraplength=680,
+            font=("Mojangles v2", 10),
+        ).pack(fill=tk.X, pady=(0, 8))
+        tk.Label(
+            body,
+            text=(
+                "As apps instaladas aparecem no ambiente de trabalho e substituem "
+                "a respetiva versão integrada. Até a publicação, a versão atual "
+                "continua disponível. O primeiro lançamento exige confirmação."
+            ),
+            bg=self.PANEL,
+            fg=self.MUTED,
+            anchor="w",
+            justify=tk.LEFT,
+            wraplength=680,
+            font=("Mojangles v2", 9),
+        ).pack(fill=tk.X, pady=(0, 8))
+        list_shell = tk.Frame(body, bg=self.PANEL)
+        list_shell.pack(fill=tk.BOTH, expand=True)
+        canvas = tk.Canvas(list_shell, bg=self.PANEL, highlightthickness=0)
+        scrollbar = tk.Scrollbar(list_shell, orient=tk.VERTICAL, command=canvas.yview)
+        self.app_store_list = tk.Frame(canvas, bg=self.PANEL)
+        app_list_window = canvas.create_window(
+            (0, 0), window=self.app_store_list, anchor="nw"
+        )
+        self.app_store_list.bind(
+            "<Configure>",
+            lambda _event: canvas.configure(scrollregion=canvas.bbox("all")),
+        )
+        canvas.bind(
+            "<Configure>",
+            lambda event: canvas.itemconfigure(app_list_window, width=event.width),
+        )
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self._render_app_store_cards()
+        worker = threading.Thread(target=self._load_app_store_listing, daemon=True)
+        worker.start()
+
+    def _load_app_store_listing(self) -> None:
+        try:
+            published = self.backend.app_store.published_apps()
+        except AppStoreError as error:
+            self._schedule_app_store_callback(
+                self._finish_app_store_listing, None, str(error)
+            )
+            return
+        self._schedule_app_store_callback(
+            self._finish_app_store_listing, published, ""
+        )
+
+    def _schedule_app_store_callback(
+        self, callback: Callable[..., None], *arguments: object
+    ) -> None:
+        try:
+            self.root.after(0, callback, *arguments)
+        except tk.TclError:
+            return
+
+    def _finish_app_store_listing(
+        self, published: Optional[set[str]], error: str
+    ) -> None:
+        if self.app_window is None or not self.app_window.winfo_exists():
+            return
+        self.app_store_published = published
+        if self.app_store_status is not None:
+            self.app_store_status.set(
+                error or "Catálogo atualizado. O código das apps vem do repositório público."
+            )
+        self._render_app_store_cards()
+
+    def _render_app_store_cards(self) -> None:
+        if self.app_store_list is None or not self.app_store_list.winfo_exists():
+            return
+        for child in self.app_store_list.winfo_children():
+            child.destroy()
+        try:
+            installed = self.backend.app_store.installed_apps()
+        except AppStoreError as error:
+            if self.app_store_status is not None:
+                self.app_store_status.set(str(error))
+            installed = {}
+
+        for app in STORE_CATALOG:
+            row = tk.Frame(
+                self.app_store_list,
+                bg=self.INPUT,
+                padx=10,
+                pady=8,
+            )
+            row.pack(fill=tk.X, pady=3)
+            text_frame = tk.Frame(row, bg=self.INPUT)
+            text_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+            tk.Label(
+                text_frame,
+                text=app.name,
+                bg=self.INPUT,
+                fg=self.TEXT,
+                anchor="w",
+                font=("Mojangles v2", 11, "bold"),
+            ).pack(fill=tk.X)
+            tk.Label(
+                text_frame,
+                text=app.description,
+                bg=self.INPUT,
+                fg=self.MUTED,
+                anchor="w",
+                justify=tk.LEFT,
+                wraplength=430,
+                font=("Mojangles v2", 9),
+            ).pack(fill=tk.X, pady=(2, 0))
+
+            controls = tk.Frame(row, bg=self.INPUT)
+            controls.pack(side=tk.RIGHT, padx=(8, 0))
+            installed_app = installed.get(app.app_id)
+            published = self.app_store_published
+            can_install = published is not None and app.app_id in published
+            if installed_app is not None:
+                tk.Button(
+                    controls,
+                    text="Abrir",
+                    command=lambda target=app.app_id: self._launch_app(target),
+                    bg=self.ACCENT,
+                    fg=self.TEXT,
+                    relief=tk.FLAT,
+                    font=("Mojangles v2", 9),
+                ).pack(fill=tk.X, pady=2)
+            if can_install:
+                install_text = "Atualizar" if installed_app is not None else "Instalar"
+                tk.Button(
+                    controls,
+                    text=install_text,
+                    command=lambda target=app.app_id: self._confirm_store_install(target),
+                    bg=self.TASKBAR,
+                    fg=self.TEXT,
+                    relief=tk.FLAT,
+                    font=("Mojangles v2", 9),
+                ).pack(fill=tk.X, pady=2)
+            elif installed_app is None:
+                status_text = (
+                    "A aguardar catálogo"
+                    if published is None
+                    else "A aguardar publicação"
+                )
+                tk.Label(
+                    controls,
+                    text=status_text,
+                    bg=self.INPUT,
+                    fg=self.MUTED,
+                    font=("Mojangles v2", 8),
+                ).pack(padx=4, pady=4)
+
+    def _confirm_store_install(self, app_id: str) -> None:
+        app = STORE_APP_BY_ID[app_id]
+        confirmed = messagebox.askyesno(
+            "Instalar " + app.name,
+            "Esta app vai descarregar e executar código Python do repositório "
+            "público. As dependências ficam num ambiente virtual, mas isso não "
+            "isola o código das permissões do teu utilizador. Instala apenas se "
+            "confiares no conteúdo de "
+            "github.com/" + "JeronymusAnonymus/ca-os-appstore"
+            + ". Continuar?",
+            parent=self.root,
+        )
+        if not confirmed:
+            return
+        if self.app_store_status is not None:
+            self.app_store_status.set("A instalar " + app.name + "...")
+        worker = threading.Thread(
+            target=self._install_store_app,
+            args=(app_id,),
+            daemon=True,
+        )
+        worker.start()
+
+    def _install_store_app(self, app_id: str) -> None:
+        try:
+            app = self.backend.app_store.install(app_id)
+        except AppStoreError as error:
+            self._schedule_app_store_callback(
+                self._finish_store_install, app_id, None, str(error)
+            )
+            return
+        self._schedule_app_store_callback(
+            self._finish_store_install, app_id, app, ""
+        )
+
+    def _finish_store_install(
+        self, app_id: str, app: Optional[InstalledApp], error: str
+    ) -> None:
+        if error:
+            if self.app_store_status is not None:
+                self.app_store_status.set(error)
+            if self.app_window is not None and self.app_window.winfo_exists():
+                messagebox.showerror("App Store", error, parent=self.root)
+            return
+        if app is None:
+            return
+        if self.app_store_status is not None:
+            self.app_store_status.set(app.name + " " + app.version + " instalada.")
+        self._refresh_desktop_icons()
+        self._render_app_store_cards()
+
     def _launch_pixlet_go(self) -> None:
         try:
             self.backend.open_pixlet_go()
@@ -602,7 +830,9 @@ class DesktopShell:
         self.desktop_icons = tk.Frame(self.desktop_area, bg=self.BACKGROUND)
         self.desktop_icons.place(relx=0.02, rely=0.025, anchor="nw")
         self.desktop_buttons: List[tk.Button] = []
-        for index, (_app_id, _name, label, _method) in enumerate(APP_CATALOG):
+        for index, (_app_id, _name, label, _method) in enumerate(
+            self._visible_app_entries()
+        ):
             button = tk.Button(
                 self.desktop_icons,
                 text=label,
@@ -695,8 +925,7 @@ class DesktopShell:
         for app_id, text in (
             ("files", "Ficheiros"),
             ("notes", "Notas"),
-            ("calculator", "Calculadora"),
-            ("tasks", "Tarefas"),
+            ("app_store", "App Store"),
             ("terminal", "Terminal"),
         ):
             tk.Button(
@@ -867,7 +1096,7 @@ class DesktopShell:
         for child in self.start_apps_frame.winfo_children():
             child.destroy()
         normalized = query.strip().casefold()
-        for app_id, name, _desktop_label, _method in APP_CATALOG:
+        for app_id, name, _desktop_label, _method in self._visible_app_entries():
             if normalized and normalized not in name.casefold():
                 continue
             tk.Button(
@@ -901,7 +1130,10 @@ class DesktopShell:
         if self.taskbar_search is None:
             return "break"
         query = self.taskbar_search.get().strip().casefold()
-        matches = [item for item in APP_CATALOG if query in item[1].casefold()]
+        matches = [
+            item for item in self._visible_app_entries()
+            if query in item[1].casefold()
+        ]
         if len(matches) == 1:
             self._launch_app(matches[0][0])
         else:
@@ -914,10 +1146,82 @@ class DesktopShell:
         return "break"
 
     def _launch_app(self, app_id: str) -> None:
-        for candidate, _name, _label, method_name in APP_CATALOG:
+        for candidate, _name, _label, method_name in self._visible_app_entries():
             if candidate == app_id:
+                if candidate in STORE_APP_BY_ID:
+                    self._launch_store_app(candidate)
+                    return
                 cast(Callable[[], None], getattr(self, method_name))()
                 return
+        messagebox.showinfo(
+            "App Store",
+            "Instala esta aplicação através da App Store.",
+            parent=self.root,
+        )
+
+    def _visible_app_entries(self) -> List[Tuple[str, str, str, str]]:
+        try:
+            installed = self.backend.app_store.installed_apps()
+        except AppStoreError as error:
+            self.backend.output_fn("App Store: " + str(error))
+            installed = {}
+        entries = [
+            item for item in APP_CATALOG
+            if item[0] not in installed or item[0] not in STORE_APP_BY_ID
+        ]
+        for app_id, app in installed.items():
+            if app_id in {entry[0] for entry in entries}:
+                continue
+            entries.append((app_id, app.name, app.name, "_launch_store_app"))
+        return entries
+
+    def _launch_store_app(self, app_id: str) -> None:
+        try:
+            self.backend.app_store.launch(app_id)
+        except AppStoreError as error:
+            messagebox.showerror("App Store", str(error), parent=self.root)
+
+    def _refresh_desktop_icons(self) -> None:
+        for child in self.desktop_icons.winfo_children():
+            child.destroy()
+        self.desktop_buttons = []
+        self.explorer_button = None
+        for index, (app_id, _name, label, _method) in enumerate(
+            self._visible_app_entries()
+        ):
+            button = tk.Button(
+                self.desktop_icons,
+                text=label,
+                command=lambda target=app_id: self._launch_app(target),
+                width=13,
+                height=3,
+                bg=self.PANEL,
+                fg=self.TEXT,
+                activebackground=self.ACCENT,
+                activeforeground=self.TEXT,
+                relief=tk.FLAT,
+                justify=tk.CENTER,
+                wraplength=100,
+                font=("Mojangles v2", 10),
+            )
+            if app_id == "files":
+                self.explorer_button = button
+                if self.explorer_icon is not None:
+                    button.configure(
+                        image=str(self.explorer_icon),
+                        compound=tk.TOP,
+                        width=0,
+                        height=0,
+                        padx=8,
+                        pady=8,
+                        wraplength=180,
+                    )
+            button.grid(row=index // 4, column=index % 4, padx=4, pady=4, sticky="n")
+            self.desktop_buttons.append(button)
+        self._apply_icon_size()
+        self._populate_start_apps(
+            self.start_search.get() if self.start_search is not None else ""
+        )
 
     def _open_terminal(self) -> None:
         self._close_start_menu()
@@ -953,7 +1257,7 @@ class DesktopShell:
             "medium": (13, 3, 10),
             "large": (15, 4, 11),
         }.get(size, (13, 3, 10))
-        for app_id, button in zip(APP_CATALOG, self.desktop_buttons):
+        for app_id, button in zip(self._visible_app_entries(), self.desktop_buttons):
             if app_id[0] == "files" and self.explorer_icon is not None:
                 button.configure(font=("Mojangles v2", font_size))
             else:
@@ -2167,7 +2471,7 @@ class DesktopShell:
             ("Ecrã", "%d × %d" % (self.root.winfo_screenwidth(), self.root.winfo_screenheight())),
             ("Workspace", str(self.workspace)),
             ("Conta", self.backend.current_user_email or "Modo offline"),
-            ("Apps instaladas", str(len(APP_CATALOG))),
+            ("Apps instaladas", str(len(self._visible_app_entries()))),
         )
         for label, value in rows:
             tk.Label(

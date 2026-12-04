@@ -39,7 +39,7 @@ The line-by-line mode uses the same first-activation token and Firebase sign-in 
 ## Commands
 
 - `help [comando]`, `history [1-100]`, `search <texto>`, `clear`/`cls`, `logout`, `off`
-- `start os` opens the Cão Atrevido desktop from the Tkinter terminal. The desktop has 20 built-in apps: Ficheiros, Notas, Pixlet-Go, CodePode, Calculadora científica, Jogos offline, Terminal, Definições, Calendário, Lista de tarefas, Temporizador, Cronómetro, Conversor de unidades, Paleta de cores, Estatísticas de texto, Números aleatórios, Informação do sistema, Visualizador de imagens, Pomodoro, and PAixel AI. The redesigned taskbar includes app search, pinned shortcuts, Firebase/local status, clock and direct access to settings; the searchable Start menu and desktop shortcuts expose the full app catalog. Definições can change the light/dark theme, accent color, taskbar position/size/alignment, desktop icon size, wallpaper, and Explorer icon. These preferences and the task list are stored locally. The Start menu can launch a Windows `.exe` selected by the user. CodePode edits text files in the C_A workspace but does not execute code. The calculator evaluates a restricted arithmetic syntax rather than Python code. The MIROBOTS multiplayer entry was only a placeholder, so online multiplayer is not included.
+- `start os` opens the Cão Atrevido desktop from the Tkinter terminal. The desktop has 21 apps, including the App Store. Its catalog covers CodePode, calculator, offline games, calendar, tasks, timer, stopwatch, unit converter, color palette, text statistics, random numbers, system information, image viewer, Pomodoro, and PAixel AI; those optional apps can be replaced by packages from the public App Store repository. The redesigned taskbar includes app search, pinned shortcuts, Firebase/local status, clock and direct access to settings; the searchable Start menu and desktop shortcuts expose the full app catalog. Definições can change the light/dark theme, accent color, taskbar position/size/alignment, desktop icon size, wallpaper, and Explorer icon. These preferences and the task list are stored locally. The Start menu can launch a Windows `.exe` selected by the user. CodePode edits text files in the C_A workspace but does not execute code. The calculator evaluates a restricted arithmetic syntax rather than Python code. The MIROBOTS multiplayer entry was only a placeholder, so online multiplayer is not included.
 - `pixlet-go` opens Pixlet-Go Browser; `pixlet-go update` updates it without opening.
 - `osaccess` shows the safety-mode state; `osaccess normal` or `osaccess safety-mode` disables or enables it.
 - `winaccess <comando do Windows>`; por exemplo, `winaccess dir`, `winaccess ipconfig` ou `winaccess notepad`
@@ -58,6 +58,22 @@ The line-by-line mode uses the same first-activation token and Firebase sign-in 
 `USCinfo` uses the public `/.netlify/functions/server-status` endpoint on `uscofficial.netlify.app`. It issues a read-only HTTPS GET with a timeout and bounded response size; it does not request or transmit login credentials.
 
 The desktop's built-in apps work locally; the task list is saved in `data/desktop_tasks.json`. The CodePode editor edits text files in the C_A workspace but does not execute them. The Pixlet-Go Browser's first launch downloads runtime files from the public `main` branch of [MCAI14/Pixlet-Go](https://github.com/MCAI14/Pixlet-Go), verifies them against GitHub's Git blob hashes, and installs browser Python dependencies in a dedicated virtual environment under `data/apps/pixlet_go/`; it does not need administrator access or change C_A OS dependencies. Chromium/PySide6 dependencies can require a large download. C_A OS checks for browser updates at startup and reports them without installing automatically. Run `pixlet-go update` to update only the browser, or `update_check` to update both C_A OS and Pixlet-Go; opening the browser also applies available updates. Browser files and its local profile are kept separate from C_A OS files.
+
+The desktop App Store reads packages from [JeronymusAnonymus/ca-os-appstore](https://github.com/JeronymusAnonymus/ca-os-appstore), branch `main`. The repository must contain `apps/<app-id>/manifest.json` for a catalog entry to appear as installable. A manifest declares `id`, `version`, `entrypoint` (a relative `.py` path), `files` (relative package paths, including the entrypoint), and optional `dependencies` (PyPI package names with optional version constraints). Example:
+
+```json
+{
+  "id": "calculator",
+  "version": "1.0.0",
+  "entrypoint": "main.py",
+  "files": ["main.py"],
+  "dependencies": []
+}
+```
+
+The app ID must match one of the catalog entries in C_A OS. Packages are downloaded from a pinned GitHub commit and every file is checked against its Git blob hash before installation. Each app gets its own Python virtual environment and persistent `data/apps/store/<app-id>/data` directory. Installing asks for confirmation because the app's Python code runs with the current user's permissions; a virtual environment isolates dependencies, **not** the app from the operating system. Once installed, the store package replaces its corresponding built-in launcher and gets a desktop shortcut. Until a package is published, the current built-in version remains available. The repository is currently empty, so packages will show as awaiting publication until the first app manifests are pushed.
+
+Catalog IDs ready for publishing: `codepode`, `calculator`, `games`, `calendar`, `tasks`, `timer`, `stopwatch`, `converter`, `colors`, `text_stats`, `random`, `system`, `images`, `pomodoro`, and `paixel`. These packages are independent Python GUI processes, like Pixlet-Go; they should save user data in the working directory supplied by the store.
 
 Error IDs use the stable `CAO26xNNNNN` format. The Wiki includes guides for startup, terminal commands, safety mode, Pixlet-Go, backups/sync, and errors covering Firebase configuration, activation tokens, payloads, and token input/mismatch. The `wiki` command is available at the Firebase sign-in prompt as well as after login.
 

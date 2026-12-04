@@ -25,6 +25,7 @@ from .access_keys import (
     load_access_keys_file,
     verify_access_keys,
 )
+from .app_store import AppStoreManager
 from .commands import CommandEngine, CommandResult
 from .firebase_client import FirebaseClient, FirebaseError
 from .games import GAME_CATALOG, start_game, submit_game_answer
@@ -68,6 +69,9 @@ class TerminalApp:
         self.workspace_path.mkdir(parents=True, exist_ok=True)
         self.pixlet_go_updater = PixletGoUpdater(
             self.data_path / "apps" / "pixlet_go"
+        )
+        self.app_store = AppStoreManager(
+            self.data_path / "apps" / "store"
         )
         self.store = store or LocalStore(self.data_path / "caoatrevido.db")
         self.engine = CommandEngine()
