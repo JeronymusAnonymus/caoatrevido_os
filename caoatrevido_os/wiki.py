@@ -30,9 +30,10 @@ GUIDE_PAGES = {
     "modo-seguro": (
         "Modo de segurança",
         "Ativa com osaccess safety-mode. Este modo bloqueia comandos operacionais, "
-        "incluindo winaccess, ficheiros, browser, jogos e sincronização. help, wiki, "
-        "SOS, update_check, logout, off e osaccess continuam disponíveis. Desativa "
-        "com osaccess normal.",
+        "incluindo execução de comandos, ficheiros, browser, jogos, sincronização, "
+        "consultas de rede e atualizações. help, wiki, SOS, logout, off e osaccess "
+        "continuam disponíveis. Usa osaccess para confirmar o estado e "
+        "osaccess normal para desativar.",
     ),
     "pixlet-go": (
         "Browser Pixlet-Go",

@@ -70,6 +70,7 @@ APP_CATALOG = (
     ("system", "Informação do sistema", "Info do\nsistema", "_open_system_info"),
     ("images", "Visualizador de imagens", "Visualizador\nde imagens", "_open_image_viewer"),
     ("pomodoro", "Pomodoro", "Foco\nPomodoro", "_open_pomodoro"),
+    ("paixel", "PAixel AI", "PAixel\nAI", "_open_paixel"),
 )
 
 
@@ -570,6 +571,10 @@ class DesktopShell:
         self.backend.output_fn("A iniciar Pixlet-Go...")
         worker = threading.Thread(target=self._launch_pixlet_go, daemon=True)
         worker.start()
+
+    def _open_paixel(self) -> None:
+        self._close_start_menu()
+        self.backend.open_paixel()
 
     def _launch_pixlet_go(self) -> None:
         try:

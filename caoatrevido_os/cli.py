@@ -1,15 +1,22 @@
 """Interactive terminal application built only with the Python standard library."""
 
 import getpass
+import html
 import json
 import os
 import secrets
 import subprocess
+import sys
 import webbrowser
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from pathlib import PurePosixPath
 from typing import Any, Callable, Dict, List, Optional, Tuple, cast
+
+try:
+    import readline
+except ImportError:
+    readline = None
 
 from .access_keys import (
     ACCESS_TOKEN_COUNT,
@@ -24,11 +31,17 @@ from .games import GAME_CATALOG, start_game, submit_game_answer
 from .pixlet_go import PixletGoError, PixletGoUpdater
 from .storage import LocalStore
 from .updater import GitHubUpdater, UpdateError
+from .uscinfo import USCInfoClient, USCInfoError, USCInfoStatus
 from .wiki import (
     ERROR_TOKEN_DOCUMENT_MISSING,
     ERROR_TOKEN_INPUT,
     ERROR_TOKENS_MISMATCH,
     format_error,
+)
+
+PAIXEL_URL = (
+    "https://pixlet.netlify.app/pixelapps/aplica%C3%A7%C3%B5espremium/"
+    "paixel/html-ai-project/"
 )
 
 
@@ -58,8 +71,11 @@ class TerminalApp:
         )
         self.store = store or LocalStore(self.data_path / "caoatrevido.db")
         self.engine = CommandEngine()
+        self.uscinfo_client = USCInfoClient()
         self.updater = GitHubUpdater(self.project_root)
         self.input_fn = input_fn or input
+        self._use_readline = input_fn is None and readline is not None
+        self._completion_matches: List[str] = []
         self.password_fn = password_fn or getpass.getpass
         self.output_fn = output_fn or print
         self.browser_open = browser_open or webbrowser.open_new_tab
@@ -310,10 +326,19 @@ class TerminalApp:
         return self.firebase_client.local_id
 
     def _session(self, username: str) -> bool:
-        self.safe_mode = False
         self.output_fn("Digite help para ver os comandos disponíveis.")
+        if self._use_readline:
+            self._prepare_readline(username)
+            if sys.stdin.isatty():
+                self.output_fn(
+                    "Dica: ↑/↓ percorre o histórico, Tab completa comandos e Ctrl+R pesquisa o histórico."
+                )
         while True:
-            command = self.input_fn(self._prompt(username))
+            command = (
+                self._read_command_line(self._prompt(username))
+                if self._use_readline
+                else self.input_fn(self._prompt(username))
+            )
             if not command.strip():
                 continue
             result = self.engine.execute(command, safe_mode=self.safe_mode)
@@ -336,9 +361,90 @@ class TerminalApp:
                 self.output_fn("")
                 return True
 
+    def _prepare_readline(self, username: str) -> None:
+        if readline is None:
+            return
+        readline.set_completer(self._readline_completer)
+        readline.set_completer_delims(" \t\n")
+        readline.parse_and_bind("tab: complete")
+        readline.set_history_length(100)
+        readline.clear_history()
+        for command, _output in self.store.get_history(username, limit=100):
+            readline.add_history(command)
+
+    def _readline_completer(self, text: str, state: int) -> Optional[str]:
+        if readline is None:
+            return None
+        if state == 0:
+            self._completion_matches = self._completion_candidates(
+                readline.get_line_buffer()
+            )
+        try:
+            return self._completion_matches[state]
+        except IndexError:
+            return None
+
+    def _completion_candidates(self, line: str) -> List[str]:
+        command_names = {
+            part.strip().split()[0]
+            for syntax in self.engine.COMMAND_DESCRIPTIONS
+            for part in syntax.split("|")
+            if part.strip()
+        }
+        before_cursor = line
+        if " " not in before_cursor:
+            candidates = sorted(command_names, key=str.casefold)
+        else:
+            command, _separator, remaining = before_cursor.partition(" ")
+            if " " in remaining.strip():
+                return []
+            command = command.casefold()
+            candidates = {
+                "help": sorted(command_names, key=str.casefold),
+                "load": ["guess", "math"],
+                "osaccess": ["normal", "safety-mode"],
+                "uscinfo": ["estado", "jogadores", "motd"],
+                "start": ["os"],
+                "pixlet-go": ["update"],
+                "implode": ["true", "false"],
+                "wiki": [
+                    "inicio",
+                    "terminal",
+                    "modo-seguro",
+                    "pixlet-go",
+                    "sincronizacao",
+                ],
+            }.get(command, [])
+        current_word = before_cursor.rsplit(" ", 1)[-1]
+        return [
+            item
+            for item in candidates
+            if item.casefold().startswith(current_word.casefold())
+        ]
+
+    def _read_command_line(self, prompt: str) -> str:
+        command = self.input_fn(prompt)
+        if (
+            readline is not None
+            and sys.stdin.isatty()
+            and command.lstrip().casefold().startswith("winaccess ")
+        ):
+            history_length = readline.get_current_history_length()
+            if history_length and readline.get_history_item(history_length) == command:
+                readline.remove_history_item(history_length - 1)
+                readline.add_history("winaccess [comando Windows]")
+        return command
+
     def _prompt(self, username: str) -> str:
         prompt = "C_A:" + (self.current_user_email or username) + "> "
-        if self.color_enabled:
+        if (
+            self.color_enabled
+            and "NO_COLOR" not in os.environ
+            and sys.stdin.isatty()
+            and os.environ.get("TERM") != "dumb"
+        ):
+            if self._use_readline:
+                return "\001\033[32m\002" + prompt + "\001\033[0m\002"
             return "\033[32m" + prompt + "\033[0m"
         return prompt
 
@@ -381,8 +487,14 @@ class TerminalApp:
                 opened = False
             if not opened:
                 self.output_fn("Não foi possível abrir o navegador padrão.")
+        elif action.startswith("paixel:"):
+            self.open_paixel(action[len("paixel:"):])
+        elif action.startswith("uscinfo:"):
+            self.open_uscinfo(action[len("uscinfo:"):])
         elif action in {"files", "open:files"}:
             self._list_files(self.workspace_path)
+        elif action.startswith("search:"):
+            self._search_workspace(action[len("search:"):])
         elif action in {"editor", "open:editor"}:
             self._edit_note(username)
         elif action == "open:browser":
@@ -410,6 +522,131 @@ class TerminalApp:
             else:
                 self.ui_action_fn(action)
         return True
+
+    def open_paixel(self, question: str = "") -> None:
+        try:
+            opened = self.browser_open(PAIXEL_URL)
+        except (webbrowser.Error, OSError) as error:
+            self.output_fn("Não foi possível abrir a PAixel no navegador: " + str(error))
+            return
+        if not opened:
+            self.output_fn("Não foi possível abrir a PAixel no navegador padrão.")
+            return
+        self.output_fn("PAixel aberta no navegador.")
+        if question:
+            self.output_fn(
+                "A pergunta não foi enviada. Copia-a para o chat da PAixel: " + question
+            )
+
+    def open_uscinfo(self, topic: str = "todos") -> None:
+        if topic not in {"todos", "estado", "jogadores", "motd"}:
+            self.output_fn("Uso: USCinfo [estado|jogadores|motd]")
+            return
+        try:
+            status = self.uscinfo_client.fetch_status()
+        except USCInfoError as error:
+            self.output_fn("Falha ao consultar USCinfo: " + str(error))
+            return
+
+        state = self._safe_api_text(
+            status.state_label or ("Online" if status.online else "Offline")
+        )
+        phase = self._safe_api_text(status.phase or "")
+        if topic in {"todos", "estado"}:
+            self.output_fn("Estado: " + state + ((" (" + phase + ")") if phase else ""))
+        if topic in {"todos", "jogadores"}:
+            player_count = (
+                str(status.players_now)
+                if status.players_now is not None
+                else "indisponível"
+            )
+            self.output_fn("Jogadores online: " + player_count)
+        if topic in {"todos", "motd"}:
+            motd = self._safe_api_text(status.motd or "")
+            self.output_fn("MOTD: " + (motd or "indisponível"))
+        if topic == "todos" and status.last_updated is not None:
+            try:
+                updated = datetime.fromtimestamp(
+                    status.last_updated, tz=timezone.utc
+                ).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+            except (OverflowError, OSError, ValueError):
+                updated = ""
+            if updated:
+                self.output_fn("Atualizado: " + updated)
+
+    @staticmethod
+    def _safe_api_text(value: str) -> str:
+        decoded = html.unescape(value)
+        printable = "".join(
+            " " if character in "\r\n\t" else character
+            for character in decoded
+            if character in "\r\n\t" or character.isprintable()
+        )
+        return " ".join(printable.split())[:500]
+
+    def _search_workspace(self, query: str) -> None:
+        normalized_query = query.casefold()
+        workspace = self.workspace_path.resolve()
+        text_extensions = {
+            ".txt", ".md", ".py", ".json", ".html", ".css", ".js",
+            ".toml", ".ini", ".bat", ".sh",
+        }
+        matches: List[Tuple[str, int, str]] = []
+        scanned = 0
+        unreadable = 0
+        scan_limit_reached = False
+        matches_truncated = False
+        for path in workspace.rglob("*"):
+            try:
+                resolved = path.resolve()
+                if (
+                    not path.is_file()
+                    or resolved.suffix.casefold() not in text_extensions
+                    or workspace not in resolved.parents
+                ):
+                    continue
+                if scanned >= 2000:
+                    scan_limit_reached = True
+                    break
+                scanned += 1
+                if resolved.stat().st_size > 1024 * 1024:
+                    unreadable += 1
+                    continue
+                content = resolved.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                unreadable += 1
+                continue
+            for line_number, line in enumerate(content.splitlines(), start=1):
+                if normalized_query in line.casefold():
+                    if len(matches) >= 100:
+                        matches_truncated = True
+                        break
+                    relative = resolved.relative_to(workspace).as_posix()
+                    matches.append((relative, line_number, line.strip()))
+            if matches_truncated:
+                break
+
+        if matches:
+            self.output_fn(
+                "Resultados da pesquisa por "
+                + repr(query)
+                + " ("
+                + str(len(matches))
+                + (", máximo apresentado" if matches_truncated else "")
+                + "):"
+            )
+            for relative, line_number, line in matches:
+                excerpt = line[:300] + ("..." if len(line) > 300 else "")
+                self.output_fn("%s:%d: %s" % (relative, line_number, excerpt))
+        else:
+            self.output_fn("Não foram encontrados resultados para " + repr(query) + ".")
+        if unreadable:
+            self.output_fn(
+                str(unreadable)
+                + " ficheiro(s) ignorado(s) por excederem 1 MiB ou não poderem ser lidos."
+            )
+        if scan_limit_reached:
+            self.output_fn("Pesquisa limitada aos primeiros 2000 ficheiros de texto.")
 
     def notify_if_update_available(self) -> None:
         try:

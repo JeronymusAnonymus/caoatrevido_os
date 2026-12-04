@@ -68,7 +68,6 @@ class CursesTerminal:
                 if user_id is None:
                     break
                 self.backend.current_user_id = user_id
-                self.backend.safe_mode = False
                 if not self._session(user_id):
                     break
                 self.backend.current_user_id = ""

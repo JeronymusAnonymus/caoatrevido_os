@@ -11,6 +11,7 @@ from caoatrevido_os.firebase_client import FirebaseError
 from caoatrevido_os.pixlet_go import PixletGoUpdate
 from caoatrevido_os.storage import LocalStore
 from caoatrevido_os.updater import UpdateError, UpdateInfo
+from caoatrevido_os.uscinfo import USCInfoStatus
 
 
 TOKENS = ["paper-secret-{0:02d}".format(index) for index in range(1, 13)]
@@ -56,6 +57,107 @@ class FakeFirebaseClient:
 
 
 class TerminalAppTests(unittest.TestCase):
+    def test_safety_mode_remains_enabled_after_logout_in_the_same_process(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: "logout",
+                output_fn=lambda _message: None,
+            )
+            app.safe_mode = True
+
+            self.assertTrue(app._session("test-user"))
+            self.assertTrue(app.safe_mode)
+
+    def test_uscinfo_displays_sanitized_public_status(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            status = USCInfoStatus(
+                online=True,
+                players_now=2,
+                motd="Casa &gt; Mundo\n\x1b[31m",
+                phase="starting",
+                state_label="Online",
+                last_updated=1796402509,
+            )
+
+            with patch.object(app.uscinfo_client, "fetch_status", return_value=status):
+                result = app.engine.execute("USCinfo")
+                app.perform_action(result, "test-user")
+
+            self.assertIn("Estado: Online (starting)", output)
+            self.assertIn("Jogadores online: 2", output)
+            self.assertIn("MOTD: Casa > Mundo [31m", output)
+            self.assertTrue(any(line.startswith("Atualizado: ") for line in output))
+
+    def test_paixel_opens_official_chat_and_keeps_question_out_of_browser_request(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            opened: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+                browser_open=lambda url: opened.append(url) or True,
+            )
+
+            result = app.engine.execute("PAixel Como está?")
+            self.assertTrue(app.perform_action(result, "test-user"))
+
+            self.assertEqual(
+                opened,
+                [
+                    "https://pixlet.netlify.app/pixelapps/aplica%C3%A7%C3%B5espremium/"
+                    "paixel/html-ai-project/"
+                ],
+            )
+            self.assertTrue(any("A pergunta não foi enviada" in line for line in output))
+            self.assertTrue(any("Como está?" in line for line in output))
+
+    def test_workspace_search_is_case_insensitive_and_stays_inside_workspace(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            workspace = root / "data" / "workspace"
+            workspace.mkdir(parents=True)
+            (workspace / "notes.txt").write_text(
+                "first line\nFind the Needle here\n", encoding="utf-8"
+            )
+            outside = root / "outside.txt"
+            outside.write_text("needle outside workspace\n", encoding="utf-8")
+            try:
+                (workspace / "linked.txt").symlink_to(outside)
+            except (OSError, NotImplementedError):
+                pass
+            output: List[str] = []
+            app = TerminalApp(project_root=root, output_fn=output.append)
+
+            app._search_workspace("needle")
+
+            self.assertTrue(any("notes.txt:2: Find the Needle here" in line for line in output))
+            self.assertFalse(any("linked.txt" in line or "outside" in line for line in output))
+
+    def test_command_completion_includes_commands_and_common_arguments(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: "",
+                output_fn=lambda _message: None,
+            )
+
+            self.assertIn("search", app._completion_candidates("sea"))
+            self.assertEqual(app._completion_candidates("load g"), ["guess"])
+            self.assertEqual(
+                app._completion_candidates("osaccess safety"),
+                ["safety-mode"],
+            )
+            self.assertEqual(
+                app._completion_candidates("uscinfo jog"),
+                ["jogadores"],
+            )
+
     def test_update_check_command_downloads_and_installs_latest_files(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             output: List[str] = []

@@ -1,5 +1,6 @@
 """C_A command parser with explicit routing for Windows shell commands."""
 
+import difflib
 import shlex
 from dataclasses import dataclass
 from typing import Optional
@@ -29,15 +30,16 @@ class CommandEngine:
         "logout": "Termina a sessão atual.",
         "off": "Fecha C_A OS.",
         "start os": "Abre o ambiente de trabalho Cão Atrevido.",
-        "osaccess normal | safety-mode": "Ativa ou desativa o modo de segurança.",
+        "osaccess [normal|safety-mode]": "Consulta ou altera o modo de segurança.",
         "browse <URL>": "Abre um endereço HTTP ou HTTPS no browser predefinido.",
         "pixlet-go [update]": "Abre ou atualiza o browser Pixlet-Go.",
         "files": "Lista os ficheiros do espaço de trabalho local.",
+        "search <texto>": "Procura texto nos ficheiros da workspace.",
         "bbEditor": "Abre o editor de notas local.",
         "load [guess|math]": "Abre os jogos ou inicia um jogo disponível.",
         "winaccess <comando Windows>": "Executa um comando Windows; bloqueado no modo de segurança.",
-        "PAixel <pergunta>": "Mostra a resposta demonstrativa local do PAixel.",
-        "USCinfo <assunto>": "Mostra o estado offline do USCinfo.",
+        "PAixel [pergunta]": "Abre o chat web oficial da PAixel.",
+        "USCinfo [estado|jogadores|motd]": "Consulta a API pública da Uma Simples Casa.",
         "SOS": "Executa o diagnóstico local.",
         "uimode": "Alterna as cores ANSI do terminal.",
         "update_check": "Verifica e instala atualizações da C_A OS e do Pixlet-Go.",
@@ -51,7 +53,7 @@ class CommandEngine:
         "cloud.refresh": "Restaura o snapshot do Firestore.",
     }
     COMMANDS = tuple(COMMAND_DESCRIPTIONS)
-    SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "sos", "update_check", "wiki"}
+    SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "sos", "wiki"}
 
     def execute(self, text: str, safe_mode: bool = False) -> CommandResult:
         stripped = text.strip()
@@ -162,9 +164,15 @@ class CommandEngine:
                 "A iniciar Cão Atrevido OS...", action="start_os"
             )
         if command_key == "osaccess":
-            if len(arguments) != 1 or arguments[0] not in {"normal", "safety-mode"}:
-                return CommandResult("Uso: osaccess normal | safety-mode")
-            enabled = arguments[0] == "safety-mode"
+            if not arguments:
+                label = "ativo" if safe_mode else "desativado"
+                return CommandResult("Modo de segurança " + label + ".")
+            if len(arguments) != 1 or arguments[0].casefold() not in {
+                "normal",
+                "safety-mode",
+            }:
+                return CommandResult("Uso: osaccess [normal|safety-mode]")
+            enabled = arguments[0].casefold() == "safety-mode"
             label = "ativado" if enabled else "desativado"
             return CommandResult(
                 "Modo de segurança " + label + ".", safe_mode=enabled
@@ -188,6 +196,13 @@ class CommandEngine:
             return CommandResult(message, action=action)
         if command_key == "files":
             return CommandResult("Arquivos locais do C_A OS:", action="files")
+        if command_key == "search":
+            query = " ".join(arguments).strip()
+            if not query or len(query) > 256:
+                return CommandResult("Uso: search <texto> (máximo de 256 caracteres)")
+            return CommandResult(
+                "A procurar na workspace...", action="search:" + query
+            )
         if command_key == "bbeditor":
             return CommandResult("Abrindo o editor local...", action="editor")
         if command_key == "load":
@@ -203,16 +218,22 @@ class CommandEngine:
                 )
             return CommandResult("A carregar " + game.title + "...", action="load_game:" + slug)
         if command_key == "paixel":
-            if not " ".join(arguments).strip():
-                return CommandResult("Uso: PAixel <pergunta>")
+            question = " ".join(arguments).strip()
+            if len(question) > 2000:
+                return CommandResult("A pergunta para a PAixel não pode exceder 2000 caracteres.")
             return CommandResult(
-                "PAixel está em modo local demonstrativo; nenhum serviço de IA foi configurado."
+                "A abrir a aplicação web PAixel...",
+                action="paixel:" + question,
             )
         if command_key == "uscinfo":
-            if not arguments:
-                return CommandResult("Uso: USCinfo <assunto>")
+            if len(arguments) > 1:
+                return CommandResult("Uso: USCinfo [estado|jogadores|motd]")
+            topic = arguments[0].casefold() if arguments else "todos"
+            if topic not in {"todos", "estado", "jogadores", "motd"}:
+                return CommandResult("Uso: USCinfo [estado|jogadores|motd]")
             return CommandResult(
-                "USCinfo está offline. Nenhuma informação foi enviada a serviços externos."
+                "A consultar a API pública USCinfo...",
+                action="uscinfo:" + topic,
             )
         if command_key == "sos":
             return CommandResult(
@@ -243,4 +264,17 @@ class CommandEngine:
             return CommandResult("Sessão Firebase encerrada.", action="cloud_logout")
         if command_key == "cloud.refresh":
             return CommandResult("Buscando snapshot no Firestore...", action="cloud_restore")
+        command_names = {
+            part.strip().split()[0].casefold()
+            for syntax in self.COMMAND_DESCRIPTIONS
+            for part in syntax.split("|")
+            if part.strip()
+        }
+        suggestion = difflib.get_close_matches(command_key, command_names, n=1, cutoff=0.65)
+        if suggestion:
+            return CommandResult(
+                "Comando desconhecido. Quiseste dizer "
+                + suggestion[0]
+                + "? Escreve help para ver a lista disponível."
+            )
         return CommandResult("Comando desconhecido. Digite help para ver a lista disponível.")
