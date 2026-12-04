@@ -4,7 +4,63 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from caoatrevido_os.desktop import DesktopShell
+from caoatrevido_os.desktop import APP_CATALOG, DesktopShell
+
+
+class MojanglesAssetTests(unittest.TestCase):
+    def test_font_asset_is_included_with_license_and_windows_user_installer(self):
+        project_root = Path(__file__).resolve().parents[1]
+        fonts = project_root / "assets" / "fonts"
+        font = fonts / "mojangles-v2.otf"
+        license_text = (fonts / "OFL.txt").read_text(encoding="utf-8")
+        notice = (fonts / "NOTICE.txt").read_text(encoding="utf-8")
+        setup_script = (project_root / "RUN_THIS_FIRST.ps1").read_text(encoding="utf-8")
+
+        self.assertGreater(font.stat().st_size, 0)
+        self.assertIn("SIL OPEN FONT LICENSE Version 1.1", license_text)
+        self.assertIn("Copyright (c) 2025, PhuWorks", notice)
+        self.assertIn("assets\\fonts\\mojangles-v2.otf", setup_script)
+        self.assertIn("Microsoft\\Windows NT\\CurrentVersion\\Fonts", setup_script)
+
+
+class DesktopCatalogTests(unittest.TestCase):
+    def test_desktop_catalog_has_more_than_ten_new_apps_and_unique_launchers(self):
+        additions = APP_CATALOG[8:]
+        self.assertGreater(len(additions), 10)
+        self.assertEqual(len({app_id for app_id, *_rest in APP_CATALOG}), len(APP_CATALOG))
+        for _app_id, _name, _label, launcher in APP_CATALOG:
+            self.assertTrue(callable(getattr(DesktopShell, launcher)))
+
+    def test_color_and_duration_helpers_validate_and_format_values(self):
+        self.assertTrue(DesktopShell._is_hex_color("#a1B2c3"))
+        self.assertFalse(DesktopShell._is_hex_color("#12xyz0"))
+        self.assertFalse(DesktopShell._is_hex_color("blue"))
+        self.assertEqual(DesktopShell._format_duration(3661), "61:01")
+
+    def test_desktop_settings_load_taskbar_and_theme_preferences(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            settings_path = Path(temporary_directory) / "settings.json"
+            settings_path.write_text(
+                '{"theme":"light","accent":"#ff8800",'
+                '"taskbar_position":"top","taskbar_size":"large",'
+                '"taskbar_alignment":"left","desktop_icon_size":"small"}',
+                encoding="utf-8",
+            )
+            desktop = DesktopShell.__new__(DesktopShell)
+            desktop.settings_path = settings_path
+            desktop.backend = SimpleNamespace(output_fn=lambda _message: None)
+
+            self.assertEqual(
+                desktop._load_desktop_settings(),
+                {
+                    "theme": "light",
+                    "accent": "#ff8800",
+                    "taskbar_position": "top",
+                    "taskbar_size": "large",
+                    "taskbar_alignment": "left",
+                    "desktop_icon_size": "small",
+                },
+            )
 
 
 class DesktopImageTests(unittest.TestCase):

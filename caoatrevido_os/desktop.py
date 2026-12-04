@@ -1,20 +1,76 @@
 """Tkinter desktop shell for Cão Atrevido OS."""
 
+import calendar
 import json
 import os
+import platform
+import random
 import subprocess
 import sys
 import threading
 import tkinter as tk
-from datetime import datetime
+import tkinter.font as tkfont
+import time
+from datetime import date, datetime
 from pathlib import Path, PurePosixPath
-from tkinter import filedialog, messagebox, ttk
+from tkinter import colorchooser, filedialog, messagebox, ttk
 from typing import Callable, Dict, List, Optional, Tuple, cast
 
 from .calculator import evaluate_expression
 from .cli import TerminalApp
 from .games import GAME_CATALOG, GameState, start_game, submit_game_answer
 from .pixlet_go import PixletGoError
+
+
+MOJANGLES_FONT = "Mojangles v2"
+
+
+def configure_mojangles(root: tk.Misc) -> bool:
+    for name in (
+        "TkDefaultFont",
+        "TkTextFont",
+        "TkFixedFont",
+        "TkMenuFont",
+        "TkHeadingFont",
+        "TkCaptionFont",
+        "TkSmallCaptionFont",
+        "TkIconFont",
+        "TkTooltipFont",
+    ):
+        try:
+            tkfont.nametofont(name, root=root).configure(family=MOJANGLES_FONT)
+        except tk.TclError:
+            continue
+    ttk.Style(root).configure(".", font=(MOJANGLES_FONT, 10))
+    try:
+        return MOJANGLES_FONT.casefold() in {
+            family.casefold() for family in tkfont.families(root)
+        }
+    except tk.TclError:
+        return False
+
+
+APP_CATALOG = (
+    ("files", "Ficheiros", "Ficheiros\nExplorador", "_open_files"),
+    ("notes", "Notas", "Notas\nbbEditor", "_open_notes"),
+    ("pixlet", "Pixlet-Go Browser", "Pixlet-Go\nBrowser", "_open_pixlet_go"),
+    ("codepode", "CodePode", "CodePode\nEditor", "_open_codepode"),
+    ("calculator", "Calculadora", "Calculadora\nCientífica", "_open_calculator"),
+    ("games", "Jogos offline", "Jogos\nOffline", "_open_games"),
+    ("terminal", "Terminal C_A OS", "Terminal\nC_A OS", "_open_terminal"),
+    ("settings", "Definições", "Definições\nSistema", "_open_settings"),
+    ("calendar", "Calendário", "Calendário", "_open_calendar"),
+    ("tasks", "Lista de tarefas", "Lista de\nTarefas", "_open_tasks"),
+    ("timer", "Temporizador", "Temporizador", "_open_timer"),
+    ("stopwatch", "Cronómetro", "Cronómetro", "_open_stopwatch"),
+    ("converter", "Conversor de unidades", "Conversor\nde unidades", "_open_converter"),
+    ("colors", "Paleta de cores", "Paleta\nde cores", "_open_colors"),
+    ("text_stats", "Estatísticas de texto", "Estatísticas\nde texto", "_open_text_stats"),
+    ("random", "Números aleatórios", "Números\naleatórios", "_open_random"),
+    ("system", "Informação do sistema", "Info do\nsistema", "_open_system_info"),
+    ("images", "Visualizador de imagens", "Visualizador\nde imagens", "_open_image_viewer"),
+    ("pomodoro", "Pomodoro", "Foco\nPomodoro", "_open_pomodoro"),
+)
 
 
 class DesktopShell:
@@ -27,6 +83,10 @@ class DesktopShell:
     ACCENT = "#3478f6"
     TEXT = "#f4f7ff"
     MUTED = "#b8c5dd"
+    INPUT = "#0d1930"
+    HIGHLIGHT = "#304466"
+    WINDOW_BORDER = "#526686"
+    ACCENT_HOVER = "#4a89ff"
 
     def __init__(
         self,
@@ -37,6 +97,7 @@ class DesktopShell:
     ) -> None:
         self.root = root
         self.backend = backend
+        configure_mojangles(root)
         self.on_terminal = on_terminal
         self.on_shutdown = on_shutdown
         self.workspace: Path = backend.workspace_path.resolve()
@@ -46,12 +107,24 @@ class DesktopShell:
         self.game_state: Optional[GameState] = None
         self.settings_path = backend.data_path / "desktop_settings.json"
         self.desktop_settings = self._load_desktop_settings()
+        self._palette_values: Dict[str, str] = {}
+        self._apply_palette()
         self.wallpaper_image: Optional[object] = None
         self.wallpaper_item: Optional[int] = None
         self.wallpaper_render_job: Optional[str] = None
         self.explorer_icon: Optional[object] = None
         self.explorer_button: Optional[tk.Button] = None
         self.wallpaper_status: Optional[tk.StringVar] = None
+        self.taskbar: Optional[tk.Frame] = None
+        self.start_search: Optional[tk.Entry] = None
+        self.start_apps_frame: Optional[tk.Frame] = None
+        self.taskbar_search: Optional[tk.Entry] = None
+        self.timer_job: Optional[str] = None
+        self.timer_remaining = 0
+        self.timer_deadline = 0.0
+        self.stopwatch_started = 0.0
+        self.stopwatch_elapsed = 0.0
+        self.tasks: List[Dict[str, object]] = []
 
         self.frame = tk.Frame(root, bg=self.BACKGROUND)
         self.frame.pack(fill=tk.BOTH, expand=True)
@@ -71,6 +144,8 @@ class DesktopShell:
         self._build_desktop()
         self._build_taskbar()
         self._build_start_menu()
+        self._apply_taskbar_layout()
+        self._apply_icon_size()
         self._update_clock()
 
     def _load_desktop_settings(self) -> Dict[str, str]:
@@ -86,11 +161,104 @@ class DesktopShell:
             return {}
         data = cast(Dict[str, object], data)
         settings: Dict[str, str] = {}
-        for key in ("wallpaper", "explorer_icon"):
+        for key in (
+            "wallpaper",
+            "explorer_icon",
+            "theme",
+            "accent",
+            "taskbar_position",
+            "taskbar_size",
+            "taskbar_alignment",
+            "desktop_icon_size",
+        ):
             value = data.get(key)
             if isinstance(value, str):
                 settings[key] = value
         return settings
+
+    @staticmethod
+    def _is_hex_color(value: str) -> bool:
+        return (
+            len(value) == 7
+            and value.startswith("#")
+            and all(character in "0123456789abcdefABCDEF" for character in value[1:])
+        )
+
+    def _apply_palette(self) -> None:
+        if self.desktop_settings.get("theme") == "light":
+            palette = {
+                "BACKGROUND": "#e9eef6",
+                "PANEL": "#ffffff",
+                "TASKBAR": "#d9e2f0",
+                "TEXT": "#182338",
+                "MUTED": "#53627a",
+                "INPUT": "#f3f6fb",
+                "HIGHLIGHT": "#b9c9df",
+                "WINDOW_BORDER": "#9aabc2",
+                "ACCENT_HOVER": "#4a89ff",
+            }
+        else:
+            palette = {
+                "BACKGROUND": "#0b1730",
+                "PANEL": "#142443",
+                "TASKBAR": "#101b31",
+                "TEXT": "#f4f7ff",
+                "MUTED": "#b8c5dd",
+                "INPUT": "#0d1930",
+                "HIGHLIGHT": "#304466",
+                "WINDOW_BORDER": "#526686",
+                "ACCENT_HOVER": "#4a89ff",
+            }
+        accent = self.desktop_settings.get("accent", self.ACCENT)
+        if self._is_hex_color(accent):
+            palette["ACCENT"] = accent
+        else:
+            palette["ACCENT"] = "#3478f6"
+        previous = self._palette_values
+        self._palette_values = palette
+        for name, value in palette.items():
+            setattr(self, name, value)
+        if previous and hasattr(self, "frame"):
+            replacements = {old: palette[name] for name, old in previous.items()}
+            for widget in self._walk_widgets(self.frame):
+                for option in (
+                    "background",
+                    "foreground",
+                    "activebackground",
+                    "activeforeground",
+                    "insertbackground",
+                    "selectbackground",
+                    "highlightbackground",
+                ):
+                    try:
+                        current = widget.cget(option)
+                    except tk.TclError:
+                        continue
+                    if current in replacements:
+                        try:
+                            widget.configure(**{option: replacements[current]})
+                        except tk.TclError:
+                            pass
+
+    @staticmethod
+    def _walk_widgets(widget: tk.Widget) -> List[tk.Widget]:
+        descendants = [widget]
+        for child in widget.winfo_children():
+            descendants.extend(DesktopShell._walk_widgets(child))
+        return descendants
+
+    def _save_preference(self, key: str, value: str) -> None:
+        previous = self.desktop_settings.get(key)
+        self.desktop_settings[key] = value
+        if not self._save_desktop_settings():
+            if previous is None:
+                self.desktop_settings.pop(key, None)
+            else:
+                self.desktop_settings[key] = previous
+            return
+        self._apply_palette()
+        self._apply_taskbar_layout()
+        self._apply_icon_size()
 
     def _save_desktop_settings(self) -> bool:
         temporary_path = self.settings_path.with_suffix(".tmp")
@@ -329,7 +497,15 @@ class DesktopShell:
             return
         self.explorer_icon = icon
         if self.explorer_button is not None:
-            self.explorer_button.configure(image=str(icon))
+            self.explorer_button.configure(
+                image=str(icon),
+                compound=tk.TOP,
+                width=0,
+                height=0,
+                padx=8,
+                pady=8,
+                wraplength=180,
+            )
         if self.wallpaper_status is not None:
             self.wallpaper_status.set("Ícone do Explorador: " + Path(selected).name)
 
@@ -344,7 +520,12 @@ class DesktopShell:
         if self.explorer_button is not None:
             self.explorer_button.configure(
                 image=str(self.explorer_icon) if self.explorer_icon else "",
+                compound=tk.TOP if self.explorer_icon else tk.NONE,
+                padx=8 if self.explorer_icon else 0,
+                pady=8 if self.explorer_icon else 0,
+                wraplength=180 if self.explorer_icon else 100,
             )
+            self._apply_icon_size()
         if self.wallpaper_status is not None:
             self.wallpaper_status.set("Ícone predefinido do Explorador.")
 
@@ -405,27 +586,24 @@ class DesktopShell:
             )
 
     def destroy(self) -> None:
+        if self.timer_job is not None:
+            try:
+                self.root.after_cancel(self.timer_job)
+            except tk.TclError:
+                pass
         self.frame.destroy()
 
     def _build_desktop(self) -> None:
-        icons = tk.Frame(self.desktop_area, bg=self.BACKGROUND)
-        icons.pack(side=tk.LEFT, anchor="nw", padx=18, pady=20)
-        for label, command in (
-            ("Este PC\nFicheiros", self._open_files),
-            ("Notas\nbbEditor", self._open_notes),
-            ("Pixlet-Go\nBrowser", self._open_pixlet_go),
-            ("CodePode\nEditor", self._open_codepode),
-            ("Calculadora\nCientífica", self._open_calculator),
-            ("Jogos\nOffline", self._open_games),
-            ("Terminal\nC_A OS", self.on_terminal),
-            ("Definições\nSistema", self._open_settings),
-        ):
+        self.desktop_icons = tk.Frame(self.desktop_area, bg=self.BACKGROUND)
+        self.desktop_icons.place(relx=0.02, rely=0.025, anchor="nw")
+        self.desktop_buttons: List[tk.Button] = []
+        for index, (_app_id, _name, label, _method) in enumerate(APP_CATALOG):
             button = tk.Button(
-                icons,
+                self.desktop_icons,
                 text=label,
-                command=command,
+                command=lambda app_id=_app_id: self._launch_app(app_id),
                 width=13,
-                height=4,
+                height=3,
                 bg=self.PANEL,
                 fg=self.TEXT,
                 activebackground=self.ACCENT,
@@ -433,9 +611,9 @@ class DesktopShell:
                 relief=tk.FLAT,
                 justify=tk.CENTER,
                 wraplength=100,
-                font=("Segoe UI", 10),
+                font=("Mojangles v2", 10),
             )
-            if label == "Este PC\nFicheiros" and self.explorer_icon is not None:
+            if _app_id == "files" and self.explorer_icon is not None:
                 button.configure(
                     image=str(self.explorer_icon),
                     compound=tk.TOP,
@@ -445,62 +623,108 @@ class DesktopShell:
                     pady=8,
                     wraplength=180,
                 )
-            if label == "Este PC\nFicheiros":
+            if _app_id == "files":
                 self.explorer_button = button
-            button.pack(anchor="nw", pady=5)
+            button.grid(row=index // 4, column=index % 4, padx=4, pady=4, sticky="n")
+            self.desktop_buttons.append(button)
 
-        welcome = tk.Frame(self.desktop_area, bg=self.BACKGROUND)
-        welcome.pack(expand=True)
+        self.welcome = tk.Frame(self.desktop_area, bg=self.BACKGROUND)
+        self.welcome.place(relx=0.75, rely=0.68, anchor="center")
         tk.Label(
-            welcome,
+            self.welcome,
             text="CÃO ATREVIDO",
             bg=self.BACKGROUND,
             fg=self.TEXT,
-            font=("Segoe UI", 28, "bold"),
+            font=("Mojangles v2", 28, "bold"),
         ).pack()
         tk.Label(
-            welcome,
+            self.welcome,
             text="OS",
             bg=self.BACKGROUND,
             fg=self.ACCENT,
-            font=("Segoe UI", 42, "bold"),
+            font=("Mojangles v2", 42, "bold"),
         ).pack()
         tk.Label(
-            welcome,
+            self.welcome,
             text="Abre uma aplicação no ambiente de trabalho ou no menu Iniciar.",
             bg=self.BACKGROUND,
             fg=self.MUTED,
-            font=("Segoe UI", 11),
+            font=("Mojangles v2", 11),
         ).pack(pady=(8, 0))
 
     def _build_taskbar(self) -> None:
-        taskbar = tk.Frame(self.frame, bg=self.TASKBAR, height=48)
-        taskbar.pack(side=tk.BOTTOM, fill=tk.X)
-        taskbar.pack_propagate(False)
+        self.taskbar = tk.Frame(self.frame, bg=self.TASKBAR, height=54)
+        self.taskbar.pack(side=tk.BOTTOM, fill=tk.X)
+        self.taskbar.pack_propagate(False)
+        left = tk.Frame(self.taskbar, bg=self.TASKBAR)
+        left.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
         tk.Button(
-            taskbar,
-            text="Iniciar",
+            left,
+            text="CA  Iniciar",
             command=self._toggle_start_menu,
             bg=self.ACCENT,
             fg=self.TEXT,
-            activebackground="#4a89ff",
+            activebackground=self.ACCENT_HOVER,
             activeforeground=self.TEXT,
             relief=tk.FLAT,
-            padx=14,
-            font=("Segoe UI", 10, "bold"),
-        ).pack(side=tk.LEFT, padx=(10, 5), pady=7)
+            padx=12,
+            font=("Mojangles v2", 10, "bold"),
+        ).pack(side=tk.LEFT, padx=(0, 7), pady=7)
+        self.taskbar_search_var = tk.StringVar()
+        self.taskbar_search = tk.Entry(
+            left,
+            textvariable=self.taskbar_search_var,
+            width=18,
+            bg=self.INPUT,
+            fg=self.TEXT,
+            insertbackground=self.TEXT,
+            relief=tk.FLAT,
+            font=("Mojangles v2", 10),
+        )
+        self.taskbar_search.insert(0, "Pesquisar apps")
+        self.taskbar_search.bind("<FocusIn>", self._clear_taskbar_placeholder)
+        self.taskbar_search.bind("<Return>", self._launch_taskbar_search)
+        self.taskbar_search.pack(side=tk.LEFT, ipady=6, padx=(0, 8), pady=7)
+
+        self.taskbar_pins = tk.Frame(self.taskbar, bg=self.TASKBAR)
+        for app_id, text in (
+            ("files", "Ficheiros"),
+            ("notes", "Notas"),
+            ("calculator", "Calculadora"),
+            ("tasks", "Tarefas"),
+            ("terminal", "Terminal"),
+        ):
+            tk.Button(
+                self.taskbar_pins,
+                text=text,
+                command=lambda target=app_id: self._launch_app(target),
+                bg=self.TASKBAR,
+                fg=self.TEXT,
+                activebackground=self.PANEL,
+                activeforeground=self.TEXT,
+                relief=tk.FLAT,
+                padx=8,
+                font=("Mojangles v2", 9),
+            ).pack(side=tk.LEFT, padx=2, pady=7)
+        if self.desktop_settings.get("taskbar_alignment", "center") == "center":
+            self.taskbar_pins.place(relx=0.55, rely=0.5, anchor="center")
+        else:
+            self.taskbar_pins.pack(side=tk.LEFT, fill=tk.Y)
+
+        right = tk.Frame(self.taskbar, bg=self.TASKBAR)
+        right.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 8))
         tk.Button(
-            taskbar,
-            text="Terminal",
-            command=self.on_terminal,
+            right,
+            text="Definições",
+            command=self._open_settings,
             bg=self.TASKBAR,
             fg=self.TEXT,
             activebackground=self.PANEL,
             activeforeground=self.TEXT,
             relief=tk.FLAT,
-            padx=12,
-            font=("Segoe UI", 10),
-        ).pack(side=tk.LEFT, padx=4, pady=7)
+            padx=8,
+            font=("Mojangles v2", 9),
+        ).pack(side=tk.LEFT, padx=2, pady=7)
 
         client = self.backend.firebase_client
         if client is not None and client.is_authenticated:
@@ -508,27 +732,27 @@ class DesktopShell:
         else:
             identity = "Modo offline"
         tk.Label(
-            taskbar,
+            right,
             text=identity,
             bg=self.TASKBAR,
             fg=self.MUTED,
-            font=("Segoe UI", 9),
-        ).pack(side=tk.RIGHT, padx=14)
+            font=("Mojangles v2", 9),
+        ).pack(side=tk.LEFT, padx=8)
         self.clock_label = tk.Label(
-            taskbar,
+            right,
             text="",
             bg=self.TASKBAR,
             fg=self.TEXT,
-            font=("Segoe UI", 9),
+            font=("Mojangles v2", 9),
             justify=tk.RIGHT,
         )
-        self.clock_label.pack(side=tk.RIGHT, padx=14)
+        self.clock_label.pack(side=tk.LEFT, padx=8)
 
     def _build_start_menu(self) -> None:
         self.start_menu = tk.Frame(
             self.frame,
             bg=self.PANEL,
-            highlightbackground="#304466",
+            highlightbackground=self.HIGHLIGHT,
             highlightthickness=1,
         )
         tk.Label(
@@ -537,32 +761,87 @@ class DesktopShell:
             bg=self.PANEL,
             fg=self.TEXT,
             anchor="w",
-            font=("Segoe UI", 13, "bold"),
+            font=("Mojangles v2", 13, "bold"),
         ).pack(fill=tk.X, padx=14, pady=(12, 8))
-        for label, command in (
-            ("Ficheiros", self._open_files),
-            ("Notas", self._open_notes),
-            ("Pixlet-Go Browser", self._open_pixlet_go),
-            ("CodePode", self._open_codepode),
-            ("Calculadora", self._open_calculator),
-            ("Jogos offline", self._open_games),
-            ("Definições", self._open_settings),
-            ("Terminal C_A OS", self.on_terminal),
-            ("Executar programa...", self._run_external_program),
-        ):
-            tk.Button(
-                self.start_menu,
-                text=label,
-                command=command,
-                bg=self.PANEL,
-                fg=self.TEXT,
-                activebackground=self.ACCENT,
-                activeforeground=self.TEXT,
-                relief=tk.FLAT,
-                anchor="w",
-                padx=14,
-                font=("Segoe UI", 10),
-            ).pack(fill=tk.X, padx=6, pady=2)
+        tk.Button(
+            self.start_menu,
+            text="Pixlet-Go Browser",
+            command=self._open_pixlet_go,
+            bg=self.PANEL,
+            fg=self.TEXT,
+            activebackground=self.ACCENT,
+            activeforeground=self.TEXT,
+            relief=tk.FLAT,
+            anchor="w",
+            padx=14,
+            font=("Mojangles v2", 10),
+        ).pack(fill=tk.X, padx=6, pady=2)
+        self.start_search_var = tk.StringVar()
+        self.start_search = tk.Entry(
+            self.start_menu,
+            textvariable=self.start_search_var,
+            bg=self.INPUT,
+            fg=self.TEXT,
+            insertbackground=self.TEXT,
+            relief=tk.FLAT,
+        )
+        self.start_search.insert(0, "Pesquisar aplicações...")
+        self.start_search.bind("<FocusIn>", self._clear_start_placeholder)
+        self.start_search.bind("<KeyRelease>", self._filter_start_apps)
+        self.start_search.pack(fill=tk.X, padx=10, pady=7, ipady=5)
+        app_area = tk.Frame(self.start_menu, bg=self.PANEL)
+        app_area.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 6))
+        app_canvas = tk.Canvas(
+            app_area,
+            bg=self.PANEL,
+            highlightthickness=0,
+            borderwidth=0,
+        )
+        scrollbar = ttk.Scrollbar(app_area, orient=tk.VERTICAL, command=app_canvas.yview)
+        app_canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        app_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.start_apps_frame = tk.Frame(app_canvas, bg=self.PANEL)
+        app_window = app_canvas.create_window(
+            (0, 0), window=self.start_apps_frame, anchor="nw"
+        )
+        self.start_apps_frame.bind(
+            "<Configure>",
+            lambda _event: app_canvas.configure(
+                scrollregion=app_canvas.bbox("all")
+            ),
+        )
+        app_canvas.bind(
+            "<Configure>",
+            lambda event: app_canvas.itemconfigure(app_window, width=event.width),
+        )
+        self._populate_start_apps()
+        tk.Button(
+            self.start_menu,
+            text="Executar programa...",
+            command=self._run_external_program,
+            bg=self.PANEL,
+            fg=self.TEXT,
+            activebackground=self.ACCENT,
+            activeforeground=self.TEXT,
+            relief=tk.FLAT,
+            anchor="w",
+            padx=14,
+            font=("Mojangles v2", 10),
+        ).pack(fill=tk.X, padx=6, pady=2)
+        tk.Button(
+            self.start_menu,
+            text="Terminal C_A OS",
+            command=self.on_terminal,
+            bg=self.PANEL,
+            fg=self.TEXT,
+            activebackground=self.ACCENT,
+            activeforeground=self.TEXT,
+            relief=tk.FLAT,
+            anchor="w",
+            padx=14,
+            font=("Mojangles v2", 10),
+        ).pack(fill=tk.X, padx=6, pady=2)
         tk.Button(
             self.start_menu,
             text="Desligar",
@@ -574,22 +853,120 @@ class DesktopShell:
             relief=tk.FLAT,
             anchor="w",
             padx=14,
-            font=("Segoe UI", 10),
-        ).pack(fill=tk.X, padx=6, pady=(8, 10))
+            font=("Mojangles v2", 10),
+        ).pack(fill=tk.X, padx=6, pady=(4, 8))
+
+    def _populate_start_apps(self, query: str = "") -> None:
+        if self.start_apps_frame is None:
+            return
+        for child in self.start_apps_frame.winfo_children():
+            child.destroy()
+        normalized = query.strip().casefold()
+        for app_id, name, _desktop_label, _method in APP_CATALOG:
+            if normalized and normalized not in name.casefold():
+                continue
+            tk.Button(
+                self.start_apps_frame,
+                text=name,
+                command=lambda target=app_id: self._launch_app(target),
+                bg=self.PANEL,
+                fg=self.TEXT,
+                activebackground=self.ACCENT,
+                activeforeground=self.TEXT,
+                relief=tk.FLAT,
+                anchor="w",
+                padx=10,
+                font=("Mojangles v2", 10),
+            ).pack(fill=tk.X, pady=1)
+
+    def _filter_start_apps(self, _event: Optional[tk.Event] = None) -> None:
+        if self.start_search is None:
+            return
+        self._populate_start_apps(self.start_search.get())
+
+    def _clear_start_placeholder(self, _event: Optional[tk.Event] = None) -> None:
+        if self.start_search is not None and self.start_search.get() == "Pesquisar aplicações...":
+            self.start_search.delete(0, tk.END)
+
+    def _clear_taskbar_placeholder(self, _event: Optional[tk.Event] = None) -> None:
+        if self.taskbar_search is not None and self.taskbar_search.get() == "Pesquisar apps":
+            self.taskbar_search.delete(0, tk.END)
+
+    def _launch_taskbar_search(self, _event: Optional[tk.Event] = None) -> str:
+        if self.taskbar_search is None:
+            return "break"
+        query = self.taskbar_search.get().strip().casefold()
+        matches = [item for item in APP_CATALOG if query in item[1].casefold()]
+        if len(matches) == 1:
+            self._launch_app(matches[0][0])
+        else:
+            if not self.start_menu.winfo_ismapped():
+                self._toggle_start_menu()
+            if self.start_search is not None:
+                self.start_search.delete(0, tk.END)
+                self.start_search.insert(0, query)
+            self._populate_start_apps(query)
+        return "break"
+
+    def _launch_app(self, app_id: str) -> None:
+        for candidate, _name, _label, method_name in APP_CATALOG:
+            if candidate == app_id:
+                cast(Callable[[], None], getattr(self, method_name))()
+                return
+
+    def _open_terminal(self) -> None:
+        self._close_start_menu()
+        self.on_terminal()
+
+    def _apply_taskbar_layout(self) -> None:
+        if self.taskbar is None:
+            return
+        size = self.desktop_settings.get("taskbar_size", "standard")
+        height = {"compact": 42, "standard": 54, "large": 68}.get(size, 54)
+        self.taskbar.configure(height=height)
+        position = self.desktop_settings.get("taskbar_position", "bottom")
+        self.taskbar.pack_forget()
+        if position == "top":
+            self.taskbar.pack(side=tk.TOP, fill=tk.X, before=self.desktop_area)
+        else:
+            self.taskbar.pack(side=tk.BOTTOM, fill=tk.X)
+        if hasattr(self, "taskbar_pins"):
+            alignment = self.desktop_settings.get("taskbar_alignment", "center")
+            if alignment == "center":
+                self.taskbar_pins.pack_forget()
+                self.taskbar_pins.place(relx=0.55, rely=0.5, anchor="center")
+            else:
+                self.taskbar_pins.place_forget()
+                self.taskbar_pins.pack(side=tk.LEFT, fill=tk.Y)
+
+    def _apply_icon_size(self) -> None:
+        if not hasattr(self, "desktop_buttons"):
+            return
+        size = self.desktop_settings.get("desktop_icon_size", "medium")
+        width, height, font_size = {
+            "small": (11, 2, 9),
+            "medium": (13, 3, 10),
+            "large": (15, 4, 11),
+        }.get(size, (13, 3, 10))
+        for app_id, button in zip(APP_CATALOG, self.desktop_buttons):
+            if app_id[0] == "files" and self.explorer_icon is not None:
+                button.configure(font=("Mojangles v2", font_size))
+            else:
+                button.configure(width=width, height=height, font=("Mojangles v2", font_size))
 
     def _toggle_start_menu(self) -> None:
         if self.start_menu.winfo_ismapped():
             self.start_menu.place_forget()
         else:
-            self.start_menu.place(
-                relx=0,
-                rely=1,
-                x=10,
-                y=-54,
-                width=230,
-                height=390,
-                anchor="sw",
-            )
+            height = min(620, max(420, self.root.winfo_screenheight() - 90))
+            if self.desktop_settings.get("taskbar_position", "bottom") == "top":
+                self.start_menu.place(
+                    relx=0, rely=0, x=10, y=60, width=350, height=height, anchor="nw"
+                )
+            else:
+                self.start_menu.place(
+                    relx=0, rely=1, x=10, y=-60, width=350, height=height, anchor="sw"
+                )
             self.start_menu.lift()
 
     def _update_clock(self) -> None:
@@ -603,6 +980,9 @@ class DesktopShell:
 
     def _close_app(self) -> None:
         self._close_start_menu()
+        if self.timer_job is not None:
+            self.root.after_cancel(self.timer_job)
+            self.timer_job = None
         if self.app_window is not None:
             self.app_window.destroy()
             self.app_window = None
@@ -612,7 +992,7 @@ class DesktopShell:
         self.app_window = tk.Frame(
             self.desktop_area,
             bg=self.PANEL,
-            highlightbackground="#526686",
+            highlightbackground=self.WINDOW_BORDER,
             highlightthickness=1,
         )
         self.app_window.place(
@@ -627,7 +1007,7 @@ class DesktopShell:
             bg=self.TASKBAR,
             fg=self.TEXT,
             anchor="w",
-            font=("Segoe UI", 11, "bold"),
+            font=("Mojangles v2", 11, "bold"),
         ).pack(side=tk.LEFT, fill=tk.Y, padx=12)
         tk.Button(
             titlebar,
@@ -676,11 +1056,11 @@ class DesktopShell:
         ).pack(side=tk.RIGHT, padx=4)
         self.file_list: tk.Listbox = tk.Listbox(
             body,
-            bg="#0d1930",
+            bg=self.INPUT,
             fg=self.TEXT,
             selectbackground=self.ACCENT,
             relief=tk.FLAT,
-            font=("Segoe UI", 11),
+            font=("Mojangles v2", 11),
         )
         self.file_list.pack(fill=tk.BOTH, expand=True, pady=(10, 0))
         self.file_list.bind("<Double-Button-1>", self._open_selected_file)
@@ -767,19 +1147,19 @@ class DesktopShell:
         tk.Entry(
             body,
             textvariable=self.note_name,
-            bg="#0d1930",
+            bg=self.INPUT,
             fg=self.TEXT,
             insertbackground=self.TEXT,
             relief=tk.FLAT,
         ).pack(fill=tk.X, pady=(4, 8), ipady=5)
         self.note_editor = tk.Text(
             body,
-            bg="#0d1930",
+            bg=self.INPUT,
             fg=self.TEXT,
             insertbackground=self.TEXT,
             wrap=tk.WORD,
             relief=tk.FLAT,
-            font=("Consolas", 11),
+            font=("Mojangles v2", 11),
         )
         self.note_editor.pack(fill=tk.BOTH, expand=True)
         self.note_editor.insert("1.0", content)
@@ -832,21 +1212,21 @@ class DesktopShell:
         body.pack(fill=tk.BOTH, expand=True)
         display = tk.Entry(
             body,
-            bg="#0d1930",
+            bg=self.INPUT,
             fg=self.TEXT,
             insertbackground=self.TEXT,
             justify=tk.RIGHT,
             relief=tk.FLAT,
-            font=("Consolas", 20),
+            font=("Mojangles v2", 20),
         )
         display.pack(fill=tk.X, ipady=10, pady=(0, 8))
         history = tk.Listbox(
             body,
             height=4,
-            bg="#0d1930",
+            bg=self.INPUT,
             fg=self.MUTED,
             relief=tk.FLAT,
-            font=("Consolas", 10),
+            font=("Mojangles v2", 10),
         )
         history.pack(fill=tk.X, pady=(0, 8))
         status = tk.StringVar(value="Expressões matemáticas seguras; sem execução de código.")
@@ -908,7 +1288,7 @@ class DesktopShell:
                     activebackground=self.ACCENT,
                     activeforeground=self.TEXT,
                     relief=tk.FLAT,
-                    font=("Segoe UI", 10),
+                    font=("Mojangles v2", 10),
                 ).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=2)
         display.bind("<Return>", calculate)
         display.focus_set()
@@ -924,7 +1304,7 @@ class DesktopShell:
             text="Jogos offline",
             bg=self.PANEL,
             fg=self.TEXT,
-            font=("Segoe UI", 15, "bold"),
+            font=("Mojangles v2", 15, "bold"),
         ).pack(anchor="w", pady=(0, 8))
         for game in GAME_CATALOG:
             tk.Button(
@@ -954,14 +1334,14 @@ class DesktopShell:
             textvariable=self.game_prompt,
             bg=self.PANEL,
             fg=self.TEXT,
-            font=("Segoe UI", 13),
+            font=("Mojangles v2", 13),
         ).pack(anchor="w", pady=6)
         self.game_entry = tk.Entry(
             body,
-            bg="#0d1930",
+            bg=self.INPUT,
             fg=self.TEXT,
             insertbackground=self.TEXT,
-            font=("Consolas", 14),
+            font=("Mojangles v2", 14),
         )
         self.game_entry.pack(fill=tk.X, pady=6)
         self.game_entry.bind("<Return>", self._submit_desktop_game)
@@ -1034,7 +1414,7 @@ class DesktopShell:
         tk.Entry(
             toolbar,
             textvariable=self.code_path,
-            bg="#0d1930",
+            bg=self.INPUT,
             fg=self.TEXT,
             insertbackground=self.TEXT,
             relief=tk.FLAT,
@@ -1059,11 +1439,11 @@ class DesktopShell:
         self.code_file_list: tk.Listbox = tk.Listbox(
             content,
             width=28,
-            bg="#0d1930",
+            bg=self.INPUT,
             fg=self.TEXT,
             selectbackground=self.ACCENT,
             relief=tk.FLAT,
-            font=("Consolas", 9),
+            font=("Mojangles v2", 9),
         )
         self.code_file_list.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 8))
         self.code_file_list.bind("<Double-Button-1>", self._open_selected_code_file)
@@ -1130,15 +1510,15 @@ class DesktopShell:
         self._add_code_tab(None, "")
 
     def _add_code_tab(self, path: Optional[Path], content: str) -> None:
-        frame = tk.Frame(self.code_notebook, bg="#0d1930")
+        frame = tk.Frame(self.code_notebook, bg=self.INPUT)
         text = tk.Text(
             frame,
-            bg="#0d1930",
+            bg=self.INPUT,
             fg=self.TEXT,
             insertbackground=self.TEXT,
             wrap=tk.NONE,
             relief=tk.FLAT,
-            font=("Consolas", 11),
+            font=("Mojangles v2", 11),
         )
         text.pack(fill=tk.BOTH, expand=True)
         text.insert("1.0", content)
@@ -1204,6 +1584,645 @@ class DesktopShell:
         self.code_notebook.forget(tab_id)
         self.code_tabs.pop(tab_id, None)
 
+    def _open_calendar(self) -> None:
+        self._close_start_menu()
+        body = self._show_app("Calendário")
+        body.pack(fill=tk.BOTH, expand=True)
+        current = [date.today().year, date.today().month]
+        heading = tk.StringVar()
+        tk.Button(
+            body,
+            text="‹",
+            command=lambda: self._shift_calendar(current, -1, heading, grid),
+            bg=self.TASKBAR,
+            fg=self.TEXT,
+            relief=tk.FLAT,
+            padx=14,
+        ).pack(side=tk.LEFT, anchor="n")
+        tk.Label(
+            body,
+            textvariable=heading,
+            bg=self.PANEL,
+            fg=self.TEXT,
+            font=("Mojangles v2", 18, "bold"),
+        ).pack(side=tk.TOP, pady=4)
+        tk.Button(
+            body,
+            text="›",
+            command=lambda: self._shift_calendar(current, 1, heading, grid),
+            bg=self.TASKBAR,
+            fg=self.TEXT,
+            relief=tk.FLAT,
+            padx=14,
+        ).pack(side=tk.RIGHT, anchor="n")
+        grid = tk.Frame(body, bg=self.PANEL)
+        grid.pack(fill=tk.BOTH, expand=True, pady=12)
+        self._render_calendar(current, heading, grid)
+
+    def _shift_calendar(
+        self,
+        current: List[int],
+        offset: int,
+        heading: tk.StringVar,
+        grid: tk.Frame,
+    ) -> None:
+        current[1] += offset
+        if current[1] < 1:
+            current[1] = 12
+            current[0] -= 1
+        elif current[1] > 12:
+            current[1] = 1
+            current[0] += 1
+        self._render_calendar(current, heading, grid)
+
+    def _render_calendar(
+        self, current: List[int], heading: tk.StringVar, grid: tk.Frame
+    ) -> None:
+        for child in grid.winfo_children():
+            child.destroy()
+        month_names = (
+            "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+            "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+        )
+        heading.set(month_names[current[1] - 1].capitalize() + " " + str(current[0]))
+        for column, weekday in enumerate(("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")):
+            tk.Label(
+                grid,
+                text=weekday,
+                bg=self.PANEL,
+                fg=self.MUTED,
+                font=("Mojangles v2", 10, "bold"),
+            ).grid(row=0, column=column, sticky="nsew", padx=2, pady=4)
+            grid.grid_columnconfigure(column, weight=1)
+        for row, week in enumerate(calendar.monthcalendar(current[0], current[1]), start=1):
+            for column, day in enumerate(week):
+                is_today = (
+                    day == date.today().day
+                    and current[0] == date.today().year
+                    and current[1] == date.today().month
+                )
+                tk.Label(
+                    grid,
+                    text=str(day) if day else "",
+                    bg=self.ACCENT if is_today else self.INPUT,
+                    fg=self.TEXT,
+                    font=("Mojangles v2", 12),
+                ).grid(row=row, column=column, sticky="nsew", padx=2, pady=2, ipady=8)
+                grid.grid_rowconfigure(row, weight=1)
+
+    def _load_tasks(self) -> None:
+        path = self.backend.data_path / "desktop_tasks.json"
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            self.tasks = []
+            return
+        except (OSError, UnicodeError, json.JSONDecodeError) as error:
+            self.tasks = []
+            self.backend.output_fn("Não foi possível carregar a lista de tarefas: " + str(error))
+            return
+        if not isinstance(data, list):
+            self.tasks = []
+            self.backend.output_fn("A lista de tarefas guardada tem um formato inválido.")
+            return
+        self.tasks = [
+            {"text": item["text"], "done": item["done"]}
+            for item in data
+            if isinstance(item, dict)
+            and isinstance(item.get("text"), str)
+            and isinstance(item.get("done"), bool)
+        ]
+
+    def _save_tasks(self) -> bool:
+        path = self.backend.data_path / "desktop_tasks.json"
+        temporary = path.with_suffix(".tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary.write_text(
+                json.dumps(self.tasks, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            os.replace(temporary, path)
+        except (OSError, TypeError, ValueError) as error:
+            self.task_status.set("Não foi possível guardar: " + str(error))
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return False
+        return True
+
+    def _open_tasks(self) -> None:
+        self._close_start_menu()
+        body = self._show_app("Lista de tarefas")
+        body.pack(fill=tk.BOTH, expand=True)
+        self._load_tasks()
+        row = tk.Frame(body, bg=self.PANEL)
+        row.pack(fill=tk.X)
+        self.task_entry = tk.Entry(
+            row,
+            bg=self.INPUT,
+            fg=self.TEXT,
+            insertbackground=self.TEXT,
+            relief=tk.FLAT,
+        )
+        self.task_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=7)
+        self.task_entry.bind("<Return>", self._add_task)
+        tk.Button(
+            row,
+            text="Adicionar",
+            command=self._add_task,
+            bg=self.ACCENT,
+            fg=self.TEXT,
+            relief=tk.FLAT,
+            padx=12,
+        ).pack(side=tk.LEFT, padx=(6, 0))
+        self.task_list = tk.Listbox(
+            body,
+            bg=self.INPUT,
+            fg=self.TEXT,
+            selectbackground=self.ACCENT,
+            relief=tk.FLAT,
+            font=("Mojangles v2", 11),
+        )
+        self.task_list.pack(fill=tk.BOTH, expand=True, pady=8)
+        controls = tk.Frame(body, bg=self.PANEL)
+        controls.pack(fill=tk.X)
+        for label, command in (
+            ("Concluir / reabrir", self._toggle_task),
+            ("Remover", self._remove_task),
+        ):
+            tk.Button(
+                controls,
+                text=label,
+                command=command,
+                bg=self.TASKBAR,
+                fg=self.TEXT,
+                relief=tk.FLAT,
+                padx=10,
+            ).pack(side=tk.LEFT, padx=(0, 6))
+        self.task_status = tk.StringVar(value="As tarefas ficam guardadas neste dispositivo.")
+        tk.Label(
+            body, textvariable=self.task_status, bg=self.PANEL, fg=self.MUTED, anchor="w"
+        ).pack(fill=tk.X, pady=(8, 0))
+        self._refresh_tasks()
+
+    def _refresh_tasks(self) -> None:
+        self.task_list.delete(0, tk.END)
+        for item in self.tasks:
+            prefix = "[x] " if item["done"] else "[ ] "
+            self.task_list.insert(tk.END, prefix + str(item["text"]))
+
+    def _add_task(self, _event: Optional[tk.Event] = None) -> str:
+        text = self.task_entry.get().strip()
+        if text:
+            self.tasks.append({"text": text, "done": False})
+            if self._save_tasks():
+                self._refresh_tasks()
+                self.task_entry.delete(0, tk.END)
+                self.task_status.set("Tarefa adicionada.")
+        return "break"
+
+    def _selected_task_index(self) -> Optional[int]:
+        selection = cast(Tuple[int, ...], self.task_list.curselection())
+        return selection[0] if selection else None
+
+    def _toggle_task(self) -> None:
+        index = self._selected_task_index()
+        if index is None:
+            self.task_status.set("Seleciona primeiro uma tarefa.")
+            return
+        self.tasks[index]["done"] = not bool(self.tasks[index]["done"])
+        if self._save_tasks():
+            self._refresh_tasks()
+
+    def _remove_task(self) -> None:
+        index = self._selected_task_index()
+        if index is None:
+            self.task_status.set("Seleciona primeiro uma tarefa.")
+            return
+        del self.tasks[index]
+        if self._save_tasks():
+            self._refresh_tasks()
+
+    def _open_timer(self) -> None:
+        self._build_countdown("Temporizador", 5 * 60, "Temporizador terminado.")
+
+    def _open_pomodoro(self) -> None:
+        self._build_countdown("Pomodoro", 25 * 60, "Sessão de foco terminada.")
+
+    def _build_countdown(self, title: str, initial_seconds: int, completion: str) -> None:
+        self._close_start_menu()
+        body = self._show_app(title)
+        body.pack(fill=tk.BOTH, expand=True)
+        self.timer_remaining = initial_seconds
+        self.timer_completion = completion
+        self.timer_label = tk.StringVar(value=self._format_duration(initial_seconds))
+        tk.Label(
+            body,
+            textvariable=self.timer_label,
+            bg=self.PANEL,
+            fg=self.TEXT,
+            font=("Mojangles v2", 44, "bold"),
+        ).pack(expand=True)
+        controls = tk.Frame(body, bg=self.PANEL)
+        controls.pack(fill=tk.X)
+        tk.Label(controls, text="Minutos:", bg=self.PANEL, fg=self.MUTED).pack(
+            side=tk.LEFT, padx=(0, 5)
+        )
+        self.timer_minutes = tk.Entry(
+            controls,
+            width=6,
+            bg=self.INPUT,
+            fg=self.TEXT,
+            insertbackground=self.TEXT,
+            relief=tk.FLAT,
+        )
+        self.timer_minutes.insert(0, str(initial_seconds // 60))
+        self.timer_minutes.pack(side=tk.LEFT, ipady=5)
+        self.timer_status = tk.StringVar(value="Define a duração e inicia.")
+        tk.Label(
+            body,
+            textvariable=self.timer_status,
+            bg=self.PANEL,
+            fg=self.MUTED,
+        ).pack(fill=tk.X, pady=8)
+        buttons = tk.Frame(body, bg=self.PANEL)
+        buttons.pack(fill=tk.X)
+        for label, command in (
+            ("Iniciar", self._start_countdown),
+            ("Pausa 5 min", self._start_five_minute_break),
+            ("Parar", self._stop_countdown),
+        ):
+            tk.Button(
+                buttons,
+                text=label,
+                command=command,
+                bg=self.TASKBAR,
+                fg=self.TEXT,
+                relief=tk.FLAT,
+                padx=14,
+                pady=8,
+            ).pack(side=tk.LEFT, padx=(0, 6))
+
+    @staticmethod
+    def _format_duration(seconds: int) -> str:
+        minutes, remaining = divmod(max(0, seconds), 60)
+        return "%02d:%02d" % (minutes, remaining)
+
+    def _start_countdown(self) -> None:
+        try:
+            minutes = int(self.timer_minutes.get())
+            if not 1 <= minutes <= 24 * 60:
+                raise ValueError("Usa um valor entre 1 e 1440 minutos.")
+        except ValueError as error:
+            self.timer_status.set("Duração inválida: " + str(error))
+            return
+        if self.timer_job is not None:
+            self.root.after_cancel(self.timer_job)
+            self.timer_job = None
+        self.timer_remaining = minutes * 60
+        self.timer_deadline = time.monotonic() + self.timer_remaining
+        self.timer_status.set("Temporizador em curso.")
+        self._tick_countdown()
+
+    def _start_five_minute_break(self) -> None:
+        if self.timer_job is not None:
+            self.root.after_cancel(self.timer_job)
+            self.timer_job = None
+        self.timer_remaining = 5 * 60
+        self.timer_deadline = time.monotonic() + self.timer_remaining
+        self.timer_status.set("Pausa de 5 minutos em curso.")
+        self._tick_countdown()
+
+    def _stop_countdown(self) -> None:
+        if self.timer_job is not None:
+            self.root.after_cancel(self.timer_job)
+            self.timer_job = None
+        self.timer_status.set("Temporizador parado.")
+
+    def _tick_countdown(self) -> None:
+        self.timer_job = None
+        self.timer_remaining = max(0, int(self.timer_deadline - time.monotonic() + 0.999))
+        self.timer_label.set(self._format_duration(self.timer_remaining))
+        if self.timer_remaining == 0:
+            self.timer_status.set(self.timer_completion)
+            self.root.bell()
+            return
+        self.timer_job = self.root.after(250, self._tick_countdown)
+
+    def _open_stopwatch(self) -> None:
+        self._close_start_menu()
+        body = self._show_app("Cronómetro")
+        body.pack(fill=tk.BOTH, expand=True)
+        self.stopwatch_elapsed = 0.0
+        self.stopwatch_started = 0.0
+        self.stopwatch_running = False
+        self.stopwatch_label = tk.StringVar(value="00:00.0")
+        tk.Label(
+            body,
+            textvariable=self.stopwatch_label,
+            bg=self.PANEL,
+            fg=self.TEXT,
+            font=("Mojangles v2", 44, "bold"),
+        ).pack(expand=True)
+        for label, command in (
+            ("Iniciar / pausa", self._toggle_stopwatch),
+            ("Repor", self._reset_stopwatch),
+        ):
+            tk.Button(
+                body,
+                text=label,
+                command=command,
+                bg=self.TASKBAR,
+                fg=self.TEXT,
+                relief=tk.FLAT,
+                padx=14,
+                pady=8,
+            ).pack(side=tk.LEFT, padx=6, pady=12)
+
+    def _toggle_stopwatch(self) -> None:
+        if self.stopwatch_running:
+            self.stopwatch_elapsed += time.monotonic() - self.stopwatch_started
+            self.stopwatch_running = False
+            if self.timer_job is not None:
+                self.root.after_cancel(self.timer_job)
+                self.timer_job = None
+        else:
+            self.stopwatch_started = time.monotonic()
+            self.stopwatch_running = True
+            self._tick_stopwatch()
+
+    def _tick_stopwatch(self) -> None:
+        elapsed = self.stopwatch_elapsed
+        if self.stopwatch_running:
+            elapsed += time.monotonic() - self.stopwatch_started
+        minutes, remainder = divmod(elapsed, 60)
+        self.stopwatch_label.set("%02d:%04.1f" % (int(minutes), remainder))
+        if self.stopwatch_running:
+            self.timer_job = self.root.after(100, self._tick_stopwatch)
+
+    def _reset_stopwatch(self) -> None:
+        if self.timer_job is not None:
+            self.root.after_cancel(self.timer_job)
+            self.timer_job = None
+        self.stopwatch_elapsed = 0.0
+        self.stopwatch_running = False
+        self.stopwatch_label.set("00:00.0")
+
+    def _open_converter(self) -> None:
+        self._close_start_menu()
+        body = self._show_app("Conversor de unidades")
+        body.pack(fill=tk.BOTH, expand=True)
+        category = tk.StringVar(value="Comprimento")
+        source_unit = tk.StringVar(value="m")
+        target_unit = tk.StringVar(value="km")
+        amount = tk.StringVar(value="1")
+        result = tk.StringVar(value="")
+        units = {
+            "Comprimento": {"m": 1.0, "km": 1000.0, "cm": 0.01, "mm": 0.001},
+            "Massa": {"kg": 1.0, "g": 0.001, "lb": 0.45359237},
+        }
+        row = tk.Frame(body, bg=self.PANEL)
+        row.pack(fill=tk.X, pady=8)
+        category_box = ttk.Combobox(
+            row,
+            textvariable=category,
+            values=("Comprimento", "Massa", "Temperatura"),
+            state="readonly",
+            width=16,
+        )
+        category_box.pack(side=tk.LEFT, padx=(0, 6))
+        amount_entry = tk.Entry(
+            row, textvariable=amount, bg=self.INPUT, fg=self.TEXT,
+            insertbackground=self.TEXT, relief=tk.FLAT, width=14
+        )
+        amount_entry.pack(side=tk.LEFT, ipady=6, padx=(0, 6))
+        source_box = ttk.Combobox(row, textvariable=source_unit, state="readonly", width=8)
+        source_box.pack(side=tk.LEFT, padx=4)
+        tk.Label(row, text="para", bg=self.PANEL, fg=self.MUTED).pack(side=tk.LEFT)
+        target_box = ttk.Combobox(row, textvariable=target_unit, state="readonly", width=8)
+        target_box.pack(side=tk.LEFT, padx=4)
+        status = tk.StringVar(value="Escolhe as unidades e converte.")
+        tk.Label(
+            body, textvariable=status, bg=self.PANEL, fg=self.TEXT, font=("Mojangles v2", 16)
+        ).pack(anchor="w", pady=16)
+
+        def update_units(_event: Optional[tk.Event] = None) -> None:
+            available = (
+                ("°C", "°F", "K")
+                if category.get() == "Temperatura"
+                else tuple(units.get(category.get(), {}))
+            )
+            source_box.configure(values=available)
+            target_box.configure(values=available)
+            source_unit.set(available[0])
+            target_unit.set(available[1])
+
+        def convert() -> None:
+            try:
+                value = float(amount.get())
+                if category.get() == "Temperatura":
+                    base = {
+                        "°C": value,
+                        "°F": (value - 32) * 5 / 9,
+                        "K": value - 273.15,
+                    }[source_unit.get()]
+                    converted = {
+                        "°C": base,
+                        "°F": base * 9 / 5 + 32,
+                        "K": base + 273.15,
+                    }[target_unit.get()]
+                else:
+                    mapping = units[category.get()]
+                    converted = value * mapping[source_unit.get()] / mapping[target_unit.get()]
+                status.set("%s %s = %.6g %s" % (
+                    amount.get(), source_unit.get(), converted, target_unit.get()
+                ))
+            except (ValueError, KeyError, ZeroDivisionError) as error:
+                status.set("Não foi possível converter: " + str(error))
+
+        category_box.bind("<<ComboboxSelected>>", update_units)
+        update_units()
+        tk.Button(
+            body, text="Converter", command=convert, bg=self.ACCENT, fg=self.TEXT,
+            relief=tk.FLAT, padx=16, pady=7
+        ).pack(anchor="w", pady=8)
+
+    def _open_colors(self) -> None:
+        self._close_start_menu()
+        body = self._show_app("Paleta de cores")
+        body.pack(fill=tk.BOTH, expand=True)
+        self.color_value = tk.StringVar(value=self.ACCENT)
+        self.color_preview = tk.Label(
+            body,
+            textvariable=self.color_value,
+            bg=self.ACCENT,
+            fg=self.TEXT,
+            font=("Mojangles v2", 24, "bold"),
+            height=4,
+        )
+        self.color_preview.pack(fill=tk.X, pady=(0, 12))
+        for label, command in (
+            ("Escolher cor", self._choose_palette_color),
+            ("Copiar HEX", self._copy_palette_color),
+            ("Usar como cor do sistema", self._apply_palette_color),
+        ):
+            tk.Button(
+                body, text=label, command=command, bg=self.TASKBAR, fg=self.TEXT,
+                relief=tk.FLAT, padx=12, pady=7
+            ).pack(anchor="w", pady=3)
+
+    def _choose_palette_color(self) -> None:
+        selected = colorchooser.askcolor(
+            color=self.color_value.get(), parent=self.root, title="Escolher cor"
+        )[1]
+        if selected and self._is_hex_color(selected):
+            self.color_value.set(selected)
+            self.color_preview.configure(bg=selected)
+
+    def _copy_palette_color(self) -> None:
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(self.color_value.get())
+        except tk.TclError as error:
+            messagebox.showerror("Paleta de cores", "Falha ao copiar: " + str(error), parent=self.root)
+
+    def _apply_palette_color(self) -> None:
+        self._save_preference("accent", self.color_value.get())
+
+    def _open_text_stats(self) -> None:
+        self._close_start_menu()
+        body = self._show_app("Estatísticas de texto")
+        body.pack(fill=tk.BOTH, expand=True)
+        self.stats_text = tk.Text(
+            body, bg=self.INPUT, fg=self.TEXT, insertbackground=self.TEXT,
+            wrap=tk.WORD, relief=tk.FLAT, font=("Mojangles v2", 11)
+        )
+        self.stats_text.pack(fill=tk.BOTH, expand=True)
+        self.stats_label = tk.StringVar(value="Escreve ou cola texto para analisar.")
+        tk.Label(
+            body, textvariable=self.stats_label, bg=self.PANEL, fg=self.MUTED, anchor="w"
+        ).pack(fill=tk.X, pady=(8, 0))
+        self.stats_text.bind("<KeyRelease>", self._update_text_stats)
+        self._update_text_stats()
+
+    def _update_text_stats(self, _event: Optional[tk.Event] = None) -> None:
+        text = self.stats_text.get("1.0", "end-1c")
+        words = text.split()
+        self.stats_label.set(
+            "%d caracteres · %d palavras · %d linhas · leitura ~%d min"
+            % (len(text), len(words), len(text.splitlines()), (len(words) + 199) // 200)
+        )
+
+    def _open_random(self) -> None:
+        self._close_start_menu()
+        body = self._show_app("Números aleatórios")
+        body.pack(fill=tk.BOTH, expand=True)
+        lower = tk.StringVar(value="1")
+        upper = tk.StringVar(value="100")
+        count = tk.StringVar(value="1")
+        row = tk.Frame(body, bg=self.PANEL)
+        row.pack(fill=tk.X)
+        for label, variable in (("De", lower), ("Até", upper), ("Quantidade", count)):
+            tk.Label(row, text=label, bg=self.PANEL, fg=self.MUTED).pack(side=tk.LEFT, padx=4)
+            tk.Entry(
+                row, textvariable=variable, width=8, bg=self.INPUT, fg=self.TEXT,
+                insertbackground=self.TEXT, relief=tk.FLAT
+            ).pack(side=tk.LEFT, ipady=5, padx=(0, 8))
+        output = tk.StringVar(value="Define o intervalo e a quantidade.")
+        tk.Label(
+            body, textvariable=output, bg=self.PANEL, fg=self.TEXT,
+            font=("Mojangles v2", 16), wraplength=600, justify=tk.LEFT
+        ).pack(fill=tk.BOTH, expand=True, anchor="w", pady=14)
+
+        def generate() -> None:
+            try:
+                start, end, amount = int(lower.get()), int(upper.get()), int(count.get())
+                if start > end or not 1 <= amount <= 100:
+                    raise ValueError("O intervalo deve ser crescente e a quantidade entre 1 e 100.")
+            except ValueError as error:
+                output.set("Valores inválidos: " + str(error))
+                return
+            output.set(", ".join(str(random.randint(start, end)) for _ in range(amount)))
+
+        tk.Button(
+            body, text="Gerar", command=generate, bg=self.ACCENT, fg=self.TEXT,
+            relief=tk.FLAT, padx=16, pady=7
+        ).pack(anchor="w")
+
+    def _open_system_info(self) -> None:
+        self._close_start_menu()
+        body = self._show_app("Informação do sistema")
+        body.pack(fill=tk.BOTH, expand=True)
+        client = self.backend.firebase_client
+        rows = (
+            ("Sistema", platform.platform()),
+            ("Python", sys.version.split()[0]),
+            ("Ecrã", "%d × %d" % (self.root.winfo_screenwidth(), self.root.winfo_screenheight())),
+            ("Workspace", str(self.workspace)),
+            ("Conta", self.backend.current_user_email or "Modo offline"),
+            ("Apps instaladas", str(len(APP_CATALOG))),
+        )
+        for label, value in rows:
+            tk.Label(
+                body,
+                text=label + ": " + value,
+                bg=self.PANEL,
+                fg=self.TEXT,
+                anchor="w",
+                justify=tk.LEFT,
+                wraplength=650,
+                font=("Mojangles v2", 11),
+            ).pack(fill=tk.X, pady=5)
+        tk.Label(
+            body,
+            text="Firebase: " + (
+                "Ligado" if client is not None and client.is_authenticated else "Modo offline"
+            ),
+            bg=self.PANEL,
+            fg=self.MUTED,
+            anchor="w",
+        ).pack(fill=tk.X, pady=5)
+
+    def _open_image_viewer(self) -> None:
+        self._close_start_menu()
+        body = self._show_app("Visualizador de imagens")
+        body.pack(fill=tk.BOTH, expand=True)
+        self.image_preview_label = tk.Label(
+            body, text="Escolhe uma imagem para pré-visualizar.", bg=self.PANEL, fg=self.MUTED
+        )
+        self.image_preview_label.pack(fill=tk.BOTH, expand=True)
+        tk.Button(
+            body, text="Abrir imagem...", command=self._choose_viewed_image,
+            bg=self.ACCENT, fg=self.TEXT, relief=tk.FLAT, padx=14, pady=7
+        ).pack(anchor="w", pady=(8, 0))
+
+    def _choose_viewed_image(self) -> None:
+        selected = filedialog.askopenfilename(
+            parent=self.root,
+            title="Abrir imagem",
+            filetypes=(("Imagens", "*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tif *.tiff"),),
+        )
+        if not selected:
+            return
+        self.root.update_idletasks()
+        try:
+            image, _anchor, _position = self._create_wallpaper_image(
+                selected,
+                max(2, self.image_preview_label.winfo_width()),
+                max(2, self.image_preview_label.winfo_height()),
+            )
+        except (OSError, tk.TclError, ValueError) as error:
+            messagebox.showerror(
+                "Visualizador de imagens",
+                "Não foi possível abrir a imagem: " + str(error),
+                parent=self.root,
+            )
+            return
+        self.image_preview = image
+        self.image_preview_label.configure(image=str(image), text="")
+
     def _open_settings(self) -> None:
         self._close_start_menu()
         body = self._show_app("Definições")
@@ -1228,7 +2247,7 @@ class DesktopShell:
                 fg=self.MUTED,
                 width=16,
                 anchor="w",
-                font=("Segoe UI", 10, "bold"),
+                font=("Mojangles v2", 10, "bold"),
             ).pack(side=tk.LEFT)
             tk.Label(
                 row,
@@ -1241,12 +2260,12 @@ class DesktopShell:
             ).pack(side=tk.LEFT, fill=tk.X, expand=True)
         tk.Label(
             body,
-            text="Personalização",
+            text="Personalização avançada",
             bg=self.PANEL,
             fg=self.TEXT,
             anchor="w",
-            font=("Segoe UI", 12, "bold"),
-        ).pack(fill=tk.X, pady=(16, 5))
+            font=("Mojangles v2", 12, "bold"),
+        ).pack(fill=tk.X, pady=(10, 5))
         wallpaper_path = self.desktop_settings.get("wallpaper")
         explorer_path = self.desktop_settings.get("explorer_icon")
         current_customization: List[str] = []
@@ -1265,13 +2284,66 @@ class DesktopShell:
             anchor="w",
             wraplength=520,
         ).pack(fill=tk.X, pady=(0, 8))
+        controls = tk.Frame(body, bg=self.PANEL)
+        controls.pack(fill=tk.X)
+        self._add_preference_option(
+            controls,
+            "Tema",
+            "theme",
+            ("dark", "light"),
+            {"dark": "Escuro", "light": "Claro"},
+        )
+        self._add_preference_option(
+            controls,
+            "Barra",
+            "taskbar_position",
+            ("bottom", "top"),
+            {"bottom": "Em baixo", "top": "Em cima"},
+        )
+        self._add_preference_option(
+            controls,
+            "Tamanho da barra",
+            "taskbar_size",
+            ("compact", "standard", "large"),
+            {"compact": "Compacta", "standard": "Normal", "large": "Grande"},
+        )
+        self._add_preference_option(
+            controls,
+            "Atalhos da barra",
+            "taskbar_alignment",
+            ("left", "center"),
+            {"left": "À esquerda", "center": "Centrados"},
+        )
+        self._add_preference_option(
+            controls,
+            "Ícones do ambiente",
+            "desktop_icon_size",
+            ("small", "medium", "large"),
+            {"small": "Pequenos", "medium": "Normais", "large": "Grandes"},
+        )
+        accent_row = tk.Frame(body, bg=self.PANEL)
+        accent_row.pack(fill=tk.X, pady=(6, 2))
+        tk.Label(
+            accent_row, text="Cor de destaque", bg=self.PANEL, fg=self.MUTED, width=18, anchor="w"
+        ).pack(side=tk.LEFT)
+        tk.Button(
+            accent_row,
+            text=self.desktop_settings.get("accent", "#3478f6"),
+            command=self._choose_system_accent,
+            bg=self.ACCENT,
+            fg=self.TEXT,
+            activebackground=self.ACCENT_HOVER,
+            relief=tk.FLAT,
+            padx=14,
+        ).pack(side=tk.LEFT)
         customize = tk.Frame(body, bg=self.PANEL)
-        customize.pack(fill=tk.X)
+        customize.pack(fill=tk.X, pady=(8, 0))
         for label, command in (
             ("Escolher wallpaper", self._choose_wallpaper),
             ("Remover wallpaper", self._remove_wallpaper),
             ("Mudar ícone Explorer", self._choose_explorer_icon),
             ("Repor ícone", self._reset_explorer_icon),
+            ("Repor personalização", self._reset_visual_preferences),
         ):
             tk.Button(
                 customize,
@@ -1285,3 +2357,76 @@ class DesktopShell:
                 padx=8,
                 pady=6,
             ).pack(side=tk.LEFT, padx=(0, 6), pady=2)
+
+    def _add_preference_option(
+        self,
+        parent: tk.Widget,
+        label: str,
+        key: str,
+        values: Tuple[str, ...],
+        display_names: Dict[str, str],
+    ) -> None:
+        row = tk.Frame(parent, bg=self.PANEL)
+        row.pack(fill=tk.X, pady=2)
+        tk.Label(
+            row, text=label, bg=self.PANEL, fg=self.MUTED, width=18, anchor="w"
+        ).pack(side=tk.LEFT)
+        selected = self.desktop_settings.get(key, values[0])
+        if selected not in values:
+            selected = values[0]
+        variable = tk.StringVar(value=display_names[selected])
+
+        def update(value: str) -> None:
+            variable.set(display_names[value])
+            self._save_preference(key, value)
+
+        menu = tk.OptionMenu(
+            row,
+            variable,
+            *(display_names[value] for value in values),
+        )
+        menu.configure(
+            bg=self.TASKBAR,
+            fg=self.TEXT,
+            activebackground=self.ACCENT,
+            activeforeground=self.TEXT,
+            relief=tk.FLAT,
+            highlightthickness=0,
+            width=14,
+        )
+        menu["menu"].configure(bg=self.PANEL, fg=self.TEXT)
+        menu.pack(side=tk.LEFT)
+        menu["menu"].delete(0, tk.END)
+        for value in values:
+            menu["menu"].add_command(
+                label=display_names[value],
+                command=lambda choice=value: update(choice),
+            )
+
+    def _choose_system_accent(self) -> None:
+        selected = colorchooser.askcolor(
+            color=self.ACCENT, parent=self.root, title="Cor de destaque"
+        )[1]
+        if selected and self._is_hex_color(selected):
+            self._save_preference("accent", selected)
+            self._open_settings()
+
+    def _reset_visual_preferences(self) -> None:
+        keys = (
+            "theme",
+            "accent",
+            "taskbar_position",
+            "taskbar_size",
+            "taskbar_alignment",
+            "desktop_icon_size",
+        )
+        previous = {key: self.desktop_settings[key] for key in keys if key in self.desktop_settings}
+        for key in keys:
+            self.desktop_settings.pop(key, None)
+        if self._save_desktop_settings():
+            self._apply_palette()
+            self._apply_taskbar_layout()
+            self._apply_icon_size()
+            self._open_settings()
+        else:
+            self.desktop_settings.update(previous)

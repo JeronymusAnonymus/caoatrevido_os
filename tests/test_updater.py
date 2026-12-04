@@ -40,6 +40,7 @@ class GitHubUpdaterTests(unittest.TestCase):
                 "main.py": b"new main\n",
                 "caoatrevido_os/__init__.py": b"new package\n",
                 "icons/File explorer ca_os icon.png": b"new icon",
+                "assets/fonts/mojangles-v2.otf": b"new font",
                 "requirements.txt": b"Pillow>=11.3\n",
             }
             commit = "a" * 40
@@ -72,7 +73,7 @@ class GitHubUpdaterTests(unittest.TestCase):
                 update = updater.check()
                 updated_count = updater.install(update)
 
-            self.assertEqual(updated_count, 4)
+            self.assertEqual(updated_count, 5)
             self.assertEqual((root / "main.py").read_bytes(), contents["main.py"])
             self.assertEqual(
                 (root / "caoatrevido_os" / "__init__.py").read_bytes(),
@@ -85,6 +86,10 @@ class GitHubUpdaterTests(unittest.TestCase):
             self.assertEqual(
                 (root / "requirements.txt").read_bytes(),
                 contents["requirements.txt"],
+            )
+            self.assertEqual(
+                (root / "assets" / "fonts" / "mojangles-v2.otf").read_bytes(),
+                contents["assets/fonts/mojangles-v2.otf"],
             )
             self.assertEqual(
                 (root / "firebase_config.json").read_text(encoding="utf-8"),

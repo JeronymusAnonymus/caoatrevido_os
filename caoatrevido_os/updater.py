@@ -104,6 +104,7 @@ class GitHubUpdater:
             all(part not in {"", ".", ".."} for part in parts)
             and (
                 path.startswith("icons/")
+                or path.startswith("assets/fonts/")
                 or (
                     path.startswith("caoatrevido_os/")
                     and "__pycache__" not in parts

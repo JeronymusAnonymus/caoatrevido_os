@@ -8,12 +8,13 @@ from tkinter import filedialog, messagebox
 from typing import Callable, Optional
 
 from .cli import TerminalApp
-from .desktop import DesktopShell
+from .desktop import DesktopShell, configure_mojangles
 
 
 class TkTerminal:
     def __init__(self) -> None:
         self.root = tk.Tk()
+        self.mojangles_available = configure_mojangles(self.root)
         self.root.title("C_A OS")
         self.root.attributes("-fullscreen", True)
         self.root.configure(bg="black")
@@ -45,7 +46,7 @@ class TkTerminal:
             bg="black",
             fg="white",
             insertbackground="white",
-            font=("Consolas", 14),
+            font=("Mojangles v2", 14),
             wrap=tk.WORD,
             borderwidth=0,
             padx=8,
@@ -57,6 +58,11 @@ class TkTerminal:
         self.terminal.bind("<Button-1>", self._guard_click)
 
         self._append_output("C_A OS")
+        if not self.mojangles_available:
+            self._append_output(
+                "A fonte Mojangles v2 não está instalada; instala-a no sistema para "
+                "a apresentar corretamente."
+            )
         self._append_output("Digite help para ver os comandos disponíveis.")
 
     def run(self) -> None:
@@ -282,14 +288,14 @@ class TkTerminal:
                 text="Não foi possível carregar bootlogo.png: " + str(error),
                 bg="#080d18",
                 fg="white",
-                font=("Segoe UI", 12),
+                font=("Mojangles v2", 12),
             ).pack(expand=True)
         tk.Label(
             self.boot_splash,
             text="CÃO ATREVIDO OS  |  A iniciar...",
             bg="#080d18",
             fg="#d7e3ff",
-            font=("Segoe UI", 12),
+            font=("Mojangles v2", 12),
         ).pack(pady=(0, 32))
         self.root.after(1800, self._show_desktop)
 
