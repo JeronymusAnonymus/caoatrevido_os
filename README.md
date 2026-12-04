@@ -76,11 +76,32 @@ The desktop App Store reads packages from [JeronymusAnonymus/ca-os-appstore](htt
 
 Packages are downloaded from a pinned GitHub commit and every file is checked against its Git blob hash before installation. Each app gets its own Python virtual environment and persistent `data/apps/store/<app-id>/data` directory. Installing asks for confirmation because the app's Python code runs with the current user's permissions; a virtual environment isolates dependencies, **not** the app from the operating system. Once installed, a package with a built-in ID replaces its corresponding launcher; a new ID gets a desktop shortcut.
 
-The desktop shows **Publicar aplicação** only to the signed-in Firebase account matching `admin_email.txt`. That email can be public in this repository; it only controls visibility of the button and does not authorize GitHub writes. The ZIP must contain one app in the repository layout, for example `apps/my_app/manifest.json` and the files declared by that manifest. The publisher rejects unsafe paths, symlinks, undeclared files, and packages larger than 20 MiB when unpacked. Published source is public; anyone can install it, and installed app code runs with that user's permissions.
+### Publicar uma aplicação (sem custos)
 
-Publishing goes directly from the desktop to the GitHub API. It does **not** use Firebase Functions, require the Firebase Blaze plan, require GitHub CLI, or need a separate server. Do not deploy the old Firebase Function publisher. On each publication, the desktop asks for a fine-grained GitHub personal access token in a masked prompt and keeps it only in memory for that upload; it is not saved to a file, Firebase, or the repository. Create a token with access limited to `JeronymusAnonymus/ca-os-appstore` and **Contents: read and write**. Use an expiration date, and revoke the token in GitHub settings when it is no longer needed. The token grants write access to that repository, so only enter it in the C_A OS desktop you trust.
+O publicador envia diretamente para a API do GitHub. Não usa Firebase Functions, não exige o plano Blaze, GitHub CLI, nem um servidor. **Não atives a faturação do Firebase e não faças deploy da antiga Firebase Function.**
 
-After entering the token, the desktop validates the ZIP and creates a commit directly on the App Store repository's `main` branch. It replaces that app's files and removes stale files for that app, without changing other apps. Reopen the desktop App Store to discover the published package. Other users need no token to browse or install apps.
+1. **Confirma a conta admin.** `admin_email.txt` tem de conter o email da tua conta Firebase, e essa conta tem de estar autenticada no C_A OS. O email pode ser público; serve apenas para mostrar o botão **Publicar aplicação** e não concede acesso de escrita ao GitHub.
+2. **Cria um token GitHub.** Abre [Fine-grained personal access tokens](https://github.com/settings/personal-access-tokens/fine-grained/new) e escolhe:
+   - **Resource owner:** `JeronymusAnonymus`
+   - **Repository access:** apenas `ca-os-appstore`
+   - **Repository permissions → Contents:** **Read and write**
+   - Define uma validade para o token.
+
+   Gera o token e guarda-o num gestor de palavras-passe: o GitHub só o mostra uma vez. Não o coloques no repositório, no Firebase ou no chat.
+3. **Prepara o ZIP.** O ZIP deve conter `apps/<id-da-app>/` diretamente na raiz, sem uma pasta adicional por fora. Exemplo:
+
+   ```text
+   apps/
+   └── minha_app/
+       ├── manifest.json
+       └── main.py
+   ```
+
+   No manifesto, `id` tem de corresponder ao nome da pasta, `entrypoint` tem de constar em `files` e os ficheiros incluídos têm de corresponder exatamente a essa lista. O pacote pode ter até 20 MiB descomprimido. O código publicado é público e corre com as permissões do utilizador que instalar a app.
+4. **Publica pelo desktop.** Abre **Publicar aplicação**, escolhe o ZIP e cola o token quando aparecer o pedido. O campo é mascarado; o token é usado apenas durante esse envio e não é guardado pelo C_A OS. O publicador cria um commit na branch `main`, substituindo os ficheiros antigos dessa app sem alterar as outras.
+5. **Confirma a publicação.** Quando aparecer a confirmação, fecha e volta a abrir a App Store para atualizar o catálogo. Outros utilizadores podem ver e instalar a app sem token.
+
+Se o botão não aparecer, confirma a sessão Firebase e o email em `admin_email.txt`. Se o GitHub recusar a publicação, verifica se o token ainda é válido e se tem permissão **Contents: Read and write** para o repositório correto. Revoga o token nas definições do GitHub quando já não for necessário.
 
 The Explorer recognizes C_A OS-specific `.caonote`, `.caourl`, and `.caofidencial` files. `.caonote` is UTF-8 note text and opens in Notes. `.caourl` contains one HTTP(S) URL and opens it in the default browser; other schemes, embedded credentials and multi-line content are rejected. `.caofidencial` stores UTF-8 notes encrypted with Scrypt key derivation and AES-256-GCM authentication. It prompts for the password whenever opened and asks for it twice when saved; the OS does not store it, and forgotten passwords cannot be recovered. The format is versioned, and encrypted text is limited to 10 MiB.
 
