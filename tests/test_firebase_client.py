@@ -20,7 +20,8 @@ class FakeResponse:
         del _exc_type, _exc_value, _traceback
         return False
 
-    def read(self):
+    def read(self, _size=-1):
+        del _size
         return self.body
 
 

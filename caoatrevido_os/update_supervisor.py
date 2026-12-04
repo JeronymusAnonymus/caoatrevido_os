@@ -15,6 +15,10 @@ from .updater import GitHubUpdater, UpdateError
 
 
 def _wait_for_parent_exit() -> None:
+    if sys.stdin is None:
+        raise UpdateError(
+            "O gestor não recebeu o sinal de encerramento da aplicação principal."
+        )
     sys.stdin.buffer.read()
 
 
@@ -182,7 +186,8 @@ def run_update_supervisor(
             if report_error:
                 summary += "\n" + report_error
 
-    print(summary, flush=True)
+    if sys.stdout is not None:
+        print(summary, flush=True)
     return summary
 
 

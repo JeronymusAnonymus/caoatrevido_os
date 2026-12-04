@@ -1,6 +1,10 @@
 __pycache__/
 *.py[cod]
 .venv/
+node_modules/
+.firebase/
+firebase-debug.log
+functions/.env*
 TOKENS_OS_CA.txt
 data/*
 !data/.gitkeep

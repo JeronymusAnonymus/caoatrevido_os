@@ -3,7 +3,7 @@ import tkinter as tk
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from caoatrevido_os.app_store import AppStoreManager, InstalledApp, STORE_CATALOG
 from caoatrevido_os.desktop import APP_CATALOG, DesktopShell
@@ -26,6 +26,63 @@ class MojanglesAssetTests(unittest.TestCase):
 
 
 class DesktopCatalogTests(unittest.TestCase):
+    def test_notification_hub_reflects_available_os_update(self):
+        desktop = DesktopShell.__new__(DesktopShell)
+        desktop.backend = SimpleNamespace(
+            os_update_available=True,
+            os_update_commit="a" * 40,
+            os_update_error="",
+            os_update_check_completed=True,
+            safe_mode=False,
+        )
+        desktop.notification_button = Mock()
+        desktop.notification_status = Mock()
+        desktop.notification_update_button = Mock()
+
+        desktop._refresh_notification_hub()
+
+        desktop.notification_button.configure.assert_called_once_with(
+            text="Notificações (1)"
+        )
+        desktop.notification_status.set.assert_called_once()
+        self.assertIn(
+            "aaaaaaa",
+            desktop.notification_status.set.call_args.args[0],
+        )
+        desktop.notification_update_button.configure.assert_called_once_with(
+            state=tk.NORMAL
+        )
+
+    def test_notification_hub_blocks_available_update_in_safe_mode(self):
+        desktop = DesktopShell.__new__(DesktopShell)
+        desktop.backend = SimpleNamespace(
+            os_update_available=True,
+            os_update_commit="a" * 40,
+            os_update_error="",
+            os_update_check_completed=True,
+            safe_mode=True,
+        )
+        desktop.notification_button = Mock()
+        desktop.notification_status = Mock()
+        desktop.notification_update_button = Mock()
+        desktop.root = object()
+        desktop.on_update = Mock()
+
+        desktop._refresh_notification_hub()
+
+        desktop.notification_update_button.configure.assert_called_once_with(
+            state=tk.DISABLED
+        )
+        self.assertIn(
+            "modo de segurança",
+            desktop.notification_status.set.call_args.args[0],
+        )
+        with patch("caoatrevido_os.desktop.messagebox.showwarning") as showwarning:
+            desktop._request_os_update()
+
+        showwarning.assert_called_once()
+        desktop.on_update.assert_not_called()
+
     def test_desktop_catalog_has_more_than_ten_new_apps_and_unique_launchers(self):
         additions = APP_CATALOG[8:]
         self.assertGreater(len(additions), 10)
@@ -34,6 +91,50 @@ class DesktopCatalogTests(unittest.TestCase):
             self.assertTrue(callable(getattr(DesktopShell, launcher)))
         self.assertEqual(len(STORE_CATALOG), 15)
         self.assertIn("app_store", {entry[0] for entry in APP_CATALOG})
+        self.assertIn("app_publisher", {entry[0] for entry in APP_CATALOG})
+
+    def test_app_publisher_is_only_in_the_admin_desktop_catalog(self):
+        desktop = DesktopShell.__new__(DesktopShell)
+        desktop.backend = SimpleNamespace(
+            app_store=SimpleNamespace(installed_apps=lambda: {}),
+            output_fn=lambda _message: None,
+        )
+        desktop.is_admin_account = False
+
+        self.assertNotIn(
+            "app_publisher",
+            {entry[0] for entry in desktop._visible_app_entries()},
+        )
+
+        desktop.is_admin_account = True
+        self.assertIn(
+            "app_publisher",
+            {entry[0] for entry in desktop._visible_app_entries()},
+        )
+
+    def test_app_publisher_uses_the_entered_github_token_without_firebase_function(self):
+        desktop = DesktopShell.__new__(DesktopShell)
+        desktop.backend = SimpleNamespace(_is_admin_account=lambda: True)
+        status_updates = []
+        desktop.app_publisher_status = SimpleNamespace(set=status_updates.append)
+        desktop.root = SimpleNamespace(
+            after=lambda _delay, callback, *args: callback(*args)
+        )
+        package = object()
+
+        with patch("caoatrevido_os.desktop.load_app_package", return_value=package), patch(
+            "caoatrevido_os.desktop.publish_app_package",
+            return_value={
+                "appId": "community_app",
+                "version": "1.0.0",
+                "commit": "a" * 40,
+            },
+        ) as publish, patch("caoatrevido_os.desktop.messagebox.showerror") as showerror:
+            desktop._publish_app_package(Path("package.zip"), "ghp_temporary_token")
+
+        publish.assert_called_once_with(package, "ghp_temporary_token")
+        self.assertIn("Publicada community_app 1.0.0", status_updates[-1])
+        showerror.assert_not_called()
 
     def test_caourl_opens_only_a_valid_workspace_url(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

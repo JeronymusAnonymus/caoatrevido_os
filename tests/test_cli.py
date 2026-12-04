@@ -4,9 +4,10 @@ import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from caoatrevido_os.access_keys import hash_access_keys, verify_access_keys
+from caoatrevido_os.app_store import StoreApp
 from caoatrevido_os.cli import TerminalApp
 from caoatrevido_os.firebase_client import FirebaseError
 from caoatrevido_os.pixlet_go import PixletGoUpdate
@@ -177,8 +178,19 @@ class TerminalAppTests(unittest.TestCase):
             )
             with patch.object(
                 app.app_store,
-                "published_apps",
-                return_value={"calculator"},
+                "published_catalog",
+                return_value={
+                    "calculator": StoreApp(
+                        "calculator",
+                        "Calculadora científica",
+                        "Calculadora para o desktop.",
+                    ),
+                    "community_app": StoreApp(
+                        "community_app",
+                        "Community App",
+                        "A published community app.",
+                    ),
+                },
             ), patch.object(
                 app.app_store,
                 "installed_apps",
@@ -186,6 +198,13 @@ class TerminalAppTests(unittest.TestCase):
             ):
                 app.perform_action(app.engine.execute("appstore list"), "test-user")
             self.assertTrue(any("calculator" in line for line in output))
+            self.assertTrue(
+                any(
+                    "community_app" in line
+                    and "disponível" in line
+                    for line in output
+                )
+            )
             self.assertTrue(any("a aguardar publicação" in line for line in output))
 
             output.clear()
@@ -215,23 +234,98 @@ class TerminalAppTests(unittest.TestCase):
             install.assert_not_called()
             self.assertIn("Instalação cancelada.", output)
 
-    def test_update_check_command_downloads_and_installs_latest_files(self):
+    def test_update_check_hands_off_to_the_update_supervisor(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: "s",
+                output_fn=output.append,
+            )
+            update = UpdateInfo("c" * 40, {"main.py": "d" * 40}, ["main.py"])
+
+            with patch.object(app.updater, "check", return_value=update), patch.object(
+                app, "start_update_supervisor", return_value=True
+            ) as start_supervisor:
+                result = app.engine.execute("update_check")
+                should_continue = app.perform_action(result, "test-user")
+
+            self.assertFalse(should_continue)
+            start_supervisor.assert_called_once_with()
+            self.assertTrue(any("Atualizar C_A OS" in line for line in output))
+
+    def test_start_update_supervisor_closes_managed_apps_and_starts_helper(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             output: List[str] = []
             app = TerminalApp(
                 project_root=Path(temporary_directory),
                 output_fn=output.append,
             )
-            update = UpdateInfo("c" * 40, {"main.py": "d" * 40}, ["main.py"])
+            with patch.object(
+                app.app_store, "terminate_running_apps", return_value=2
+            ) as close_apps, patch.object(
+                app, "_terminate_pixlet_go_process"
+            ) as close_pixlet, patch(
+                "caoatrevido_os.cli.subprocess.Popen"
+            ) as popen:
+                self.assertTrue(app.start_update_supervisor())
 
-            with patch.object(app.updater, "check", return_value=update), patch.object(
-                app.updater, "install", return_value=1
-            ) as install:
-                result = app.engine.execute("update_check")
-                app.perform_action(result, "test-user")
+            close_apps.assert_called_once_with()
+            close_pixlet.assert_called_once_with()
+            command = popen.call_args.args[0]
+            self.assertIn("caoatrevido_os.update_supervisor", command)
+            self.assertIn("--restart-terminal", command)
+            self.assertTrue(any("2 app(s)" in line for line in output))
 
-            install.assert_called_once_with(update)
-            self.assertTrue(any("Reinicia a aplicação" in line for line in output))
+    def test_start_update_supervisor_is_blocked_in_safe_mode(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            app.safe_mode = True
+
+            with patch.object(app.app_store, "terminate_running_apps") as terminate_apps, patch(
+                "caoatrevido_os.cli.subprocess.Popen"
+            ) as popen:
+                self.assertFalse(app.start_update_supervisor())
+
+            terminate_apps.assert_not_called()
+            popen.assert_not_called()
+            self.assertTrue(
+                any("modo de segurança" in line.casefold() for line in output)
+            )
+
+    def test_update_shutdown_terminates_each_tracked_pixlet_process(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            app = TerminalApp(project_root=Path(temporary_directory))
+            processes = [Mock(), Mock()]
+            for process in processes:
+                process.poll.side_effect = [None, 0]
+                process.wait.return_value = 0
+            app._pixlet_go_processes = processes
+
+            app._terminate_pixlet_go_process()
+
+            for process in processes:
+                process.terminate.assert_called_once_with()
+                process.wait.assert_called_once_with(timeout=3)
+            self.assertEqual(app._pixlet_go_processes, [])
+
+    def test_terminal_displays_and_clears_the_supervisor_summary(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            summary_path = root / "data" / "update-summary.txt"
+            summary_path.parent.mkdir()
+            summary_path.write_text("Update completed.", encoding="utf-8")
+            output: List[str] = []
+            app = TerminalApp(project_root=root, output_fn=output.append)
+
+            app._show_update_summary()
+
+            self.assertIn("Resumo do gestor de atualização:\nUpdate completed.", output)
+            self.assertFalse(summary_path.exists())
 
     def test_update_check_also_installs_pixlet_go_updates(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -240,7 +334,7 @@ class TerminalAppTests(unittest.TestCase):
                 project_root=Path(temporary_directory),
                 output_fn=output.append,
             )
-            os_update = UpdateInfo("c" * 40, {"main.py": "d" * 40}, ["main.py"])
+            os_update = UpdateInfo("c" * 40, {}, [])
             browser_update = PixletGoUpdate("e" * 40, True)
 
             with patch.object(app.updater, "check", return_value=os_update), patch.object(
@@ -309,6 +403,8 @@ class TerminalAppTests(unittest.TestCase):
             with patch.object(app.updater, "check", return_value=update):
                 app.notify_if_update_available()
 
+            self.assertTrue(app.os_update_available)
+            self.assertEqual(app.os_update_commit, update.commit)
             self.assertTrue(
                 any("Nova atualização do C_A OS disponível" in line for line in output)
             )

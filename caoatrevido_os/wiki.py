@@ -40,9 +40,12 @@ GUIDE_PAGES = {
         "O Pixlet-Go é instalado separadamente em data/apps/pixlet_go, com um "
         "ambiente Python isolado. O primeiro uso pode descarregar dependências "
         "grandes. Usa pixlet-go para abrir, pixlet-go update para atualizar apenas "
-        "o browser, ou update_check para atualizar C_A OS e o Pixlet-Go. A OS "
-        "verifica atualizações do browser no arranque, mas só as instala quando "
-        "pedires update_check ou abrires o browser. O código é obtido da branch "
+        "o browser, ou update_check para atualizar C_A OS e o Pixlet-Go. As "
+        "atualizações da OS aparecem no Centro de notificações do desktop. Ao "
+        "confirmar, o gestor separado aguarda o fecho da sessão e das apps C_A OS "
+        "controladas, atualiza os ficheiros e inicia novamente o terminal com um "
+        "resumo do processo. O browser continua a ser atualizado ao abri-lo ou "
+        "com pixlet-go update. O código é obtido da branch "
         "main pública do MCAI14/Pixlet-Go e validado pelos hashes Git do GitHub.",
     ),
     "sincronizacao": (

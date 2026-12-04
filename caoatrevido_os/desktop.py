@@ -23,7 +23,9 @@ from .app_store import (
     STORE_CATALOG,
     AppStoreError,
     InstalledApp,
+    StoreApp,
 )
+from .app_publisher import AppPublisherError, load_app_package, publish_app_package
 from .cli import TerminalApp
 from .games import GAME_CATALOG, GameState, start_game, submit_game_answer
 from .file_formats import (
@@ -89,6 +91,12 @@ APP_CATALOG = (
     ("pomodoro", "Pomodoro", "Foco\nPomodoro", "_open_pomodoro"),
     ("paixel", "PAixel AI", "PAixel\nAI", "_open_paixel"),
     ("app_store", "App Store", "App Store\nAplicações", "_open_app_store"),
+    (
+        "app_publisher",
+        "Publicar aplicação",
+        "Publicar\naplicação",
+        "_open_app_publisher",
+    ),
 )
 
 
@@ -131,6 +139,7 @@ class DesktopShell:
     ) -> None:
         self.root = root
         self.backend = backend
+        self.is_admin_account = backend._is_admin_account()
         configure_mojangles(root)
         self.on_terminal = on_terminal
         self.on_shutdown = on_shutdown
@@ -160,7 +169,7 @@ class DesktopShell:
         self.stopwatch_started = 0.0
         self.stopwatch_elapsed = 0.0
         self.tasks: List[Dict[str, object]] = []
-        self.app_store_published: Optional[set[str]] = None
+        self.app_store_published: Optional[Dict[str, StoreApp]] = None
         self.app_store_status: Optional[tk.StringVar] = None
         self.app_store_list: Optional[tk.Frame] = None
         self.notification_button: Optional[tk.Button] = None
@@ -672,9 +681,144 @@ class DesktopShell:
         worker = threading.Thread(target=self._load_app_store_listing, daemon=True)
         worker.start()
 
+    def _open_app_publisher(self) -> None:
+        self._close_start_menu()
+        if not self.backend._is_admin_account():
+            messagebox.showerror(
+                "Publicar aplicação",
+                "Esta ferramenta só está disponível para a conta admin.",
+                parent=self.root,
+            )
+            return
+        if self.backend.firebase_client is None:
+            messagebox.showerror(
+                "Publicar aplicação",
+                "É necessária uma sessão Firebase autenticada.",
+                parent=self.root,
+            )
+            return
+        body = self._show_app("Publicar aplicação")
+        body.pack(fill=tk.BOTH, expand=True)
+        tk.Label(
+            body,
+            text=(
+                "Escolhe um ZIP com a estrutura apps/<id>/manifest.json e os "
+                "ficheiros declarados no manifesto. O código publicado ficará "
+                "público e executará com as permissões de quem o instalar."
+            ),
+            bg=self.PANEL,
+            fg=self.MUTED,
+            justify=tk.LEFT,
+            anchor="w",
+            wraplength=680,
+        ).pack(fill=tk.X, pady=(0, 10))
+        self.app_publisher_status = tk.StringVar(
+            value=(
+                "O token GitHub será pedido em cada publicação e não será guardado."
+            )
+        )
+        tk.Label(
+            body,
+            textvariable=self.app_publisher_status,
+            bg=self.PANEL,
+            fg=self.TEXT,
+            justify=tk.LEFT,
+            anchor="w",
+            wraplength=680,
+        ).pack(fill=tk.X, pady=8)
+        tk.Button(
+            body,
+            text="Escolher ZIP e publicar",
+            command=self._choose_app_package,
+            bg=self.ACCENT,
+            fg=self.TEXT,
+            relief=tk.FLAT,
+            padx=14,
+            pady=8,
+        ).pack(anchor="e", pady=8)
+
+    def _choose_app_package(self) -> None:
+        selected = filedialog.askopenfilename(
+            parent=self.root,
+            title="Escolher pacote da App Store",
+            filetypes=(("Pacotes ZIP", "*.zip"), ("Todos os ficheiros", "*.*")),
+        )
+        if not selected:
+            return
+        token = simpledialog.askstring(
+            "Token GitHub",
+            (
+                "Introduz um token fine-grained com Contents: Read and write "
+                "apenas para JeronymusAnonymus/ca-os-appstore.\n"
+                "O token só será usado nesta publicação e não será guardado."
+            ),
+            show="*",
+            parent=self.root,
+        )
+        if token is None:
+            return
+        if self.app_publisher_status is not None:
+            self.app_publisher_status.set("A validar e publicar o pacote...")
+        threading.Thread(
+            target=self._publish_app_package,
+            args=(Path(selected), token),
+            daemon=True,
+        ).start()
+
+    def _publish_app_package(self, archive_path: Path, token: str) -> None:
+        try:
+            if not self.backend._is_admin_account():
+                raise AppPublisherError("A sessão atual não é a conta admin.")
+            package = load_app_package(archive_path)
+            result = publish_app_package(package, token)
+            app_id = result.get("appId")
+            version = result.get("version")
+            commit = result.get("commit")
+            if (
+                not isinstance(app_id, str)
+                or not app_id
+                or not isinstance(version, str)
+                or not version
+                or not isinstance(commit, str)
+                or not commit
+            ):
+                raise AppPublisherError("O GitHub devolveu dados incompletos.")
+            success = (
+                "Publicada "
+                + app_id
+                + " "
+                + version
+                + " no commit "
+                + commit[:7]
+                + ". Reabre a App Store para atualizar o catálogo."
+            )
+            error = ""
+        except AppPublisherError as publish_error:
+            success = ""
+            error = str(publish_error)
+        try:
+            self.root.after(
+                0,
+                self._finish_app_package_publish,
+                success,
+                error,
+            )
+        except tk.TclError:
+            return
+
+    def _finish_app_package_publish(self, success: str, error: str) -> None:
+        if self.app_publisher_status is not None:
+            self.app_publisher_status.set(error or success)
+        if error:
+            messagebox.showerror(
+                "Publicar aplicação",
+                error,
+                parent=self.root,
+            )
+
     def _load_app_store_listing(self) -> None:
         try:
-            published = self.backend.app_store.published_apps()
+            published = self.backend.app_store.published_catalog()
         except AppStoreError as error:
             self._schedule_app_store_callback(
                 self._finish_app_store_listing, None, str(error)
@@ -693,7 +837,7 @@ class DesktopShell:
             return
 
     def _finish_app_store_listing(
-        self, published: Optional[set[str]], error: str
+        self, published: Optional[Dict[str, StoreApp]], error: str
     ) -> None:
         if self.app_window is None or not self.app_window.winfo_exists():
             return
@@ -716,7 +860,10 @@ class DesktopShell:
                 self.app_store_status.set(str(error))
             installed = {}
 
-        for app in STORE_CATALOG:
+        catalog = {app.app_id: app for app in STORE_CATALOG}
+        if self.app_store_published is not None:
+            catalog.update(self.app_store_published)
+        for app in sorted(catalog.values(), key=lambda entry: entry.app_id):
             row = tk.Frame(
                 self.app_store_list,
                 bg=self.INPUT,
@@ -786,7 +933,16 @@ class DesktopShell:
                 ).pack(padx=4, pady=4)
 
     def _confirm_store_install(self, app_id: str) -> None:
-        app = STORE_APP_BY_ID[app_id]
+        app = STORE_APP_BY_ID.get(app_id)
+        if app is None and self.app_store_published is not None:
+            app = self.app_store_published.get(app_id)
+        if app is None:
+            messagebox.showerror(
+                "App Store",
+                "Atualiza o catálogo antes de instalar esta aplicação.",
+                parent=self.root,
+            )
+            return
         confirmed = messagebox.askyesno(
             "Instalar " + app.name,
             "Esta app vai descarregar e executar código Python do repositório "
@@ -1106,13 +1262,21 @@ class DesktopShell:
             )
         if self.notification_status is not None:
             if available and self.backend.os_update_commit:
-                status = (
-                    "Está disponível uma atualização da C_A OS ("
-                    + self.backend.os_update_commit[:7]
-                    + "). Ao continuar, o gestor fecha a instância atual e as "
-                    "apps C_A OS controladas, atualiza os ficheiros e reinicia "
-                    "o terminal."
-                )
+                if self.backend.safe_mode:
+                    status = (
+                        "Está disponível uma atualização da C_A OS ("
+                        + self.backend.os_update_commit[:7]
+                        + "), mas o modo de segurança bloqueia atualizações. "
+                        "Desativa-o com osaccess normal para continuar."
+                    )
+                else:
+                    status = (
+                        "Está disponível uma atualização da C_A OS ("
+                        + self.backend.os_update_commit[:7]
+                        + "). Ao continuar, o gestor fecha a instância atual e as "
+                        "apps C_A OS controladas, atualiza os ficheiros e reinicia "
+                        "o terminal."
+                    )
             elif self.backend.os_update_error:
                 status = (
                     "Não foi possível verificar atualizações: "
@@ -1125,11 +1289,22 @@ class DesktopShell:
             self.notification_status.set(status)
         if self.notification_update_button is not None:
             self.notification_update_button.configure(
-                state=tk.NORMAL if available else tk.DISABLED
+                state=(
+                    tk.NORMAL
+                    if available and not self.backend.safe_mode
+                    else tk.DISABLED
+                )
             )
 
     def _request_os_update(self) -> None:
         if not self.backend.os_update_available:
+            return
+        if self.backend.safe_mode:
+            messagebox.showwarning(
+                "Modo de segurança",
+                "Desativa o modo de segurança com osaccess normal antes de atualizar.",
+                parent=self.root,
+            )
             return
         confirmed = messagebox.askyesno(
             "Atualizar C_A OS",
@@ -1314,7 +1489,7 @@ class DesktopShell:
     def _launch_app(self, app_id: str) -> None:
         for candidate, _name, _label, method_name in self._visible_app_entries():
             if candidate == app_id:
-                if candidate in STORE_APP_BY_ID:
+                if method_name == "_launch_store_app":
                     self._launch_store_app(candidate)
                     return
                 cast(Callable[[], None], getattr(self, method_name))()
@@ -1333,7 +1508,8 @@ class DesktopShell:
             installed = {}
         entries = [
             item for item in APP_CATALOG
-            if item[0] not in installed or item[0] not in STORE_APP_BY_ID
+            if (item[0] != "app_publisher" or getattr(self, "is_admin_account", False))
+            and (item[0] not in installed or item[0] not in STORE_APP_BY_ID)
         ]
         for app_id, app in installed.items():
             if app_id in {entry[0] for entry in entries}:
@@ -1769,6 +1945,7 @@ class DesktopShell:
             return
 
         content = self.note_editor.get("1.0", "end-1c")
+        encrypted_content: Optional[bytes] = None
         if suffix == CAOFIDENCIAL_EXTENSION:
             password = simpledialog.askstring(
                 "Guardar ficheiro confidencial",
@@ -1798,6 +1975,9 @@ class DesktopShell:
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             if suffix == CAOFIDENCIAL_EXTENSION:
+                if encrypted_content is None:
+                    self.note_status.set("Falha ao encriptar o ficheiro confidencial.")
+                    return
                 target.write_bytes(encrypted_content)
                 self.note_requires_encryption = True
             else:

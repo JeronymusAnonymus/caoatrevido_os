@@ -31,6 +31,22 @@ SHARED_RUNTIME_FILENAME = "caos_app_runtime.py"
 DEPENDENCY_PATTERN = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9_.-]*(?:[<>=!~]=?[A-Za-z0-9][A-Za-z0-9_.-]*)?$"
 )
+APP_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+WINDOWS_RESERVED_NAMES = {
+    "aux",
+    "con",
+    "nul",
+    "prn",
+    *(f"com{number}" for number in range(1, 10)),
+    *(f"lpt{number}" for number in range(1, 10)),
+}
+
+
+def is_valid_app_id(value: str) -> bool:
+    return (
+        APP_ID_PATTERN.fullmatch(value) is not None
+        and value not in WINDOWS_RESERVED_NAMES
+    )
 
 
 @dataclass(frozen=True)
@@ -144,35 +160,137 @@ class AppStoreManager:
                 entries[cast(str, value["path"])] = cast(Dict[str, Any], value)
         return entries
 
-    def published_apps(self) -> Set[str]:
+    def published_catalog(self) -> Dict[str, StoreApp]:
         commit = self._latest_commit()
         tree = self._tree(commit)
         if SHARED_RUNTIME_PATH not in tree:
             raise AppStoreError(
                 "O repositório App Store ainda não publicou o runtime partilhado."
             )
-        return {
-            app.app_id
-            for app in STORE_CATALOG
-            if "apps/" + app.app_id + "/manifest.json" in tree
-        }
+        catalog: Dict[str, StoreApp] = {}
+        for repository_path, entry in tree.items():
+            match = re.fullmatch(r"apps/([^/]+)/manifest\.json", repository_path)
+            if match is None:
+                continue
+            app_id = match.group(1)
+            if not is_valid_app_id(app_id):
+                continue
+            manifest_bytes = self._download_verified(
+                commit,
+                repository_path,
+                entry,
+                MAX_METADATA_BYTES,
+            )
+            catalog[app_id] = self._catalog_entry_from_manifest(
+                app_id, manifest_bytes
+            )
+        return catalog
+
+    def published_apps(self) -> Set[str]:
+        return set(self.published_catalog())
+
+    @classmethod
+    def _catalog_entry_from_manifest(
+        cls, app_id: str, manifest_bytes: bytes
+    ) -> StoreApp:
+        try:
+            manifest = json.loads(manifest_bytes.decode("utf-8"))
+        except (UnicodeError, ValueError) as error:
+            raise AppStoreError(
+                "O manifesto da aplicação " + app_id + " não contém JSON válido."
+            ) from error
+        if not isinstance(manifest, dict) or manifest.get("id") != app_id:
+            raise AppStoreError(
+                "O manifesto da aplicação " + app_id + " tem um ID inválido."
+            )
+        version = cls._manifest_text(manifest.get("version"), "version")
+        entrypoint = cls._safe_relative_path(manifest.get("entrypoint"))
+        if not entrypoint.endswith(".py"):
+            raise AppStoreError(
+                "O entrypoint da aplicação tem de ser um ficheiro Python."
+            )
+        file_values = manifest.get("files")
+        if (
+            not isinstance(file_values, list)
+            or not file_values
+            or len(file_values) > MAX_APP_FILES
+        ):
+            raise AppStoreError(
+                "O manifesto tem de declarar uma lista válida de ficheiros."
+            )
+        files = [cls._safe_relative_path(path) for path in file_values]
+        if (
+            len(set(files)) != len(files)
+            or entrypoint not in files
+            or "manifest.json" in files
+            or SHARED_RUNTIME_FILENAME in files
+        ):
+            raise AppStoreError(
+                "O manifesto contém ficheiros repetidos ou nomes reservados."
+            )
+        cls._requirements_for_manifest(cast(Dict[str, Any], manifest))
+
+        fallback = STORE_APP_BY_ID.get(
+            app_id,
+            StoreApp(app_id, app_id.replace("_", " ").title(), "Aplicação da App Store."),
+        )
+        name = cls._optional_manifest_text(
+            manifest.get("name"), fallback.name, "name", 80
+        )
+        description = cls._optional_manifest_text(
+            manifest.get("description"), fallback.description, "description", 500
+        )
+        return StoreApp(app_id, name, description)
+
+    @staticmethod
+    def _optional_manifest_text(
+        value: object, fallback: str, key: str, maximum_length: int
+    ) -> str:
+        if value is None:
+            return fallback
+        if (
+            not isinstance(value, str)
+            or not value.strip()
+            or len(value) > maximum_length
+            or any(not character.isprintable() for character in value)
+        ):
+            raise AppStoreError("O manifesto contém um campo inválido: " + key + ".")
+        return value.strip()
 
     @staticmethod
     def _safe_relative_path(value: object) -> str:
-        if not isinstance(value, str) or not value or "\\" in value or ":" in value:
+        if (
+            not isinstance(value, str)
+            or not value
+            or len(value) > 240
+            or "\\" in value
+            or ":" in value
+        ):
             raise AppStoreError("O manifesto contém um caminho inválido.")
         path = PurePosixPath(value)
         if (
             path.is_absolute()
             or any(part in {"", ".", ".."} for part in path.parts)
             or path.as_posix() != value
+            or any(
+                not part.isprintable()
+                or part.endswith((" ", "."))
+                or part.split(".", 1)[0].casefold() in WINDOWS_RESERVED_NAMES
+                or any(character in '<>:"|?*' for character in part)
+                for part in path.parts
+            )
         ):
             raise AppStoreError("O manifesto contém um caminho não seguro: " + value)
         return value
 
     @staticmethod
     def _manifest_text(value: object, key: str) -> str:
-        if not isinstance(value, str) or not value.strip():
+        if (
+            not isinstance(value, str)
+            or not value.strip()
+            or len(value.strip()) > 80
+            or any(not character.isprintable() for character in value)
+        ):
             raise AppStoreError("O manifesto não contém o campo válido " + key + ".")
         return value.strip()
 
@@ -181,16 +299,15 @@ class AppStoreManager:
         app_id: str,
         output_fn: Optional[Callable[[str], None]] = None,
     ) -> InstalledApp:
-        app = STORE_APP_BY_ID.get(app_id)
-        if app is None:
-            raise AppStoreError("Aplicação desconhecida no catálogo: " + app_id)
+        if not is_valid_app_id(app_id):
+            raise AppStoreError("O ID da aplicação não é válido.")
 
         commit = self._latest_commit()
         current = self.installed_apps().get(app_id)
         if current is not None and current.commit == commit:
             return current
         tree = self._tree(commit)
-        app_prefix = "apps/" + app.app_id + "/"
+        app_prefix = "apps/" + app_id + "/"
         manifest_path = app_prefix + "manifest.json"
         manifest_entry = tree.get(manifest_path)
         if manifest_entry is None:
@@ -198,7 +315,12 @@ class AppStoreManager:
                 "A aplicação ainda não foi publicada no repositório App Store."
             )
 
-        manifest_bytes = self._download_verified(commit, manifest_path, manifest_entry)
+        manifest_bytes = self._download_verified(
+            commit,
+            manifest_path,
+            manifest_entry,
+            MAX_METADATA_BYTES,
+        )
         try:
             manifest_value = json.loads(manifest_bytes.decode("utf-8"))
         except (UnicodeError, ValueError) as error:
@@ -206,8 +328,7 @@ class AppStoreManager:
         if not isinstance(manifest_value, dict):
             raise AppStoreError("O manifesto da aplicação tem um formato inválido.")
         manifest = cast(Dict[str, Any], manifest_value)
-        if manifest.get("id") != app.app_id:
-            raise AppStoreError("O ID no manifesto não corresponde ao catálogo.")
+        app = self._catalog_entry_from_manifest(app_id, manifest_bytes)
         version = self._manifest_text(manifest.get("version"), "version")
         entrypoint = self._safe_relative_path(manifest.get("entrypoint"))
         if not entrypoint.endswith(".py"):
@@ -277,9 +398,9 @@ class AppStoreManager:
                 dependencies,
                 output_fn,
             )
-            installed = InstalledApp(app.app_id, app.name, version, commit, entrypoint)
+            installed = InstalledApp(app_id, app.name, version, commit, entrypoint)
             metadata = self._read_metadata()
-            metadata[app.app_id] = {
+            metadata[app_id] = {
                 "name": installed.name,
                 "version": installed.version,
                 "commit": installed.commit,
@@ -319,6 +440,7 @@ class AppStoreManager:
         commit: str,
         repository_path: str,
         entry: Dict[str, Any],
+        limit: int = MAX_APP_FILE_BYTES,
     ) -> bytes:
         sha = entry.get("sha")
         size = entry.get("size")
@@ -330,12 +452,12 @@ class AppStoreManager:
             or             isinstance(size, bool)
             or not isinstance(size, int)
             or size < 0
-            or size > MAX_APP_FILE_BYTES
+            or size > limit
         ):
             raise AppStoreError("Entrada de ficheiro inválida: " + repository_path)
         encoded_path = urllib.parse.quote(repository_path, safe="/")
         url = APP_STORE_RAW + "/" + commit + "/" + encoded_path
-        content = AppStoreManager._fetch_bytes(url, MAX_APP_FILE_BYTES)
+        content = AppStoreManager._fetch_bytes(url, limit)
         if len(content) != size or git_blob_sha(content) != sha:
             raise AppStoreError(
                 "A verificação do hash Git falhou para " + repository_path + "."
@@ -402,7 +524,7 @@ class AppStoreManager:
             raise AppStoreError("O registo local da App Store está inválido.")
         installed: Dict[str, Dict[str, str]] = {}
         for app_id, item in value.items():
-            if app_id not in STORE_APP_BY_ID or not isinstance(item, dict):
+            if not is_valid_app_id(app_id) or not isinstance(item, dict):
                 continue
             commit = item.get("commit")
             entrypoint = item.get("entrypoint")

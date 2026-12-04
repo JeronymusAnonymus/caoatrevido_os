@@ -65,7 +65,11 @@ class CommandEngineTests(unittest.TestCase):
             self.engine.execute("appstore install calculator").action,
             "appstore:install:calculator",
         )
-        self.assertIsNone(self.engine.execute("appstore install unknown").action)
+        self.assertEqual(
+            self.engine.execute("appstore install community_app").action,
+            "appstore:install:community_app",
+        )
+        self.assertIsNone(self.engine.execute("appstore install ../bad").action)
         blocked = self.engine.execute("appstore list", safe_mode=True)
         self.assertIsNone(blocked.action)
         self.assertIn("bloqueado", blocked.output)

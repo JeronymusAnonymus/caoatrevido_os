@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import urlparse
 
-from .app_store import STORE_APP_BY_ID
+from .app_store import is_valid_app_id
 from .games import GAME_BY_SLUG
 from .wiki import (
     ERROR_WIKI_PAGE_NOT_FOUND,
@@ -202,7 +202,7 @@ class CommandEngine:
             if (
                 len(arguments) == 2
                 and arguments[0].casefold() == "install"
-                and arguments[1].casefold() in STORE_APP_BY_ID
+                and is_valid_app_id(arguments[1].casefold())
             ):
                 return CommandResult(
                     "A preparar a instalação...",

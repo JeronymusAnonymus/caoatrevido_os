@@ -80,7 +80,7 @@ class TerminalApp:
         self.input_fn = input_fn or input
         self._use_readline = input_fn is None and readline is not None
         self._completion_matches: List[str] = []
-        self._pixlet_go_process: Optional[subprocess.Popen[bytes]] = None
+        self._pixlet_go_processes: List[subprocess.Popen[bytes]] = []
         self.update_supervisor_process: Optional[subprocess.Popen[bytes]] = None
         self.password_fn = password_fn or getpass.getpass
         self.output_fn = output_fn or print
@@ -739,7 +739,7 @@ class TerminalApp:
                 "Atualização Pixlet-Go indisponível; a abrir a versão instalada: "
                 + str(error)
             )
-        self._pixlet_go_process = self.pixlet_go_updater.launch()
+        self._pixlet_go_processes.append(self.pixlet_go_updater.launch())
         self.output_fn("Pixlet-Go foi iniciado.")
 
     def _update_pixlet_go(self, only_if_installed: bool = False) -> None:
@@ -821,6 +821,16 @@ class TerminalApp:
         return self.start_update_supervisor()
 
     def start_update_supervisor(self) -> bool:
+        if self.safe_mode:
+            self.output_fn(
+                "Modo de segurança ativo: a atualização está bloqueada."
+            )
+            return False
+        try:
+            python_executable = self._console_python_executable()
+        except UpdateError as error:
+            self.output_fn("Não foi possível preparar a atualização: " + str(error))
+            return False
         try:
             closed_apps = self.app_store.terminate_running_apps()
             self._terminate_pixlet_go_process()
@@ -829,7 +839,7 @@ class TerminalApp:
             return False
 
         command = [
-            sys.executable,
+            python_executable,
             "-m",
             "caoatrevido_os.update_supervisor",
             "--project-root",
@@ -855,28 +865,48 @@ class TerminalApp:
         )
         return True
 
+    @staticmethod
+    def _console_python_executable() -> str:
+        if os.name == "nt" and Path(sys.executable).name.casefold() == "pythonw.exe":
+            console_python = Path(sys.executable).with_name("python.exe")
+            if console_python.is_file():
+                return str(console_python)
+            raise UpdateError(
+                "O gestor de atualização precisa de python.exe, mas só foi "
+                "encontrado pythonw.exe."
+            )
+        return sys.executable
+
     def _terminate_pixlet_go_process(self) -> None:
-        process = self._pixlet_go_process
-        if process is None or process.poll() is not None:
-            return
-        try:
-            process.terminate()
-        except OSError as error:
-            if process.poll() is None:
-                raise UpdateError(
-                    "Não foi possível encerrar o Pixlet-Go: " + str(error)
-                ) from error
-            return
-        try:
-            process.wait(timeout=3)
-        except subprocess.TimeoutExpired:
+        running = [
+            process for process in self._pixlet_go_processes if process.poll() is None
+        ]
+        failures: List[str] = []
+        for process in running:
             try:
-                process.kill()
+                process.terminate()
+            except OSError as error:
+                if process.poll() is None:
+                    failures.append(str(error))
+                continue
+            try:
                 process.wait(timeout=3)
-            except (OSError, subprocess.TimeoutExpired) as error:
-                raise UpdateError(
-                    "O Pixlet-Go não encerrou após o pedido de fecho: " + str(error)
-                ) from error
+            except subprocess.TimeoutExpired:
+                try:
+                    process.kill()
+                    process.wait(timeout=3)
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    failures.append(str(error))
+        self._pixlet_go_processes = [
+            process
+            for process in self._pixlet_go_processes
+            if process.poll() is None
+        ]
+        if failures:
+            raise UpdateError(
+                "Não foi possível encerrar todas as instâncias do Pixlet-Go: "
+                + "; ".join(failures)
+            )
 
     def _show_update_summary(self) -> None:
         summary_path = self.data_path / "update-summary.txt"
@@ -1109,14 +1139,16 @@ class TerminalApp:
 
     def _show_app_store(self) -> None:
         try:
-            published = self.app_store.published_apps()
+            published = self.app_store.published_catalog()
         except AppStoreError as error:
             self.output_fn("Falha ao consultar a App Store: " + str(error))
             return
 
         installed = self.app_store.installed_apps()
         self.output_fn("Aplicações disponíveis na App Store:")
-        for app in STORE_CATALOG:
+        catalog = {app.app_id: app for app in STORE_CATALOG}
+        catalog.update(published)
+        for app in sorted(catalog.values(), key=lambda entry: entry.app_id):
             current = installed.get(app.app_id)
             if current is not None:
                 status = "instalada " + current.version
@@ -1138,14 +1170,15 @@ class TerminalApp:
             self.output_fn("  " + app_id + " — " + app.name + " " + app.version)
 
     def _install_store_app(self, app_id: str) -> None:
-        app = STORE_APP_BY_ID[app_id]
+        app = STORE_APP_BY_ID.get(app_id)
+        app_name = app.name if app is not None else app_id
         self.output_fn(
             "Aviso: a aplicação executa código Python com as permissões do teu utilizador. "
             "O ambiente virtual não é uma sandbox."
         )
         self.output_fn(
             "A instalação pode descarregar dependências Python. Instalar "
-            + app.name
+            + app_name
             + "? [s/N]"
         )
         if self.input_fn("Confirmar: ").strip().casefold() not in {
@@ -1159,7 +1192,7 @@ class TerminalApp:
         try:
             installed = self.app_store.install(app_id, self.output_fn)
         except AppStoreError as error:
-            self.output_fn("Falha ao instalar " + app.name + ": " + str(error))
+            self.output_fn("Falha ao instalar " + app_name + ": " + str(error))
             return
         self.output_fn(installed.name + " " + installed.version + " instalada.")
 

@@ -10,14 +10,20 @@ from unittest.mock import patch
 from caoatrevido_os.app_store import (
     APP_STORE_API,
     APP_STORE_RAW,
-    STORE_CATALOG,
     AppStoreError,
     AppStoreManager,
+    is_valid_app_id,
 )
 from caoatrevido_os.updater import git_blob_sha
 
 
 class AppStoreManagerTests(unittest.TestCase):
+    def test_rejects_windows_reserved_ids_and_package_paths(self):
+        self.assertFalse(is_valid_app_id("con"))
+        self.assertFalse(is_valid_app_id("lpt1"))
+        with self.assertRaises(AppStoreError):
+            AppStoreManager._safe_relative_path("assets/NUL.txt")
+
     def test_terminate_running_apps_escalates_to_kill_after_timeout(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             manager = AppStoreManager(Path(temporary_directory))
@@ -36,17 +42,37 @@ class AppStoreManagerTests(unittest.TestCase):
             process.kill.assert_called_once_with()
             self.assertEqual(manager._running_processes, [])
 
-    def test_published_apps_are_limited_to_the_local_catalog(self):
+    def test_published_catalog_discovers_a_new_manifest_id(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             manager = AppStoreManager(Path(temporary_directory))
             commit = "a" * 40
+            app_id = "community_app"
+            manifest = json.dumps(
+                {
+                    "id": app_id,
+                    "name": "Community App",
+                    "description": "A published community app.",
+                    "version": "1.0.0",
+                    "entrypoint": "main.py",
+                    "files": ["main.py"],
+                    "dependencies": [],
+                }
+            ).encode("utf-8")
             tree = [
                 {
-                    "path": "apps/" + STORE_CATALOG[0].app_id + "/manifest.json",
+                    "path": "apps/" + app_id + "/manifest.json",
+                    "mode": "100644",
                     "type": "blob",
+                    "sha": git_blob_sha(manifest),
+                    "size": len(manifest),
                 },
-                {"path": "apps/unlisted/manifest.json", "type": "blob"},
-                {"path": "runtime/caos_app_runtime.py", "type": "blob"},
+                {
+                    "path": "runtime/caos_app_runtime.py",
+                    "mode": "100644",
+                    "type": "blob",
+                    "sha": git_blob_sha(b"pass\n"),
+                    "size": len(b"pass\n"),
+                },
             ]
 
             with patch.object(
@@ -56,20 +82,21 @@ class AppStoreManagerTests(unittest.TestCase):
                     {"sha": commit},
                     {"truncated": False, "tree": tree},
                 ],
-            ) as fetch_json:
-                published = manager.published_apps()
+            ), patch.object(
+                AppStoreManager,
+                "_fetch_bytes",
+                side_effect=[manifest],
+            ):
+                published = manager.published_catalog()
 
-            self.assertEqual(published, {STORE_CATALOG[0].app_id})
-            self.assertEqual(
-                fetch_json.call_args_list[0].args[0],
-                APP_STORE_API + "/commits/main",
-            )
+            self.assertEqual(published[app_id].name, "Community App")
+            self.assertEqual(published[app_id].description, "A published community app.")
 
     def test_install_verifies_package_files_and_launches_with_its_venv(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             manager = AppStoreManager(Path(temporary_directory))
             commit = "b" * 40
-            app_id = "calculator"
+            app_id = "community_app"
             files = {
                 "main.py": b"print('calculator')\n",
                 "manifest.json": json.dumps(
