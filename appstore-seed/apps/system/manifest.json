@@ -1,0 +1,7 @@
+{
+  "id": "system",
+  "version": "1.0.0",
+  "entrypoint": "main.py",
+  "files": ["main.py"],
+  "dependencies": []
+}

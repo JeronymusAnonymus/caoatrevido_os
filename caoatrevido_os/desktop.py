@@ -608,7 +608,8 @@ class DesktopShell:
             text=(
                 "As apps instaladas aparecem no ambiente de trabalho e substituem "
                 "a respetiva versão integrada. Até a publicação, a versão atual "
-                "continua disponível. O primeiro lançamento exige confirmação."
+                "continua disponível. A instalação e o primeiro lançamento "
+                "exigem confirmação."
             ),
             bg=self.PANEL,
             fg=self.MUTED,

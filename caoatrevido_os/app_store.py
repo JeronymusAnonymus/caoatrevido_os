@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import urllib.error
@@ -25,6 +26,8 @@ MAX_METADATA_BYTES = 2 * 1024 * 1024
 MAX_APP_FILE_BYTES = 10 * 1024 * 1024
 MAX_APP_TOTAL_BYTES = 30 * 1024 * 1024
 MAX_APP_FILES = 50
+SHARED_RUNTIME_PATH = "runtime/caos_app_runtime.py"
+SHARED_RUNTIME_FILENAME = "caos_app_runtime.py"
 DEPENDENCY_PATTERN = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9_.-]*(?:[<>=!~]=?[A-Za-z0-9][A-Za-z0-9_.-]*)?$"
 )
@@ -143,6 +146,10 @@ class AppStoreManager:
     def published_apps(self) -> Set[str]:
         commit = self._latest_commit()
         tree = self._tree(commit)
+        if SHARED_RUNTIME_PATH not in tree:
+            raise AppStoreError(
+                "O repositório App Store ainda não publicou o runtime partilhado."
+            )
         return {
             app.app_id
             for app in STORE_CATALOG
@@ -212,11 +219,13 @@ class AppStoreManager:
         files = [self._safe_relative_path(path) for path in file_values]
         if len(set(files)) != len(files) or entrypoint not in files:
             raise AppStoreError("O manifesto contém ficheiros repetidos ou sem entrypoint.")
-        if "manifest.json" in files:
-            raise AppStoreError("A lista de ficheiros não deve incluir manifest.json.")
+        if "manifest.json" in files or SHARED_RUNTIME_FILENAME in files:
+            raise AppStoreError(
+                "A lista de ficheiros contém um nome reservado pelo instalador."
+            )
 
         dependencies = self._requirements_for_manifest(manifest)
-        package_files = {manifest_path: manifest_bytes}
+        package_files = {"manifest.json": manifest_bytes}
         total_size = len(manifest_bytes)
         for relative_path in files:
             repository_path = app_prefix + relative_path
@@ -228,6 +237,16 @@ class AppStoreManager:
             if total_size > MAX_APP_TOTAL_BYTES:
                 raise AppStoreError("O pacote excede o limite total de tamanho.")
             package_files[relative_path] = content
+        runtime_entry = tree.get(SHARED_RUNTIME_PATH)
+        if runtime_entry is None:
+            raise AppStoreError(
+                "O repositório App Store ainda não publicou o runtime partilhado."
+            )
+        runtime = self._download_verified(commit, SHARED_RUNTIME_PATH, runtime_entry)
+        total_size += len(runtime)
+        if total_size > MAX_APP_TOTAL_BYTES:
+            raise AppStoreError("O pacote excede o limite total de tamanho.")
+        package_files[SHARED_RUNTIME_FILENAME] = runtime
 
         self.install_root.mkdir(parents=True, exist_ok=True)
         app_root = self.install_root / app.app_id
@@ -241,30 +260,38 @@ class AppStoreManager:
                 "Remove apenas a pasta desta app e tenta novamente."
             )
         version_root.mkdir(parents=True)
-        with tempfile.TemporaryDirectory(
-            prefix=".install-", dir=str(app_root)
-        ) as temporary_directory:
-            stage = Path(temporary_directory)
-            staged_source = stage / "source"
-            for relative_path, content in package_files.items():
-                target = staged_source.joinpath(*PurePosixPath(relative_path).parts)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(content)
-            os.replace(str(staged_source), str(source_root))
-        self._prepare_environment(
-            environment_root,
-            dependencies,
-            output_fn,
-        )
-        installed = InstalledApp(app.app_id, app.name, version, commit, entrypoint)
-        metadata = self._read_metadata()
-        metadata[app.app_id] = {
-            "name": installed.name,
-            "version": installed.version,
-            "commit": installed.commit,
-            "entrypoint": installed.entrypoint,
-        }
-        self._write_metadata(metadata)
+        try:
+            with tempfile.TemporaryDirectory(
+                prefix=".install-", dir=str(app_root)
+            ) as temporary_directory:
+                stage = Path(temporary_directory)
+                staged_source = stage / "source"
+                for relative_path, content in package_files.items():
+                    target = staged_source.joinpath(*PurePosixPath(relative_path).parts)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(content)
+                os.replace(str(staged_source), str(source_root))
+            self._prepare_environment(
+                environment_root,
+                dependencies,
+                output_fn,
+            )
+            installed = InstalledApp(app.app_id, app.name, version, commit, entrypoint)
+            metadata = self._read_metadata()
+            metadata[app.app_id] = {
+                "name": installed.name,
+                "version": installed.version,
+                "commit": installed.commit,
+                "entrypoint": installed.entrypoint,
+            }
+            self._write_metadata(metadata)
+        except (AppStoreError, OSError) as error:
+            shutil.rmtree(version_root)
+            if isinstance(error, AppStoreError):
+                raise
+            raise AppStoreError(
+                "Não foi possível concluir a instalação da app: " + str(error)
+            ) from error
         if output_fn is not None:
             output_fn(app.name + " " + version + " foi instalado.")
         return installed
@@ -299,6 +326,7 @@ class AppStoreManager:
             or entry.get("mode") != "100644"
             or not isinstance(sha, str)
             or re.fullmatch(r"[0-9a-fA-F]{40}", sha) is None
+            or             isinstance(size, bool)
             or not isinstance(size, int)
             or size < 0
             or size > MAX_APP_FILE_BYTES

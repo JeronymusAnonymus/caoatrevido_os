@@ -26,6 +26,7 @@ class AppStoreManagerTests(unittest.TestCase):
                     "type": "blob",
                 },
                 {"path": "apps/unlisted/manifest.json", "type": "blob"},
+                {"path": "runtime/caos_app_runtime.py", "type": "blob"},
             ]
 
             with patch.object(
@@ -60,10 +61,15 @@ class AppStoreManagerTests(unittest.TestCase):
                         "dependencies": ["example-package>=1.2"],
                     }
                 ).encode("utf-8"),
+                "runtime/caos_app_runtime.py": b"def run_app(app_id): pass\n",
             }
             tree = [
                 {
-                    "path": "apps/" + app_id + "/" + path,
+                    "path": (
+                        "runtime/caos_app_runtime.py"
+                        if path == "runtime/caos_app_runtime.py"
+                        else "apps/" + app_id + "/" + path
+                    ),
                     "mode": "100644",
                     "type": "blob",
                     "sha": git_blob_sha(content),
@@ -80,8 +86,10 @@ class AppStoreManagerTests(unittest.TestCase):
                 self.fail("Unexpected metadata URL: " + url)
 
             def fetch_bytes(url, _limit):
-                path = url.removeprefix(APP_STORE_RAW + "/" + commit + "/")
-                return files[path.removeprefix("apps/" + app_id + "/")]
+                repository_path = url.removeprefix(APP_STORE_RAW + "/" + commit + "/")
+                if repository_path == "runtime/caos_app_runtime.py":
+                    return files[repository_path]
+                return files[repository_path.removeprefix("apps/" + app_id + "/")]
 
             def create_fake_environment(environment_root, dependencies, _output):
                 self.assertEqual(dependencies, ["example-package>=1.2"])
@@ -111,6 +119,10 @@ class AppStoreManagerTests(unittest.TestCase):
                 / "main.py"
             )
             self.assertEqual(source.read_bytes(), files["main.py"])
+            self.assertEqual(
+                source.parent.joinpath("caos_app_runtime.py").read_bytes(),
+                files["runtime/caos_app_runtime.py"],
+            )
             self.assertEqual(manager.installed_apps()[app_id], installed)
 
             with patch("caoatrevido_os.app_store.subprocess.Popen") as popen:
@@ -189,14 +201,21 @@ class AppStoreManagerTests(unittest.TestCase):
                     "sha": "e" * 40,
                     "size": len(b"print('actual')\n"),
                 },
+                {
+                    "path": "runtime/caos_app_runtime.py",
+                    "mode": "100644",
+                    "type": "blob",
+                    "sha": git_blob_sha(b"pass\n"),
+                    "size": len(b"pass\n"),
+                },
             ]
 
             def fetch_bytes(url, _limit):
-                return (
-                    manifest
-                    if url.endswith("/apps/calculator/manifest.json")
-                    else b"print('actual')\n"
-                )
+                if url.endswith("/apps/calculator/manifest.json"):
+                    return manifest
+                if url.endswith("/apps/calculator/main.py"):
+                    return b"print('actual')\n"
+                return b"pass\n"
 
             with patch.object(
                 manager,
@@ -210,6 +229,29 @@ class AppStoreManagerTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(AppStoreError, "hash Git falhou"):
                     manager.install("calculator")
+
+    def test_seed_directory_has_transferable_package_for_each_store_app(self):
+        project_root = Path(__file__).resolve().parents[1]
+        seed_apps = project_root / "appstore-seed" / "apps"
+        manifests = {
+            path.parent.name: json.loads(path.read_text(encoding="utf-8"))
+            for path in seed_apps.glob("*/manifest.json")
+        }
+
+        self.assertEqual(set(manifests), {app.app_id for app in STORE_CATALOG})
+        for app_id, manifest in manifests.items():
+            self.assertEqual(manifest["id"], app_id)
+            self.assertEqual(manifest["entrypoint"], "main.py")
+            self.assertIn("main.py", manifest["files"])
+            self.assertTrue((seed_apps / app_id / "main.py").is_file())
+        self.assertTrue(
+            (
+                project_root
+                / "appstore-seed"
+                / "runtime"
+                / "caos_app_runtime.py"
+            ).is_file()
+        )
 
 
 if __name__ == "__main__":
