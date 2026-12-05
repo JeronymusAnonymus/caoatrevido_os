@@ -2,14 +2,18 @@ import tempfile
 import unittest
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from caoatrevido_os.access_keys import verify_access_keys
+from caoatrevido_os.access_keys import hash_access_keys, verify_access_keys
+from caoatrevido_os.app_store import StoreApp
 from caoatrevido_os.cli import TerminalApp
 from caoatrevido_os.firebase_client import FirebaseError
+from caoatrevido_os.pixlet_go import PixletGoUpdate
 from caoatrevido_os.storage import LocalStore
-from caoatrevido_os.updater import UpdateInfo
+from caoatrevido_os.updater import UpdateError, UpdateInfo
+from caoatrevido_os.uscinfo import USCInfoStatus
 
 
 TOKENS = ["paper-secret-{0:02d}".format(index) for index in range(1, 13)]
@@ -55,23 +59,337 @@ class FakeFirebaseClient:
 
 
 class TerminalAppTests(unittest.TestCase):
-    def test_update_check_command_downloads_and_installs_latest_files(self):
+    def test_safety_mode_remains_enabled_after_logout_in_the_same_process(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: "logout",
+                output_fn=lambda _message: None,
+            )
+            app.safe_mode = True
+
+            self.assertTrue(app._session("test-user"))
+            self.assertTrue(app.safe_mode)
+
+    def test_uscinfo_displays_sanitized_public_status(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             output: List[str] = []
             app = TerminalApp(
                 project_root=Path(temporary_directory),
                 output_fn=output.append,
             )
+            status = USCInfoStatus(
+                online=True,
+                players_now=2,
+                motd="Casa &gt; Mundo\n\x1b[31m",
+                phase="starting",
+                state_label="Online",
+                last_updated=1796402509,
+            )
+
+            with patch.object(app.uscinfo_client, "fetch_status", return_value=status):
+                result = app.engine.execute("USCinfo")
+                app.perform_action(result, "test-user")
+
+            self.assertIn("Estado: Online (starting)", output)
+            self.assertIn("Jogadores online: 2", output)
+            self.assertIn("MOTD: Casa > Mundo [31m", output)
+            self.assertTrue(any(line.startswith("Atualizado: ") for line in output))
+
+    def test_paixel_opens_official_chat_and_keeps_question_out_of_browser_request(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            opened: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+                browser_open=lambda url: opened.append(url) or True,
+            )
+
+            result = app.engine.execute("PAixel Como está?")
+            self.assertTrue(app.perform_action(result, "test-user"))
+
+            self.assertEqual(
+                opened,
+                [
+                    "https://pixlet.netlify.app/pixelapps/aplica%C3%A7%C3%B5espremium/"
+                    "paixel/html-ai-project/"
+                ],
+            )
+            self.assertTrue(any("A pergunta não foi enviada" in line for line in output))
+            self.assertTrue(any("Como está?" in line for line in output))
+
+    def test_workspace_search_is_case_insensitive_and_stays_inside_workspace(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            workspace = root / "data" / "workspace"
+            workspace.mkdir(parents=True)
+            (workspace / "notes.txt").write_text(
+                "first line\nFind the Needle here\n", encoding="utf-8"
+            )
+            outside = root / "outside.txt"
+            outside.write_text("needle outside workspace\n", encoding="utf-8")
+            try:
+                (workspace / "linked.txt").symlink_to(outside)
+            except (OSError, NotImplementedError):
+                pass
+            output: List[str] = []
+            app = TerminalApp(project_root=root, output_fn=output.append)
+
+            app._search_workspace("needle")
+
+            self.assertTrue(any("notes.txt:2: Find the Needle here" in line for line in output))
+            self.assertFalse(any("linked.txt" in line or "outside" in line for line in output))
+
+    def test_command_completion_includes_commands_and_common_arguments(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: "",
+                output_fn=lambda _message: None,
+            )
+
+            self.assertIn("search", app._completion_candidates("sea"))
+            self.assertEqual(app._completion_candidates("load g"), ["guess"])
+            self.assertEqual(
+                app._completion_candidates("osaccess safety"),
+                ["safety-mode"],
+            )
+            self.assertEqual(
+                app._completion_candidates("uscinfo jog"),
+                ["jogadores"],
+            )
+            self.assertEqual(
+                app._completion_candidates("appstore "),
+                ["list", "installed", "install"],
+            )
+            self.assertIn(
+                "calculator",
+                app._completion_candidates("appstore install cal"),
+            )
+
+    def test_appstore_listing_and_install_confirmation(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: "sim",
+                output_fn=output.append,
+            )
+            with patch.object(
+                app.app_store,
+                "published_catalog",
+                return_value={
+                    "calculator": StoreApp(
+                        "calculator",
+                        "Calculadora científica",
+                        "Calculadora para o desktop.",
+                    ),
+                    "community_app": StoreApp(
+                        "community_app",
+                        "Community App",
+                        "A published community app.",
+                    ),
+                },
+            ), patch.object(
+                app.app_store,
+                "installed_apps",
+                return_value={},
+            ):
+                app.perform_action(app.engine.execute("appstore list"), "test-user")
+            self.assertTrue(any("calculator" in line for line in output))
+            self.assertTrue(
+                any(
+                    "community_app" in line
+                    and "disponível" in line
+                    for line in output
+                )
+            )
+            self.assertTrue(any("a aguardar publicação" in line for line in output))
+
+            output.clear()
+            installed = SimpleNamespace(name="Calculadora", version="1.2.0")
+            with patch.object(
+                app.app_store, "install", return_value=installed
+            ) as install:
+                app.perform_action(
+                    app.engine.execute("appstore install calculator"), "test-user"
+                )
+            install.assert_called_once_with("calculator", output.append)
+            self.assertTrue(any("não é uma sandbox" in line for line in output))
+            self.assertTrue(any("1.2.0 instalada" in line for line in output))
+
+    def test_appstore_install_can_be_cancelled_before_download(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: "n",
+                output_fn=output.append,
+            )
+            with patch.object(app.app_store, "install") as install:
+                app.perform_action(
+                    app.engine.execute("appstore install calculator"), "test-user"
+                )
+            install.assert_not_called()
+            self.assertIn("Instalação cancelada.", output)
+
+    def test_update_check_hands_off_to_the_update_supervisor(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: "s",
+                output_fn=output.append,
+            )
             update = UpdateInfo("c" * 40, {"main.py": "d" * 40}, ["main.py"])
 
             with patch.object(app.updater, "check", return_value=update), patch.object(
-                app.updater, "install", return_value=1
-            ) as install:
+                app, "start_update_supervisor", return_value=True
+            ) as start_supervisor:
                 result = app.engine.execute("update_check")
-                app.perform_action(result, "test-user")
+                should_continue = app.perform_action(result, "test-user")
 
-            install.assert_called_once_with(update)
-            self.assertTrue(any("Reinicia a aplicação" in line for line in output))
+            self.assertFalse(should_continue)
+            start_supervisor.assert_called_once_with()
+            self.assertTrue(any("Atualizar C_A OS" in line for line in output))
+
+    def test_start_update_supervisor_closes_managed_apps_and_starts_helper(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            with patch.object(
+                app.app_store, "terminate_running_apps", return_value=2
+            ) as close_apps, patch.object(
+                app, "_terminate_pixlet_go_process"
+            ) as close_pixlet, patch(
+                "caoatrevido_os.cli.subprocess.Popen"
+            ) as popen:
+                self.assertTrue(app.start_update_supervisor())
+
+            close_apps.assert_called_once_with()
+            close_pixlet.assert_called_once_with()
+            command = popen.call_args.args[0]
+            self.assertIn("caoatrevido_os.update_supervisor", command)
+            self.assertIn("--restart-terminal", command)
+            self.assertTrue(any("2 app(s)" in line for line in output))
+
+    def test_start_update_supervisor_is_blocked_in_safe_mode(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            app.safe_mode = True
+
+            with patch.object(app.app_store, "terminate_running_apps") as terminate_apps, patch(
+                "caoatrevido_os.cli.subprocess.Popen"
+            ) as popen:
+                self.assertFalse(app.start_update_supervisor())
+
+            terminate_apps.assert_not_called()
+            popen.assert_not_called()
+            self.assertTrue(
+                any("modo de segurança" in line.casefold() for line in output)
+            )
+
+    def test_update_shutdown_terminates_each_tracked_pixlet_process(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            app = TerminalApp(project_root=Path(temporary_directory))
+            processes = [Mock(), Mock()]
+            for process in processes:
+                process.poll.side_effect = [None, 0]
+                process.wait.return_value = 0
+            app._pixlet_go_processes = processes
+
+            app._terminate_pixlet_go_process()
+
+            for process in processes:
+                process.terminate.assert_called_once_with()
+                process.wait.assert_called_once_with(timeout=3)
+            self.assertEqual(app._pixlet_go_processes, [])
+
+    def test_terminal_displays_and_clears_the_supervisor_summary(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            summary_path = root / "data" / "update-summary.txt"
+            summary_path.parent.mkdir()
+            summary_path.write_text("Update completed.", encoding="utf-8")
+            output: List[str] = []
+            app = TerminalApp(project_root=root, output_fn=output.append)
+
+            app._show_update_summary()
+
+            self.assertIn("Resumo do gestor de atualização:\nUpdate completed.", output)
+            self.assertFalse(summary_path.exists())
+
+    def test_update_check_also_installs_pixlet_go_updates(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            os_update = UpdateInfo("c" * 40, {}, [])
+            browser_update = PixletGoUpdate("e" * 40, True)
+
+            with patch.object(app.updater, "check", return_value=os_update), patch.object(
+                app.updater, "install", return_value=1
+            ), patch.object(
+                app.pixlet_go_updater, "is_installed", return_value=True
+            ), patch.object(
+                app.pixlet_go_updater, "check", return_value=browser_update
+            ), patch.object(
+                app.pixlet_go_updater, "install", return_value=4
+            ) as browser_install:
+                app.perform_action(app.engine.execute("update_check"), "test-user")
+
+            browser_install.assert_called_once_with(browser_update, output.append)
+            self.assertTrue(any("Pixlet-Go atualizado" in line for line in output))
+
+    def test_open_pixlet_go_installs_first_run_before_launching(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            browser_update = PixletGoUpdate("f" * 40, True)
+
+            with patch.object(
+                app.pixlet_go_updater, "is_installed", return_value=False
+            ), patch.object(
+                app.pixlet_go_updater, "check", return_value=browser_update
+            ), patch.object(
+                app.pixlet_go_updater, "install", return_value=4
+            ) as install, patch.object(
+                app.pixlet_go_updater, "launch"
+            ) as launch:
+                app.open_pixlet_go()
+
+            install.assert_called_once_with(browser_update, output.append)
+            launch.assert_called_once_with()
+            self.assertIn("Pixlet-Go foi iniciado.", output)
+
+    def test_history_command_displays_recent_saved_commands(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            app.store.add_history("test-user", "help", "Comandos disponíveis")
+
+            result = app.engine.execute("history 5")
+            app.perform_action(result, "test-user")
+
+            self.assertIn("Histórico recente:", output)
+            self.assertIn("> help", output)
+            self.assertIn("Comandos disponíveis", output)
 
     def test_startup_notifies_when_github_has_new_application_files(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -85,9 +403,37 @@ class TerminalAppTests(unittest.TestCase):
             with patch.object(app.updater, "check", return_value=update):
                 app.notify_if_update_available()
 
+            self.assertTrue(app.os_update_available)
+            self.assertEqual(app.os_update_commit, update.commit)
             self.assertTrue(
                 any("Nova atualização do C_A OS disponível" in line for line in output)
             )
+
+    def test_startup_checks_pixlet_go_even_if_os_update_check_fails(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                output_fn=output.append,
+            )
+            browser_update = PixletGoUpdate("a" * 40, True)
+
+            with patch.object(
+                app.updater, "check", side_effect=UpdateError("offline")
+            ), patch.object(
+                app.pixlet_go_updater, "is_installed", return_value=True
+            ), patch.object(
+                app.pixlet_go_updater, "check", return_value=browser_update
+            ):
+                app.notify_if_update_available()
+
+            self.assertTrue(
+                any(
+                    "Não foi possível verificar atualizações" in line
+                    for line in output
+                )
+            )
+            self.assertTrue(any("Nova atualização do Pixlet-Go" in line for line in output))
 
     def test_winaccess_runs_windows_command_and_displays_output(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -166,7 +512,9 @@ class TerminalAppTests(unittest.TestCase):
             self.assertFalse(store.has_accounts())
             self.assertEqual(firebase.access_keys, TOKENS)
             self.assertTrue(store.is_activated())
-            self.assertTrue(any(item.startswith("Comandos:") for item in output))
+            self.assertTrue(
+                any(item.startswith("Comandos disponíveis:") for item in output)
+            )
             self.assertEqual(
                 [command for command, _ in store.get_history("firebase-uid-1")],
                 ["help", "off"],
@@ -275,9 +623,12 @@ class TerminalAppTests(unittest.TestCase):
 
             self.assertTrue(any("CAO26x00007" in line for line in output))
             self.assertTrue(any("Sessão offline iniciada" in line for line in output))
-            self.assertIn(
-                ("help", "Comandos: " + ", ".join(app.engine.COMMANDS)),
-                app.store.get_history("offline"),
+            history = app.store.get_history("offline")
+            self.assertTrue(
+                any(
+                    command == "help" and "Comandos disponíveis:" in result
+                    for command, result in history
+                )
             )
             self.assertFalse(app.store.is_activated())
 

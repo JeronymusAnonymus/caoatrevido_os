@@ -28,6 +28,7 @@ class CursesTerminal:
             input_fn=self._read_prompt,
             password_fn=self._read_password,
             output_fn=self._append_output,
+            ui_action_fn=self._handle_ui_action,
         )
         self.screen: Any = None
         self.output_lines: List[Tuple[str, str]] = []
@@ -67,7 +68,6 @@ class CursesTerminal:
                 if user_id is None:
                     break
                 self.backend.current_user_id = user_id
-                self.backend.safe_mode = False
                 if not self._session(user_id):
                     break
                 self.backend.current_user_id = ""
@@ -213,6 +213,15 @@ class CursesTerminal:
         if not self.backend.perform_action(result, username):
             self.backend.firebase_logout()
             self.should_exit = True
+
+    def _handle_ui_action(self, action: str) -> None:
+        if action == "start_os":
+            self.view = "desktop"
+            self.selected_index = 0
+        elif action == "clear_terminal":
+            self.output_lines.clear()
+            if self.username and self.screen is not None:
+                self._draw_terminal()
 
     def _items_for_view(self) -> List[Tuple[str, str, str]]:
         if self.view == "desktop":

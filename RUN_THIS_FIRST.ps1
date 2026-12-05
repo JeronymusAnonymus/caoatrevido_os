@@ -10,6 +10,7 @@ $script:installing = $false
 $script:installStartedAt = $null
 $script:installPurpose = $null
 $script:page = 0
+$script:fontStatus = "Mojangles v2 has not been installed."
 
 function Test-PythonExecutable {
     param([string]$Executable)
@@ -116,11 +117,57 @@ function Get-PythonRuntime {
     return $null
 }
 
+function Install-MojanglesFont {
+    $fontSource = Join-Path $PSScriptRoot "assets\fonts\mojangles-v2.otf"
+    if (-not (Test-Path -LiteralPath $fontSource -PathType Leaf)) {
+        throw "Bundled Mojangles v2 font was not found: $fontSource"
+    }
+
+    $fontDirectory = Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Fonts"
+    $fontDestination = Join-Path $fontDirectory "mojangles-v2.otf"
+    New-Item -ItemType Directory -Path $fontDirectory -Force | Out-Null
+    Copy-Item -LiteralPath $fontSource -Destination $fontDestination -Force
+
+    $fontRegistry = "HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts"
+    New-Item -Path $fontRegistry -Force | Out-Null
+    New-ItemProperty `
+        -Path $fontRegistry `
+        -Name "Mojangles v2 (OpenType)" `
+        -Value $fontDestination `
+        -PropertyType String `
+        -Force | Out-Null
+
+    if (-not ([System.Management.Automation.PSTypeName]"MojanglesFontBroadcast").Type) {
+        Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class MojanglesFontBroadcast {
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+    public static extern IntPtr SendMessageTimeout(
+        IntPtr hWnd, uint Msg, IntPtr wParam, string lParam,
+        uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
+}
+"@
+    }
+    $broadcastResult = [IntPtr]::Zero
+    [void][MojanglesFontBroadcast]::SendMessageTimeout(
+        [IntPtr]0xffff,
+        0x001D,
+        [IntPtr]::Zero,
+        "",
+        0x0002,
+        5000,
+        [ref]$broadcastResult
+    )
+    return "Mojangles v2 installed for this Windows user."
+}
+
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "C_A OS Setup Assistant"
 $form.ClientSize = New-Object System.Drawing.Size(620, 390)
 $form.StartPosition = "CenterScreen"
 $form.FormBorderStyle = "FixedDialog"
+$form.Font = New-Object System.Drawing.Font("Mojangles v2", 9)
 $form.MaximizeBox = $false
 $form.MinimizeBox = $false
 $form.BackColor = [System.Drawing.Color]::White
@@ -134,7 +181,7 @@ $form.Controls.Add($banner)
 $bannerTitle = New-Object System.Windows.Forms.Label
 $bannerTitle.Text = "C_A OS Setup Assistant"
 $bannerTitle.ForeColor = [System.Drawing.Color]::White
-$bannerTitle.Font = New-Object System.Drawing.Font("Segoe UI", 18, [System.Drawing.FontStyle]::Bold)
+$bannerTitle.Font = New-Object System.Drawing.Font("Mojangles v2", 18, [System.Drawing.FontStyle]::Bold)
 $bannerTitle.Location = New-Object System.Drawing.Point(26, 14)
 $bannerTitle.AutoSize = $true
 $banner.Controls.Add($bannerTitle)
@@ -142,7 +189,7 @@ $banner.Controls.Add($bannerTitle)
 $bannerSubtitle = New-Object System.Windows.Forms.Label
 $bannerSubtitle.Text = "Guided Python and Tkinter setup"
 $bannerSubtitle.ForeColor = [System.Drawing.Color]::FromArgb(215, 225, 238)
-$bannerSubtitle.Font = New-Object System.Drawing.Font("Segoe UI", 9)
+$bannerSubtitle.Font = New-Object System.Drawing.Font("Mojangles v2", 9)
 $bannerSubtitle.Location = New-Object System.Drawing.Point(29, 49)
 $bannerSubtitle.AutoSize = $true
 $banner.Controls.Add($bannerSubtitle)
@@ -150,19 +197,19 @@ $banner.Controls.Add($bannerSubtitle)
 $pageTitle = New-Object System.Windows.Forms.Label
 $pageTitle.Location = New-Object System.Drawing.Point(28, 102)
 $pageTitle.Size = New-Object System.Drawing.Size(560, 32)
-$pageTitle.Font = New-Object System.Drawing.Font("Segoe UI", 15, [System.Drawing.FontStyle]::Bold)
+$pageTitle.Font = New-Object System.Drawing.Font("Mojangles v2", 15, [System.Drawing.FontStyle]::Bold)
 $form.Controls.Add($pageTitle)
 
 $pageText = New-Object System.Windows.Forms.Label
 $pageText.Location = New-Object System.Drawing.Point(30, 145)
 $pageText.Size = New-Object System.Drawing.Size(555, 82)
-$pageText.Font = New-Object System.Drawing.Font("Segoe UI", 10)
+$pageText.Font = New-Object System.Drawing.Font("Mojangles v2", 10)
 $form.Controls.Add($pageText)
 
 $statusText = New-Object System.Windows.Forms.Label
 $statusText.Location = New-Object System.Drawing.Point(30, 235)
 $statusText.Size = New-Object System.Drawing.Size(555, 48)
-$statusText.Font = New-Object System.Drawing.Font("Segoe UI", 9)
+$statusText.Font = New-Object System.Drawing.Font("Mojangles v2", 9)
 $statusText.ForeColor = [System.Drawing.Color]::FromArgb(45, 70, 105)
 $form.Controls.Add($statusText)
 
@@ -220,17 +267,17 @@ $installTimer.Add_Tick({
         $progress.Visible = $false
         $cancelButton.Enabled = $true
         if ($installPurpose -eq "pillow") {
-            $pillowReady = $false
+            $dependenciesReady = $false
             if ($script:pythonInfo) {
-                & $script:pythonInfo.Executable -c "import PIL" 2>$null
-                $pillowReady = $LASTEXITCODE -eq 0
+                & $script:pythonInfo.Executable -c "import PIL, cryptography" 2>$null
+                $dependenciesReady = $LASTEXITCODE -eq 0
             }
-            if ($installExitCode -eq 0 -and $pillowReady) {
-                $statusText.Text = "Pillow is ready. JPEG and scaled wallpapers are supported."
+            if ($installExitCode -eq 0 -and $dependenciesReady) {
+                $statusText.Text = "Pillow and cryptography are ready. Image support and confidential files are enabled."
                 $statusText.ForeColor = [System.Drawing.Color]::FromArgb(20, 120, 55)
                 $nextButton.Enabled = $true
             } else {
-                $statusText.Text = "Pillow installation failed (code $installExitCode). Check the pip window and internet connection, then go Back and retry."
+                $statusText.Text = "Dependency installation failed (code $installExitCode). Check the pip window and internet connection, then go Back and retry."
                 $statusText.ForeColor = [System.Drawing.Color]::Firebrick
                 $nextButton.Enabled = $false
                 $backButton.Enabled = $true
@@ -310,17 +357,22 @@ function Show-SetupPage {
         $launchCheck.Visible = $false
     } elseif ($script:page -eq 1) {
         $pageTitle.Text = "Python and related components"
-        $pageText.Text = "Tkinter is included with Python. Pillow is installed for JPEG wallpaper support and automatic scaling."
+        $pageText.Text = "Tkinter is included with Python. Pillow provides image support, and cryptography enables password-protected C_A files. Mojangles v2 is installed for your Windows user."
         $backButton.Enabled = $true
         $nextButton.Text = "Next >"
         $nextButton.Enabled = $false
         $launchCheck.Visible = $false
         $progress.Visible = $false
         $script:pythonInfo = Get-PythonRuntime
+        try {
+            $script:fontStatus = Install-MojanglesFont
+        } catch {
+            $script:fontStatus = "Mojangles v2 could not be installed: $($_.Exception.Message)"
+        }
         if ($script:pythonInfo) {
-            & $script:pythonInfo.Executable -c "import PIL" 2>$null
+            & $script:pythonInfo.Executable -c "import PIL, cryptography" 2>$null
             if ($LASTEXITCODE -eq 0) {
-                $statusText.Text = "Ready: Python $($script:pythonInfo.Version), pip, Tkinter and Pillow.`r`n$($script:pythonInfo.Executable)"
+                $statusText.Text = "Ready: Python $($script:pythonInfo.Version), pip, Tkinter, Pillow and cryptography.`r`n$($script:pythonInfo.Executable)"
                 $statusText.ForeColor = [System.Drawing.Color]::FromArgb(20, 120, 55)
                 $nextButton.Enabled = $true
                 $installButton.Visible = $false
@@ -334,11 +386,20 @@ function Show-SetupPage {
             $installButton.Enabled = $true
             $nextButton.Enabled = $false
         }
+        $statusText.Text += "`r`n$script:fontStatus"
     } else {
         $pageTitle.Text = "Setup complete"
-        $pageText.Text = "Your computer is ready to run C_A OS. You can start it now or close this assistant and use C_A_OS.bat later."
-        $statusText.Text = "Verified Python $($script:pythonInfo.Version), pip, Tkinter, Pillow and pythonw.`r`n$($script:pythonInfo.Executable)"
-        $statusText.ForeColor = [System.Drawing.Color]::FromArgb(20, 120, 55)
+        if ($script:fontStatus -like "Mojangles v2 installed*") {
+            $pageText.Text = "Your computer is ready to run C_A OS. Mojangles v2 is installed for your Windows user. You can start it now or close this assistant and use C_A_OS.bat later."
+        } else {
+            $pageText.Text = "Your computer is ready to run C_A OS. Mojangles v2 could not be installed; C_A OS will use the system font fallback. You can start it now or close this assistant and use C_A_OS.bat later."
+        }
+        $statusText.Text = "Verified Python $($script:pythonInfo.Version), pip, Tkinter, Pillow, cryptography and pythonw.`r`n$($script:pythonInfo.Executable)`r`n$script:fontStatus"
+        if ($script:fontStatus -like "Mojangles v2 installed*") {
+            $statusText.ForeColor = [System.Drawing.Color]::FromArgb(20, 120, 55)
+        } else {
+            $statusText.ForeColor = [System.Drawing.Color]::DarkOrange
+        }
         $backButton.Enabled = $true
         $installButton.Visible = $false
         $nextButton.Text = "Finish"

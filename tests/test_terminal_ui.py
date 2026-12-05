@@ -55,6 +55,17 @@ class CursesNavigationTests(unittest.TestCase):
             self.assertEqual(terminal._move_history(1), "files")
             self.assertEqual(terminal._move_history(1), "")
 
+    def test_clear_command_clears_the_curses_terminal_buffer(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            terminal = self.make_terminal(temporary_directory)
+            terminal.output_lines = [("old output", "output")]
+
+            terminal.backend.perform_action(
+                terminal.backend.engine.execute("clear"), "admin"
+            )
+
+            self.assertEqual(terminal.output_lines, [])
+
 
 class TkTerminalExitTests(unittest.TestCase):
     def test_alt_f4_is_ignored_and_window_close_has_no_confirmation(self):

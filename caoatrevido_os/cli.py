@@ -1,15 +1,22 @@
 """Interactive terminal application built only with the Python standard library."""
 
 import getpass
+import html
 import json
 import os
 import secrets
 import subprocess
+import sys
 import webbrowser
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from pathlib import PurePosixPath
 from typing import Any, Callable, Dict, List, Optional, Tuple, cast
+
+try:
+    import readline
+except ImportError:
+    readline = None
 
 from .access_keys import (
     ACCESS_TOKEN_COUNT,
@@ -17,16 +24,24 @@ from .access_keys import (
     load_access_keys_file,
     verify_access_keys,
 )
+from .app_store import STORE_APP_BY_ID, STORE_CATALOG, AppStoreError, AppStoreManager
 from .commands import CommandEngine, CommandResult
 from .firebase_client import FirebaseClient, FirebaseError
 from .games import GAME_CATALOG, start_game, submit_game_answer
+from .pixlet_go import PixletGoError, PixletGoUpdater
 from .storage import LocalStore
 from .updater import GitHubUpdater, UpdateError
+from .uscinfo import USCInfoClient, USCInfoError, USCInfoStatus
 from .wiki import (
     ERROR_TOKEN_DOCUMENT_MISSING,
     ERROR_TOKEN_INPUT,
     ERROR_TOKENS_MISMATCH,
     format_error,
+)
+
+PAIXEL_URL = (
+    "https://pixlet.netlify.app/pixelapps/aplica%C3%A7%C3%B5espremium/"
+    "paixel/html-ai-project/"
 )
 
 
@@ -51,10 +66,21 @@ class TerminalApp:
         self.data_path: Path = self.project_root / "data"
         self.workspace_path: Path = self.data_path / "workspace"
         self.workspace_path.mkdir(parents=True, exist_ok=True)
+        self.pixlet_go_updater = PixletGoUpdater(
+            self.data_path / "apps" / "pixlet_go"
+        )
+        self.app_store = AppStoreManager(
+            self.data_path / "apps" / "store"
+        )
         self.store = store or LocalStore(self.data_path / "caoatrevido.db")
         self.engine = CommandEngine()
+        self.uscinfo_client = USCInfoClient()
         self.updater = GitHubUpdater(self.project_root)
         self.input_fn = input_fn or input
+        self._use_readline = input_fn is None and readline is not None
+        self._completion_matches: List[str] = []
+        self._pixlet_go_processes: List[subprocess.Popen[bytes]] = []
+        self.update_supervisor_process: Optional[subprocess.Popen[bytes]] = None
         self.password_fn = password_fn or getpass.getpass
         self.output_fn = output_fn or print
         self.browser_open = browser_open or webbrowser.open_new_tab
@@ -73,9 +99,14 @@ class TerminalApp:
                 self.firebase_error = str(error)
         self.safe_mode = False
         self.color_enabled = True
+        self.os_update_check_completed = False
+        self.os_update_available = False
+        self.os_update_commit: Optional[str] = None
+        self.os_update_error = ""
 
     def run(self) -> None:
         self.output_fn("C_A OS 0.1 | terminal local | biblioteca padrão do Python")
+        self._show_update_summary()
         try:
             while True:
                 username = self._login()
@@ -305,10 +336,19 @@ class TerminalApp:
         return self.firebase_client.local_id
 
     def _session(self, username: str) -> bool:
-        self.safe_mode = False
         self.output_fn("Digite help para ver os comandos disponíveis.")
+        if self._use_readline:
+            self._prepare_readline(username)
+            if sys.stdin.isatty():
+                self.output_fn(
+                    "Dica: ↑/↓ percorre o histórico, Tab completa comandos e Ctrl+R pesquisa o histórico."
+                )
         while True:
-            command = self.input_fn(self._prompt(username))
+            command = (
+                self._read_command_line(self._prompt(username))
+                if self._use_readline
+                else self.input_fn(self._prompt(username))
+            )
             if not command.strip():
                 continue
             result = self.engine.execute(command, safe_mode=self.safe_mode)
@@ -331,9 +371,106 @@ class TerminalApp:
                 self.output_fn("")
                 return True
 
+    def _prepare_readline(self, username: str) -> None:
+        if readline is None:
+            return
+        readline.set_completer(self._readline_completer)
+        readline.set_completer_delims(" \t\n")
+        readline.parse_and_bind("tab: complete")
+        readline.set_history_length(100)
+        readline.clear_history()
+        for command, _output in self.store.get_history(username, limit=100):
+            readline.add_history(command)
+
+    def _readline_completer(self, text: str, state: int) -> Optional[str]:
+        if readline is None:
+            return None
+        if state == 0:
+            self._completion_matches = self._completion_candidates(
+                readline.get_line_buffer()
+            )
+        try:
+            return self._completion_matches[state]
+        except IndexError:
+            return None
+
+    def _completion_candidates(self, line: str) -> List[str]:
+        command_names = {
+            part.strip().split()[0]
+            for syntax in self.engine.COMMAND_DESCRIPTIONS
+            for part in syntax.split("|")
+            if part.strip()
+        }
+        before_cursor = line
+        if " " not in before_cursor:
+            candidates = sorted(command_names, key=str.casefold)
+        else:
+            command, _separator, remaining = before_cursor.partition(" ")
+            command = command.casefold()
+            if command == "appstore":
+                words = remaining.split()
+                if not words:
+                    candidates = ["list", "installed", "install"]
+                elif len(words) == 1:
+                    candidates = (
+                        sorted(STORE_APP_BY_ID)
+                        if words[0].casefold() == "install"
+                        and remaining.rstrip().endswith(" ")
+                        else ["list", "installed", "install"]
+                    )
+                elif len(words) == 2 and words[0].casefold() == "install":
+                    candidates = sorted(STORE_APP_BY_ID)
+                else:
+                    return []
+            elif " " in remaining.strip():
+                return []
+            else:
+                candidates = {
+                    "help": sorted(command_names, key=str.casefold),
+                    "load": ["guess", "math"],
+                    "osaccess": ["normal", "safety-mode"],
+                    "uscinfo": ["estado", "jogadores", "motd"],
+                    "start": ["os"],
+                    "pixlet-go": ["update"],
+                    "implode": ["true", "false"],
+                    "wiki": [
+                        "inicio",
+                        "terminal",
+                        "modo-seguro",
+                        "pixlet-go",
+                        "sincronizacao",
+                    ],
+                }.get(command, [])
+        current_word = before_cursor.rsplit(" ", 1)[-1]
+        return [
+            item
+            for item in candidates
+            if item.casefold().startswith(current_word.casefold())
+        ]
+
+    def _read_command_line(self, prompt: str) -> str:
+        command = self.input_fn(prompt)
+        if (
+            readline is not None
+            and sys.stdin.isatty()
+            and command.lstrip().casefold().startswith("winaccess ")
+        ):
+            history_length = readline.get_current_history_length()
+            if history_length and readline.get_history_item(history_length) == command:
+                readline.remove_history_item(history_length - 1)
+                readline.add_history("winaccess [comando Windows]")
+        return command
+
     def _prompt(self, username: str) -> str:
         prompt = "C_A:" + (self.current_user_email or username) + "> "
-        if self.color_enabled:
+        if (
+            self.color_enabled
+            and "NO_COLOR" not in os.environ
+            and sys.stdin.isatty()
+            and os.environ.get("TERM") != "dumb"
+        ):
+            if self._use_readline:
+                return "\001\033[32m\002" + prompt + "\001\033[0m\002"
             return "\033[32m" + prompt + "\033[0m"
         return prompt
 
@@ -351,7 +488,29 @@ class TerminalApp:
         elif action == "cloud_restore":
             self._cloud_restore(username)
         if action == "update_check":
-            self._update_from_github()
+            if self._update_from_github():
+                return False
+            self._update_pixlet_go(only_if_installed=True)
+        elif action == "pixlet_go:update":
+            self._update_pixlet_go()
+        elif action == "pixlet_go:launch":
+            try:
+                self.open_pixlet_go()
+            except PixletGoError as error:
+                self.output_fn("Falha ao abrir Pixlet-Go: " + str(error))
+        elif action.startswith("history:"):
+            self._show_history(username, int(action.split(":", 1)[1]))
+        elif action == "appstore:list":
+            self._show_app_store()
+        elif action == "appstore:installed":
+            self._show_installed_apps()
+        elif action.startswith("appstore:install:"):
+            self._install_store_app(action.rsplit(":", 1)[1])
+        elif action == "clear_terminal":
+            if self.ui_action_fn is not None:
+                self.ui_action_fn("clear_terminal")
+            else:
+                self.output_fn("\033[2J\033[H")
         elif action.startswith("windows_command:"):
             self._run_windows_command(action[len("windows_command:"):])
         elif action.startswith("browse:"):
@@ -361,8 +520,14 @@ class TerminalApp:
                 opened = False
             if not opened:
                 self.output_fn("Não foi possível abrir o navegador padrão.")
+        elif action.startswith("paixel:"):
+            self.open_paixel(action[len("paixel:"):])
+        elif action.startswith("uscinfo:"):
+            self.open_uscinfo(action[len("uscinfo:"):])
         elif action in {"files", "open:files"}:
             self._list_files(self.workspace_path)
+        elif action.startswith("search:"):
+            self._search_workspace(action[len("search:"):])
         elif action in {"editor", "open:editor"}:
             self._edit_note(username)
         elif action == "open:browser":
@@ -391,48 +556,373 @@ class TerminalApp:
                 self.ui_action_fn(action)
         return True
 
+    def open_paixel(self, question: str = "") -> None:
+        try:
+            opened = self.browser_open(PAIXEL_URL)
+        except (webbrowser.Error, OSError) as error:
+            self.output_fn("Não foi possível abrir a PAixel no navegador: " + str(error))
+            return
+        if not opened:
+            self.output_fn("Não foi possível abrir a PAixel no navegador padrão.")
+            return
+        self.output_fn("PAixel aberta no navegador.")
+        if question:
+            self.output_fn(
+                "A pergunta não foi enviada. Copia-a para o chat da PAixel: " + question
+            )
+
+    def open_uscinfo(self, topic: str = "todos") -> None:
+        if topic not in {"todos", "estado", "jogadores", "motd"}:
+            self.output_fn("Uso: USCinfo [estado|jogadores|motd]")
+            return
+        try:
+            status = self.uscinfo_client.fetch_status()
+        except USCInfoError as error:
+            self.output_fn("Falha ao consultar USCinfo: " + str(error))
+            return
+
+        state = self._safe_api_text(
+            status.state_label or ("Online" if status.online else "Offline")
+        )
+        phase = self._safe_api_text(status.phase or "")
+        if topic in {"todos", "estado"}:
+            self.output_fn("Estado: " + state + ((" (" + phase + ")") if phase else ""))
+        if topic in {"todos", "jogadores"}:
+            player_count = (
+                str(status.players_now)
+                if status.players_now is not None
+                else "indisponível"
+            )
+            self.output_fn("Jogadores online: " + player_count)
+        if topic in {"todos", "motd"}:
+            motd = self._safe_api_text(status.motd or "")
+            self.output_fn("MOTD: " + (motd or "indisponível"))
+        if topic == "todos" and status.last_updated is not None:
+            try:
+                updated = datetime.fromtimestamp(
+                    status.last_updated, tz=timezone.utc
+                ).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+            except (OverflowError, OSError, ValueError):
+                updated = ""
+            if updated:
+                self.output_fn("Atualizado: " + updated)
+
+    @staticmethod
+    def _safe_api_text(value: str) -> str:
+        decoded = html.unescape(value)
+        printable = "".join(
+            " " if character in "\r\n\t" else character
+            for character in decoded
+            if character in "\r\n\t" or character.isprintable()
+        )
+        return " ".join(printable.split())[:500]
+
+    def _search_workspace(self, query: str) -> None:
+        normalized_query = query.casefold()
+        workspace = self.workspace_path.resolve()
+        text_extensions = {
+            ".txt", ".md", ".py", ".json", ".html", ".css", ".js",
+            ".toml", ".ini", ".bat", ".sh",
+        }
+        matches: List[Tuple[str, int, str]] = []
+        scanned = 0
+        unreadable = 0
+        scan_limit_reached = False
+        matches_truncated = False
+        for path in workspace.rglob("*"):
+            try:
+                resolved = path.resolve()
+                if (
+                    not path.is_file()
+                    or resolved.suffix.casefold() not in text_extensions
+                    or workspace not in resolved.parents
+                ):
+                    continue
+                if scanned >= 2000:
+                    scan_limit_reached = True
+                    break
+                scanned += 1
+                if resolved.stat().st_size > 1024 * 1024:
+                    unreadable += 1
+                    continue
+                content = resolved.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                unreadable += 1
+                continue
+            for line_number, line in enumerate(content.splitlines(), start=1):
+                if normalized_query in line.casefold():
+                    if len(matches) >= 100:
+                        matches_truncated = True
+                        break
+                    relative = resolved.relative_to(workspace).as_posix()
+                    matches.append((relative, line_number, line.strip()))
+            if matches_truncated:
+                break
+
+        if matches:
+            self.output_fn(
+                "Resultados da pesquisa por "
+                + repr(query)
+                + " ("
+                + str(len(matches))
+                + (", máximo apresentado" if matches_truncated else "")
+                + "):"
+            )
+            for relative, line_number, line in matches:
+                excerpt = line[:300] + ("..." if len(line) > 300 else "")
+                self.output_fn("%s:%d: %s" % (relative, line_number, excerpt))
+        else:
+            self.output_fn("Não foram encontrados resultados para " + repr(query) + ".")
+        if unreadable:
+            self.output_fn(
+                str(unreadable)
+                + " ficheiro(s) ignorado(s) por excederem 1 MiB ou não poderem ser lidos."
+            )
+        if scan_limit_reached:
+            self.output_fn("Pesquisa limitada aos primeiros 2000 ficheiros de texto.")
+
     def notify_if_update_available(self) -> None:
         try:
             update = self.updater.check()
         except UpdateError as error:
+            self.os_update_check_completed = True
+            self.os_update_available = False
+            self.os_update_commit = None
+            self.os_update_error = str(error)
             self.output_fn("Não foi possível verificar atualizações: " + str(error))
-            return
-        if update.available:
+        else:
+            self.os_update_check_completed = True
+            self.os_update_available = update.available
+            self.os_update_commit = update.commit if update.available else None
+            self.os_update_error = ""
+            if update.available:
+                self.output_fn(
+                    "Nova atualização do C_A OS disponível no GitHub "
+                    + "("
+                    + update.commit[:7]
+                    + "). Executa update_check para instalar."
+                )
+
+        try:
+            browser_update = (
+                self.pixlet_go_updater.check()
+                if self.pixlet_go_updater.is_installed()
+                else None
+            )
+        except PixletGoError as error:
             self.output_fn(
-                "Nova atualização do C_A OS disponível no GitHub "
-                + "("
-                + update.commit[:7]
-                + "). Executa update_check para instalar."
+                "Não foi possível verificar atualizações do Pixlet-Go: "
+                + str(error)
+            )
+            return
+        if browser_update is not None and browser_update.available:
+            self.output_fn(
+                "Nova atualização do Pixlet-Go disponível ("
+                + browser_update.commit[:7]
+                + "). Executa update_check ou pixlet-go update para instalar."
             )
 
-    def _update_from_github(self) -> None:
+    def open_pixlet_go(self) -> None:
+        installed = self.pixlet_go_updater.is_installed()
         try:
-            update = self.updater.check()
+            update = self.pixlet_go_updater.check()
+            if update.available:
+                self.output_fn(
+                    "A instalar a versão Pixlet-Go " + update.commit[:7] + "..."
+                )
+                self.pixlet_go_updater.install(update, self.output_fn)
+        except PixletGoError as error:
+            if not installed:
+                raise
+            self.output_fn(
+                "Atualização Pixlet-Go indisponível; a abrir a versão instalada: "
+                + str(error)
+            )
+        self._pixlet_go_processes.append(self.pixlet_go_updater.launch())
+        self.output_fn("Pixlet-Go foi iniciado.")
+
+    def _update_pixlet_go(self, only_if_installed: bool = False) -> None:
+        try:
+            if only_if_installed and not self.pixlet_go_updater.is_installed():
+                self.output_fn(
+                    "Pixlet-Go ainda não está instalado. Usa pixlet-go para o preparar."
+                )
+                return
+            update = self.pixlet_go_updater.check()
             if not update.available:
                 self.output_fn(
-                    "C_A OS já está atualizado ("
-                    + update.commit[:7]
-                    + ")."
+                    "Pixlet-Go já está atualizado (" + update.commit[:7] + ")."
                 )
                 return
             self.output_fn(
-                "A instalar a atualização "
+                "A instalar a atualização Pixlet-Go "
                 + update.commit[:7]
-                + " ("
-                + str(len(update.changed_files))
-                + " ficheiros)..."
+                + "..."
             )
-            updated_count = self.updater.install(update)
-        except UpdateError as error:
-            self.output_fn("Falha na atualização: " + str(error))
+            updated_count = self.pixlet_go_updater.install(update, self.output_fn)
+        except PixletGoError as error:
+            self.output_fn("Falha na atualização Pixlet-Go: " + str(error))
             return
         self.output_fn(
-            "C_A OS atualizado para "
+            "Pixlet-Go atualizado ("
             + update.commit[:7]
-            + " ("
+            + "; "
             + str(updated_count)
-            + " ficheiros). Reinicia a aplicação para carregar a nova versão."
+            + " ficheiros)."
         )
+
+    def _show_history(self, username: str, limit: int) -> None:
+        entries = self.store.get_history(username, limit=limit)
+        if not entries:
+            self.output_fn("O histórico está vazio.")
+            return
+        self.output_fn("Histórico recente:")
+        for command, output in entries:
+            self.output_fn("> " + command)
+            if output:
+                self.output_fn(output)
+
+    def _update_from_github(self) -> bool:
+        try:
+            update = self.updater.check()
+        except UpdateError as error:
+            self.output_fn("Falha na atualização: " + str(error))
+            self.os_update_check_completed = True
+            self.os_update_available = False
+            self.os_update_commit = None
+            self.os_update_error = str(error)
+            return False
+
+        self.os_update_check_completed = True
+        self.os_update_available = update.available
+        self.os_update_commit = update.commit if update.available else None
+        self.os_update_error = ""
+        if not update.available:
+            self.output_fn(
+                "C_A OS já está atualizado (" + update.commit[:7] + ")."
+            )
+            return False
+
+        self.output_fn(
+            "Atualizar C_A OS para "
+            + update.commit[:7]
+            + " e reiniciar no terminal? As apps da App Store e o Pixlet-Go "
+            "serão encerrados. [s/N]"
+        )
+        if self.input_fn("Confirmar atualização: ").strip().casefold() not in {
+            "s",
+            "sim",
+            "y",
+            "yes",
+        }:
+            self.output_fn("Atualização cancelada.")
+            return False
+        return self.start_update_supervisor()
+
+    def start_update_supervisor(self) -> bool:
+        if self.safe_mode:
+            self.output_fn(
+                "Modo de segurança ativo: a atualização está bloqueada."
+            )
+            return False
+        try:
+            python_executable = self._console_python_executable()
+        except UpdateError as error:
+            self.output_fn("Não foi possível preparar a atualização: " + str(error))
+            return False
+        try:
+            closed_apps = self.app_store.terminate_running_apps()
+            self._terminate_pixlet_go_process()
+        except (AppStoreError, UpdateError) as error:
+            self.output_fn("Não foi possível preparar a atualização: " + str(error))
+            return False
+
+        command = [
+            python_executable,
+            "-m",
+            "caoatrevido_os.update_supervisor",
+            "--project-root",
+            str(self.project_root),
+            "--wait-for-parent",
+            "--update-pixlet-go",
+            "--restart-terminal",
+        ]
+        try:
+            self.update_supervisor_process = subprocess.Popen(
+                command,
+                cwd=str(self.project_root),
+                stdin=subprocess.PIPE,
+                shell=False,
+            )
+        except (OSError, ValueError) as error:
+            self.output_fn("Não foi possível iniciar o gestor de atualização: " + str(error))
+            return False
+        self.output_fn(
+            "Gestor de atualização iniciado; "
+            + str(closed_apps)
+            + " app(s) C_A OS encerrada(s). A reiniciar no terminal."
+        )
+        return True
+
+    @staticmethod
+    def _console_python_executable() -> str:
+        if os.name == "nt" and Path(sys.executable).name.casefold() == "pythonw.exe":
+            console_python = Path(sys.executable).with_name("python.exe")
+            if console_python.is_file():
+                return str(console_python)
+            raise UpdateError(
+                "O gestor de atualização precisa de python.exe, mas só foi "
+                "encontrado pythonw.exe."
+            )
+        return sys.executable
+
+    def _terminate_pixlet_go_process(self) -> None:
+        running = [
+            process for process in self._pixlet_go_processes if process.poll() is None
+        ]
+        failures: List[str] = []
+        for process in running:
+            try:
+                process.terminate()
+            except OSError as error:
+                if process.poll() is None:
+                    failures.append(str(error))
+                continue
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                try:
+                    process.kill()
+                    process.wait(timeout=3)
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    failures.append(str(error))
+        self._pixlet_go_processes = [
+            process
+            for process in self._pixlet_go_processes
+            if process.poll() is None
+        ]
+        if failures:
+            raise UpdateError(
+                "Não foi possível encerrar todas as instâncias do Pixlet-Go: "
+                + "; ".join(failures)
+            )
+
+    def _show_update_summary(self) -> None:
+        summary_path = self.data_path / "update-summary.txt"
+        try:
+            summary = summary_path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return
+        except (OSError, UnicodeError) as error:
+            self.output_fn("Não foi possível ler o resumo da atualização: " + str(error))
+            return
+        if not summary:
+            return
+        self.output_fn("Resumo do gestor de atualização:\n" + summary.rstrip())
+        try:
+            summary_path.unlink()
+        except OSError as error:
+            self.output_fn("Não foi possível limpar o resumo pendente: " + str(error))
 
     def _run_windows_command(self, command: str) -> None:
         if os.name != "nt":
@@ -645,6 +1135,65 @@ class TerminalApp:
         for entry in entries:
             kind = "arquivo" if entry.is_file() else "pasta"
             self.output_fn(kind + "  " + entry.name)
+
+    def _show_app_store(self) -> None:
+        try:
+            published = self.app_store.published_catalog()
+        except AppStoreError as error:
+            self.output_fn("Falha ao consultar a App Store: " + str(error))
+            return
+
+        installed = self.app_store.installed_apps()
+        self.output_fn("Aplicações disponíveis na App Store:")
+        catalog = {app.app_id: app for app in STORE_CATALOG}
+        catalog.update(published)
+        for app in sorted(catalog.values(), key=lambda entry: entry.app_id):
+            current = installed.get(app.app_id)
+            if current is not None:
+                status = "instalada " + current.version
+            elif app.app_id in published:
+                status = "disponível — appstore install " + app.app_id
+            else:
+                status = "a aguardar publicação"
+            self.output_fn(
+                "  " + app.app_id + " — " + app.name + " — " + status
+            )
+
+    def _show_installed_apps(self) -> None:
+        installed = self.app_store.installed_apps()
+        if not installed:
+            self.output_fn("Não há aplicações da App Store instaladas.")
+            return
+        self.output_fn("Aplicações instaladas:")
+        for app_id, app in sorted(installed.items()):
+            self.output_fn("  " + app_id + " — " + app.name + " " + app.version)
+
+    def _install_store_app(self, app_id: str) -> None:
+        app = STORE_APP_BY_ID.get(app_id)
+        app_name = app.name if app is not None else app_id
+        self.output_fn(
+            "Aviso: a aplicação executa código Python com as permissões do teu utilizador. "
+            "O ambiente virtual não é uma sandbox."
+        )
+        self.output_fn(
+            "A instalação pode descarregar dependências Python. Instalar "
+            + app_name
+            + "? [s/N]"
+        )
+        if self.input_fn("Confirmar: ").strip().casefold() not in {
+            "s",
+            "sim",
+            "y",
+            "yes",
+        }:
+            self.output_fn("Instalação cancelada.")
+            return
+        try:
+            installed = self.app_store.install(app_id, self.output_fn)
+        except AppStoreError as error:
+            self.output_fn("Falha ao instalar " + app_name + ": " + str(error))
+            return
+        self.output_fn(installed.name + " " + installed.version + " instalada.")
 
     def _list_app_files(self, area: str) -> None:
         folder = self.data_path / "apps" / area

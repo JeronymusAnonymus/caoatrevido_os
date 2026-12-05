@@ -8,12 +8,13 @@ from tkinter import filedialog, messagebox
 from typing import Callable, Optional
 
 from .cli import TerminalApp
-from .desktop import DesktopShell
+from .desktop import DesktopShell, configure_mojangles
 
 
 class TkTerminal:
     def __init__(self) -> None:
         self.root = tk.Tk()
+        self.mojangles_available = configure_mojangles(self.root)
         self.root.title("C_A OS")
         self.root.attributes("-fullscreen", True)
         self.root.configure(bg="black")
@@ -45,7 +46,7 @@ class TkTerminal:
             bg="black",
             fg="white",
             insertbackground="white",
-            font=("Consolas", 14),
+            font=("Mojangles v2", 14),
             wrap=tk.WORD,
             borderwidth=0,
             padx=8,
@@ -57,6 +58,11 @@ class TkTerminal:
         self.terminal.bind("<Button-1>", self._guard_click)
 
         self._append_output("C_A OS")
+        if not self.mojangles_available:
+            self._append_output(
+                "A fonte Mojangles v2 não está instalada; instala-a no sistema para "
+                "a apresentar corretamente."
+            )
         self._append_output("Digite help para ver os comandos disponíveis.")
 
     def run(self) -> None:
@@ -253,6 +259,12 @@ class TkTerminal:
     def _handle_ui_action(self, action: str) -> None:
         if action == "start_os":
             self._schedule_on_ui(self._show_boot_splash)
+        elif action == "clear_terminal":
+            self._schedule_on_ui(self._clear_terminal)
+
+    def _clear_terminal(self) -> None:
+        if not self.closing:
+            self.terminal.delete("1.0", "end")
 
     def _show_boot_splash(self) -> None:
         if self.closing or self.desktop is not None:
@@ -276,14 +288,14 @@ class TkTerminal:
                 text="Não foi possível carregar bootlogo.png: " + str(error),
                 bg="#080d18",
                 fg="white",
-                font=("Segoe UI", 12),
+                font=("Mojangles v2", 12),
             ).pack(expand=True)
         tk.Label(
             self.boot_splash,
             text="CÃO ATREVIDO OS  |  A iniciar...",
             bg="#080d18",
             fg="#d7e3ff",
-            font=("Segoe UI", 12),
+            font=("Mojangles v2", 12),
         ).pack(pady=(0, 32))
         self.root.after(1800, self._show_desktop)
 
@@ -300,7 +312,21 @@ class TkTerminal:
             self.backend,
             on_terminal=self._return_to_terminal,
             on_shutdown=self._shutdown_from_desktop,
+            on_update=self._begin_update_from_desktop,
         )
+
+    def _begin_update_from_desktop(self) -> None:
+        if self.closing:
+            return
+        if not self.backend.start_update_supervisor():
+            messagebox.showerror(
+                "Atualizar C_A OS",
+                "Não foi possível iniciar o gestor de atualização. "
+                "Consulta o terminal para ver o erro.",
+                parent=self.root,
+            )
+            return
+        self._shutdown_from_desktop()
 
     def _return_to_terminal(self) -> None:
         if self.desktop is not None:
