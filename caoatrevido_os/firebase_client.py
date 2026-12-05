@@ -6,13 +6,13 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional, cast
+from typing import Any, Dict, List, Optional, Sequence, cast
 
+from .access_keys import parse_access_keys, serialize_access_keys
 from .wiki import (
     ERROR_FIREBASE_CONFIG,
     ERROR_FIRESTORE_PERMISSION_DENIED,
-    ERROR_TOKEN_PAYLOAD_FORMAT,
-    ERROR_TOKEN_PAYLOAD_JSON,
+    ERROR_TOKEN_STRING_FORMAT,
     format_error,
 )
 
@@ -120,15 +120,14 @@ class FirebaseClient:
             raise FirebaseError("Formato de snapshot remoto inválido.")
         return cast(Dict[str, Any], snapshot)
 
-    def upload_access_key_hashes(self, access_key_hashes: Dict[str, Any]) -> None:
+    def upload_access_keys(self, access_keys: Sequence[str]) -> None:
+        encoded = serialize_access_keys(access_keys)
         self._request(
             self._security_document_url(),
             method="PATCH",
             payload={
                 "fields": {
-                    "payload": {
-                        "stringValue": json.dumps(access_key_hashes, ensure_ascii=False)
-                    },
+                    "tokens": {"stringValue": encoded},
                     "updatedAt": {
                         "timestampValue": datetime.now(timezone.utc).isoformat()
                     },
@@ -137,7 +136,7 @@ class FirebaseClient:
             authenticated=True,
         )
 
-    def download_access_key_hashes(self) -> Optional[Dict[str, Any]]:
+    def download_access_keys(self) -> Optional[List[str]]:
         try:
             document = self._request(
                 self._security_document_url(), authenticated=True
@@ -146,26 +145,36 @@ class FirebaseClient:
             if str(error).startswith("HTTP 404:"):
                 return None
             raise
-        encoded = document.get("fields", {}).get("payload", {}).get("stringValue")
-        if not encoded:
+        fields = document.get("fields")
+        if not isinstance(fields, dict):
             return None
-        try:
-            access_key_hashes = json.loads(encoded)
-        except json.JSONDecodeError as error:
+        token_field = fields.get("tokens")
+        if token_field is None:
+            return None
+        if not isinstance(token_field, dict):
             raise FirebaseError(
                 format_error(
-                    ERROR_TOKEN_PAYLOAD_JSON,
-                    "O campo payload dos tokens não contém JSON válido.",
-                )
-            ) from error
-        if not isinstance(access_key_hashes, dict):
-            raise FirebaseError(
-                format_error(
-                    ERROR_TOKEN_PAYLOAD_FORMAT,
-                    "O payload dos tokens tem de ser um objeto JSON.",
+                    ERROR_TOKEN_STRING_FORMAT,
+                    "O campo tokens tem de ser uma string com os 12 tokens, um por linha.",
                 )
             )
-        return cast(Dict[str, Any], access_key_hashes)
+        encoded = token_field.get("stringValue")
+        if not isinstance(encoded, str):
+            raise FirebaseError(
+                format_error(
+                    ERROR_TOKEN_STRING_FORMAT,
+                    "O campo tokens tem de ser uma string com os 12 tokens, um por linha.",
+                )
+            )
+        try:
+            return parse_access_keys(encoded)
+        except ValueError as error:
+            raise FirebaseError(
+                format_error(
+                    ERROR_TOKEN_STRING_FORMAT,
+                    "O campo tokens tem de conter 12 tokens válidos, um por linha.",
+                )
+            ) from error
 
     def _document_url(self) -> str:
         if not self.is_authenticated or self.local_id is None:

@@ -14,7 +14,6 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 from .access_keys import (
     ACCESS_TOKEN_COUNT,
     MIN_ACCESS_KEY_LENGTH,
-    hash_access_keys,
     load_access_keys_file,
     verify_access_keys,
 )
@@ -179,13 +178,13 @@ class TerminalApp:
     def verify_access_keys(self, values: List[str]) -> None:
         if self.firebase_client is None:
             raise FirebaseError(self.firebase_error or "Configuração Firebase indisponível.")
-        stored = self.firebase_client.download_access_key_hashes()
+        stored = self.firebase_client.download_access_keys()
         if stored is None:
             raise FirebaseError(
                 format_error(
                     ERROR_TOKEN_DOCUMENT_MISSING,
                     "Os tokens globais ainda não foram provisionados ou o documento "
-                    "systemConfig/accessKeys não tem payload.",
+                    "systemConfig/accessKeys não tem o campo tokens.",
                 )
             )
         if not verify_access_keys(values, stored):
@@ -267,7 +266,7 @@ class TerminalApp:
             email = self.input_fn("Email do operador Firebase: ").strip()
             password = self.password_fn("Palavra-passe Firebase do operador: ")
             self.authenticate_firebase(email, password)
-            existing = self.firebase_client.download_access_key_hashes()
+            existing = self.firebase_client.download_access_keys()
             if existing is not None:
                 confirmation = self.input_fn(
                     "Chaves globais já existem. Escreve SUBSTITUIR para rodar as chaves: "
@@ -276,9 +275,9 @@ class TerminalApp:
                     self.output_fn("Provisionamento cancelado; as chaves atuais foram mantidas.")
                     return
             values = [secrets.token_urlsafe(18) for _ in range(ACCESS_TOKEN_COUNT)]
-            self.firebase_client.upload_access_key_hashes(hash_access_keys(values))
+            self.firebase_client.upload_access_keys(values)
             self.output_fn(
-                "Hashes dos 12 tokens guardados em systemConfig/accessKeys."
+                "Os 12 tokens foram guardados no campo tokens de systemConfig/accessKeys."
             )
             self.output_fn("Copia agora estes tokens para papel; não serão escritos em ficheiro:")
             for index, value in enumerate(values, start=1):

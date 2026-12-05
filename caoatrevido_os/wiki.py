@@ -6,8 +6,7 @@ from typing import Dict, Optional
 
 ERROR_TOKEN_DOCUMENT_MISSING = "CAO26x00001"
 ERROR_FIRESTORE_PERMISSION_DENIED = "CAO26x00002"
-ERROR_TOKEN_PAYLOAD_JSON = "CAO26x00003"
-ERROR_TOKEN_PAYLOAD_FORMAT = "CAO26x00004"
+ERROR_TOKEN_STRING_FORMAT = "CAO26x00003"
 ERROR_TOKENS_MISMATCH = "CAO26x00005"
 ERROR_TOKEN_INPUT = "CAO26x00006"
 ERROR_FIREBASE_CONFIG = "CAO26x00007"
@@ -25,33 +24,27 @@ ERROR_PAGES: Dict[str, ErrorPage] = {
     ERROR_TOKEN_DOCUMENT_MISSING: ErrorPage(
         "Documento de tokens não encontrado",
         "O documento systemConfig/accessKeys não existe, está noutro projeto "
-        "Firestore ou não tem o campo payload.",
+        "Firestore ou não tem o campo tokens.",
         "Confirma o projectId, a base Firestore (default), a coleção systemConfig, "
-        "o documento accessKeys e o campo payload do tipo string.",
+        "o documento accessKeys e o campo tokens do tipo string com 12 linhas.",
     ),
     ERROR_FIRESTORE_PERMISSION_DENIED: ErrorPage(
         "Acesso Firestore recusado",
-        "As regras Firestore não permitem ao utilizador autenticado ler os hashes.",
+        "As regras Firestore não permitem ao utilizador autenticado ler a string de tokens.",
         "Permite leitura autenticada em systemConfig/accessKeys e publica as regras.",
     ),
-    ERROR_TOKEN_PAYLOAD_JSON: ErrorPage(
-        "JSON dos tokens inválido",
-        "O valor de payload não contém JSON válido.",
-        "Gera novamente o payload e cola a linha JSON completa no campo payload, "
-        "do tipo string.",
-    ),
-    ERROR_TOKEN_PAYLOAD_FORMAT: ErrorPage(
-        "Formato do payload de tokens inválido",
-        "O payload não é um objeto JSON no formato esperado pelo C_A OS.",
-        "Usa o objeto produzido por hash_access_keys: version 1, iterations e "
-        "12 entradas keys com salt e digest.",
+    ERROR_TOKEN_STRING_FORMAT: ErrorPage(
+        "Formato da string de tokens inválido",
+        "O campo tokens não contém 12 tokens válidos, um por linha.",
+        "Coloca no campo tokens uma string com exatamente 12 tokens, pela ordem "
+        "correta e sem numeração.",
     ),
     ERROR_TOKENS_MISMATCH: ErrorPage(
         "Tokens de ativação não correspondem",
         "Um token está incorreto, os tokens foram introduzidos fora de ordem ou "
-        "os hashes guardados não correspondem.",
-        "Confirma os 12 tokens pela ordem original e verifica se o payload pertence "
-        "ao mesmo conjunto.",
+        "a string guardada no Firebase pertence a outro conjunto.",
+        "Confirma os 12 tokens pela ordem original e verifica se o campo tokens "
+        "contém exatamente os mesmos valores.",
     ),
     ERROR_TOKEN_INPUT: ErrorPage(
         "Entrada de tokens inválida",

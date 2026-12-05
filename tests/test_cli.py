@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from unittest.mock import patch
 
-from caoatrevido_os.access_keys import hash_access_keys, verify_access_keys
+from caoatrevido_os.access_keys import verify_access_keys
 from caoatrevido_os.cli import TerminalApp
 from caoatrevido_os.firebase_client import FirebaseError
 from caoatrevido_os.storage import LocalStore
@@ -26,7 +26,7 @@ class FakeFirebaseClient:
         self.logged_out: bool = False
         self.registered: List[Tuple[str, str]] = []
         self.signed_in: List[Tuple[str, str]] = []
-        self.access_key_hashes: Optional[Dict[str, Any]] = None
+        self.access_keys: Optional[List[str]] = None
 
     def register(self, email: str, password: str) -> None:
         self.email = email
@@ -47,11 +47,11 @@ class FakeFirebaseClient:
     def logout(self) -> None:
         self.logged_out = True
 
-    def download_access_key_hashes(self) -> Optional[Dict[str, Any]]:
-        return self.access_key_hashes
+    def download_access_keys(self) -> Optional[List[str]]:
+        return self.access_keys
 
-    def upload_access_key_hashes(self, access_key_hashes: Dict[str, Any]) -> None:
-        self.access_key_hashes = access_key_hashes
+    def upload_access_keys(self, access_keys: List[str]) -> None:
+        self.access_keys = list(access_keys)
 
 
 class TerminalAppTests(unittest.TestCase):
@@ -141,7 +141,7 @@ class TerminalAppTests(unittest.TestCase):
             passwords = iter(["correct-horse", "correct-horse"] + TOKENS)
             output = []
             firebase = FakeFirebaseClient()
-            firebase.access_key_hashes = hash_access_keys(TOKENS)
+            firebase.access_keys = list(TOKENS)
 
             def next_input(prompt):
                 del prompt
@@ -164,8 +164,7 @@ class TerminalAppTests(unittest.TestCase):
 
             self.assertEqual(firebase.registered, [("admin@example.com", "correct-horse")])
             self.assertFalse(store.has_accounts())
-            self.assertTrue(all(value not in str(firebase.access_key_hashes) for value in TOKENS))
-            self.assertEqual(len(firebase.access_key_hashes["keys"]), 12)
+            self.assertEqual(firebase.access_keys, TOKENS)
             self.assertTrue(store.is_activated())
             self.assertTrue(any(item.startswith("Comandos:") for item in output))
             self.assertEqual(
@@ -185,7 +184,7 @@ class TerminalAppTests(unittest.TestCase):
                 encoding="utf-8",
             )
             firebase = FakeFirebaseClient()
-            firebase.access_key_hashes = hash_access_keys(TOKENS)
+            firebase.access_keys = list(TOKENS)
             output = []
             app = TerminalApp(
                 project_root=root,
@@ -230,7 +229,7 @@ class TerminalAppTests(unittest.TestCase):
             )
             user_firebase = FakeFirebaseClient()
             user_firebase.email = "user@example.com"
-            user_firebase.access_key_hashes = hash_access_keys(TOKENS)
+            user_firebase.access_keys = list(TOKENS)
             user_app = TerminalApp(
                 project_root=root,
                 firebase_client=user_firebase,
@@ -414,10 +413,10 @@ class TerminalAppTests(unittest.TestCase):
                 "keep me",
             )
 
-    def test_extra_access_keys_are_verified_against_firestore_hashes(self):
+    def test_extra_access_keys_are_verified_against_firestore_tokens(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             firebase = FakeFirebaseClient()
-            firebase.access_key_hashes = hash_access_keys(TOKENS)
+            firebase.access_keys = list(TOKENS)
             app = TerminalApp(project_root=Path(temporary_directory), firebase_client=firebase)
 
             app.verify_access_keys(TOKENS)
@@ -459,7 +458,7 @@ class TerminalAppTests(unittest.TestCase):
     def test_cloud_login_activates_once_after_firebase_password(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             firebase = FakeFirebaseClient()
-            firebase.access_key_hashes = hash_access_keys(TOKENS)
+            firebase.access_keys = list(TOKENS)
             secrets = iter(["cloud-password"] + TOKENS)
             output = []
             app = TerminalApp(
@@ -479,7 +478,7 @@ class TerminalAppTests(unittest.TestCase):
     def test_cloud_login_cannot_switch_the_active_local_session_uid(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             firebase = FakeFirebaseClient()
-            firebase.access_key_hashes = hash_access_keys(TOKENS)
+            firebase.access_keys = list(TOKENS)
             output = []
             app = TerminalApp(
                 project_root=Path(temporary_directory),
@@ -512,7 +511,7 @@ class TerminalAppTests(unittest.TestCase):
     def test_invalid_activation_tokens_do_not_activate_device(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             firebase = FakeFirebaseClient()
-            firebase.access_key_hashes = hash_access_keys(TOKENS)
+            firebase.access_keys = list(TOKENS)
             invalid_tokens = TOKENS[:-1] + ["wrong-paper-token"]
             app = TerminalApp(
                 project_root=Path(temporary_directory),
@@ -525,7 +524,7 @@ class TerminalAppTests(unittest.TestCase):
 
             self.assertFalse(app.store.is_activated())
 
-    def test_operator_provisions_shared_key_hashes_without_saving_raw_values(self):
+    def test_operator_provisions_shared_tokens_to_firestore(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             firebase = FakeFirebaseClient()
             inputs = iter(["operator@example.com", ""])
@@ -540,15 +539,14 @@ class TerminalAppTests(unittest.TestCase):
 
             app.provision_global_access_keys(key_count=12)
 
-            self.assertEqual(len(firebase.access_key_hashes["keys"]), 12)
             generated = [
                 line.split(": ", 1)[1]
                 for line in output
                 if len(line) > 4 and line[:2].isdigit() and line[2:4] == ": "
             ]
             self.assertEqual(len(generated), 12)
-            self.assertTrue(verify_access_keys(generated, firebase.access_key_hashes))
-            self.assertTrue(all(value not in str(firebase.access_key_hashes) for value in generated))
+            self.assertEqual(firebase.access_keys, generated)
+            self.assertTrue(verify_access_keys(generated, firebase.access_keys))
             self.assertTrue(firebase.logged_out)
 
     def test_saving_note_uploads_text_snapshot_when_firebase_is_authenticated(self):

@@ -77,32 +77,30 @@ class FirebaseClientTests(unittest.TestCase):
             self.assertEqual(snapshot, {"version": 1, "note": "hello", "history": []})
 
     @patch("urllib.request.urlopen")
-    def test_access_key_hashes_use_shared_system_document(self, urlopen):
+    def test_access_keys_are_written_as_a_string_in_the_shared_document(self, urlopen):
         urlopen.return_value = FakeResponse(b"{}")
-        hashes = {
-            "version": 1,
-            "iterations": 180000,
-            "keys": [{"salt": "aabb", "digest": "ccdd"}],
-        }
+        tokens = ["paper-secret-{0:02d}".format(index) for index in range(1, 13)]
         with tempfile.TemporaryDirectory() as temporary_directory:
             client = self.make_client(temporary_directory)
             client.id_token = "test-token"
             client.local_id = "uid-private"
-            client.upload_access_key_hashes(hashes)
+            client.upload_access_keys(tokens)
 
             request = urlopen.call_args.args[0]
             document = json.loads(request.data.decode("utf-8"))
-            stored = json.loads(document["fields"]["payload"]["stringValue"])
             self.assertIn("/documents/systemConfig/accessKeys", request.full_url)
             self.assertNotIn("uid-private", request.full_url)
-            self.assertEqual(stored, hashes)
+            self.assertEqual(
+                document["fields"]["tokens"]["stringValue"], "\n".join(tokens)
+            )
+            self.assertNotIn("payload", document["fields"])
             self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
 
     @patch("urllib.request.urlopen")
-    def test_download_access_key_hashes_reads_the_firestore_payload(self, urlopen):
-        hashes = {"version": 1, "iterations": 180000, "keys": []}
+    def test_download_access_keys_reads_the_firestore_string(self, urlopen):
+        tokens = ["paper-secret-{0:02d}".format(index) for index in range(1, 13)]
         body = json.dumps(
-            {"fields": {"payload": {"stringValue": json.dumps(hashes)}}}
+            {"fields": {"tokens": {"stringValue": "\n".join(tokens)}}}
         ).encode("utf-8")
         urlopen.return_value = FakeResponse(body)
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -110,7 +108,7 @@ class FirebaseClientTests(unittest.TestCase):
             client.id_token = "test-token"
             client.local_id = "uid-private"
 
-            self.assertEqual(client.download_access_key_hashes(), hashes)
+            self.assertEqual(client.download_access_keys(), tokens)
 
     @patch("urllib.request.urlopen")
     def test_firestore_permission_error_has_wiki_id(self, urlopen):
@@ -128,14 +126,14 @@ class FirebaseClientTests(unittest.TestCase):
             client.local_id = "user-1"
 
             with self.assertRaises(FirebaseError) as error:
-                client.download_access_key_hashes()
+                client.download_access_keys()
 
             self.assertIn("CAO26x00002", str(error.exception))
 
     @patch("urllib.request.urlopen")
-    def test_invalid_token_payload_json_has_wiki_id(self, urlopen):
+    def test_invalid_token_string_has_wiki_id(self, urlopen):
         urlopen.return_value = FakeResponse(
-            b'{"fields":{"payload":{"stringValue":"not-json"}}}'
+            b'{"fields":{"tokens":{"stringValue":"not-enough-tokens"}}}'
         )
         with tempfile.TemporaryDirectory() as temporary_directory:
             client = self.make_client(temporary_directory)
@@ -143,7 +141,7 @@ class FirebaseClientTests(unittest.TestCase):
             client.local_id = "user-1"
 
             with self.assertRaises(FirebaseError) as error:
-                client.download_access_key_hashes()
+                client.download_access_keys()
 
             self.assertIn("CAO26x00003", str(error.exception))
 
