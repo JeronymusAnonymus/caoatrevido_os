@@ -403,6 +403,42 @@ dd { margin: 0 0 0.5rem; color: var(--muted); }
 .check-warn .check-mark { background: var(--warn); color: #fff; }
 .check-warn { font-weight: 600; }
 
+/* ---------- Linked accounts & Premium ---------- */
+
+.premium-banner {
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+  margin-top: 1.25rem;
+}
+.premium-banner h3 { margin-top: 0; }
+
+.badge-premium { background: var(--accent); color: var(--on-accent); }
+.badge-verified { background: var(--ok); color: #fff; }
+
+.linked-account {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+  margin: 1rem 0;
+  box-shadow: var(--shadow);
+}
+.linked-account h4 { margin: 0 0 0.25rem; font-size: 1.05rem; }
+.linked-account p { color: var(--muted); }
+.link-status { margin: 0.5rem 0; }
+.link-meta { font-size: 0.9rem; }
+.link-details p { margin: 0.35rem 0; }
+.avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 8px;
+  vertical-align: middle;
+  margin-right: 0.5rem;
+  image-rendering: pixelated;
+}
+
 /* ---------- Footer ---------- */
 
 .site-footer {

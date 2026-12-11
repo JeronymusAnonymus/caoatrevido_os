@@ -45,11 +45,12 @@
 
 ## C_A Shield — registo de dispositivos e site (2026-12-11, mesma branch)
 
-- Site em `site/`: `index.html`, `app.js`, `styles.css`, `README.md`,
-  `firestore.rules` (rascunho, NÃO deployado) e
-  `firebase-config.example.js` e `firebase-config.js`. Sem build, sem
-  npm; Firebase Web SDK v10+ por CDN (Auth + Firestore), mesmo projeto
-  do `firebase_config.json`. A config em `site/firebase-config.js` é
+- Site em `site/` (na raiz do repositório): `index.html`, `app.js`,
+  `styles.css`, `README.md`, `firestore.rules` (rascunho, NÃO
+  deployado) e `firebase-config.example.js` e `firebase-config.js`.
+  Sem build, sem npm; Firebase Web SDK v10+ por CDN (Auth +
+  Firestore), mesmo projeto do `cao_atrevido_os/firebase_config.json`.
+  A config em `site/firebase-config.js` é
   commitada de propósito: são os mesmos identificadores públicos da
   app web já publicados em `firebase_config.json`, e o Netlify precisa
   do ficheiro no repositório para o deploy. Nunca hardcodar
@@ -84,7 +85,7 @@
   é confiado sozinho. Não há bypass de admin na ativação. Testes que
   dependiam do flag local foram atualizados para definir
   `firebase.device_record = {"activated": True, "revoked": False}` no
-  fake (ver `tests/test_cli.py`).
+  fake (ver `cao_atrevido_os/tests/test_cli.py`).
 - `firestore.rules` (rascunho): cada utilizador só lê/escreve os
   seus próprios `users/{userId}/devices` e `users/{userId}/sync`
   (`request.auth.uid == userId`). Não há nenhuma regra para tokens:
@@ -96,14 +97,16 @@
   cada push para `main` republica o site automaticamente. O
   `site/firebase-config.js` é commitado (ver acima) para o deploy o
   incluir.
-- Verificação: `python -m caoatrevido_os.security_audit` corre 10
-  verificações locais (PASS/FAIL) + 1 SKIP de rede; os testes
-  adversariais estão em `tests/test_security.py` e os estáticos do
-  site em `tests/test_site.py`. O modelo de ameaças e os limites
-  honestos estão em `SECURITY.md` — nunca dizer que o SO é
-  inviolável/inquebrável. Limitações conhecidas: sem revogação de
-  sessão via Admin SDK (revogar só bloqueia o próximo início de
-  sessão) e bypass offline de um dispositivo nunca visto revogado.
+- Verificação (a correr de dentro de `cao_atrevido_os/`):
+  `python -m caoatrevido_os.security_audit` corre 10 verificações
+  locais (PASS/FAIL) + 1 SKIP de rede; os testes adversariais estão
+  em `cao_atrevido_os/tests/test_security.py` e os estáticos do site
+  em `cao_atrevido_os/tests/test_site.py`. O modelo de ameaças e os
+  limites honestos estão em `cao_atrevido_os/SECURITY.md` — nunca
+  dizer que o SO é inviolável/inquebrável. Limitações conhecidas: sem
+  revogação de sessão via Admin SDK (revogar só bloqueia o próximo
+  início de sessão) e bypass offline de um dispositivo nunca visto
+  revogado.
 
 ## Site melhorado — página pública e Loja (2026-12-11, branch `improve-site`)
 
@@ -116,10 +119,10 @@
 - Depois do início de sessão há um separador novo, Aplicações, com o
   mesmo catálogo da Loja. A lista das 15 aplicações vive em `app.js`
   (`STORE_APPS`); os endereços do repositório vivem no atributo
-  `data-repo` das grelhas em `index.html` — o `app.js` não pode conter
+  `data-repo` das grelhas nas páginas — o `app.js` não pode conter
   endereços web fora do CDN do Firebase, porque o `security_audit` e
-  `tests/test_site.py` exigem que todos os URLs em `app.js` comecem por
-  `https://www.gstatic.com/firebasejs/`.
+  `cao_atrevido_os/tests/test_site.py` exigem que todos os URLs em
+  `app.js` comecem por `https://www.gstatic.com/firebasejs/`.
 - Dispositivos: tempo relativo ("há 2 horas"), caixa de procura por nome
   ou identificador e selo "Revogado" bem visível. O separador C_A Shield
   ganhou uma lista de verificação (palavra-passe ≥ 12 caracteres,
@@ -132,6 +135,83 @@
   valores públicos da config Firebase — os testes estáticos verificam
   isso. Tema novo em `styles.css`: escuro primeiro, claro por
   `prefers-color-scheme`, sem dependências.
+
+## Reestruturação e contas ligadas (2026-12-11, branch `restructure-linked-accounts`)
+
+- Layout novo: o site continua em `site/` na raiz; tudo o que é do SO
+  mudou-se para `cao_atrevido_os/` (`main.py`, pacote
+  `caoatrevido_os/`, `tests/`, `firebase_config.json`,
+  `admin_email.txt`, `requirements.txt`, `RUN_THIS_FIRST.*`,
+  `C_A_OS.bat` / `.command`, `SECURITY.md`, `README.md` do SO,
+  `assets/`, `icons/`, `bootlogo.png`, as imagens JPEG da raiz e
+  `.vscode/`). Na raiz ficam só `site/`, `netlify.toml`,
+  `AGENTS.md`, `.gitignore`, `firebase.json`/`functions/` (não
+  deployar, não apagar) e um `README.md` curto com o layout. A pasta
+  usa underscores (`cao_atrevido_os`) porque espaços partem caminhos
+  Python. Os comandos do SO correm-se de dentro de
+  `cao_atrevido_os/` (`python main.py`, `python -m
+  caoatrevido_os.security_audit`, `python -m unittest discover -s
+  tests -v`). O `.venv` do projeto vive em `cao_atrevido_os/.venv`.
+- `project_root` do `TerminalApp`/`CursesTerminal` deriva de
+  `__file__` (`parents[1]` do pacote) e passou a apontar para
+  `cao_atrevido_os/` automaticamente: `firebase_config.json`,
+  `admin_email.txt`, `data/` e `main.py` seguem sem alterações de
+  código. O atualizador (`updater.py`) precisou de mudanças: os
+  caminhos da árvore/zipball do GitHub trazem o prefixo
+  `cao_atrevido_os/`, que é removido antes de comparar com os
+  ficheiros locais (ver `OS_FOLDER` e `_strip_os_folder`); ficheiros
+  fora da pasta do SO (`site/`, `netlify.toml`) nunca são geridos por
+  ele; e o `.git` é procurado também no diretório-pai (a raiz do
+  repositório). Os testes do atualizador cobrem o prefixo e a
+  exclusão do site.
+- `cao_atrevido_os/tests/test_site.py` e
+  `cao_atrevido_os/caoatrevido_os/security_audit.py` usam agora
+  `OS_ROOT = parents[1]` (pasta do SO) e `REPO_ROOT = parents[2]`
+  (raiz); a comparação da config do site é com
+  `cao_atrevido_os/firebase_config.json`.
+- Site em páginas separadas (mesmo tema, sem build): `index.html`
+  (página pública), `conta.html` (início de sessão, Conta,
+  Dispositivos, C_A Shield), `aplicacoes.html` (Loja) e
+  `descarregar.html` (download). Um só `app.js` com guardas em todos
+  os acessos a elementos (a maior parte só existe em `conta.html`).
+  O botão de download aponta para o ZIP do repositório no codeload
+  (`.../zip/refs/heads/main`) e as instruções dizem honestamente que
+  descarrega o repositório todo (pasta `caoatrevido_os-main/` com
+  `cao_atrevido_os/` lá dentro).
+- Contas ligadas (separador Conta, em `conta.html`): USC e Pixlet
+  ligam-se por início de sessão verificado — a página inicializa as
+  apps Firebase da USC (`usc-site-2026`, config em
+  `site/usc-config.js`) e da Pixlet (`pixlet-333b1`, config em
+  `site/pixlet-config.js`), copiadas do código servido pelos próprios
+  sites (identificadores públicos, como a config C_A). Depois do
+  início de sessão, lê `profiles/{uid}.minecraftName` (USC) ou
+  `users/{uid}` (`points`, `premiumUntil`, Pixlet), guarda a ligação
+  verificada em `users/{uid}/linkedAccounts/{usc|pixlet}` e fecha a
+  sessão do outro projeto. O avatar Minecraft vem da API Mojang só
+  para mostrar (os endereços vivem em atributos `data-*` em
+  `conta.html`, nunca no `app.js` — o `app.js` só pode conter URLs do
+  CDN Firebase). Uma ligação verificada prova a conta USC/Pixlet,
+  NÃO a posse do nome Minecraft (a USC nunca verifica o Mojang) —
+  o site diz isto explicitamente.
+- Premium (só apresentação no site, por agora): 1 ligação verificada
+  dá Premium Starter, 2 dão Premium; o Premium Plus vem de um
+  registo de admin ou de ser o admin. O Miguel é admin e Premium
+  Plus: o UID dele está nas regras e no `app.js` só para
+  apresentação. O premium que conta vive em `premium/{uid}`,
+  que só o admin pode escrever (ver regras).
+- `site/firestore.rules` (rascunho, NÃO deployado): validação de
+  `linkedAccounts` (chaves permitidas, tipos, `verified` booleano,
+  nome Minecraft `^[A-Za-z0-9_]{3,16}$`), `premium/{uid}` só de
+  escrita do admin (`isAdmin()` com o UID do Miguel), leitura pelo
+  dono ou admin, e `isPremiumPlus()` (admin ou registo `plus`
+  ativo). Limite honesto: as regras verificam a forma da ligação,
+  não provam que o segundo início de sessão aconteceu — o premium
+  imposto vem sempre de `premium/{uid}`, nunca de um campo que o
+  utilizador escreve no seu próprio documento.
+- Por verificar com uma conta real: se uma sessão USC/Pixlet iniciada
+  a partir da página C_A consegue ler `profiles/{uid}` /
+  `users/{uid}` (depende das regras Firestore desses projetos, que
+  não são públicas). Não testar com credenciais reais sem o Miguel.
 
 ## Prioridade imediata
 
@@ -151,7 +231,8 @@
 - O desktop pede um token GitHub mascarado em cada publicação; o token é usado em memória e não deve ser guardado pela aplicação.
 - O token deve ter acesso apenas a `JeronymusAnonymus/ca-os-appstore`, com `Contents: Read and write`.
 - `admin_email.txt` controla a visibilidade do botão para a conta Firebase correspondente. O email não autoriza escritas no GitHub; o token é a credencial de escrita.
-- O guia do utilizador está na secção da App Store do `README.md`.
+- O guia do utilizador está na secção da App Store do
+  `cao_atrevido_os/README.md`.
 
 ## Limites obrigatórios
 

@@ -1,29 +1,121 @@
 // C_A Shield Firestore rules — DRAFT ONLY. Not deployed.
 //
+// What lives here:
+// - Each user's own data (devices, sync, linked accounts): only that
+//   user can read or write it.
+// - Linked accounts (users/{uid}/linkedAccounts/{usc|pixlet}): the
+//   owner can write them, but only with the validated fields below.
+//   NOTE (honest limit): the rules can check the shape of a link —
+//   allowed keys, types, "verified is bool" — but they CANNOT prove
+//   the second sign-in to USC/Pixlet actually happened. A user with
+//   the Firestore API could write verified: true by hand. Linked
+//   accounts are therefore a claim the site displays, never the thing
+//   that enforces premium. Enforced premium lives only in
+//   premium/{uid} below.
+// - Premium (premium/{uid}): only the admin can write it. The admin
+//   is Miguel's C_A Firebase account (see adminUid() below). His account is
+//   Premium Plus by definition — the highest elevation — and he can
+//   grant or revoke premium for any user. Nobody else can grant
+//   themselves premium: a premium flag written in the user's own
+//   users/{uid} document is never read as premium anywhere.
+//
 // There is no activation-token document any more: the 12-token system
 // was removed, and activation is per-device under users/{uid}/devices.
-// These rules only cover each user's own data: a user can read and
-// write only their own documents, including their devices subcollection
-// and their sync state. Nobody can read or write another user's
-// devices, even if they know the other user's UID.
 rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Miguel's C_A Firebase account: the admin. It can write the
+    // admin-only premium records and holds the highest elevation
+    // (Premium Plus). This UID is an identifier, not a secret — the
+    // rules must name it openly for the check to work.
+    function adminUid() {
+      return 'MMfPDwIF21Y7ikGsvHZ43meDVOI2';
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.uid == adminUid();
+    }
+
+    // Premium Plus: the admin, or a user with an active 'plus' grant.
+    // get() is only called after exists(), so a missing grant does
+    // not error the rule.
+    function isPremiumPlus(userId) {
+      return userId == adminUid() ||
+        (exists(/databases/$(database)/documents/premium/$(userId)) &&
+         get(/databases/$(database)/documents/premium/$(userId)).data.active == true &&
+         get(/databases/$(database)/documents/premium/$(userId)).data.level == 'plus');
+    }
+
+    function validPremiumGrant() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['level', 'active', 'grantedBy', 'grantedAt'])
+        && data.keys().hasAll(['level', 'active', 'grantedBy', 'grantedAt'])
+        && data.level in ['starter', 'premium', 'plus']
+        && data.active is bool
+        && data.grantedBy is string
+        && data.grantedAt is timestamp;
+    }
+
+    // A linked account: only the validated fields, with the right
+    // types. 'verified' must be a boolean (see the note at the top:
+    // the rules check its shape, the verified sign-in flow is what
+    // makes it true in practice).
+    function validLinkedAccount() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['uid', 'email', 'minecraftName', 'points', 'premiumUntil', 'verified', 'linkedAt'])
+        && data.keys().hasAll(['uid', 'verified', 'linkedAt'])
+        && data.uid is string
+        && data.verified is bool
+        && data.linkedAt is timestamp
+        && (!('email' in data) || data.email is string)
+        && (!('minecraftName' in data) || (data.minecraftName is string && data.minecraftName.matches('^[A-Za-z0-9_]{3,16}$')))
+        && (!('points' in data) || data.points is int)
+        && (!('premiumUntil' in data) || data.premiumUntil is int);
+    }
+
     // Each user may only read/write their own data, including their
     // devices subcollection. Nobody can read or write another user's
     // devices, even if they know the other user's UID.
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isOwner(userId);
 
       match /devices/{deviceId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isOwner(userId);
       }
 
       match /sync/{documentId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isOwner(userId);
       }
+
+      // Verified USC / Pixlet links. The owner writes them; the
+      // rules only allow the validated shape above.
+      match /linkedAccounts/{provider} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && provider in ['usc', 'pixlet']
+          && validLinkedAccount();
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Premium grants: readable by the user they belong to (and the
+    // admin), writable only by the admin. Nobody can grant premium
+    // to themselves.
+    match /premium/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create, update: if isAdmin() && validPremiumGrant();
+      // Delete needs no field validation: there is no new document.
+      allow delete: if isAdmin();
     }
   }
 }

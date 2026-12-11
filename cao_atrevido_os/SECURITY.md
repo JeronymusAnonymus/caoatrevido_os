@@ -34,9 +34,18 @@ what to do if you are hacked again.
   password of at least 12 characters, confirmed. Local accounts still
   need at least 8 characters.
 - **Another user reading your devices.** The draft Firestore rules in
-  `site/firestore.rules` only allow a user to read and write their
+  `../site/firestore.rules` only allow a user to read and write their
   own `users/{userId}/devices` — nobody can list or revoke another
   user's devices, even if they know the other user's UID.
+- **Premium that nobody can grant themselves.** Premium lives only in
+  `premium/{uid}` records, which the draft rules let only the admin
+  (Miguel's C_A account, the highest elevation, Premium Plus) write.
+  A premium flag written in your own `users/{uid}` document is never
+  treated as premium. Linked USC / Pixlet accounts are verified by
+  signing in to those accounts inside the site — but the rules can
+  only check the shape of a link, not prove the second sign-in
+  happened, so a link is a displayed claim and never the thing that
+  enforces premium.
 
 ## What it does NOT protect against
 
@@ -89,7 +98,7 @@ prints PASS/FAIL per check. The adversarial tests live in
 
 ## If you are hacked again
 
-1. **Revoke the device on the site** (`site/` — Devices tab). That
+1. **Revoke the device on the site** (`../site/` — Devices tab). That
    blocks its next sign-in.
 2. **Change the Firebase password** — on the site (Account tab, with
    re-authentication) or in the Firebase Console.

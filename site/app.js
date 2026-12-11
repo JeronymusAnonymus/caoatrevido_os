@@ -1,17 +1,25 @@
-// C_A Shield website: account, devices and security status for C_A OS.
+// C_A Shield website: account, devices, security status, linked
+// accounts (USC / Pixlet) and Premium for C_A OS.
 // Firebase Web SDK v10+ via the official CDN (Auth + Firestore only).
 // The Firebase project config lives in ./firebase-config.js, which is
 // committed: its values are public web-app identifiers already published
-// in firebase_config.json at the repo root (security is enforced by Auth
+// in cao_atrevido_os/firebase_config.json (security is enforced by Auth
 // + Firestore rules, not by hiding them), and Netlify needs the file in
 // the repo to deploy the site.
+// The USC and Pixlet configs live in ./usc-config.js and
+// ./pixlet-config.js, copied from those sites' own served code: they
+// are the same kind of public web identifiers, used only so the user
+// can sign in to their USC / Pixlet account here and prove they own it.
 // This site never shows, stores or logs passwords.
 //
 // The 15 App Store apps below are the packages published in the public
 // ca-os-appstore repository. Their repository links are not written here:
-// each apps grid in index.html carries the repository address in a
+// each apps grid in the pages carries the repository address in a
 // data-repo attribute, and this script only appends the app id to it.
-// That keeps every web address in this file on the Firebase CDN.
+// The Mojang lookup address and the avatar address are not written
+// here either: they live in data attributes on #linked-accounts in
+// conta.html. That keeps every web address in this file on the
+// Firebase CDN.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import {
   EmailAuthProvider,
@@ -27,13 +35,40 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getFirestore,
   onSnapshot,
+  serverTimestamp,
+  setDoc,
   updateDoc,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import firebaseConfig from "./firebase-config.js";
+import uscConfig from "./usc-config.js";
+import pixletConfig from "./pixlet-config.js";
 
 const MIN_PASSWORD_LENGTH = 12;
+
+// The admin account (Miguel) holds the highest elevation: Premium
+// Plus. The UID is an identifier, not a secret — the Firestore rules
+// name it openly too. It is used here only for display.
+const ADMIN_UID = "MMfPDwIF21Y7ikGsvHZ43meDVOI2";
+
+// Premium tiers, weakest to strongest. Linking is free and earned:
+// 1 verified link gives Starter, 2 verified links give Premium;
+// Premium Plus comes from an admin grant (or being the admin).
+const TIER_RANK = { none: 0, starter: 1, premium: 2, plus: 3 };
+const TIER_LABEL = {
+  none: "Sem Premium",
+  starter: "Premium Starter",
+  premium: "Premium",
+  plus: "Premium Plus",
+};
+const TIER_DETAIL = {
+  none: "Liga a tua conta USC ou Pixlet em baixo para ganhares premium.",
+  starter: "Premium Starter: selo Premium e acesso antecipado às novas aplicações da Loja.",
+  premium: "Premium: tudo do Starter, mais aplicações só para Premium e temas extra no C_A OS quando existirem.",
+  plus: "Premium Plus: tudo do Premium, mais acesso em primeiro lugar às novidades do C_A OS.",
+};
 
 // The 15 apps published in the C_A OS App Store. The descriptions match
 // the catalog in the repository README.
@@ -59,25 +94,46 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
+// Secondary Firebase apps, one per linked account. Signing in to one
+// proves the user owns that account; the session is closed again right
+// after the link is read.
+const uscApp = initializeApp(uscConfig, "usc");
+const uscAuth = getAuth(uscApp);
+const uscDb = getFirestore(uscApp);
+const pixletApp = initializeApp(pixletConfig, "pixlet");
+const pixletAuth = getAuth(pixletApp);
+const pixletDb = getFirestore(pixletApp);
+
 const $ = (id) => document.getElementById(id);
-const landingSection = $("landing");
+// This script runs on every page; most elements exist only on
+// conta.html, so every lookup below is guarded before use.
 const authSection = $("auth-section");
 const appSection = $("app");
 const statusEl = $("app-status");
 const authErrorEl = $("auth-error");
-const enterButton = $("enter-button");
+const linkedSection = $("linked-accounts");
 
 let currentUser = null;
 let devices = [];
 let deviceFilter = "";
 let unsubscribeDevices = null;
+let unsubscribeLinked = null;
+let linkedAccounts = { usc: null, pixlet: null };
+let premiumGrant = null;
+
+function on(id, event, handler) {
+  const element = $(id);
+  if (element) element.addEventListener(event, handler);
+}
 
 function showError(element, message) {
+  if (!element) return;
   element.textContent = message;
   element.hidden = false;
 }
 
 function clearError(element) {
+  if (!element) return;
   element.textContent = "";
   element.hidden = true;
 }
@@ -131,7 +187,9 @@ function switchTab(name) {
 }
 
 function renderAccount(user) {
-  $("account-email").textContent = user.email || "—";
+  const emailEl = $("account-email");
+  if (!emailEl) return;
+  emailEl.textContent = user.email || "—";
   $("account-uid").textContent = user.uid;
   $("account-created").textContent = formatDate(user.metadata.creationTime);
   $("account-last-signin").textContent = formatDate(user.metadata.lastSignInTime);
@@ -179,8 +237,10 @@ function renderApps(container) {
 
 function renderDevices() {
   const list = $("devices-list");
+  if (!list) return;
   list.innerHTML = "";
-  $("devices-empty").hidden = devices.length !== 0;
+  const emptyEl = $("devices-empty");
+  if (emptyEl) emptyEl.hidden = devices.length !== 0;
   const query = deviceFilter.trim().toLowerCase();
   const visible = devices.filter((device) => {
     if (!query) return true;
@@ -189,8 +249,10 @@ function renderDevices() {
       device.id.toLowerCase().includes(query)
     );
   });
-  $("devices-no-match").hidden =
-    devices.length === 0 || visible.length !== 0;
+  const noMatchEl = $("devices-no-match");
+  if (noMatchEl) {
+    noMatchEl.hidden = devices.length === 0 || visible.length !== 0;
+  }
   for (const device of visible) {
     const item = document.createElement("li");
     item.className = "device" + (device.revoked ? " revoked" : "");
@@ -267,8 +329,10 @@ function renderDevices() {
 }
 
 function renderShield() {
+  const boundEl = $("shield-bound");
+  if (!boundEl) return;
   const revoked = devices.filter((device) => device.revoked);
-  $("shield-bound").textContent = devices.length > 0 ? "sim" : "não";
+  boundEl.textContent = devices.length > 0 ? "sim" : "não";
   $("shield-count").textContent = String(devices.length);
   $("shield-revoked").textContent = String(revoked.length);
   $("shield-summary").textContent =
@@ -289,6 +353,7 @@ function renderShield() {
 
 function renderShieldChecklist(revokedCount) {
   const checklist = $("shield-checklist");
+  if (!checklist) return;
   checklist.innerHTML = "";
   const items = [
     {
@@ -329,6 +394,232 @@ function renderShieldChecklist(revokedCount) {
   }
 }
 
+// ---------- Linked accounts (USC / Pixlet, verified sign-in) ----------
+
+function setLinkBadge(statusEl, linked) {
+  if (!statusEl) return;
+  statusEl.innerHTML = "";
+  const badge = document.createElement("span");
+  badge.className = "badge" + (linked ? " badge-verified" : "");
+  badge.textContent = linked ? "Ligado — verificado" : "Não ligado";
+  statusEl.appendChild(badge);
+}
+
+// The Minecraft avatar is display only: it shows the name from the
+// verified USC profile. It never proves the name belongs to the user.
+async function enrichUscAvatar(minecraftName) {
+  const avatarEl = $("usc-avatar");
+  if (!avatarEl || !linkedSection || !minecraftName) return;
+  try {
+    const response = await fetch(
+      `${linkedSection.dataset.mojangApi}${encodeURIComponent(minecraftName)}`,
+    );
+    if (!response.ok) return;
+    const profile = await response.json();
+    if (profile && profile.id) {
+      avatarEl.src = `${linkedSection.dataset.avatarBase}${profile.id}`;
+      avatarEl.hidden = false;
+    }
+  } catch (error) {
+    // No avatar without network: the name itself is still shown.
+  }
+}
+
+function renderLinkedAccounts() {
+  if (!linkedSection) return;
+  const usc = linkedAccounts.usc;
+  setLinkBadge($("usc-status"), Boolean(usc));
+  const uscDetails = $("usc-details");
+  if (uscDetails) uscDetails.hidden = !usc;
+  const uscForm = $("usc-link-form");
+  if (uscForm) uscForm.hidden = Boolean(usc);
+  const uscUnlink = $("usc-unlink-button");
+  if (uscUnlink) uscUnlink.hidden = !usc;
+  if (usc) {
+    const nameEl = $("usc-minecraft-name");
+    if (nameEl) nameEl.textContent = usc.minecraftName || "(sem nome Minecraft no perfil USC)";
+    const metaEl = $("usc-meta");
+    if (metaEl) {
+      metaEl.textContent =
+        `${usc.email} · ligado ${formatDate(toDate(usc.linkedAt))}`;
+    }
+    if (usc.minecraftName) void enrichUscAvatar(usc.minecraftName);
+  } else {
+    const avatarEl = $("usc-avatar");
+    if (avatarEl) avatarEl.hidden = true;
+  }
+
+  const pixlet = linkedAccounts.pixlet;
+  setLinkBadge($("pixlet-status"), Boolean(pixlet));
+  const pixletDetails = $("pixlet-details");
+  if (pixletDetails) pixletDetails.hidden = !pixlet;
+  const pixletForm = $("pixlet-link-form");
+  if (pixletForm) pixletForm.hidden = Boolean(pixlet);
+  const pixletUnlink = $("pixlet-unlink-button");
+  if (pixletUnlink) pixletUnlink.hidden = !pixlet;
+  if (pixlet) {
+    const emailEl = $("pixlet-email");
+    if (emailEl) emailEl.textContent = pixlet.email || "—";
+    const metaEl = $("pixlet-meta");
+    if (metaEl) {
+      const premiumText =
+        pixlet.premiumUntil && pixlet.premiumUntil > Date.now()
+          ? `Premium Pixlet ativo até ${formatDate(new Date(pixlet.premiumUntil))}`
+          : "Sem premium Pixlet ativo";
+      metaEl.textContent =
+        `${pixlet.points ?? 0} pontos · ${premiumText} · ligado ${formatDate(toDate(pixlet.linkedAt))}`;
+    }
+  }
+}
+
+// Premium display only: the tier shown here is a badge. Enforced
+// premium lives in the admin-only premium/{uid} records (see
+// firestore.rules) — never in a field the user can write.
+function currentPremiumTier() {
+  if (currentUser && currentUser.uid === ADMIN_UID) return "plus";
+  if (premiumGrant && premiumGrant.active && TIER_RANK[premiumGrant.level] !== undefined) {
+    return premiumGrant.level;
+  }
+  let tier = "none";
+  const verifiedCount = (linkedAccounts.usc ? 1 : 0) + (linkedAccounts.pixlet ? 1 : 0);
+  if (verifiedCount === 1) tier = "starter";
+  if (verifiedCount >= 2) tier = "premium";
+  // An active Pixlet premium also counts toward C_A Premium.
+  const pixlet = linkedAccounts.pixlet;
+  if (pixlet && pixlet.premiumUntil && pixlet.premiumUntil > Date.now()) {
+    if (TIER_RANK[tier] < TIER_RANK.premium) tier = "premium";
+  }
+  return tier;
+}
+
+function renderPremium() {
+  const levelEl = $("premium-level");
+  if (!levelEl) return;
+  const tier = currentPremiumTier();
+  levelEl.textContent =
+    tier === "plus" && currentUser && currentUser.uid === ADMIN_UID
+      ? "Premium Plus · Admin"
+      : TIER_LABEL[tier];
+  const detailEl = $("premium-detail");
+  if (detailEl) {
+    detailEl.textContent =
+      tier === "plus" && currentUser && currentUser.uid === ADMIN_UID
+        ? "Conta do Miguel (admin): Premium Plus, a elevação máxima."
+        : TIER_DETAIL[tier];
+  }
+}
+
+async function refreshPremiumGrant() {
+  premiumGrant = null;
+  if (!currentUser) {
+    renderPremium();
+    return;
+  }
+  try {
+    const snapshot = await getDoc(doc(db, "premium", currentUser.uid));
+    premiumGrant =
+      snapshot.exists() && snapshot.data().active ? snapshot.data() : null;
+  } catch (error) {
+    premiumGrant = null;
+  }
+  renderPremium();
+}
+
+function watchLinkedAccounts(user) {
+  if (unsubscribeLinked) unsubscribeLinked();
+  const linkedRef = collection(db, "users", user.uid, "linkedAccounts");
+  unsubscribeLinked = onSnapshot(
+    linkedRef,
+    (snapshot) => {
+      linkedAccounts = { usc: null, pixlet: null };
+      for (const docSnapshot of snapshot.docs) {
+        if (docSnapshot.id === "usc" || docSnapshot.id === "pixlet") {
+          linkedAccounts[docSnapshot.id] = {
+            ...docSnapshot.data(),
+          };
+        }
+      }
+      renderLinkedAccounts();
+      renderPremium();
+    },
+    () => {
+      linkedAccounts = { usc: null, pixlet: null };
+      renderLinkedAccounts();
+      renderPremium();
+    },
+  );
+}
+
+// Sign in to the other project inside this page: a successful sign-in
+// proves the user owns that account. The profile is read, the verified
+// link is saved under the C_A account, and the other session is closed.
+async function linkAccount(provider) {
+  const errorEl = $(`${provider}-link-error`);
+  clearError(errorEl);
+  const email = $(`${provider}-link-email`).value.trim();
+  const password = $(`${provider}-link-password`).value;
+  try {
+    if (provider === "usc") {
+      const credential = await signInWithEmailAndPassword(uscAuth, email, password);
+      let minecraftName = null;
+      try {
+        const profile = await getDoc(doc(uscDb, "profiles", credential.user.uid));
+        if (profile.exists()) minecraftName = profile.data().minecraftName || null;
+      } catch (error) {
+        minecraftName = null;
+      } finally {
+        await signOut(uscAuth);
+      }
+      await setDoc(doc(db, "users", currentUser.uid, "linkedAccounts", "usc"), {
+        uid: credential.user.uid,
+        email: credential.user.email || email,
+        minecraftName,
+        verified: true,
+        linkedAt: serverTimestamp(),
+      });
+    } else {
+      const credential = await signInWithEmailAndPassword(pixletAuth, email, password);
+      let points = 0;
+      let premiumUntil = null;
+      try {
+        const profile = await getDoc(doc(pixletDb, "users", credential.user.uid));
+        if (profile.exists()) {
+          points = profile.data().points ?? 0;
+          premiumUntil = profile.data().premiumUntil ?? null;
+        }
+      } catch (error) {
+        points = 0;
+        premiumUntil = null;
+      } finally {
+        await signOut(pixletAuth);
+      }
+      await setDoc(doc(db, "users", currentUser.uid, "linkedAccounts", "pixlet"), {
+        uid: credential.user.uid,
+        email: credential.user.email || email,
+        points,
+        premiumUntil,
+        verified: true,
+        linkedAt: serverTimestamp(),
+      });
+    }
+    await refreshPremiumGrant();
+  } catch (error) {
+    showError(errorEl, `Não foi possível ligar a conta: ${error.message}`);
+  }
+}
+
+async function unlinkAccount(provider) {
+  if (!currentUser) return;
+  const errorEl = $(`${provider}-link-error`);
+  clearError(errorEl);
+  try {
+    await deleteDoc(doc(db, "users", currentUser.uid, "linkedAccounts", provider));
+    await refreshPremiumGrant();
+  } catch (error) {
+    showError(errorEl, `Não foi possível desligar a conta: ${error.message}`);
+  }
+}
+
 function watchDevices(user) {
   if (unsubscribeDevices) unsubscribeDevices();
   const devicesRef = collection(db, "users", user.uid, "devices");
@@ -349,21 +640,12 @@ function watchDevices(user) {
   );
 }
 
-function scrollToAuth() {
-  authSection.scrollIntoView({ behavior: "smooth", block: "start" });
-  $("signin-email").focus({ preventScroll: true });
-}
-
-if (enterButton) enterButton.addEventListener("click", scrollToAuth);
-const heroEnterButton = $("hero-enter-button");
-if (heroEnterButton) heroEnterButton.addEventListener("click", scrollToAuth);
-
-$("devices-filter").addEventListener("input", (event) => {
+on("devices-filter", "input", (event) => {
   deviceFilter = event.target.value;
   renderDevices();
 });
 
-$("signin-form").addEventListener("submit", async (event) => {
+on("signin-form", "submit", async (event) => {
   event.preventDefault();
   clearError(authErrorEl);
   try {
@@ -377,7 +659,7 @@ $("signin-form").addEventListener("submit", async (event) => {
   }
 });
 
-$("signup-form").addEventListener("submit", async (event) => {
+on("signup-form", "submit", async (event) => {
   event.preventDefault();
   clearError(authErrorEl);
   const password = $("signup-password").value;
@@ -396,9 +678,10 @@ $("signup-form").addEventListener("submit", async (event) => {
   }
 });
 
-$("password-form").addEventListener("submit", async (event) => {
+on("password-form", "submit", async (event) => {
   event.preventDefault();
   const messageEl = $("password-message");
+  if (!messageEl) return;
   const newPassword = $("password-new").value;
   if (newPassword.length < MIN_PASSWORD_LENGTH) {
     messageEl.textContent = `A nova palavra-passe precisa de ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`;
@@ -422,7 +705,20 @@ $("password-form").addEventListener("submit", async (event) => {
   }
 });
 
-$("signout-button").addEventListener("click", async () => {
+on("usc-link-form", "submit", (event) => {
+  event.preventDefault();
+  void linkAccount("usc");
+});
+
+on("pixlet-link-form", "submit", (event) => {
+  event.preventDefault();
+  void linkAccount("pixlet");
+});
+
+on("usc-unlink-button", "click", () => void unlinkAccount("usc"));
+on("pixlet-unlink-button", "click", () => void unlinkAccount("pixlet"));
+
+on("signout-button", "click", async () => {
   await signOut(auth);
 });
 
@@ -432,22 +728,33 @@ for (const button of document.querySelectorAll(".tab-button")) {
 
 onAuthStateChanged(auth, (user) => {
   currentUser = user;
-  landingSection.hidden = Boolean(user);
-  authSection.hidden = Boolean(user);
-  appSection.hidden = !user;
-  if (enterButton) enterButton.hidden = Boolean(user);
+  if (authSection) authSection.hidden = Boolean(user);
+  if (appSection) appSection.hidden = !user;
   if (!user) {
     if (unsubscribeDevices) unsubscribeDevices();
     unsubscribeDevices = null;
+    if (unsubscribeLinked) unsubscribeLinked();
+    unsubscribeLinked = null;
     devices = [];
-    statusEl.textContent = "";
+    linkedAccounts = { usc: null, pixlet: null };
+    premiumGrant = null;
+    if (statusEl) statusEl.textContent = "";
+    renderLinkedAccounts();
+    renderPremium();
     return;
   }
-  renderAccount(user);
-  renderApps($("apps-list"));
-  watchDevices(user);
-  statusEl.textContent = `Sessão iniciada como ${user.email}.`;
+  if (appSection) {
+    renderAccount(user);
+    watchDevices(user);
+    watchLinkedAccounts(user);
+    void refreshPremiumGrant();
+    if (statusEl) statusEl.textContent = `Sessão iniciada como ${user.email}.`;
+  }
 });
 
-// The public landing shows the same App Store catalogue without sign-in.
-renderApps($("landing-apps-grid"));
+// The public pages show the same App Store catalogue without sign-in.
+for (const grid of document.querySelectorAll(".apps-grid")) {
+  renderApps(grid);
+}
+renderLinkedAccounts();
+renderPremium();

@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="A tua conta C_A OS: dados da conta, dispositivos, C_A Shield e contas ligadas (USC e Pixlet)." />
+  <title>C_A OS — A minha conta</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark" aria-hidden="true">C_A</span>
+        <span class="brand-text"><strong>C_A OS</strong><small>C_A Studios</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Navegação principal">
+        <a href="index.html">Início</a>
+        <a href="aplicacoes.html">Aplicações</a>
+        <a href="descarregar.html">Descarregar</a>
+        <a href="conta.html" aria-current="page">Conta</a>
+      </nav>
+      <a class="button button-primary" href="conta.html">Entrar</a>
+    </div>
+  </header>
+
+  <main>
+    <section id="auth-section" aria-label="Início de sessão">
+      <h2>Início de sessão</h2>
+      <p class="section-lead">Entra com a tua conta Firebase para gerires a
+      conta, os dispositivos, o C_A Shield e as contas ligadas.</p>
+      <form id="signin-form">
+        <label>
+          Email
+          <input type="email" id="signin-email" required autocomplete="email" />
+        </label>
+        <label>
+          Palavra-passe
+          <input type="password" id="signin-password" required autocomplete="current-password" />
+        </label>
+        <button type="submit" class="button button-primary">Entrar</button>
+      </form>
+      <details>
+        <summary>Criar conta (palavra-passe com pelo menos 12 caracteres)</summary>
+        <form id="signup-form">
+          <label>
+            Email
+            <input type="email" id="signup-email" required autocomplete="email" />
+          </label>
+          <label>
+            Palavra-passe (mínimo 12 caracteres)
+            <input type="password" id="signup-password" required minlength="12" autocomplete="new-password" />
+          </label>
+          <label>
+            Confirmar palavra-passe
+            <input type="password" id="signup-password-confirm" required minlength="12" autocomplete="new-password" />
+          </label>
+          <button type="submit" class="button button-primary">Criar conta</button>
+        </form>
+      </details>
+      <p id="auth-error" class="error" role="alert" hidden></p>
+    </section>
+
+    <div id="app" hidden>
+      <nav class="tabs" aria-label="Secções">
+        <button type="button" data-tab="account" class="tab-button active">Conta</button>
+        <button type="button" data-tab="devices" class="tab-button">Dispositivos</button>
+        <button type="button" data-tab="shield" class="tab-button">C_A Shield</button>
+        <button type="button" id="signout-button">Sair</button>
+      </nav>
+
+      <section id="tab-account" class="tab" aria-label="Conta">
+        <h2>Conta</h2>
+        <dl>
+          <dt>Email</dt>
+          <dd id="account-email">—</dd>
+          <dt>UID</dt>
+          <dd id="account-uid">—</dd>
+          <dt>Conta criada</dt>
+          <dd id="account-created">—</dd>
+          <dt>Último início de sessão</dt>
+          <dd id="account-last-signin">—</dd>
+        </dl>
+
+        <div id="premium-banner" class="premium-banner">
+          <h3>Premium</h3>
+          <p><span id="premium-level" class="badge badge-premium">Sem Premium</span></p>
+          <p id="premium-detail">Liga a tua conta USC ou Pixlet em baixo para ganhares premium.</p>
+        </div>
+
+        <h3>Contas ligadas</h3>
+        <p>Liga a tua conta USC (Uma Simples Casa) e a tua conta Pixlet.
+        Cada conta ligada vale premium: uma conta dá Premium Starter,
+        as duas dão Premium. A ligação é verificada — entras com a conta
+        aqui dentro, o que prova que ela é tua. O teu nome Minecraft vem
+        do perfil USC; uma conta ligada nunca prova, sozinha, que o nome
+        Minecraft é teu — isso só se prova dentro do jogo, no servidor USC.</p>
+        <div id="linked-accounts" data-mojang-api="https://api.mojang.com/users/profiles/minecraft/" data-avatar-base="https://crafatar.com/avatars/">
+          <article class="linked-account" id="link-usc">
+            <h4>USC — Uma Simples Casa</h4>
+            <p>Conta do servidor Minecraft USC, em
+            <a href="https://uscofficial.netlify.app">uscofficial.netlify.app</a>.</p>
+            <p class="link-status" id="usc-status"><span class="badge">Não ligado</span></p>
+            <div class="link-details" id="usc-details" hidden>
+              <p><img id="usc-avatar" class="avatar" alt="" hidden />
+              <strong id="usc-minecraft-name">—</strong></p>
+              <p class="link-meta" id="usc-meta">—</p>
+            </div>
+            <form id="usc-link-form">
+              <label>
+                Email USC
+                <input type="email" id="usc-link-email" required autocomplete="email" />
+              </label>
+              <label>
+                Palavra-passe USC
+                <input type="password" id="usc-link-password" required autocomplete="current-password" />
+              </label>
+              <button type="submit" class="button button-primary">Ligar conta USC</button>
+            </form>
+            <p id="usc-link-error" class="error" role="alert" hidden></p>
+            <button type="button" id="usc-unlink-button" class="button" hidden>Desligar conta USC</button>
+          </article>
+
+          <article class="linked-account" id="link-pixlet">
+            <h4>Pixlet</h4>
+            <p>Conta Pixlet, em
+            <a href="https://pixlet.netlify.app">pixlet.netlify.app</a>.</p>
+            <p class="link-status" id="pixlet-status"><span class="badge">Não ligado</span></p>
+            <div class="link-details" id="pixlet-details" hidden>
+              <p><strong id="pixlet-email">—</strong></p>
+              <p class="link-meta" id="pixlet-meta">—</p>
+            </div>
+            <form id="pixlet-link-form">
+              <label>
+                Email Pixlet
+                <input type="email" id="pixlet-link-email" required autocomplete="email" />
+              </label>
+              <label>
+                Palavra-passe Pixlet
+                <input type="password" id="pixlet-link-password" required autocomplete="current-password" />
+              </label>
+              <button type="submit" class="button button-primary">Ligar conta Pixlet</button>
+            </form>
+            <p id="pixlet-link-error" class="error" role="alert" hidden></p>
+            <button type="button" id="pixlet-unlink-button" class="button" hidden>Desligar conta Pixlet</button>
+          </article>
+        </div>
+        <p class="honest-note">As tuas palavras-passe USC e Pixlet são
+        enviadas diretamente para os projetos Firebase da USC e da
+        Pixlet, para o início de sessão — nunca são guardadas aqui nem
+        enviadas para o projeto C_A. Depois da ligação, a sessão USC /
+        Pixlet é fechada nesta página.</p>
+
+        <h3>Mudar palavra-passe</h3>
+        <form id="password-form">
+          <label>
+            Palavra-passe atual
+            <input type="password" id="password-current" required autocomplete="current-password" />
+          </label>
+          <label>
+            Nova palavra-passe (mínimo 12 caracteres)
+            <input type="password" id="password-new" required minlength="12" autocomplete="new-password" />
+          </label>
+          <label>
+            Confirmar nova palavra-passe
+            <input type="password" id="password-new-confirm" required minlength="12" autocomplete="new-password" />
+          </label>
+          <button type="submit" class="button button-primary">Mudar palavra-passe</button>
+        </form>
+        <p id="password-message" role="status"></p>
+      </section>
+
+      <section id="tab-devices" class="tab" aria-label="Dispositivos" hidden>
+        <h2>Dispositivos</h2>
+        <p>Dispositivos registados por esta conta no C_A OS. Um dispositivo
+        revogado não consegue iniciar sessão até ser des-revogado aqui.</p>
+        <label class="filter-label">
+          Procurar dispositivo
+          <input type="search" id="devices-filter" placeholder="Escreve um nome ou identificador…" autocomplete="off" />
+        </label>
+        <div id="devices-empty" hidden>
+          <p><strong>Ainda não há dispositivos.</strong> Entra no C_A OS
+          com esta conta num computador e ele aparece aqui automaticamente.</p>
+        </div>
+        <p id="devices-no-match" hidden>Nenhum dispositivo corresponde à procura.</p>
+        <ul id="devices-list"></ul>
+        <p id="devices-error" class="error" role="alert" hidden></p>
+      </section>
+
+      <section id="tab-shield" class="tab" aria-label="C_A Shield" hidden>
+        <h2>C_A Shield — estado de segurança</h2>
+        <dl>
+          <dt>Dispositivo associado</dt>
+          <dd id="shield-bound">—</dd>
+          <dt>Número de dispositivos</dt>
+          <dd id="shield-count">—</dd>
+          <dt>Dispositivos revogados</dt>
+          <dd id="shield-revoked">—</dd>
+        </dl>
+        <h3>Lista de verificação</h3>
+        <ul id="shield-checklist" class="checklist"></ul>
+        <p id="shield-summary"></p>
+        <ul id="shield-revoked-list"></ul>
+        <p class="honest-note">O C_A Shield protege o início de sessão por
+        dispositivo, mas nenhum sistema é inviolável. O que está protegido
+        — e os limites — estão no
+        <a href="https://github.com/JeronymusAnonymus/caoatrevido_os/blob/main/cao_atrevido_os/SECURITY.md">SECURITY.md do repositório</a>.</p>
+      </section>
+    </div>
+
+    <p id="app-status" role="status"></p>
+  </main>
+
+  <footer class="site-footer">
+    <p><strong>C_A OS</strong> · feito pela C_A Studios</p>
+    <nav aria-label="Ligações do rodapé">
+      <a href="https://github.com/JeronymusAnonymus/caoatrevido_os">GitHub — C_A OS</a>
+      <a href="https://caoos.netlify.app">caoos.netlify.app</a>
+      <a href="https://github.com/JeronymusAnonymus">C_A Studios</a>
+    </nav>
+    <p class="footer-note">As palavras-passe nunca são mostradas neste site.
+    Tudo fica atrás do início de sessão Firebase.</p>
+  </footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

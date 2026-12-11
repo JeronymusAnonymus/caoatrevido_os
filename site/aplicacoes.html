@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="A Loja de aplicações do C_A OS: as 15 aplicações publicadas, com o comando para instalar cada uma." />
+  <title>C_A OS — Aplicações</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark" aria-hidden="true">C_A</span>
+        <span class="brand-text"><strong>C_A OS</strong><small>C_A Studios</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Navegação principal">
+        <a href="index.html">Início</a>
+        <a href="aplicacoes.html" aria-current="page">Aplicações</a>
+        <a href="descarregar.html">Descarregar</a>
+        <a href="conta.html">Conta</a>
+      </nav>
+      <a class="button button-primary" href="conta.html">Entrar</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="section" aria-label="Loja de aplicações">
+      <h2>Loja de aplicações</h2>
+      <p class="section-lead">As 15 aplicações publicadas no
+      <a href="https://github.com/JeronymusAnonymus/ca-os-appstore">repositório da Loja</a>.
+      Instalam-se dentro do C_A OS com
+      <code>appstore install &lt;id&gt;</code> — por exemplo,
+      <code>appstore install calculator</code>.</p>
+      <div id="apps-list" class="apps-grid" data-repo="https://github.com/JeronymusAnonymus/ca-os-appstore/tree/main/apps"></div>
+    </section>
+
+    <section class="section" aria-label="Como instalar">
+      <h2>Como instalar uma aplicação</h2>
+      <ol class="steps">
+        <li>Abre o C_A OS e entra com a tua conta.</li>
+        <li>No terminal, escreve <code>appstore install &lt;id&gt;</code>,
+        com o identificador da aplicação — por exemplo,
+        <code>appstore install pomodoro</code>.</li>
+        <li>Confirma a instalação quando o sistema pedir: a aplicação
+        corre com as permissões do teu utilizador.</li>
+        <li>Vê as aplicações instaladas com <code>appstore installed</code>
+        e a lista completa com <code>appstore list</code>.</li>
+      </ol>
+      <p>As aplicações são pacotes públicos do repositório da Loja; cada
+      ficheiro é verificado antes da instalação. Se ainda não tens o
+      C_A OS, começa pela
+      <a href="descarregar.html">página de Descarregar</a>.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p><strong>C_A OS</strong> · feito pela C_A Studios</p>
+    <nav aria-label="Ligações do rodapé">
+      <a href="https://github.com/JeronymusAnonymus/caoatrevido_os">GitHub — C_A OS</a>
+      <a href="https://caoos.netlify.app">caoos.netlify.app</a>
+      <a href="https://github.com/JeronymusAnonymus">C_A Studios</a>
+    </nav>
+    <p class="footer-note">As palavras-passe nunca são mostradas neste site.
+    Tudo fica atrás do início de sessão Firebase.</p>
+  </footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

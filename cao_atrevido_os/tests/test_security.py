@@ -18,8 +18,9 @@ from caoatrevido_os.cli import TerminalApp
 from caoatrevido_os.firebase_client import FirebaseClient, FirebaseError
 from caoatrevido_os.storage import LocalStore
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-PACKAGE_ROOT = REPO_ROOT / "caoatrevido_os"
+OS_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PACKAGE_ROOT = OS_ROOT / "caoatrevido_os"
 
 
 class FakeShieldClient:
@@ -377,6 +378,57 @@ class FirestoreRulesTests(unittest.TestCase):
         self.assertNotIn("OPERATOR_FIREBASE_UID", rules)
 
 
+class PremiumAndLinkedAccountsRulesTests(unittest.TestCase):
+    def test_premium_is_admin_only_and_admin_is_premium_plus(self):
+        rules = (REPO_ROOT / "site" / "firestore.rules").read_text(encoding="utf-8")
+        # Premium grants live in their own collection, readable by the
+        # owner or the admin, writable only by the admin.
+        self.assertIn("match /premium/{userId}", rules)
+        self.assertIn("function isAdmin()", rules)
+        self.assertIn("allow create, update: if isAdmin() && validPremiumGrant();", rules)
+        self.assertIn("allow delete: if isAdmin();", rules)
+        # No rule lets a user write premium for themselves.
+        self.assertNotIn("allow write: if isOwner(userId);", rules.split("match /premium/")[1])
+        # The admin holds the highest elevation: Premium Plus.
+        self.assertIn("function isPremiumPlus(userId)", rules)
+        self.assertIn("userId == adminUid()", rules)
+        # Grants are field-validated: only the fixed levels, a boolean
+        # flag and a timestamp.
+        self.assertIn("data.level in ['starter', 'premium', 'plus']", rules)
+        self.assertIn("data.active is bool", rules)
+        self.assertIn("data.grantedAt is timestamp", rules)
+        # The admin UID is filled in (a 28-character Firebase UID),
+        # not left as a placeholder.
+        self.assertNotIn("ADMIN_UID", rules)
+        self.assertNotIn("PASTE_YOUR", rules)
+        self.assertNotIn("REPLACE", rules)
+        self.assertRegex(rules, r"return '[A-Za-z0-9]{28}';")
+
+    def test_linked_accounts_are_validated_and_owner_only(self):
+        rules = (REPO_ROOT / "site" / "firestore.rules").read_text(encoding="utf-8")
+        self.assertIn("match /linkedAccounts/{provider}", rules)
+        self.assertIn("provider in ['usc', 'pixlet']", rules)
+        # Only the validated shape may be written: fixed keys, the
+        # verified flag must be a boolean, names match the USC format.
+        self.assertIn("hasOnly(['uid', 'email', 'minecraftName', 'points', 'premiumUntil', 'verified', 'linkedAt'])", rules)
+        self.assertIn("data.verified is bool", rules)
+        self.assertIn("data.minecraftName.matches('^[A-Za-z0-9_]{3,16}$')", rules)
+        self.assertIn("data.linkedAt is timestamp", rules)
+        # Linked accounts are still owner-only: no cross-user access.
+        linked = rules.split("match /linkedAccounts/")[1]
+        self.assertIn("isOwner(userId)", linked)
+        self.assertNotIn("allow read: if request.auth != null;", linked)
+
+    def test_no_premium_flag_is_read_from_the_user_document(self):
+        # Premium is enforced from premium/{uid} (admin-written) and
+        # the admin UID, never from a field the user can write in
+        # their own users/{uid} document.
+        rules = (REPO_ROOT / "site" / "firestore.rules").read_text(encoding="utf-8")
+        self.assertIn("premium/{userId}", rules)
+        self.assertNotIn("users/{userId}.data.premium", rules)
+        self.assertNotIn("resource.data.premium", rules)
+
+
 class TokenRemovalTests(unittest.TestCase):
     def test_no_code_path_references_the_token_system(self):
         # The package and the entry point must not reference the removed
@@ -391,7 +443,7 @@ class TokenRemovalTests(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("access_keys", text, path.name)
             self.assertNotIn("systemConfig/accessKeys", text, path.name)
-        entry = (REPO_ROOT / "main.py").read_text(encoding="utf-8")
+        entry = (OS_ROOT / "main.py").read_text(encoding="utf-8")
         self.assertNotIn("access_keys", entry)
         self.assertNotIn("provision", entry)
         self.assertFalse((PACKAGE_ROOT / "access_keys.py").exists())

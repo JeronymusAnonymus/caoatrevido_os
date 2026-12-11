@@ -1,6 +1,6 @@
 """Runnable security self-check for C_A Shield.
 
-Run it with:
+Run it from inside the cao_atrevido_os/ folder with:
 
     python -m caoatrevido_os.security_audit
 
@@ -25,7 +25,10 @@ from .commands import CommandEngine
 from .firebase_client import FirebaseError
 from .storage import LocalStore
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+# This file lives in cao_atrevido_os/caoatrevido_os/, so the OS folder
+# is parents[1] and the repo root (site/, netlify.toml) is parents[2].
+OS_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 SITE_ROOT = REPO_ROOT / "site"
 
 Check = Tuple[str, str, str]  # (name, status, detail)
@@ -288,7 +291,7 @@ def _check_token_system_is_gone() -> Check:
     # There must be no activation-token code left anywhere in the
     # package or the entry point: no access_keys module, no
     # systemConfig/accessKeys document, no token provisioning.
-    package = REPO_ROOT / "caoatrevido_os"
+    package = OS_ROOT / "caoatrevido_os"
     for path in sorted(package.rglob("*.py")):
         if path.name == "security_audit.py":
             # This file is the checker: the forbidden strings below are
@@ -309,7 +312,7 @@ def _check_token_system_is_gone() -> Check:
                 "FAIL",
                 f"caoatrevido_os/{name} still exists",
             )
-    entry = (REPO_ROOT / "main.py").read_text(encoding="utf-8")
+    entry = (OS_ROOT / "main.py").read_text(encoding="utf-8")
     if "provision" in entry or "access_keys" in entry:
         return (
             "activation token system is gone",
@@ -341,6 +344,9 @@ def _check_device_id_persists() -> Check:
 def _check_site_files_and_rules() -> Check:
     for name in (
         "index.html",
+        "conta.html",
+        "aplicacoes.html",
+        "descarregar.html",
         "app.js",
         "styles.css",
         "README.md",
@@ -357,12 +363,12 @@ def _check_site_files_and_rules() -> Check:
             "missing site/firebase-config.js: Netlify needs it to deploy",
         )
     # The site config is committed on purpose (Netlify deploys from the
-    # repo): it must match the public values already published in the
-    # root firebase_config.json, so it adds no new exposure.
+    # repo): it must match the public values already published in
+    # cao_atrevido_os/firebase_config.json, so it adds no new exposure.
     import json
 
     root_config = json.loads(
-        (REPO_ROOT / "firebase_config.json").read_text(encoding="utf-8")
+        (OS_ROOT / "firebase_config.json").read_text(encoding="utf-8")
     )
     site_config = config_path.read_text(encoding="utf-8")
     for key in (
@@ -379,6 +385,29 @@ def _check_site_files_and_rules() -> Check:
                 "FAIL",
                 f"site/firebase-config.js does not match firebase_config.json ({key})",
             )
+    # The USC and Pixlet configs are the same kind of public web
+    # identifiers, copied from those sites' own served code. They must
+    # name their own projects and carry no C_A project values.
+    for config_name, project_id in (
+        ("usc-config.js", "usc-site-2026"),
+        ("pixlet-config.js", "pixlet-333b1"),
+    ):
+        config_file = SITE_ROOT / config_name
+        if not config_file.is_file():
+            return ("site files and rules", "FAIL", f"missing site/{config_name}")
+        config_text = config_file.read_text(encoding="utf-8")
+        if project_id not in config_text or "AIza" not in config_text:
+            return (
+                "site files and rules",
+                "FAIL",
+                f"site/{config_name} is not the {project_id} web config",
+            )
+        if "pixelcloudarchive" in config_text:
+            return (
+                "site files and rules",
+                "FAIL",
+                f"site/{config_name} mixes in the C_A project",
+            )
     app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
     if "http://" in app_js:
         return ("site files and rules", "FAIL", "app.js contains a non-HTTPS URL")
@@ -387,8 +416,12 @@ def _check_site_files_and_rules() -> Check:
         url.startswith("https://www.gstatic.com/firebasejs/") for url in urls
     ):
         return ("site files and rules", "FAIL", "app.js does not use the Firebase CDN only")
+    # Only the three *-config.js files may carry a Firebase web config
+    # (public identifiers, mirroring values already published by their
+    # own sites); no other site file may contain one.
+    config_files = {"firebase-config.js", "usc-config.js", "pixlet-config.js"}
     for path in SITE_ROOT.iterdir():
-        if path.is_file() and path.name != "firebase-config.js":
+        if path.is_file() and path.name not in config_files:
             text = path.read_text(encoding="utf-8")
             if "AIza" in text or "pixelcloudarchive" in text:
                 return (
@@ -405,10 +438,32 @@ def _check_site_files_and_rules() -> Check:
             "FAIL",
             "firestore.rules still mentions the removed token document",
         )
+    # Premium must be admin-only, and linked accounts must be
+    # validated: an admin UID gate, a premium collection only the
+    # admin can write, and field/type checks on linkedAccounts.
+    for marker in (
+        "match /premium/{userId}",
+        "isAdmin()",
+        "linkedAccounts",
+        "verified is bool",
+        "request.auth.uid ==",
+    ):
+        if marker not in rules:
+            return (
+                "site files and rules",
+                "FAIL",
+                f"firestore.rules lacks the premium/linked-accounts check: {marker}",
+            )
+    if "ADMIN_UID" in rules or "PASTE_YOUR" in rules or "REPLACE" in rules:
+        return (
+            "site files and rules",
+            "FAIL",
+            "firestore.rules still has an unfilled admin UID placeholder",
+        )
     return (
         "site files and rules",
         "PASS",
-        "site files exist, CDN is HTTPS-only, config matches firebase_config.json, rules require the owner UID",
+        "site files exist, CDN is HTTPS-only, configs match their projects, rules require the owner UID and keep premium admin-only",
     )
 
 

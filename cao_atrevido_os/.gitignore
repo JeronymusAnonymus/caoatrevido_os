@@ -1,0 +1,4 @@
+# OS runtime data (local accounts DB, workspace files, app data).
+# Created when the OS runs; never committed.
+data/*
+!data/.gitkeep

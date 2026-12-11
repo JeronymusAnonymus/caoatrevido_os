@@ -28,6 +28,11 @@ ROOT_UPDATE_FILES = {
     "bootlogo.png",
 }
 
+# The OS lives in this folder of the repository (the site lives in
+# site/ at the repo root). GitHub tree and zipball paths carry this
+# prefix; local paths managed here are relative to it.
+OS_FOLDER = "cao_atrevido_os"
+
 
 def git_blob_sha(content: bytes) -> str:
     header = ("blob %d\0" % len(content)).encode("ascii")
@@ -94,6 +99,20 @@ class GitHubUpdater:
         return cast(Dict[str, Any], value)
 
     @staticmethod
+    def _strip_os_folder(path: str) -> Optional[str]:
+        """Repo-tree path -> path relative to the OS folder, or None.
+
+        Only files under cao_atrevido_os/ belong to the OS update: the
+        site (site/) and repo-root files (netlify.toml, AGENTS.md) are
+        never managed by the updater.
+        """
+        prefix = OS_FOLDER + "/"
+        if not path.startswith(prefix):
+            return None
+        stripped = path[len(prefix):]
+        return stripped or None
+
+    @staticmethod
     def _is_managed_file(path: str) -> bool:
         if path in ROOT_UPDATE_FILES:
             return True
@@ -126,8 +145,16 @@ class GitHubUpdater:
         except (OSError, subprocess.TimeoutExpired) as error:
             raise UpdateError("Não foi possível executar o Git: " + str(error)) from error
 
+    def _has_git_checkout(self) -> bool:
+        # In a git clone the .git directory is at the repo root, which
+        # is the parent of the OS folder; a bare OS-folder download
+        # has no .git at all and updates via the zipball instead.
+        return (self.project_root / ".git").exists() or (
+            self.project_root.parent / ".git"
+        ).exists()
+
     def _local_git_commit(self) -> Optional[str]:
-        if not (self.project_root / ".git").exists():
+        if not self._has_git_checkout():
             return None
         result = self._run_git(["rev-parse", "HEAD"])
         if result.returncode != 0:
@@ -160,7 +187,12 @@ class GitHubUpdater:
                 continue
             entry = cast(Dict[str, Any], entry)
             path = entry.get("path")
-            if not isinstance(path, str) or not self._is_managed_file(path):
+            if not isinstance(path, str):
+                continue
+            # GitHub tree paths are repo-relative (cao_atrevido_os/...);
+            # managed files are relative to the OS folder.
+            path = self._strip_os_folder(path)
+            if path is None or not self._is_managed_file(path):
                 continue
             if entry.get("type") != "blob" or entry.get("mode") not in {
                 "100644",
@@ -195,7 +227,7 @@ class GitHubUpdater:
     def install(self, update: UpdateInfo) -> int:
         if not update.available:
             return 0
-        if (self.project_root / ".git").exists():
+        if self._has_git_checkout():
             return self._install_git_update(update)
         archive_data = self._fetch_bytes(
             GITHUB_API + "/zipball/" + update.commit
@@ -223,6 +255,11 @@ class GitHubUpdater:
                     ):
                         raise UpdateError("O arquivo contém um caminho não seguro.")
                     relative_path = PurePosixPath(*parts[1:]).as_posix()
+                    # Zipball paths are repo-relative; strip the OS
+                    # folder prefix (entries outside it are not ours).
+                    relative_path = self._strip_os_folder(relative_path)
+                    if relative_path is None:
+                        continue
                     if relative_path not in expected_paths:
                         continue
                     mode = entry.external_attr >> 16

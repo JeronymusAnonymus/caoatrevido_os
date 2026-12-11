@@ -36,6 +36,9 @@ class GitHubUpdaterTests(unittest.TestCase):
             (root / "data").mkdir()
             (root / "data" / "caoatrevido.db").write_bytes(b"local database")
 
+            # GitHub tree / zipball paths are repo-relative: every OS
+            # file carries the cao_atrevido_os/ prefix. The updater
+            # strips it and manages paths relative to the OS folder.
             contents = {
                 "main.py": b"new main\n",
                 "caoatrevido_os/__init__.py": b"new package\n",
@@ -50,7 +53,16 @@ class GitHubUpdaterTests(unittest.TestCase):
             }
             tree = [
                 {
-                    "path": path,
+                    # The site is not an OS file: it must be ignored
+                    # by the updater even though it is in the tree.
+                    "path": "site/index.html",
+                    "mode": "100644",
+                    "type": "blob",
+                    "sha": git_blob_sha(b"<html>site</html>\n"),
+                }
+            ] + [
+                {
+                    "path": "cao_atrevido_os/" + path,
                     "mode": "100644",
                     "type": "blob",
                     "sha": sha,
@@ -60,7 +72,11 @@ class GitHubUpdaterTests(unittest.TestCase):
             archive_bytes = io.BytesIO()
             with zipfile.ZipFile(archive_bytes, "w") as archive:
                 for path, content in contents.items():
-                    archive.writestr("owner-caoatrevido_os-" + commit[:7] + "/" + path, content)
+                    archive.writestr(
+                        "owner-caoatrevido_os-" + commit[:7]
+                        + "/cao_atrevido_os/" + path,
+                        content,
+                    )
 
             updater = GitHubUpdater(root)
             with patch.object(
@@ -112,7 +128,7 @@ class GitHubUpdaterTests(unittest.TestCase):
             commit = "b" * 40
             tree = [
                 {
-                    "path": "main.py",
+                    "path": "cao_atrevido_os/main.py",
                     "mode": "100644",
                     "type": "blob",
                     "sha": git_blob_sha(content),
@@ -129,6 +145,55 @@ class GitHubUpdaterTests(unittest.TestCase):
 
             self.assertFalse(update.available)
             self.assertEqual(update.commit, commit)
+
+    def test_check_strips_os_folder_prefix_and_ignores_site_files(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            content = b"same\n"
+            (root / "main.py").write_bytes(content)
+            commit = "b" * 40
+            tree = [
+                {
+                    "path": "cao_atrevido_os/main.py",
+                    "mode": "100644",
+                    "type": "blob",
+                    "sha": git_blob_sha(content),
+                },
+                {
+                    "path": "site/index.html",
+                    "mode": "100644",
+                    "type": "blob",
+                    "sha": git_blob_sha(b"<html>site</html>\n"),
+                },
+                {
+                    "path": "netlify.toml",
+                    "mode": "100644",
+                    "type": "blob",
+                    "sha": git_blob_sha(b"publish\n"),
+                },
+            ]
+            updater = GitHubUpdater(root)
+
+            with patch.object(
+                updater,
+                "_fetch_json",
+                side_effect=[{"sha": commit}, {"truncated": False, "tree": tree}],
+            ):
+                update = updater.check()
+
+            # Only the OS file is managed, keyed by its path relative
+            # to the OS folder; site and repo-root files are ignored.
+            self.assertFalse(update.available)
+            self.assertEqual(list(update.files), ["main.py"])
+
+    def test_git_checkout_is_detected_in_parent_directory(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo_root = Path(temporary_directory)
+            os_folder = repo_root / "cao_atrevido_os"
+            os_folder.mkdir()
+            (repo_root / ".git").mkdir()
+            updater = GitHubUpdater(os_folder)
+            self.assertTrue(updater._has_git_checkout())
 
     def test_git_checkout_with_local_changes_is_never_overwritten(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

@@ -5,10 +5,8 @@ node_modules/
 .firebase/
 firebase-debug.log
 functions/.env*
-data/*
-!data/.gitkeep
 # The C_A Shield site Firebase config (site/firebase-config.js) IS
 # committed: its values are public web-app identifiers already published
-# in firebase_config.json at the repo root, and Netlify needs the file
+# in cao_atrevido_os/firebase_config.json, and Netlify needs the file
 # in the repo to deploy caoos.netlify.app. Never put passwords or tokens
 # in the site.

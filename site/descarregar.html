@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Descarregar o C_A OS: requisitos, botão de download e os passos para arrancar o sistema." />
+  <title>C_A OS — Descarregar</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark" aria-hidden="true">C_A</span>
+        <span class="brand-text"><strong>C_A OS</strong><small>C_A Studios</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Navegação principal">
+        <a href="index.html">Início</a>
+        <a href="aplicacoes.html">Aplicações</a>
+        <a href="descarregar.html" aria-current="page">Descarregar</a>
+        <a href="conta.html">Conta</a>
+      </nav>
+      <a class="button button-primary" href="conta.html">Entrar</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="section" aria-label="Descarregar o C_A OS">
+      <h2>Descarregar o C_A OS</h2>
+      <p class="section-lead">O C_A OS é gratuito e de código aberto.
+      Precisas de <strong>Python 3.9 ou superior</strong> e das
+      dependências <code>Pillow</code> e <code>cryptography</code>.</p>
+      <p>
+        <a id="download-button" class="button button-primary" href="https://codeload.github.com/JeronymusAnonymus/caoatrevido_os/zip/refs/heads/main">Descarregar o C_A OS</a>
+      </p>
+      <p>O botão descarrega o repositório em ZIP: uma pasta
+      <code>caoatrevido_os-main</code> com a pasta do sistema,
+      <code>cao_atrevido_os</code>, lá dentro. Não é preciso conta
+      GitHub nenhuma — o repositório é público.</p>
+
+      <h3>Depois de descarregar</h3>
+      <ol class="steps">
+        <li>Descompacta o ZIP.</li>
+        <li>Entra na pasta do sistema:
+        <code>cd cao_atrevido_os</code>.</li>
+        <li>Instala as dependências. No Windows, basta correres o
+        <code>RUN_THIS_FIRST.bat</code>; noutros sistemas, usa o
+        <code>pip</code>:
+        <code>python -m pip install -r requirements.txt</code>.</li>
+        <li>Arranca com <code>python main.py</code> — ou
+        <code>python main.py --terminal</code> para o modo de
+        terminal, linha a linha.</li>
+      </ol>
+      <pre><code>cd cao_atrevido_os
+python -m pip install -r requirements.txt
+python main.py</code></pre>
+      <p>Também podes clonar o repositório em vez de descarregar o ZIP:</p>
+      <pre><code>git clone https://github.com/JeronymusAnonymus/caoatrevido_os
+cd caoatrevido_os/cao_atrevido_os
+python -m pip install -r requirements.txt
+python main.py</code></pre>
+      <p>Todos os passos e detalhes estão no
+      <a href="https://github.com/JeronymusAnonymus/caoatrevido_os/blob/main/cao_atrevido_os/README.md">README do sistema</a>.
+      Depois de arrancares, entra com a tua conta Firebase — ou cria
+      uma na <a href="conta.html">tua conta</a> aqui no site.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p><strong>C_A OS</strong> · feito pela C_A Studios</p>
+    <nav aria-label="Ligações do rodapé">
+      <a href="https://github.com/JeronymusAnonymus/caoatrevido_os">GitHub — C_A OS</a>
+      <a href="https://caoos.netlify.app">caoos.netlify.app</a>
+      <a href="https://github.com/JeronymusAnonymus">C_A Studios</a>
+    </nav>
+    <p class="footer-note">As palavras-passe nunca são mostradas neste site.
+    Tudo fica atrás do início de sessão Firebase.</p>
+  </footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

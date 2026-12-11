@@ -1,16 +1,32 @@
 # C_A OS — website
 
 O site do C_A OS: apresentação pública, conta, dispositivos, loja de
-aplicações e estado de segurança. É uma página estática, sem passo de
-build e sem npm: HTML + CSS + JavaScript, com o Firebase Web SDK v10+
-carregado por CDN (Auth + Firestore apenas), no mesmo projeto Firebase
-do `firebase_config.json`.
+aplicações, contas ligadas e estado de segurança. São páginas
+estáticas, sem passo de build e sem npm: HTML + CSS + JavaScript, com
+o Firebase Web SDK v10+ carregado por CDN (Auth + Firestore apenas),
+no mesmo projeto Firebase do `cao_atrevido_os/firebase_config.json`.
 
-O site nunca mostra palavras-passe. A conta, os dispositivos e o
-C_A Shield ficam atrás do início de sessão Firebase com email e
-palavra-passe (mínimo de 12 caracteres, como no SO). Não há sistema
-de tokens de ativação: a ativação é por dispositivo, no C_A Shield
-(ver abaixo).
+O site nunca mostra palavras-passe. A conta, os dispositivos, o
+C_A Shield e as contas ligadas ficam atrás do início de sessão
+Firebase com email e palavra-passe (mínimo de 12 caracteres, como no
+SO). Não há sistema de tokens de ativação: a ativação é por
+dispositivo, no C_A Shield (ver abaixo).
+
+## Páginas
+
+- **`index.html` — Início.** Página pública sem início de sessão:
+  apresentação do C_A OS com cartões de funcionalidades, a Loja de
+  aplicações, a secção de download e a explicação do C_A Shield.
+- **`conta.html` — Conta.** Início de sessão e, depois de entrares,
+  os separadores Conta, Dispositivos e C_A Shield.
+- **`aplicacoes.html` — Aplicações.** A Loja de 15 aplicações, com o
+  comando para instalar cada uma dentro do C_A OS.
+- **`descarregar.html` — Descarregar.** O botão de download do C_A
+  OS e os passos de instalação.
+
+O cabeçalho e o rodapé são os mesmos nas quatro páginas. Um só
+`app.js` serve todas as páginas: cada acesso a elementos da página
+tem guardas, porque a maior parte deles só existe em `conta.html`.
 
 ## O que faz
 
@@ -28,20 +44,44 @@ de tokens de ativação: a ativação é por dispositivo, no C_A Shield
   do C_A OS (`appstore install <id>`), mais a ligação à pasta da
   aplicação no repositório. A lista está em `app.js` (`STORE_APPS`);
   os endereços do repositório vivem no atributo `data-repo` das
-  grelhas em `index.html`, para o `app.js` só carregar scripts do CDN
-  do Firebase (ver `tests/test_site.py` e o `security_audit`).
-- **Descarregar:** requisitos (Python 3.9 ou superior, Pillow,
-  cryptography), os passos de instalação e o comando
-  `python main.py`, com ligação ao README do repositório.
+  grelhas nas páginas, para o `app.js` só carregar scripts do CDN
+  do Firebase (ver `cao_atrevido_os/tests/test_site.py` e o
+  `security_audit`).
+- **Descarregar:** o botão descarrega o repositório em ZIP (codeload
+  do GitHub); as instruções explicam que o ZIP traz a pasta
+  `caoatrevido_os-main/` com a pasta do sistema `cao_atrevido_os/`
+  lá dentro, e os passos depois de descompactar
+  (`cd cao_atrevido_os`, instalar dependências, `python main.py`).
 - **C_A Shield:** uma explicação curta da segurança por dispositivo,
   com linguagem honesta — nenhum sistema é inviolável — e ligação ao
   `SECURITY.md` do repositório.
 
-### Depois do início de sessão
+### Depois do início de sessão (conta.html)
 
 - **Conta:** mostra email, UID, data de criação da conta e último início
   de sessão (dos metadados do utilizador Auth). Permite mudar a
   palavra-passe (com re-autenticação: pede a palavra-passe atual) e sair.
+- **Premium:** o nível Premium atual — sem Premium, Premium Starter
+  (1 conta ligada), Premium (2 contas ligadas) ou Premium Plus (registo
+  de admin ou conta do Miguel, o admin). Isto é só apresentação: o
+  premium que conta vive em registos `premium/{uid}` que só o admin
+  pode escrever (ver Regras do Firestore).
+- **Contas ligadas:** liga a conta USC e a conta Pixlet por início de
+  sessão verificado. A página inicializa as apps Firebase da USC
+  (projeto `usc-site-2026`, config em `usc-config.js`) e da Pixlet
+  (projeto `pixlet-333b1`, config em `pixlet-config.js`) — configs
+  copiadas do código servido pelos próprios sites, identificadores
+  públicos como a config C_A. Entras com o email e a palavra-passe
+  dessa conta aqui dentro; a página lê o teu perfil USC
+  (`profiles/{uid}` → `minecraftName`) ou Pixlet (`users/{uid}` →
+  pontos e `premiumUntil`), guarda a ligação verificada em
+  `users/{uid}/linkedAccounts/{usc|pixlet}` e fecha a sessão do outro
+  projeto. Cada ligação mostra o selo "Ligado — verificado" e pode
+  ser desligada. O avatar Minecraft vem da API Mojang só para mostrar
+  (os endereços vivem em atributos `data-*` em `conta.html`, nunca no
+  `app.js`). Uma ligação verificada prova a conta USC/Pixlet — não
+  prova que o nome Minecraft é teu, porque a USC nunca verifica o
+  Mojang; o site diz isto explicitamente.
 - **Dispositivos:** lista os dispositivos registados em
   `users/{uid}/devices/{deviceId}` no Firestore — nome, última atividade
   (em tempo relativo, por exemplo "há 2 horas", com a data completa ao
@@ -52,8 +92,6 @@ de tokens de ativação: a ativação é por dispositivo, no C_A Shield
   procura para filtrar por nome ou identificador. Quando ainda não há
   dispositivos, mostra uma mensagem a dizer que basta entrar no C_A OS
   com a conta para o dispositivo aparecer aqui.
-- **Aplicações:** a mesma Loja de 15 aplicações da página pública, num
-  separador próprio depois do início de sessão.
 - **C_A Shield:** estado de segurança — se a conta tem um dispositivo
   associado, quantos dispositivos há e quantos estão revogados — mais
   uma lista de verificação: palavra-passe com pelo menos 12 caracteres,
@@ -64,12 +102,15 @@ de tokens de ativação: a ativação é por dispositivo, no C_A Shield
 ## Configuração
 
 O ficheiro `site/firebase-config.js` **é commitado** e já está no
-repositório, com os mesmos valores do `firebase_config.json` da raiz.
-Esses valores são identificadores públicos da app web do Firebase, não
-são segredos — a segurança é imposta pelo Auth e pelas regras do
-Firestore, não por esconder a apiKey. É preciso que o ficheiro esteja
-no repositório para o Netlify o incluir no deploy. Não escrevas
-palavras-passe nem tokens em nenhum ficheiro do site.
+repositório, com os mesmos valores do
+`cao_atrevido_os/firebase_config.json`. Esses valores são
+identificadores públicos da app web do Firebase, não são segredos — a
+segurança é imposta pelo Auth e pelas regras do Firestore, não por
+esconder a apiKey. É preciso que o ficheiro esteja no repositório
+para o Netlify o incluir no deploy. O mesmo vale para
+`site/usc-config.js` e `site/pixlet-config.js` (configs públicas da
+USC e da Pixlet). Não escrevas palavras-passe nem tokens em nenhum
+ficheiro do site.
 
 ## Abrir localmente
 
@@ -98,17 +139,23 @@ Firebase para confirmar que a conta e os dispositivos aparecem.
 
 `firestore.rules` é apenas um rascunho: **não foi deployado**. Garante
 que cada utilizador só lê/escreve os seus próprios dispositivos
-(`request.auth.uid == userId`) e os seus dados de sincronização.
-Não há nenhuma regra para tokens de ativação: esse sistema foi
-removido e o documento antigo já não é usado pelo SO nem pelo site.
+(`request.auth.uid == userId`) e os seus dados de sincronização, valida
+as contas ligadas (chaves permitidas, tipos, `verified` booleano, nome
+Minecraft no formato da USC) e deixa os registos de premium
+(`premium/{uid}`) só para escrita do admin — o Miguel, que é Premium
+Plus por definição. Não há nenhuma regra para tokens de ativação: esse
+sistema foi removido e o documento antigo já não é usado pelo SO nem
+pelo site.
 
 ## Testes do site
 
-Os testes estáticos estão em `tests/test_site.py` e cobrem: os
-ficheiros do site e a igualdade da configuração com o
-`firebase_config.json`; o CDN do Firebase por HTTPS; a ausência de
-credenciais fora do `firebase-config.js`; a página pública (hero,
-funcionalidades, loja, descarregar, rodapé); o catálogo das 15
+Os testes estáticos estão em `cao_atrevido_os/tests/test_site.py` e
+cobrem: os ficheiros do site e a igualdade das configurações com os
+projetos (C_A, USC, Pixlet); o CDN do Firebase por HTTPS; a ausência
+de credenciais fora dos ficheiros `*-config.js`; a página pública
+(hero, funcionalidades, loja, descarregar, rodapé); a página da conta
+(início de sessão, dispositivos, contas ligadas, Premium); a página
+da Loja; a página de Descarregar (botão e passos); o catálogo das 15
 aplicações; a procura de dispositivos, o tempo relativo e o selo de
-revogado; a lista de verificação do C_A Shield; e o tema/responsivo
-do CSS.
+revogado; a lista de verificação do C_A Shield; as regras de premium
+e contas ligadas; e o tema/responsivo do CSS.
