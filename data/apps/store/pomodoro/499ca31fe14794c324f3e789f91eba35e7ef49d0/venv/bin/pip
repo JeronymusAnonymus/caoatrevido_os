@@ -1,7 +1,0 @@
-#!/workspaces/caoatrevido_os/data/apps/store/pomodoro/499ca31fe14794c324f3e789f91eba35e7ef49d0/venv/bin/python3.14
-import sys
-from pip._internal.cli.main import main
-if __name__ == '__main__':
-    if sys.argv[0].endswith('.exe'):
-        sys.argv[0] = sys.argv[0][:-4]
-    sys.exit(main())
