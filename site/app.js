@@ -850,8 +850,17 @@ for (const button of document.querySelectorAll(".tab-button")) {
   button.addEventListener("click", () => switchTab(button.dataset.tab));
 }
 
+// The admin terminal link in the navigation is only shown to the
+// admin UID; everyone else never sees it. The terminal page itself
+// also refuses non-admins, and the Firestore rules enforce it.
+function updateAdminNav(user) {
+  const link = $("nav-admin-terminal");
+  if (link) link.hidden = !(user && user.uid === ADMIN_UID);
+}
+
 onAuthStateChanged(auth, (user) => {
   currentUser = user;
+  updateAdminNav(user);
   if (authSection) authSection.hidden = Boolean(user);
   if (appSection) appSection.hidden = !user;
   if (!user) {

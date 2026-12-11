@@ -544,6 +544,138 @@ def _check_site_files_and_rules() -> Check:
     )
 
 
+def _check_admin_terminal() -> Check:
+    """The admin terminal is UID-only, in the OS and on the site.
+
+    The admin UID must agree in all three places that name it (the
+    OS admin module, the Firestore rules and the site scripts); the
+    terminal page must refuse non-admins, and its script must follow
+    the same CDN-only rule as app.js. The UID is an identifier, not
+    a secret — the rules name it openly — but the terminal must never
+    print it in its output.
+    """
+    import re as _re
+
+    admin_py = (OS_ROOT / "caoatrevido_os" / "admin.py").read_text(
+        encoding="utf-8"
+    )
+    match = _re.search(r'ADMIN_UID = "([^"]+)"', admin_py)
+    if not match:
+        return ("admin terminal", "FAIL", "caoatrevido_os/admin.py has no ADMIN_UID")
+    admin_uid = match.group(1)
+    if len(admin_uid) < 10:
+        return ("admin terminal", "FAIL", "ADMIN_UID looks like a placeholder")
+    rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+    match = _re.search(
+        r"function adminUid\(\) \{\s*return '([^']+)';", rules
+    )
+    if not match or match.group(1) != admin_uid:
+        return (
+            "admin terminal",
+            "FAIL",
+            "firestore.rules adminUid() disagrees with the OS ADMIN_UID",
+        )
+    for name in ("app.js", "admin-terminal.js"):
+        text = (SITE_ROOT / name).read_text(encoding="utf-8")
+        match = _re.search(r'ADMIN_UID = "([^"]+)"', text)
+        if not match or match.group(1) != admin_uid:
+            return (
+                "admin terminal",
+                "FAIL",
+                f"site/{name} ADMIN_UID disagrees with the OS ADMIN_UID",
+            )
+    for name in ("admin.html", "admin-terminal.js"):
+        if not (SITE_ROOT / name).is_file():
+            return ("admin terminal", "FAIL", f"missing site/{name}")
+    terminal_js = (SITE_ROOT / "admin-terminal.js").read_text(
+        encoding="utf-8"
+    )
+    if "http://" in terminal_js:
+        return (
+            "admin terminal",
+            "FAIL",
+            "admin-terminal.js contains a non-HTTPS URL",
+        )
+    urls = _re.findall(r"https?://[^\s\"'<>]+", terminal_js)
+    if not urls or not all(
+        url.startswith("https://www.gstatic.com/firebasejs/")
+        for url in urls
+    ):
+        return (
+            "admin terminal",
+            "FAIL",
+            "admin-terminal.js does not use the Firebase CDN only",
+        )
+    if "AIza" in terminal_js or "pixelcloudarchive" in terminal_js:
+        return (
+            "admin terminal",
+            "FAIL",
+            "admin-terminal.js contains a hardcoded credential",
+        )
+    if terminal_js.count(admin_uid) != 1:
+        return (
+            "admin terminal",
+            "FAIL",
+            "admin-terminal.js prints or repeats the admin UID",
+        )
+    for marker in (
+        "collectionGroup",
+        '"reports"',
+        "setDoc",
+        "deleteDoc",
+        "premium grant",
+        "getApps()",
+    ):
+        if marker not in terminal_js:
+            return (
+                "admin terminal",
+                "FAIL",
+                f"admin-terminal.js lacks: {marker}",
+            )
+    admin_html = (SITE_ROOT / "admin.html").read_text(encoding="utf-8")
+    for marker in (
+        'id="admin-terminal"',
+        'id="admin-terminal-unavailable"',
+        'id="admin-terminal-log"',
+        'id="admin-terminal-input"',
+        "Terminal indisponível",
+    ):
+        if marker not in admin_html:
+            return (
+                "admin terminal",
+                "FAIL",
+                f"site/admin.html lacks: {marker}",
+            )
+    app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+    if "nav-admin-terminal" not in app_js:
+        return (
+            "admin terminal",
+            "FAIL",
+            "app.js never shows the admin terminal nav link",
+        )
+    for name in (
+        "index.html",
+        "conta.html",
+        "aplicacoes.html",
+        "descarregar.html",
+        "wiki.html",
+        "admin.html",
+    ):
+        page = (SITE_ROOT / name).read_text(encoding="utf-8")
+        if 'id="nav-admin-terminal" hidden' not in page:
+            return (
+                "admin terminal",
+                "FAIL",
+                f"site/{name} lacks the hidden admin terminal nav link",
+            )
+    return (
+        "admin terminal",
+        "PASS",
+        "admin UID agrees in the OS, the rules and the site; the "
+        "remote terminal is admin-only, CDN-only and never prints the UID",
+    )
+
+
 def _check_network() -> Check:
     return (
         "Firebase Auth reachable (network)",
@@ -564,6 +696,7 @@ CHECKS: List[Callable[[], Check]] = [
     _check_token_system_is_gone,
     _check_device_id_persists,
     _check_site_files_and_rules,
+    _check_admin_terminal,
     _check_network,
 ]
 

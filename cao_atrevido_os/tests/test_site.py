@@ -41,6 +41,8 @@ class SiteTests(unittest.TestCase):
             "descarregar.html",
             "wiki.html",
             "wiki.json",
+            "admin.html",
+            "admin-terminal.js",
             "app.js",
             "styles.css",
             "README.md",
@@ -130,7 +132,16 @@ class SiteTests(unittest.TestCase):
             text = (SITE_ROOT / name).read_text(encoding="utf-8")
             self.assertNotIn("accessKeys", text, name)
             self.assertNotIn("systemConfig", text, name)
-            self.assertNotIn("token", text.lower(), name)
+            check_text = text
+            if name == "index.html":
+                # The changelog records that the old token system was
+                # removed ("Fim dos tokens de ativação"); that
+                # historical note is not a leftover of the system.
+                before, sep, rest = text.partition('<section id="news"')
+                if sep:
+                    _, _, after = rest.partition("</section>")
+                    check_text = before + after
+            self.assertNotIn("token", check_text.lower(), name)
         rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
         self.assertNotIn("systemConfig", rules)
         self.assertNotIn("accessKeys", rules)
@@ -404,7 +415,7 @@ class SiteTests(unittest.TestCase):
         text = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
         payload = json.loads(text)
         self.assertEqual(payload["version"], 1)
-        self.assertEqual(len(payload["pages"]), 9)
+        self.assertEqual(len(payload["pages"]), 10)
         self.assertEqual(
             [page["id"] for page in payload["pages"]],
             [
@@ -414,6 +425,7 @@ class SiteTests(unittest.TestCase):
                 "modo-seguro",
                 "pixlet-go",
                 "sincronizacao",
+                "terminal-admin",
                 "CAO26x00002",
                 "CAO26x00007",
                 "CAO26x00008",
@@ -456,9 +468,179 @@ class SiteTests(unittest.TestCase):
             "aplicacoes.html",
             "descarregar.html",
             "wiki.html",
+            "admin.html",
         ):
             html = (SITE_ROOT / name).read_text(encoding="utf-8")
             self.assertIn('href="wiki.html"', html, name)
+
+    def test_landing_news_status_and_faq(self):
+        import json
+        import subprocess
+
+        html = (SITE_ROOT / "index.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="news"',
+            'id="status"',
+            'id="faq"',
+            "Novidades",
+            "Estado e estatísticas",
+            "Perguntas frequentes",
+        ):
+            self.assertIn(marker, html, marker)
+        # Changelog: every entry is a real commit (hash + date from
+        # git log, newest first) — no invented versions or dates.
+        for short_hash in (
+            "258757f",
+            "a24fa72",
+            "36c2220",
+            "3c95979",
+            "587f4f9",
+            "2cdb920",
+            "aad2593",
+            "41b0313",
+        ):
+            self.assertIn(short_hash, html, short_hash)
+        self.assertIn("11 dez 2026", html)
+        self.assertIn("27 nov 2026", html)
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(REPO_ROOT), "log", "--format=%h"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.SubprocessError):
+            self.skipTest("git unavailable for the changelog check")
+        if result.returncode != 0:
+            self.skipTest("git log unavailable for the changelog check")
+        logged = set(result.stdout.split())
+        for short_hash in (
+            "258757f",
+            "a24fa72",
+            "36c2220",
+            "3c95979",
+            "587f4f9",
+            "2cdb920",
+            "aad2593",
+            "41b0313",
+        ):
+            self.assertIn(short_hash, logged, short_hash)
+        # Newest first: the admin-terminal entry comes before the
+        # wiki entry, which comes before the restructure entry.
+        self.assertLess(
+            html.index("258757f"), html.index("a24fa72")
+        )
+        self.assertLess(html.index("a24fa72"), html.index("36c2220"))
+        # Status: only facts verified from the repo/site.
+        wiki_pages = json.loads(
+            (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
+        )["pages"]
+        status = html.split('id="status"')[1].split("</section>")[0]
+        self.assertIn("0.1", status)
+        self.assertIn("Python 3.9", html)
+        self.assertIn("<dd>15</dd>", status)
+        self.assertIn(f"<dd>{len(wiki_pages)}</dd>", status)
+        self.assertIn("testes a passar", status)
+        self.assertIn("11 dez 2026", status)
+        self.assertIn("Netlify", status)
+        # No invented numbers: no download counts, user counts or
+        # uptime figures anywhere on the landing page.
+        lowered = html.lower()
+        self.assertNotIn("downloads", lowered)
+        self.assertNotIn("uptime", lowered)
+        self.assertNotIn("utilizadores ativos", lowered)
+        # FAQ: 5–7 questions, every answer matching the wiki/README.
+        faq = html.split('id="faq"')[1].split("</section>")[0]
+        self.assertEqual(faq.count("<details>"), 6)
+        for question in (
+            "O que é o C_A OS?",
+            "O que preciso para correr o C_A OS?",
+            "Como descarrego o C_A OS?",
+            "Como instalo uma aplicação?",
+            "Onde está a wiki?",
+            "Quem pode adicionar coisas à wiki?",
+        ):
+            self.assertIn(question, faq, question)
+        for marker in (
+            "Não é um sistema operativo real",
+            "Pillow",
+            "cryptography",
+            "só descarrega",
+            "appstore install",
+            "Instalar no meu C_A OS",
+            "Só o Miguel",
+        ):
+            self.assertIn(marker, faq, marker)
+
+    def test_admin_terminal_page_and_script(self):
+        html = (SITE_ROOT / "admin.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="admin-terminal"',
+            'id="admin-terminal-unavailable"',
+            'id="admin-terminal-log"',
+            'id="admin-terminal-form"',
+            'id="admin-terminal-input"',
+            'id="admin-terminal-status"',
+            "Terminal de administração",
+            "Terminal indisponível",
+            "só para o administrador",
+            "premium grant",
+        ):
+            self.assertIn(marker, html, marker)
+        # The admin nav link exists on every page but stays hidden
+        # until app.js sees the admin UID.
+        for name in (
+            "index.html",
+            "conta.html",
+            "aplicacoes.html",
+            "descarregar.html",
+            "wiki.html",
+            "admin.html",
+        ):
+            page = (SITE_ROOT / name).read_text(encoding="utf-8")
+            self.assertIn(
+                'id="nav-admin-terminal" hidden', page, name
+            )
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn("nav-admin-terminal", app_js)
+        self.assertIn("updateAdminNav", app_js)
+        terminal_js = (SITE_ROOT / "admin-terminal.js").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "ADMIN_UID",
+            "collectionGroup",
+            '"reports"',
+            "setDoc",
+            "deleteDoc",
+            "getDoc",
+            "premium grant",
+            "Terminal de administração",
+            "getApps()",
+        ):
+            self.assertIn(marker, terminal_js, marker)
+        # The terminal script follows the same rule as app.js: only
+        # the Firebase CDN, no other web addresses, no credentials.
+        self.assertNotIn("http://", terminal_js)
+        urls = re.findall(r"https?://[^\s\"'<>]+", terminal_js)
+        self.assertTrue(urls, "admin-terminal.js should load Firebase from the CDN")
+        for url in urls:
+            self.assertTrue(
+                url.startswith("https://www.gstatic.com/firebasejs/"),
+                url,
+            )
+        self.assertNotIn("AIza", terminal_js)
+        self.assertNotIn("pixelcloudarchive", terminal_js)
+        # The admin UID value appears exactly once: in the ADMIN_UID
+        # definition. It is never printed in terminal output (the
+        # terminal prints the admin's email, never the UID).
+        self.assertEqual(
+            terminal_js.count("MMfPDwIF21Y7ikGsvHZ43meDVOI2"), 1
+        )
+        # Terminal styles exist.
+        css = (SITE_ROOT / "styles.css").read_text(encoding="utf-8")
+        self.assertIn(".terminal-log", css)
+        self.assertIn(".terminal-input-row", css)
 
     def test_wiki_reports_flow_in_app_js_rules_and_account_page(self):
         app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")

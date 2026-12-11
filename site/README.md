@@ -16,7 +16,10 @@ dispositivo, no C_A Shield (ver abaixo).
 
 - **`index.html` — Início.** Página pública sem início de sessão:
   apresentação do C_A OS com cartões de funcionalidades, a Loja de
-  aplicações, a secção de download e a explicação do C_A Shield.
+  aplicações, a secção de download, a explicação do C_A Shield, as
+  contas ligadas e Premium, e ainda Novidades (registo de alterações
+  por publicação no GitHub), Estado e estatísticas (só factos
+  verificados no repositório) e Perguntas frequentes.
 - **`conta.html` — Conta.** Início de sessão e, depois de entrares,
   os separadores Conta, Dispositivos e C_A Shield.
 - **`aplicacoes.html` — Aplicações.** A Loja de 15 aplicações, com o
@@ -26,8 +29,15 @@ dispositivo, no C_A Shield (ver abaixo).
   formulário para reportar problemas em cada página.
 - **`descarregar.html` — Descarregar.** O botão de download do C_A
   OS e os passos de instalação.
+- **`admin.html` — Terminal de administração (só admin).** Um
+  terminal remoto com a mesma linguagem de comandos do terminal de
+  admin do sistema (`help`, `whoami`, `status`, `premium grant /
+  revoke / show`, `reports`, `clear`). Só funciona com a sessão
+  iniciada como admin (UID do Miguel); sem ela, a página mostra
+  apenas que o terminal não está disponível, e a ligação na
+  navegação fica escondida. A lógica vive em `admin-terminal.js`.
 
-O cabeçalho e o rodapé são os mesmos nas cinco páginas. Um só
+O cabeçalho e o rodapé são os mesmos nas seis páginas. Um só
 `app.js` serve todas as páginas: cada acesso a elementos da página
 tem guardas, porque a maior parte deles só existe em `conta.html`.
 
@@ -129,6 +139,15 @@ tem guardas, porque a maior parte deles só existe em `conta.html`.
   funcionar, é preciso criar uma vez o índice de grupo de coleções
   «reports» no Console do Firebase — o erro da primeira consulta traz
   a ligação para o criar.
+- **Terminal de administração (só admin):** a página `admin.html`
+  corre os mesmos comandos de admin do terminal do sistema, com a
+  sessão iniciada no browser (`admin-terminal.js`). Atribui e remove
+  premium (`premium/{uid}`, só o admin pode escrever), consulta o
+  premium de uma conta e lista os reports da wiki (20 no máximo).
+  A página e a ligação na navegação só existem para o admin (UID do
+  Miguel); os comandos nunca correm código nem comandos do sistema,
+  e as regras Firestore continuam a impor quem pode escrever premium
+  e ler reports.
 
 ### Wiki (wiki.html)
 

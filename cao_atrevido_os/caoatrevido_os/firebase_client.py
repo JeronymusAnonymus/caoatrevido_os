@@ -8,6 +8,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
 
+from .admin import (
+    MAX_REPORTS,
+    parse_premium_document,
+    parse_report_document,
+    premium_grant_fields,
+)
 from .wiki import (
     ERROR_FIREBASE_CONFIG,
     ERROR_FIRESTORE_PERMISSION_DENIED,
@@ -311,6 +317,116 @@ class FirebaseClient:
             authenticated=True,
         )
 
+    def _premium_document_url(self, uid: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/premium/"
+            + urllib.parse.quote(uid, safe="")
+        )
+
+    def get_premium(self, uid: str) -> Optional[Dict[str, Any]]:
+        """Read one premium/{uid} grant as plain values, or None.
+
+        A missing document (404) means "no premium record", never an
+        error. Other Firebase errors are raised so the caller can
+        report them (a 403 here carries the CAO26x00002 wiki id).
+        """
+        try:
+            document = self._request(
+                self._premium_document_url(uid), authenticated=True
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return None
+            raise
+        return parse_premium_document(document)
+
+    def set_premium(self, uid: str, level: str, granted_by: str) -> None:
+        """Create or replace a premium/{uid} grant (admin only).
+
+        Writes exactly the four fields the Firestore rules validate
+        (level, active, grantedBy, grantedAt). The rules refuse this
+        from anyone but the admin, so a non-admin call fails here
+        with a permission error instead of writing anything.
+        """
+        base_url = self._premium_document_url(uid)
+        update_mask = "&".join(
+            "updateMask.fieldPaths=" + field
+            for field in ("level", "active", "grantedBy", "grantedAt")
+        )
+        self._request(
+            base_url + "?" + update_mask,
+            method="PATCH",
+            payload={"fields": premium_grant_fields(level, granted_by)},
+            authenticated=True,
+        )
+
+    def delete_premium(self, uid: str) -> bool:
+        """Delete a premium/{uid} grant (admin only).
+
+        Returns True when a grant was deleted, False when there was
+        no grant to delete (404). Other errors are raised.
+        """
+        try:
+            self._request(
+                self._premium_document_url(uid),
+                method="DELETE",
+                authenticated=True,
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return False
+            raise
+        return True
+
+    def list_reports(self, limit: int = MAX_REPORTS) -> List[Dict[str, Any]]:
+        """List wiki reports across all users, newest first.
+
+        Uses a Firestore runQuery over the "reports" collection
+        group — the same query the site's admin reports view runs.
+        The query needs the one-time "reports" collection-group index
+        in the Firebase Console; without it Firestore answers with
+        an error the caller reports. Only the admin may read other
+        users' reports (the rules enforce it).
+        """
+        url = (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents:runQuery"
+        )
+        payload = {
+            "structuredQuery": {
+                "from": [
+                    {"collectionId": "reports", "allDescendants": True}
+                ],
+                "orderBy": [
+                    {
+                        "field": {"fieldPath": "createdAt"},
+                        "direction": "DESCENDING",
+                    }
+                ],
+                "limit": limit,
+            }
+        }
+        result = self._request_json(
+            url, method="POST", payload=payload, authenticated=True
+        )
+        if not isinstance(result, list):
+            return []
+        reports: List[Dict[str, Any]] = []
+        for entry in result:
+            if not isinstance(entry, dict):
+                continue
+            parsed = parse_report_document(entry.get("document"))
+            if parsed is not None:
+                reports.append(parsed)
+        return reports
+
     def _request(
         self,
         url: str,
@@ -318,6 +434,26 @@ class FirebaseClient:
         payload: Optional[Dict[str, Any]] = None,
         authenticated: bool = False,
     ) -> Dict[str, Any]:
+        result = self._request_json(
+            url, method=method, payload=payload, authenticated=authenticated
+        )
+        if not isinstance(result, dict):
+            raise FirebaseError("O Firebase devolveu uma resposta inesperada.")
+        return cast(Dict[str, Any], result)
+
+    def _request_json(
+        self,
+        url: str,
+        method: str = "GET",
+        payload: Optional[Dict[str, Any]] = None,
+        authenticated: bool = False,
+    ) -> Any:
+        """Run one Firebase HTTP request and return the parsed JSON.
+
+        The body may be an object (documents) or an array (runQuery);
+        callers that need an object use _request, which validates it.
+        A 403 from Firestore carries the permission-denied wiki id.
+        """
         headers = {"Accept": "application/json"}
         data = None
         if payload is not None:
@@ -348,12 +484,9 @@ class FirebaseClient:
         if not body:
             return {}
         try:
-            result = json.loads(body.decode("utf-8"))
+            return json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
             raise FirebaseError("O Firebase devolveu uma resposta inválida.") from error
-        if not isinstance(result, dict):
-            raise FirebaseError("O Firebase devolveu uma resposta inesperada.")
-        return cast(Dict[str, Any], result)
 
     @staticmethod
     def _error_message(body: bytes) -> str:

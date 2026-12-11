@@ -368,6 +368,82 @@
   os comandos seguem a documentação do git e foram revistos, mas
   vale um teste real no computador do Miguel antes de anunciar.
 
+## Terminal de administração (2026-12-11, branch `admin-terminal`)
+
+- O admin é o Miguel, identificado só pelo UID Firebase (nunca pelo
+  email — o email pode mudar, o UID não). O UID vive em três sítios
+  que têm de concordar: `cao_atrevido_os/caoatrevido_os/admin.py`
+  (`ADMIN_UID`), `site/firestore.rules` (`adminUid()`) e `site/app.js`
+  (`ADMIN_UID`) mais `site/admin-terminal.js`. O audit falha se
+  discordarem (`_check_admin_terminal`); o UID é um identificador,
+  não um segredo — as regras nomeiam-no abertamente — mas o terminal
+  nunca o imprime na saída.
+- No OS, o comando `admin` vive no `CommandEngine` (`commands.py`)
+  com `is_admin` passado pelo `TerminalApp` (`_is_admin_uid()`,
+  em `cli.py`): `admin` mostra o estado, `admin help` os comandos,
+  `admin premium grant <uid> <starter|premium|plus>` atribui,
+  `admin premium revoke <uid>` remove, `admin premium show <uid>`
+  consulta, `admin reports` lista os reports. O motor só faz o
+  parse e devolve ações `admin:...`; o `perform_action()` volta a
+  verificar o UID e executa. Os comandos de admin não aparecem no
+  `help`, nas sugestões nem no Tab para quem não é admin, e ficam
+  bloqueados no modo de segurança (`admin` não é um comando seguro).
+- Premium no cliente REST (`firebase_client.py`): `get_premium` (404
+  é "sem registo"), `set_premium` (PATCH com os 4 campos que as
+  regras validam: level, active, grantedBy, grantedAt),
+  `delete_premium` (404 é "não havia registo", devolve bool) e
+  `list_reports` (POST `:runQuery`, coleção `reports` com
+  `allDescendants`, ordem por `createdAt` desc, limite 20; a resposta
+  é um array, por isso `_request` foi dividido em `_request_json`).
+  A aplicação real é das regras: só o admin escreve `premium/{uid}`
+  e lê reports de outros utilizadores.
+- No site, `admin.html` + `admin-terminal.js` (script próprio, para
+  o `app.js` continuar só com URLs do CDN Firebase): a mesma
+  linguagem de comandos com a sessão iniciada no browser. A página
+  mostra "Terminal indisponível" sem sessão de admin; a ligação
+  `#nav-admin-terminal` existe escondida (`hidden`) na navegação das
+  seis páginas e o `app.js` (`updateAdminNav`) só a mostra ao admin.
+  O script reutiliza a app Firebase já inicializada pelo `app.js`
+  (`getApps()`/`getApp()`), imprime só com `textContent` e nunca
+  mostra o UID. Os reports usam a mesma consulta de grupo de
+  coleções da vista de admin em `conta.html` e precisam do índice
+  «reports».
+- Wiki: a página `terminal-admin` foi adicionada a `wiki.py` e o
+  `site/wiki.json` regenerado a partir dela (10 páginas). Os testes
+  das contagens de páginas foram atualizados em conformidade.
+- Verificação: 209 testes OK (1 saltado, imagens Tk sem ecrã),
+  `compileall`, audit 11 pass 0 fail 1 skip (rede), `git diff --check`,
+  site servido localmente (todas as páginas HTTP 200, incluindo
+  `admin.html` e `admin-terminal.js`; a página mostra "indisponível"
+  por omissão e o terminal escondido). NÃO testado com sessão real de
+  admin no browser nem contra o Firestore ao vivo (sem credenciais
+  aqui) — os comandos foram testados com cliente Firebase simulado
+  e os fluxos do site por inspeção do código e testes estáticos.
+
+## Página principal: novidades, estado e FAQ (2026-12-11, branch `admin-terminal`)
+
+- A página inicial (`site/index.html`) ganhou três secções, na
+  mesma língua e tema: `#news` (Novidades), `#status` (Estado e
+  estatísticas) e `#faq` (Perguntas frequentes, 6 perguntas em
+  `<details>`).
+- Novidades: registo de alterações por publicação, da mais recente
+  para a mais antiga, só com factos do `git log` — hash curto e data
+  de cada marco (`258757f`, `a24fa72`, `36c2220`, `3c95979`,
+  `587f4f9`, `2cdb920`, `aad2593`, `41b0313`). Sem números de versão
+  inventados: as entradas são commits. O teste
+  `test_landing_news_status_and_faq` confirma que cada hash existe
+  no `git log` (salta se o git não estiver disponível).
+- Estado: só factos verificados no repositório — versão do OS 0.1,
+  Python 3.9+, 15 apps na Loja, páginas da wiki contadas a partir
+  de `site/wiki.json`, resultado da suíte de testes com a data da
+  verificação, e o site publicado a partir do repositório (Netlify,
+  a cada publicação no ramo principal). Sem contagens de downloads,
+  sem utilizadores, sem uptime.
+- FAQ: 6 perguntas com respostas iguais à wiki e ao README — o que
+  é o C_A OS, o que é preciso para correr, como descarregar (só a
+  pasta do sistema), como instalar uma app (no OS ou pelo site),
+  onde está a wiki, e que só o Miguel pode adicionar à wiki.
+
 ## Limites obrigatórios
 
 - O utilizador não quer gastar dinheiro. Não atives o plano Firebase Blaze, não cries serviços pagos e não faças deploy de Firebase Functions.

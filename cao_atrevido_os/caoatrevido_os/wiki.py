@@ -77,6 +77,22 @@ GUIDE_PAGES = {
         "requer uma sessão Firebase e as regras Firestore configuradas; no modo "
         "offline, só os recursos locais funcionam.",
     ),
+    "terminal-admin": (
+        "Terminal de admin",
+        "O terminal de administração é só para o Miguel, o admin do C_A OS: "
+        "a conta é reconhecida pelo UID Firebase, não pelo email. No OS, "
+        "escreve admin para ver o estado (conta, dispositivo e premium), "
+        "admin help para os comandos, admin premium grant <uid> "
+        "<starter|premium|plus> para atribuir premium, admin premium revoke "
+        "<uid> para remover e admin premium show <uid> para consultar; "
+        "admin reports lista os reports da wiki, os mais recentes primeiro. "
+        "No site, o terminal remoto está na página Terminal admin e usa a "
+        "mesma linguagem de comandos com a sessão iniciada como admin. Os "
+        "comandos de admin nunca correm comandos do sistema nem avaliam "
+        "texto como código, e ficam bloqueados no modo de segurança. A "
+        "aplicação do premium e a leitura dos reports continuam impostas "
+        "pelas regras Firestore — o terminal não contorna nada.",
+    ),
 }
 
 PAGE_TAGS = {
@@ -86,6 +102,7 @@ PAGE_TAGS = {
     "modo-seguro": ["segurança", "modo de segurança"],
     "pixlet-go": ["pixlet-go", "browser"],
     "sincronizacao": ["sincronização", "backup", "nuvem"],
+    "terminal-admin": ["admin", "terminal", "premium", "reports"],
     ERROR_FIRESTORE_PERMISSION_DENIED: ["erro", "firestore", "permissões"],
     ERROR_FIREBASE_CONFIG: ["erro", "firebase", "configuração"],
     ERROR_WIKI_PAGE_NOT_FOUND: ["erro", "wiki"],

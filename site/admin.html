@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Terminal remoto de administração do C_A OS — só para o admin." />
+  <title>C_A OS — Terminal de administração</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark" aria-hidden="true">C_A</span>
+        <span class="brand-text"><strong>C_A OS</strong><small>C_A Studios</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Navegação principal">
+        <a href="index.html">Início</a>
+        <a href="aplicacoes.html">Aplicações</a>
+        <a href="wiki.html">Wiki</a>
+        <a href="descarregar.html">Descarregar</a>
+        <a href="conta.html">Conta</a>
+        <a href="admin.html" id="nav-admin-terminal" hidden aria-current="page">Terminal admin</a>
+      </nav>
+      <a class="button button-primary" href="conta.html">Entrar</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="section" aria-label="Terminal de administração">
+      <h2>Terminal de administração</h2>
+      <p class="section-lead">Terminal remoto do C_A OS — a mesma
+      linguagem de comandos do terminal de admin do sistema, a correr
+      aqui no site com a tua sessão iniciada.</p>
+      <p class="honest-note">Este terminal é só para o administrador
+      do C_A OS (o Miguel). Só funciona com a sessão iniciada como
+      admin; sem ela, mostra apenas que não está disponível. O
+      terminal faz só o que a conta de admin já pode fazer no Console
+      do Firebase — as regras Firestore impõem quem pode escrever
+      premium e ler reports, e este terminal não contorna nada.</p>
+
+      <div id="admin-terminal-unavailable" class="admin-panel">
+        <p><strong>Terminal indisponível.</strong> Entra com a conta
+        de administrador na <a href="conta.html">página da conta</a>
+        para usares este terminal.</p>
+      </div>
+
+      <div id="admin-terminal" hidden>
+        <p id="admin-terminal-status" role="status"></p>
+        <div id="admin-terminal-log" class="terminal-log" role="log" aria-live="polite"></div>
+        <form id="admin-terminal-form">
+          <label for="admin-terminal-input">Comando</label>
+          <div class="terminal-input-row">
+            <input id="admin-terminal-input" type="text" autocomplete="off"
+              placeholder="Escreve help para ver os comandos…" />
+            <button type="submit" class="button button-primary">Executar</button>
+          </div>
+        </form>
+        <p class="honest-note">Comandos: <code>help</code>,
+        <code>whoami</code>, <code>status</code>,
+        <code>premium grant &lt;uid&gt; &lt;starter|premium|plus&gt;</code>,
+        <code>premium revoke &lt;uid&gt;</code>,
+        <code>premium show &lt;uid&gt;</code>, <code>reports</code>,
+        <code>clear</code>. Os reports precisam do índice de grupo de
+        coleções «reports» no Firestore.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p><strong>C_A OS</strong> · feito pela C_A Studios</p>
+    <nav aria-label="Ligações do rodapé">
+      <a href="https://github.com/JeronymusAnonymus/caoatrevido_os">GitHub — C_A OS</a>
+      <a href="https://caoos.netlify.app">caoos.netlify.app</a>
+      <a href="https://github.com/JeronymusAnonymus">C_A Studios</a>
+    </nav>
+    <p class="footer-note">As palavras-passe nunca são mostradas neste site.
+    Tudo fica atrás do início de sessão Firebase.</p>
+  </footer>
+  <script type="module" src="app.js"></script>
+  <script type="module" src="admin-terminal.js"></script>
+</body>
+</html>

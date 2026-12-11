@@ -18,6 +18,14 @@ try:
 except ImportError:
     readline = None
 
+from .admin import (
+    ADMIN_UID,
+    PREMIUM_LEVEL_LABELS,
+    PREMIUM_LEVELS,
+    format_reports,
+    is_admin_uid,
+    is_valid_premium_uid,
+)
 from .app_store import (
     STORE_APP_BY_ID,
     STORE_CATALOG,
@@ -85,6 +93,7 @@ class TerminalApp:
         self.engine = CommandEngine(
             wiki_pages=self.wiki_sync.pages,
             wiki_refresh=self.wiki_sync.refresh,
+            is_admin=self._is_admin_uid,
         )
         self.uscinfo_client = USCInfoClient()
         self.updater = GitHubUpdater(self.project_root)
@@ -465,6 +474,22 @@ class TerminalApp:
             and configured_emails[0].casefold() == client.email.casefold()
         )
 
+    def _is_admin_uid(self) -> bool:
+        """True only when the signed-in Firebase user is Miguel.
+
+        The admin is identified by UID, not by email: an email can
+        change, a UID cannot. This check only decides whether the
+        terminal shows and runs admin commands — the real
+        enforcement is the Firestore rules, which refuse premium
+        writes and reports reads from anyone else.
+        """
+        client = self.firebase_client
+        return is_admin_uid(
+            client.local_id
+            if client is not None and client.is_authenticated
+            else None
+        )
+
     def authenticate_firebase(self, email: str, password: str, register: bool = False) -> str:
         if self.firebase_client is None:
             raise FirebaseError(self.firebase_error or "Configuração Firebase indisponível.")
@@ -548,13 +573,27 @@ class TerminalApp:
             for part in syntax.split("|")
             if part.strip()
         }
+        # Admin commands complete only for the admin; a non-admin
+        # never sees "admin" as a completion.
+        if self._is_admin_uid():
+            command_names.add("admin")
         before_cursor = line
         if " " not in before_cursor:
             candidates = sorted(command_names, key=str.casefold)
         else:
             command, _separator, remaining = before_cursor.partition(" ")
             command = command.casefold()
-            if command == "appstore":
+            if command == "admin":
+                if not self._is_admin_uid():
+                    return []
+                words = remaining.split()
+                if not words:
+                    candidates = ["help", "status", "premium", "reports"]
+                elif len(words) == 1 and words[0].casefold() == "premium":
+                    candidates = ["grant", "revoke", "show"]
+                else:
+                    return []
+            elif command == "appstore":
                 words = remaining.split()
                 if not words:
                     candidates = ["list", "installed", "install"]
@@ -624,6 +663,8 @@ class TerminalApp:
         action = result.action or ""
         if action == "shutdown":
             return False
+        if action.startswith("admin:"):
+            self._handle_admin_action(action)
         if action.startswith("cloud_login:") or action.startswith("cloud_register:"):
             self._cloud_authenticate(action)
         elif action == "cloud_logout":
@@ -694,6 +735,142 @@ class TerminalApp:
             state = "ativadas" if self.color_enabled else "desativadas"
             self.output_fn("Cores ANSI " + state + ".")
         return True
+
+    def _handle_admin_action(self, action: str) -> None:
+        """Run one admin-terminal action, re-checking the UID first.
+
+        The engine already refused non-admins, but the check runs
+        again here: an action string must never be enough on its own
+        to run an admin command. A failed Firestore call is reported
+        and never crashes the session.
+        """
+        if not self._is_admin_uid():
+            self.output_fn("Este comando é só para o administrador do C_A OS.")
+            return
+        client = self.firebase_client
+        if client is None or not client.is_authenticated:
+            self.output_fn("É preciso sessão Firebase para os comandos de admin.")
+            return
+        parts = action.split(":")
+        if parts == ["admin", "status"]:
+            self._show_admin_status()
+            return
+        if parts == ["admin", "reports"]:
+            self._show_admin_reports()
+            return
+        if (
+            len(parts) == 5
+            and parts[1] == "premium"
+            and parts[2] == "grant"
+        ):
+            uid, level = parts[3], parts[4]
+            if not is_valid_premium_uid(uid) or level not in PREMIUM_LEVELS:
+                self.output_fn(
+                    "Uso: admin premium grant <uid> <starter|premium|plus>"
+                )
+                return
+            try:
+                client.set_premium(uid, level, client.local_id or "")
+            except FirebaseError as error:
+                self.output_fn("Não foi possível atribuir premium: " + str(error))
+                return
+            self.output_fn(
+                "Premium " + PREMIUM_LEVEL_LABELS[level] + " atribuído a " + uid + "."
+            )
+            return
+        if (
+            len(parts) == 4
+            and parts[1] == "premium"
+            and parts[2] in {"revoke", "show"}
+        ):
+            uid = parts[3]
+            if not is_valid_premium_uid(uid):
+                self.output_fn("Uso: admin premium " + parts[2] + " <uid>")
+                return
+            if parts[2] == "revoke":
+                try:
+                    removed = client.delete_premium(uid)
+                except FirebaseError as error:
+                    self.output_fn(
+                        "Não foi possível remover o premium: " + str(error)
+                    )
+                    return
+                if removed:
+                    self.output_fn("Premium removido de " + uid + ".")
+                else:
+                    self.output_fn("Não havia registo premium para " + uid + ".")
+                return
+            try:
+                grant = client.get_premium(uid)
+            except FirebaseError as error:
+                self.output_fn("Não foi possível consultar o premium: " + str(error))
+                return
+            if grant is None:
+                self.output_fn("Sem registo premium para " + uid + ".")
+                return
+            state = "ativo" if grant.get("active") else "inativo"
+            granted_at = (grant.get("grantedAt") or "")[:10]
+            line = (
+                "Premium de " + uid + ": "
+                + PREMIUM_LEVEL_LABELS[grant["level"]]
+                + ", " + state
+            )
+            if granted_at:
+                line += ", concedido em " + granted_at
+            self.output_fn(line + ".")
+            return
+        self.output_fn("Comando de administração inválido. Escreve admin help.")
+
+    def _show_admin_status(self) -> None:
+        """Account, device and premium for the admin's own session."""
+        client = self.firebase_client
+        lines = ["Terminal de administração — C_A OS"]
+        lines.append("Conta: " + (self.current_user_email or "—"))
+        lines.append("Admin: sim (UID verificado)")
+        try:
+            device_id = self.store.ensure_device_id()
+        except Exception:
+            device_id = "—"
+        lines.append("Dispositivo: " + device_id)
+        if client is not None and self.current_user_id:
+            try:
+                grant = client.get_premium(self.current_user_id)
+            except FirebaseError:
+                grant = None
+                lines.append("Premium: por confirmar (sem ligação ao Firestore)")
+            if grant is not None:
+                state = "ativo" if grant.get("active") else "inativo"
+                lines.append(
+                    "Premium: "
+                    + PREMIUM_LEVEL_LABELS[grant["level"]]
+                    + " (" + state + ")"
+                )
+            elif not any(line.startswith("Premium:") for line in lines):
+                lines.append("Premium: sem registo")
+        self.output_fn("\n".join(lines))
+
+    def _show_admin_reports(self) -> None:
+        """Wiki reports across all users, newest first (admin only)."""
+        client = self.firebase_client
+        if client is None:
+            self.output_fn("É preciso sessão Firebase para ver os reports.")
+            return
+        try:
+            reports = client.list_reports()
+        except FirebaseError as error:
+            self.output_fn(
+                "Não foi possível carregar os reports: " + str(error) + " "
+                "Se o erro falar de um índice em falta, cria o índice de "
+                "grupo de coleções «reports» no Console do Firebase."
+            )
+            return
+        if not reports:
+            self.output_fn("Ainda não há reports.")
+            return
+        self.output_fn(
+            "Reports da wiki (" + str(len(reports)) + "):\n"
+            + format_reports(reports)
+        )
 
     def open_paixel(self, question: str = "") -> None:
         try:

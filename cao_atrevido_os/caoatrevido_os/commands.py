@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 from urllib.parse import urlparse
 
+from .admin import PREMIUM_LEVELS, is_valid_premium_uid
 from .app_store import is_valid_app_id
 from .games import GAME_BY_SLUG
 from .wiki import (
@@ -28,6 +29,7 @@ class CommandEngine:
         self,
         wiki_pages: Optional[Callable[[], List[dict]]] = None,
         wiki_refresh: Optional[Callable[[], Tuple[bool, int, str]]] = None,
+        is_admin: Optional[Callable[[], bool]] = None,
     ) -> None:
         # Pages to show: the synced site wiki when the caller provides
         # one, else the bundled pages from wiki.py (always offline).
@@ -35,6 +37,18 @@ class CommandEngine:
         # (ok, page_count, message); it never raises.
         self._wiki_pages = wiki_pages
         self._wiki_refresh = wiki_refresh
+        # is_admin, when given, says whether the signed-in Firebase
+        # user is the admin (by UID). It is called on every use, so
+        # the admin commands appear and disappear with the session.
+        self._is_admin = is_admin
+
+    def _admin(self) -> bool:
+        if self._is_admin is None:
+            return False
+        try:
+            return bool(self._is_admin())
+        except Exception:
+            return False
 
     def _active_wiki_pages(self) -> List[dict]:
         if self._wiki_pages is None:
@@ -79,6 +93,39 @@ class CommandEngine:
     }
     COMMANDS = tuple(COMMAND_DESCRIPTIONS)
     SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "sos", "wiki"}
+
+    # Admin-only commands. They are NOT in COMMAND_DESCRIPTIONS on
+    # purpose: a non-admin never sees them in help, in completions or
+    # in suggestions, and the engine refuses them outright. The admin
+    # check is the signed-in Firebase UID (see admin.py); the real
+    # enforcement is the Firestore rules.
+    ADMIN_COMMAND_DESCRIPTIONS = {
+        "admin": "Terminal de administração (só o admin).",
+        "admin help": "Mostra os comandos de administração.",
+        "admin status": "Mostra a conta, o dispositivo e o premium.",
+        "admin premium grant <uid> <nível>": "Atribui premium (starter, premium ou plus) a uma conta.",
+        "admin premium revoke <uid>": "Remove o premium de uma conta.",
+        "admin premium show <uid>": "Mostra o premium de uma conta.",
+        "admin reports": "Lista os reports da wiki (os mais recentes primeiro).",
+    }
+    ADMIN_HELP_TEXT = (
+        "Terminal de administração — só para o admin:\n"
+        "  admin — mostra o estado (conta, dispositivo, premium)\n"
+        "  admin help — mostra esta lista\n"
+        "  admin status — mostra a conta, o dispositivo e o premium\n"
+        "  admin premium grant <uid> <starter|premium|plus> — atribui premium a uma conta\n"
+        "  admin premium revoke <uid> — remove o premium de uma conta\n"
+        "  admin premium show <uid> — mostra o premium de uma conta\n"
+        "  admin reports — lista os reports da wiki"
+    )
+
+    def _descriptions(self) -> dict:
+        """All commands this session may see (admin ones only for the admin)."""
+        if not self._admin():
+            return dict(self.COMMAND_DESCRIPTIONS)
+        merged = dict(self.COMMAND_DESCRIPTIONS)
+        merged.update(self.ADMIN_COMMAND_DESCRIPTIONS)
+        return merged
 
     def execute(self, text: str, safe_mode: bool = False) -> CommandResult:
         stripped = text.strip()
@@ -125,12 +172,13 @@ class CommandEngine:
         if command_key == "help":
             if len(arguments) > 2:
                 return CommandResult("Uso: help [comando]")
+            descriptions = self._descriptions()
             requested = " ".join(arguments).casefold()
             if requested:
                 matching = next(
                     (
                         (syntax, value)
-                        for syntax, value in self.COMMAND_DESCRIPTIONS.items()
+                        for syntax, value in descriptions.items()
                         if syntax.casefold() == requested
                         or syntax.split(" ", 1)[0].casefold() == requested
                         or any(
@@ -149,7 +197,7 @@ class CommandEngine:
             lines = ["Comandos disponíveis:"]
             lines.extend(
                 "  " + syntax + " — " + description
-                for syntax, description in self.COMMAND_DESCRIPTIONS.items()
+                for syntax, description in descriptions.items()
             )
             return CommandResult("\n".join(lines))
         if command_key == "wiki":
@@ -337,9 +385,82 @@ class CommandEngine:
             return CommandResult("Sessão Firebase encerrada.", action="cloud_logout")
         if command_key == "cloud.refresh":
             return CommandResult("Buscando snapshot no Firestore...", action="cloud_restore")
+        if command_key == "admin":
+            # Admin commands are blocked in safety mode by the check
+            # at the top of execute ("admin" is not a safe command),
+            # and refused here for anyone but the admin UID.
+            if not self._admin():
+                return CommandResult(
+                    "Este comando é só para o administrador do C_A OS."
+                )
+            if not arguments:
+                return CommandResult(
+                    "A consultar o estado de admin...", action="admin:status"
+                )
+            subcommand = arguments[0].casefold()
+            if subcommand == "help":
+                if len(arguments) != 1:
+                    return CommandResult("Uso: admin help")
+                return CommandResult(self.ADMIN_HELP_TEXT)
+            if subcommand == "status":
+                if len(arguments) != 1:
+                    return CommandResult("Uso: admin status")
+                return CommandResult(
+                    "A consultar o estado de admin...", action="admin:status"
+                )
+            if subcommand == "reports":
+                if len(arguments) != 1:
+                    return CommandResult("Uso: admin reports")
+                return CommandResult(
+                    "A carregar os reports da wiki...", action="admin:reports"
+                )
+            if subcommand == "premium":
+                if len(arguments) < 2:
+                    return CommandResult(
+                        "Uso: admin premium <grant|revoke|show> <uid> [nível]"
+                    )
+                premium_action = arguments[1].casefold()
+                if premium_action == "grant":
+                    if len(arguments) != 4:
+                        return CommandResult(
+                            "Uso: admin premium grant <uid> <starter|premium|plus>"
+                        )
+                    uid, level = arguments[2], arguments[3].casefold()
+                    if not is_valid_premium_uid(uid):
+                        return CommandResult(
+                            "UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado)."
+                        )
+                    if level not in PREMIUM_LEVELS:
+                        return CommandResult(
+                            "Nível inválido. Usa starter, premium ou plus."
+                        )
+                    return CommandResult(
+                        "A atribuir premium...",
+                        action="admin:premium:grant:" + uid + ":" + level,
+                    )
+                if premium_action in {"revoke", "show"}:
+                    if len(arguments) != 3:
+                        return CommandResult(
+                            "Uso: admin premium " + premium_action + " <uid>"
+                        )
+                    uid = arguments[2]
+                    if not is_valid_premium_uid(uid):
+                        return CommandResult(
+                            "UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado)."
+                        )
+                    return CommandResult(
+                        "A consultar o premium...",
+                        action="admin:premium:" + premium_action + ":" + uid,
+                    )
+                return CommandResult(
+                    "Uso: admin premium <grant|revoke|show> <uid> [nível]"
+                )
+            return CommandResult(
+                "Subcomando admin desconhecido. Escreve admin help."
+            )
         command_names = {
             part.strip().split()[0].casefold()
-            for syntax in self.COMMAND_DESCRIPTIONS
+            for syntax in self._descriptions()
             for part in syntax.split("|")
             if part.strip()
         }

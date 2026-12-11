@@ -20,6 +20,7 @@
         <a href="wiki.html">Wiki</a>
         <a href="descarregar.html">Descarregar</a>
         <a href="conta.html">Conta</a>
+        <a href="admin.html" id="nav-admin-terminal" hidden>Terminal admin</a>
       </nav>
       <a class="button button-primary" href="conta.html">Entrar</a>
     </div>
@@ -135,6 +136,148 @@
       verificada: entras com a conta USC ou Pixlet dentro desta página,
       o que prova que a conta é tua — um nome escrito à mão nunca vale
       como prova.</p>
+    </section>
+
+    <section id="news" class="section" aria-label="Novidades">
+      <h2>Novidades</h2>
+      <p>O que mudou em cada publicação do C_A OS, da mais recente
+      para a mais antiga. Cada entrada é uma publicação no
+      <a href="https://github.com/JeronymusAnonymus/caoatrevido_os">GitHub</a>
+      (hash curto e data); o site atualiza sozinho a cada publicação
+      no ramo principal.</p>
+      <ol class="news-list">
+        <li>
+          <p><code>258757f</code> · 11 dez 2026 — Terminal de administração</p>
+          <ul>
+            <li>Comando <code>admin</code> no terminal do OS: estado, premium e reports.</li>
+            <li>Terminal remoto no site, com a mesma linguagem de comandos.</li>
+            <li>Só o admin (Miguel, pelo UID) pode usar o terminal.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>a24fa72</code> · 11 dez 2026 — Wiki partilhada, reports e apps só depois de instalar</p>
+          <ul>
+            <li>A wiki vive num ficheiro do site e o OS vai buscá-la lá — os dois mostram o mesmo.</li>
+            <li>Reports de problemas nas páginas da wiki; só o admin os vê.</li>
+            <li>As apps da Loja só aparecem depois de instaladas — e instalam-se também pelo site.</li>
+            <li>O download passou a trazer só a pasta do sistema.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>36c2220</code> · 11 dez 2026 — Contas ligadas, Premium e nova estrutura</p>
+          <ul>
+            <li>Ligar a conta USC e a conta Pixlet na página da conta; cada uma vale premium.</li>
+            <li>O sistema mudou-se para a pasta <code>cao_atrevido_os</code> e o site ficou em <code>site/</code>.</li>
+            <li>Site em páginas separadas: Conta, Aplicações e Descarregar.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>3c95979</code> · 11 dez 2026 — Site redesenhado</p>
+          <ul>
+            <li>Página pública com Loja de aplicações, download e C_A Shield.</li>
+            <li>Melhor lista de dispositivos, com procura e selo de revogado.</li>
+            <li>Lista de verificação de segurança no C_A Shield.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>587f4f9</code> · 11 dez 2026 — Fim dos tokens de ativação, site no Netlify</p>
+          <ul>
+            <li>O sistema de 12 tokens de ativação foi removido por completo.</li>
+            <li>A ativação passou a ser só início de sessão Firebase e C_A Shield.</li>
+            <li>Site publicado em <a href="https://caoos.netlify.app">caoos.netlify.app</a>.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>2cdb920</code> · 11 dez 2026 — Arranque em janela, C_A Shield e site</p>
+          <ul>
+            <li>O ambiente de trabalho abre logo depois do início de sessão.</li>
+            <li>Registo de dispositivos e revogação no C_A Shield.</li>
+            <li>Primeira versão do site e da criação de utilizador local.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>aad2593</code> · 11 dez 2026 — Correção dos testes</p>
+          <ul>
+            <li>Correção da importação dos testes do terminal; a suíte voltou a passar.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>41b0313</code> · 27 nov 2026 — Primeira versão</p>
+          <ul>
+            <li>Ambiente de trabalho, terminal e comandos, ficheiros locais.</li>
+            <li>Início de sessão Firebase e sincronização na nuvem.</li>
+          </ul>
+        </li>
+      </ol>
+    </section>
+
+    <section id="status" class="section" aria-label="Estado e estatísticas">
+      <h2>Estado e estatísticas</h2>
+      <p>Factos sobre o C_A OS, verificados no repositório. Os números
+      dos testes foram confirmados a 11 dez 2026.</p>
+      <dl class="status-list">
+        <dt>Versão do OS</dt>
+        <dd>0.1</dd>
+        <dt>Python necessário</dt>
+        <dd>3.9 ou superior (com pip e Tkinter)</dd>
+        <dt>Aplicações na Loja</dt>
+        <dd>15</dd>
+        <dt>Páginas da wiki</dt>
+        <dd>10</dd>
+        <dt>Testes</dt>
+        <dd>210 testes a passar, 0 falhas</dd>
+        <dt>Site</dt>
+        <dd>Publicado a partir do repositório (Netlify), a cada publicação no ramo principal</dd>
+      </dl>
+    </section>
+
+    <section id="faq" class="section" aria-label="Perguntas frequentes">
+      <h2>Perguntas frequentes</h2>
+      <details>
+        <summary>O que é o C_A OS?</summary>
+        <p>Uma simulação de ambiente de trabalho em Python (Tkinter) —
+        uma janela com ambiente de trabalho, menu Iniciar, aplicações e
+        terminal. Não é um sistema operativo real: corre dentro do
+        Windows, macOS ou Linux como qualquer programa.</p>
+      </details>
+      <details>
+        <summary>O que preciso para correr o C_A OS?</summary>
+        <p>Python 3.9 ou superior, com pip e Tkinter, e as dependências
+        <code>Pillow</code> e <code>cryptography</code>. O assistente
+        de instalação (<code>RUN_THIS_FIRST.bat</code>, no Windows)
+        verifica tudo e instala o que falta.</p>
+      </details>
+      <details>
+        <summary>Como descarrego o C_A OS?</summary>
+        <p>Na <a href="descarregar.html">página de Descarregar</a>
+        estão os comandos: um <code>git clone</code> que só descarrega
+        a pasta do sistema (<code>cao_atrevido_os</code>). O código do
+        site não vem incluído no download.</p>
+      </details>
+      <details>
+        <summary>Como instalo uma aplicação?</summary>
+        <p>Dentro do C_A OS, na Loja, com
+        <code>appstore install &lt;id&gt;</code> — por exemplo,
+        <code>appstore install calculator</code>. Também dá pelo site:
+        na <a href="aplicacoes.html">página de Aplicações</a>, com
+        sessão iniciada, carrega em «Instalar no meu C_A OS» e a
+        aplicação aparece no sistema quando ele arrancar ou
+        sincronizar.</p>
+      </details>
+      <details>
+        <summary>Onde está a wiki?</summary>
+        <p>Na <a href="wiki.html">página da wiki</a> aqui no site e
+        no comando <code>wiki</code> dentro do terminal do C_A OS. É
+        a mesma wiki nos dois lados: o sistema vai buscar o conteúdo
+        ao site, por isso está sempre atualizado ao mesmo tempo.</p>
+      </details>
+      <details>
+        <summary>Quem pode adicionar coisas à wiki?</summary>
+        <p>Só o Miguel (Cao_Atrevido). O conteúdo da wiki vive no
+        repositório, por isso só quem tem acesso de escrita a ele a
+        pode mudar. Se encontrares um erro, podes reportá-lo numa
+        página da wiki — e só o admin vê os reports.</p>
+      </details>
     </section>
   </main>
 

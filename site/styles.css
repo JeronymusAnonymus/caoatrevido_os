@@ -288,6 +288,46 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .filter-label { max-width: 26rem; }
 
+/* ---------- Admin terminal ---------- */
+/* A terminal log on purpose: dark in both themes, monospace text,
+   scrollable output above the command input. */
+.terminal-log {
+  background: #0b1220;
+  color: #d7e3f4;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.92rem;
+  border-radius: var(--radius);
+  padding: 1rem;
+  margin-top: 1rem;
+  min-height: 12rem;
+  max-height: 24rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.terminal-log > div + div { margin-top: 0.3rem; }
+
+/* ---------- Landing: news, status, FAQ ---------- */
+.news-list { padding-left: 1.25rem; }
+.news-list > li { margin: 1rem 0; }
+.news-list > li > p { font-weight: 650; margin-bottom: 0.3rem; }
+.news-list ul { margin: 0.3rem 0; }
+.news-list li li { margin: 0.2rem 0; }
+.status-list { margin-top: 1rem; }
+.status-list dd { color: var(--text); }
+#faq details {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.85rem 1rem;
+  margin-top: 0.75rem;
+}
+#faq summary { font-weight: 650; cursor: pointer; }
+#faq details p { margin-bottom: 0; }
+.terminal-input-row { display: flex; gap: 0.5rem; align-items: end; }
+.terminal-input-row input { flex: 1; }
+.terminal-input-row .button { white-space: nowrap; }
+
 .button {
   display: inline-block;
   padding: 0.6rem 1.15rem;
