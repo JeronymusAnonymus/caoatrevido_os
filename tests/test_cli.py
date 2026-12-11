@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 from unittest.mock import Mock, patch
 
-from caoatrevido_os.access_keys import hash_access_keys, verify_access_keys
+from caoatrevido_os.access_keys import verify_access_keys
 from caoatrevido_os.app_store import StoreApp
 from caoatrevido_os.cli import TerminalApp
 from caoatrevido_os.firebase_client import FirebaseError
