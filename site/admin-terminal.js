@@ -17,6 +17,7 @@ import {
   onAuthStateChanged,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
+  collection,
   collectionGroup,
   deleteDoc,
   doc,
@@ -43,6 +44,7 @@ const PREMIUM_LABELS = {
   plus: "Premium Plus",
 };
 const MAX_REPORTS = 20;
+const MAX_ACCESS_LOG = 20;
 const MAX_REPORT_MESSAGE_SHOWN = 200;
 
 // app.js already initialises the default app on this page; reuse it
@@ -101,6 +103,11 @@ const HELP_TEXT = [
   "  premium revoke <uid> — remove o premium de uma conta",
   "  premium show <uid> — mostra o premium de uma conta",
   "  reports — lista os reports da wiki (os mais recentes primeiro)",
+  "  accesslog <uid> — lista os inícios de sessão de uma conta (os mais recentes primeiro)",
+  "  warnings — lista os avisos de hack (os mais recentes primeiro)",
+  "  punish <uid> <warn|suspend|ban> <motivo> — pune uma conta",
+  "  unpunish <uid> — levanta a punição de uma conta",
+  "  punishments [uid] — lista as punições",
   "  clear — limpa o terminal",
 ].join("\n");
 
@@ -150,6 +157,186 @@ async function listReports() {
       "Não foi possível carregar os reports. Se o erro falar de um índice em falta, " +
         "cria o índice de grupo de coleções «reports» no Console do Firebase."
     );
+  }
+}
+
+async function listAccessLog(uid) {
+  printLine("A carregar o registo de acessos…");
+  try {
+    const snapshot = await getDocs(
+      query(
+        collection(db, "users", uid, "accessLog"),
+        orderBy("createdAt", "desc"),
+        limit(MAX_ACCESS_LOG)
+      )
+    );
+    if (snapshot.empty) {
+      printLine(`Ainda não há inícios de sessão registados para ${uid}.`);
+      return;
+    }
+    printLine(`Registo de acessos de ${uid} (${snapshot.size}):`);
+    for (const entryDoc of snapshot.docs) {
+      const entry = entryDoc.data();
+      const device = (entry.deviceId || "—").slice(0, 12);
+      printLine(`${formatDate(entry.createdAt)} · ${device} · ${entry.method || "—"} · ${entry.result || "—"}`);
+    }
+  } catch (error) {
+    printLine(
+      "Não foi possível carregar o registo de acessos. Só o dono da conta e o admin o podem ler — " +
+        "se as regras Firestore ainda não foram publicadas, a leitura de outra conta falha."
+    );
+  }
+}
+
+const PUNISHMENT_TYPES = ["warn", "suspend", "ban"];
+const PUNISHMENT_LABELS = {
+  warn: "aviso",
+  suspend: "suspensão",
+  ban: "banimento",
+};
+
+async function listWarnings() {
+  printLine("A carregar os avisos de hack…");
+  try {
+    const snapshot = await getDocs(
+      query(
+        collectionGroup(db, "hackWarnings"),
+        orderBy("createdAt", "desc"),
+        limit(MAX_REPORTS)
+      )
+    );
+    if (snapshot.empty) {
+      printLine("Ainda não há avisos de hack.");
+      return;
+    }
+    printLine(`Avisos de hack (${snapshot.size}):`);
+    for (const warningDoc of snapshot.docs) {
+      const warning = warningDoc.data();
+      let message = warning.message || "";
+      if (message.length > MAX_REPORT_MESSAGE_SHOWN) {
+        message = message.slice(0, MAX_REPORT_MESSAGE_SHOWN) + "…";
+      }
+      printLine(`${warning.targetUid || "a minha conta"} · ${warning.email || "—"} · ${formatDate(warning.createdAt)}`);
+      printLine(`  ${message}`);
+    }
+  } catch (error) {
+    printLine(
+      "Não foi possível carregar os avisos de hack. Se o erro falar de um índice em falta, " +
+        "cria o índice de grupo de coleções «hackWarnings» no Console do Firebase."
+    );
+  }
+}
+
+function isValidPunishmentReason(reason) {
+  return (
+    typeof reason === "string" &&
+    reason.trim().length >= 3 &&
+    reason.trim().length <= 500
+  );
+}
+
+async function punishAccount(uid, type, reason) {
+  try {
+    await setDoc(doc(db, "punishments", uid), {
+      type,
+      reason: reason.trim(),
+      issuedBy: currentUser.uid,
+      issuedAt: serverTimestamp(),
+      active: true,
+    });
+  } catch (error) {
+    printLine("Não foi possível registar a punição. Verifica a sessão e as regras Firestore.");
+    return;
+  }
+  if (type === "warn") {
+    printLine(`Aviso registado para ${uid}.`);
+    return;
+  }
+  if (type === "suspend") {
+    printLine(`Conta ${uid} suspensa.`);
+    return;
+  }
+  // Ban: revoke every device of the account, then remove premium.
+  let revoked = 0;
+  try {
+    const devices = await getDocs(collection(db, "users", uid, "devices"));
+    for (const deviceDoc of devices.docs) {
+      try {
+        await setDoc(deviceDoc.ref, { revoked: true }, { merge: true });
+        revoked += 1;
+      } catch (error) {
+        // One device failing does not stop the others.
+      }
+    }
+  } catch (error) {
+    printLine("Não foi possível listar os dispositivos.");
+  }
+  let premiumRemoved = false;
+  try {
+    const snapshot = await getDoc(doc(db, "premium", uid));
+    if (snapshot.exists()) {
+      await deleteDoc(doc(db, "premium", uid));
+      premiumRemoved = true;
+    }
+  } catch (error) {
+    printLine("Não foi possível remover o premium.");
+  }
+  printLine(
+    `Conta ${uid} banida. Dispositivos revogados: ${revoked}. Premium: ${premiumRemoved ? "removido." : "não havia registo."}`
+  );
+}
+
+async function unpunishAccount(uid) {
+  try {
+    const snapshot = await getDoc(doc(db, "punishments", uid));
+    if (!snapshot.exists()) {
+      printLine(`Não havia punição para ${uid}.`);
+      return;
+    }
+    await deleteDoc(doc(db, "punishments", uid));
+    printLine(`Punição de ${uid} levantada.`);
+  } catch (error) {
+    printLine("Não foi possível levantar a punição. Verifica a sessão e as regras Firestore.");
+  }
+}
+
+async function listPunishments(uid) {
+  printLine("A carregar as punições…");
+  try {
+    let records = [];
+    if (uid) {
+      const snapshot = await getDoc(doc(db, "punishments", uid));
+      if (snapshot.exists()) records = [{ uid, ...snapshot.data() }];
+    } else {
+      const snapshot = await getDocs(collection(db, "punishments"));
+      records = snapshot.docs.map((entryDoc) => ({
+        uid: entryDoc.id,
+        ...entryDoc.data(),
+      }));
+      records.sort((a, b) => {
+        const timeA = toDate(a.issuedAt);
+        const timeB = toDate(b.issuedAt);
+        return (timeB ? timeB.getTime() : 0) - (timeA ? timeA.getTime() : 0);
+      });
+      records = records.slice(0, 20);
+    }
+    if (records.length === 0) {
+      printLine(uid ? `Não há punição para ${uid}.` : "Ainda não há punições.");
+      return;
+    }
+    printLine(`Punições (${records.length}):`);
+    for (const record of records) {
+      const label = PUNISHMENT_LABELS[record.type] || record.type;
+      const state = record.active ? "ativa" : "inativa";
+      printLine(`${record.uid} · ${label} (${state}) · ${formatDate(record.issuedAt)}`);
+      let reason = record.reason || "";
+      if (reason.length > MAX_REPORT_MESSAGE_SHOWN) {
+        reason = reason.slice(0, MAX_REPORT_MESSAGE_SHOWN) + "…";
+      }
+      printLine(`  ${reason}`);
+    }
+  } catch (error) {
+    printLine("Não foi possível carregar as punições. Verifica a sessão e as regras Firestore.");
   }
 }
 
@@ -246,6 +433,56 @@ async function runCommand(raw) {
   }
   if (command === "reports") {
     await listReports();
+    return;
+  }
+  if (command === "accesslog") {
+    const uid = parts[1] || "";
+    if (!isValidUid(uid)) {
+      printLine("UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado).");
+      return;
+    }
+    await listAccessLog(uid);
+    return;
+  }
+  if (command === "warnings") {
+    await listWarnings();
+    return;
+  }
+  if (command === "punish") {
+    const uid = parts[1] || "";
+    const type = (parts[2] || "").toLowerCase();
+    const reason = parts.slice(3).join(" ");
+    if (!isValidUid(uid)) {
+      printLine("UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado).");
+      return;
+    }
+    if (!PUNISHMENT_TYPES.includes(type)) {
+      printLine("Tipo inválido. Usa warn, suspend ou ban.");
+      return;
+    }
+    if (!isValidPunishmentReason(reason)) {
+      printLine("O motivo precisa de 3 a 500 caracteres.");
+      return;
+    }
+    await punishAccount(uid, type, reason);
+    return;
+  }
+  if (command === "unpunish") {
+    const uid = parts[1] || "";
+    if (!isValidUid(uid)) {
+      printLine("UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado).");
+      return;
+    }
+    await unpunishAccount(uid);
+    return;
+  }
+  if (command === "punishments") {
+    const uid = parts[1] || "";
+    if (uid && !isValidUid(uid)) {
+      printLine("UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado).");
+      return;
+    }
+    await listPunishments(uid || null);
     return;
   }
   printLine("Comando desconhecido. Escreve help para ver os comandos.");

@@ -16,7 +16,73 @@ what to do if you are hacked again.
 - **Revoked device.** Revoke a device on the site and it cannot sign
   in again until it is un-revoked there. A device that was revoked
   once also refuses offline, because the revoked flag is cached
-  locally after the server has seen it.
+  locally after the server has seen it. A revocation also ends a
+  session that is already running: the OS re-checks its own device
+  record every 5 minutes and on every cloud sync, and signs out
+  immediately when the server says the device is revoked.
+- **Sign-ins leave a trace.** Every successful Firebase sign-in
+  writes one entry to the user's own Firestore access log
+  (`users/{uid}/accessLog`): when, from which device, with which
+  method — never a password, token or code. The owner sees their
+  own log on the account page; the admin sees any user's log with
+  `admin accesslog <uid>`. Failed sign-ins never reach Firestore
+  (there is no session yet): they stay in a local SQLite log on
+  that computer, with only the email attempted and the reason,
+  visible only to the admin with `accesslog`. The draft rules say
+  who may read or write each log; until they are published, the
+  Firestore log is not enforced.
+- **Auto-lock.** After 15 minutes without terminal input the
+  session locks and asks for the LOCAL account password to
+  continue — never the Firebase password. `lock` locks at once;
+  `lock timeout <minutos>` changes the timeout (0–480 minutes,
+  0 disables it). The timer pauses while an install, update or
+  sync the user started is running, and restarts after every
+  command, so a long operation is never interrupted. The lock
+  does not sign out of Firebase: it only asks for the local
+  password. It never fires at the login prompt, in tests, or
+  before a session has a local account to unlock with.
+- **Login approval (2FA via the site).** Each user can turn on
+  login approval on the account page: every OS sign-in then
+  waits up to 5 minutes for the owner to approve it in the
+  notification centre (device name and time shown), and a denial
+  or timeout refuses the session at once. There are no codes and
+  no authenticator app. The setting and the requests live under
+  the user's own Firestore area and only the owner reads or
+  writes them — not even the admin can approve or switch off
+  another user's approval. Honest limits: approval needs the
+  site reachable; a request that is never answered expires and
+  the login fails; if the user loses access to their site
+  session they cannot approve (recovery: turn approval off from
+  another signed-in site session, or delete
+  `users/{uid}/settings/security` in the Firebase Console). And
+  until the new Firestore rules are published, the OS cannot
+  read the setting, so it signs in without approval — with a
+  warning line. The raw Firebase ID token is still not revoked
+  by any of this (see the revocation limit above).
+- **Hack warnings and punishments.** A signed-in user can send a
+  hack warning from the C_A Shield tab on the site (what happened,
+  10–1000 characters, plus the UID of the account it is about, or
+  empty for their own account); the warning is stored under the
+  reporter's own area (`users/{uid}/hackWarnings`) and only the
+  admin sees all warnings (`admin warnings` in the OS or the
+  remote terminal, or the admin section of the account page). The
+  admin can punish an account with `admin punish <uid>
+  <warn|suspend|ban> <reason>`: `warn` is a formal warning the
+  user sees at login and on the account page and blocks nothing;
+  `suspend` refuses OS sign-in with the reason shown until the
+  admin lifts it (`admin unpunish <uid>`); `ban` is a suspension
+  plus revoking every device of the account and removing its
+  premium grant. Punishments never expire and the reason is always
+  shown to the punished account — never secret. The OS enforces a
+  suspension at login and re-checks the punishment record every
+  5 minutes and on every cloud sync, so a punishment applied
+  mid-session ends it at the next check. Honest limits: the site
+  shows the notice but cannot block Firebase Auth sign-in itself
+  — the OS is the gate; a punishment that cannot be read (server
+  unreachable, or the new rules not published yet) fails open and
+  the session continues; and the admin is the only person who can
+  lift a punishment — a wrongly punished user reports it with a
+  hack warning, which is the channel to the admin today.
 - **Tampering with the local database.** Activation is
   server-authoritative: the local SQLite `activated=1` flag is only a
   copy of the server's device record. Editing the local database to
@@ -77,12 +143,17 @@ what to do if you are hacked again.
   who could already read that document still has the old tokens,
   but they are useless now — there is no code left that accepts them.
 - **Session revocation via the Admin SDK.** The site and the OS do
-  not revoke Firebase ID tokens themselves: a device that is already
-  signed in keeps its Firebase session until it expires or the user
-  signs out. Revocation blocks the *next* sign-in, it does not kick
-  out an already-running session. (There is no Admin SDK in this
-  project, and adding one would need a server or a paid Firebase
-  plan.)
+  not revoke Firebase ID tokens themselves: the raw token of a
+  device that is already signed in stays valid until it expires
+  (there is no Admin SDK in this project, and adding one would
+  need a server or a paid Firebase plan). What the OS does do:
+  after login it re-checks its own device record every 5 minutes
+  and on every cloud sync, and if the server says `revoked=true`
+  it signs out immediately and returns to the login screen. So a
+  revocation ends a running OS session within minutes — but the
+  token itself is not invalidated server-side, and a session that
+  never talks to the server again (offline) keeps running until
+  its token expires.
 
 ## Verify it yourself
 

@@ -86,12 +86,121 @@ GUIDE_PAGES = {
         "<starter|premium|plus> para atribuir premium, admin premium revoke "
         "<uid> para remover e admin premium show <uid> para consultar; "
         "admin reports lista os reports da wiki, os mais recentes primeiro. "
+        "admin accesslog <uid> lista os inícios de sessão de uma conta, e "
+        "accesslog lista os inícios de sessão falhados neste computador. "
+        "admin warnings lista os avisos de hack, e admin punish <uid> "
+        "<warn|suspend|ban> <motivo>, admin unpunish <uid> e "
+        "admin punishments [uid] gerem e listam as punições — vê a página "
+        "«Avisos de hack e punições» para o que cada nível faz. "
+        "Para entrares direto no terminal de admin no PC, corre "
+        "python main.py --admin: abre o terminal sem janela, pedes o "
+        "início de sessão com a tua conta e só o UID do admin entra — "
+        "qualquer outra conta é desligada logo e recusada com a "
+        "mensagem «Esta entrada é só para o administrador do C_A OS.». "
+        "A ordem à entrada é: dispositivo revogado recusa primeiro, "
+        "depois uma suspensão ou banimento, e só depois a verificação "
+        "do UID — uma conta de admin suspensa também é recusada. O "
+        "modo de segurança continua a bloquear os comandos de admin: "
+        "se o ligares durante a sessão, os comandos de admin ficam "
+        "bloqueados até o desligares com osaccess normal. "
         "No site, o terminal remoto está na página Terminal admin e usa a "
         "mesma linguagem de comandos com a sessão iniciada como admin. Os "
         "comandos de admin nunca correm comandos do sistema nem avaliam "
         "texto como código, e ficam bloqueados no modo de segurança. A "
         "aplicação do premium e a leitura dos reports continuam impostas "
         "pelas regras Firestore — o terminal não contorna nada.",
+    ),
+    "revogacao-imediata": (
+        "Revogação imediata",
+        "Quando um dispositivo é revogado no site C_A Shield, a revogação "
+        "já não espera pelo próximo início de sessão: o SO volta a verificar "
+        "o registo do seu dispositivo a cada 5 minutos e em cada "
+        "sincronização na nuvem, e se o servidor disser que o dispositivo "
+        "está revogado, a sessão termina logo e volta ao ecrã de início de "
+        "sessão. Se o servidor não puder ser contactado, a sessão continua "
+        "— só uma revogação explícita do servidor termina a sessão. "
+        "Limite honesto: a credencial Firebase em si continua válida até "
+        "expirar; o que termina é a sessão do SO, que se desliga sozinha.",
+    ),
+    "registo-acessos": (
+        "Registo de acessos",
+        "Cada início de sessão com sucesso no C_A OS fica registado no "
+        "Firestore, na tua área (users/{uid}/accessLog): quando foi, de que "
+        "dispositivo e com que método — nunca a palavra-passe nem nenhuma "
+        "credencial. Vês o teu registo no separador Conta do site, os mais "
+        "recentes primeiro, e o admin vê o de qualquer conta com "
+        "admin accesslog <uid>, no OS ou no terminal remoto do site. As "
+        "tentativas falhadas não vão para a nuvem (ainda não há sessão): "
+        "ficam num registo local neste computador, com o email tentado e o "
+        "motivo (palavra-passe errada, bloqueio ou falha de ligação), e só "
+        "o admin as vê, com o comando accesslog. As regras Firestore "
+        "impõem quem pode ler e escrever cada registo — publica-as no "
+        "Console do Firebase para isto valer.",
+    ),
+    "bloqueio-automatico": (
+        "Bloqueio automático",
+        "Depois de 15 minutos sem escreveres nada no terminal, a sessão "
+        "bloqueia-se sozinha e pede a palavra-passe local para continuar "
+        "— a palavra-passe do utilizador local deste computador, nunca a "
+        "do Firebase. Escreve lock para bloquear logo, e lock timeout "
+        "<minutos> para mudar o tempo (0 a 480 minutos; 0 desativa o "
+        "bloqueio). O temporizador não corre enquanto uma operação que "
+        "começaste está a correr — uma instalação, uma atualização ou "
+        "uma sincronização nunca é interrompida pelo bloqueio — e o "
+        "relógio recomeça sempre que um comando termina. No ambiente "
+        "de trabalho aparece um ecrã de bloqueio por cima de tudo; no "
+        "modo de terminal o pedido aparece no próprio terminal. O "
+        "bloqueio não termina a sessão Firebase nem desliga nada: só "
+        "pede a palavra-passe local para continuar.",
+    ),
+    "aprovacao-inicio-sessao": (
+        "Aprovação de início de sessão",
+        "A aprovação de início de sessão é a segunda camada de "
+        "segurança da tua conta, e não usa códigos nem aplicações de "
+        "autenticação: quando a ligas, cada início de sessão no C_A OS "
+        "só entra depois de a aprovares no site. Liga ou desliga no "
+        "Centro de notificações do separador Conta do site — só tu "
+        "mudas a tua definição, nem o admin a pode mudar por ti. "
+        "Quando está ligada, o OS pede a aprovação depois da "
+        "palavra-passe e espera até 5 minutos; aprova ou recusa no "
+        "Centro de notificações, onde vês o nome do dispositivo e a "
+        "hora do pedido. Se recusares, ou se o pedido expirar, o "
+        "início de sessão é recusado e a sessão termina logo. Se "
+        "perderes o acesso à tua sessão no site e não conseguires "
+        "aprovar, desliga a aprovação a partir de outra sessão com "
+        "início de sessão, ou apaga o documento "
+        "users/{uid}/settings/security no Console do Firebase. "
+        "Limite honesto: a aprovação precisa do site ao alcance — "
+        "sem ligação ao site, o pedido expira e o início de sessão "
+        "falha; e se as regras Firestore ainda não foram publicadas, "
+        "o OS não consegue ler a definição e entra sem aprovação.",
+    ),
+    "avisos-punicoes": (
+        "Avisos de hack e punições",
+        "Se a tua conta foi atacada, ou se viste uma conta a comportar-se "
+        "mal, envia um aviso de hack no separador C_A Shield do site: "
+        "escreve o que aconteceu (10 a 1000 caracteres) e, se souberes, "
+        "o UID da conta de que se trata — vazio significa a tua conta. "
+        "O aviso fica guardado na tua área e só o admin o vê, na secção "
+        "de admin da página Conta ou com admin warnings no terminal. "
+        "O admin pode punir uma conta com admin punish <uid> "
+        "<warn|suspend|ban> <motivo>, e o motivo (3 a 500 caracteres) "
+        "é sempre mostrado à conta punida — uma punição nunca é secreta "
+        "para quem a recebe. Há três níveis: warn é só um aviso formal "
+        "que vês ao entrar e na página Conta, sem bloquear nada; suspend "
+        "impede o início de sessão no C_A OS até o admin levantar a "
+        "punição, mostrando o motivo; ban é uma suspensão mais a "
+        "revogação de todos os dispositivos da conta e a remoção do "
+        "premium. As punições não expiram: só o admin as levanta, com "
+        "admin unpunish <uid>. Uma suspensão aplicada no meio de uma "
+        "sessão termina-a no próximo controlo (a cada 5 minutos ou em "
+        "cada sincronização). Se achas que a punição foi um engano, envia "
+        "um aviso de hack — é o canal para falar com o admin — e o "
+        "admin levanta-a. Limite honesto: o site mostra o aviso de "
+        "suspensão, mas não consegue bloquear o início de sessão no "
+        "site em si — o que bloqueia a entrada é o SO; e se as regras "
+        "Firestore ainda não foram publicadas, o SO não consegue ler "
+        "a punição e a entrada não é bloqueada.",
     ),
 }
 
@@ -103,6 +212,11 @@ PAGE_TAGS = {
     "pixlet-go": ["pixlet-go", "browser"],
     "sincronizacao": ["sincronização", "backup", "nuvem"],
     "terminal-admin": ["admin", "terminal", "premium", "reports"],
+    "revogacao-imediata": ["segurança", "revogação", "dispositivo"],
+    "registo-acessos": ["segurança", "acessos", "registo"],
+    "bloqueio-automatico": ["segurança", "bloqueio", "inatividade"],
+    "aprovacao-inicio-sessao": ["segurança", "aprovação", "2FA", "início de sessão"],
+    "avisos-punicoes": ["segurança", "hack", "punições", "aviso"],
     ERROR_FIRESTORE_PERMISSION_DENIED: ["erro", "firestore", "permissões"],
     ERROR_FIREBASE_CONFIG: ["erro", "firebase", "configuração"],
     ERROR_WIKI_PAGE_NOT_FOUND: ["erro", "wiki"],

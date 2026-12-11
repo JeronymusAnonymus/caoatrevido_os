@@ -34,6 +34,124 @@ class FakeFirebaseClient:
         # record on the server yet) and the devices upserted by the app.
         self.device_record: Optional[Dict[str, Any]] = None
         self.upserted_devices: List[Dict[str, Any]] = []
+        # Access-log entries written by log_access, and entries
+        # returned by list_access_log.
+        self.access_log_written: List[Dict[str, Any]] = []
+        self.access_log_entries: List[Dict[str, Any]] = []
+        # Login approval: the setting the OS reads, the decision
+        # the site returns, and the requests it created/deleted.
+        self.approval_setting: Optional[bool] = None
+        self.approval_status = "approved"
+        self.approval_device_override: Optional[str] = None
+        self.approval_setting_error: Optional[Exception] = None
+        self.approval_create_error: Optional[Exception] = None
+        self._created_approval_device: Optional[str] = None
+        self.created_approvals: List[Dict[str, Any]] = []
+        self.deleted_approvals: List[str] = []
+        # Punishments and hack warnings: one record per punished
+        # user, the devices a ban revokes, and the warnings the
+        # admin lists. punishment_error makes get_punishment fail,
+        # to test the fail-open rule.
+        self.punishments: Dict[str, Dict[str, Any]] = {}
+        self.punishment_error: Optional[Exception] = None
+        self.hack_warnings: List[Dict[str, Any]] = []
+        self.devices: List[Dict[str, Any]] = []
+        self.revoked_devices: List[str] = []
+        self.premium_deleted: List[str] = []
+
+    def get_login_approval_setting(self, uid: str) -> Optional[bool]:
+        if self.approval_setting_error is not None:
+            raise self.approval_setting_error
+        return self.approval_setting
+
+    def create_login_approval(
+        self, uid: str, device_id: str, device_name: str
+    ) -> str:
+        if self.approval_create_error is not None:
+            raise self.approval_create_error
+        self._created_approval_device = device_id
+        self.created_approvals.append(
+            {"uid": uid, "deviceId": device_id, "deviceName": device_name}
+        )
+        return "request-1"
+
+    def get_login_approval(
+        self, uid: str, request_id: str
+    ) -> Optional[Dict[str, Any]]:
+        device_id = (
+            self.approval_device_override
+            if self.approval_device_override is not None
+            else self._created_approval_device
+        )
+        return {
+            "uid": uid,
+            "requestId": request_id,
+            "deviceId": device_id,
+            "deviceName": "test device",
+            "status": self.approval_status,
+            "createdAt": "2026-12-11T10:00:00+00:00",
+            "decidedAt": "2026-12-11T10:00:30+00:00",
+        }
+
+    def delete_login_approval(self, uid: str, request_id: str) -> None:
+        self.deleted_approvals.append(request_id)
+
+    def get_punishment(self, uid: str) -> Optional[Dict[str, Any]]:
+        if self.punishment_error is not None:
+            raise self.punishment_error
+        return self.punishments.get(uid)
+
+    def set_punishment(
+        self, uid: str, punishment_type: str, reason: str, issued_by: str
+    ) -> None:
+        self.punishments[uid] = {
+            "uid": uid,
+            "type": punishment_type,
+            "reason": reason,
+            "issuedBy": issued_by,
+            "issuedAt": "2026-12-11T10:00:00+00:00",
+            "active": True,
+        }
+
+    def delete_punishment(self, uid: str) -> bool:
+        return self.punishments.pop(uid, None) is not None
+
+    def list_punishments(self, limit: int = 20) -> List[Dict[str, Any]]:
+        return sorted(
+            self.punishments.values(),
+            key=lambda record: record["issuedAt"],
+            reverse=True,
+        )[:limit]
+
+    def list_hack_warnings(self, limit: int = 20) -> List[Dict[str, Any]]:
+        return self.hack_warnings[:limit]
+
+    def list_devices(self, uid: str) -> List[Dict[str, Any]]:
+        return [device for device in self.devices if device.get("uid") == uid]
+
+    def revoke_device(self, uid: str, device_id: str) -> None:
+        self.revoked_devices.append(device_id)
+
+    def delete_premium(self, uid: str) -> bool:
+        if uid in self.premium_deleted:
+            return False
+        self.premium_deleted.append(uid)
+        return True
+
+    def get_premium(self, uid: str) -> Optional[Dict[str, Any]]:
+        return None
+
+    def log_access(
+        self, uid: str, device_id: str, method: str = "password"
+    ) -> None:
+        self.access_log_written.append(
+            {"uid": uid, "deviceId": device_id, "method": method}
+        )
+
+    def list_access_log(
+        self, uid: str, limit: int = 20
+    ) -> List[Dict[str, Any]]:
+        return self.access_log_entries[:limit]
 
     def get_device(self, uid: str, device_id: str) -> Optional[Dict[str, Any]]:
         return self.device_record
@@ -1254,6 +1372,926 @@ class PendingInstallProcessingTests(unittest.TestCase):
             )
             app.process_pending_installs()
             self.assertEqual(output, [])
+
+
+class ImmediateRevocationTests(unittest.TestCase):
+    """Feature 1: a revocation ends a running session, not just the next login."""
+
+    def _make_app(self, directory, firebase, output):
+        app = TerminalApp(
+            project_root=Path(directory),
+            input_fn=lambda _prompt: "logout",
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.current_user_id = "firebase-uid-1"
+        app.current_user_email = "cloud@example.com"
+        # Pretend the session started long ago, so a check is due.
+        app._monotonic = lambda: 1000.0
+        app._last_revocation_check = 0.0
+        return app
+
+    def test_revoked_device_ends_running_session_at_next_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"revoked": True, "activated": True}
+            app = self._make_app(directory, firebase, output)
+
+            self.assertTrue(app.maybe_check_revocation())
+            self.assertTrue(app.session_revoked)
+
+            # The session loop logs out and returns to the login screen.
+            self.assertFalse(app._session("test-user"))
+            self.assertTrue(firebase.logged_out)
+            self.assertTrue(
+                any("revogado" in line for line in output),
+                output,
+            )
+
+    def test_unreachable_server_keeps_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+
+            class UnreachableClient(FakeFirebaseClient):
+                def get_device(self, uid, device_id):
+                    raise FirebaseError("Firebase: indisponível.")
+
+            firebase = UnreachableClient()
+            app = self._make_app(directory, firebase, output)
+
+            self.assertFalse(app.maybe_check_revocation())
+            self.assertFalse(app.session_revoked)
+            # The session continues normally (logout is the typed command).
+            self.assertTrue(app._session("test-user"))
+
+    def test_revocation_check_is_throttled_to_five_minutes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            calls: List[str] = []
+
+            class CountingClient(FakeFirebaseClient):
+                def get_device(self, uid, device_id):
+                    calls.append(device_id)
+                    return {"revoked": False, "activated": True}
+
+            firebase = CountingClient()
+            app = self._make_app(directory, firebase, output)
+
+            self.assertFalse(app.maybe_check_revocation())
+            self.assertFalse(app.maybe_check_revocation())
+            self.assertEqual(len(calls), 1)
+
+            # Forcing the check (e.g. a cloud sync) always runs it.
+            self.assertFalse(app.maybe_check_revocation(force=True))
+            self.assertEqual(len(calls), 2)
+
+    def test_cloud_restore_rechecks_revocation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"revoked": True, "activated": True}
+            firebase.snapshot_to_download = {"version": 1, "history": [], "note": ""}
+            app = self._make_app(directory, firebase, output)
+
+            app._cloud_restore("test-user")
+
+            self.assertTrue(app.session_revoked)
+            self.assertTrue(
+                any("restaurados do Firestore" in line for line in output),
+                output,
+            )
+
+    def test_session_revoked_flag_clears_on_logout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"revoked": True, "activated": True}
+            app = self._make_app(directory, firebase, output)
+
+            self.assertTrue(app.maybe_check_revocation())
+            app.firebase_logout()
+            self.assertFalse(app.session_revoked)
+
+
+class AccessLogTests(unittest.TestCase):
+    """Feature 2: successful sign-ins go to Firestore; failures stay local."""
+
+    def test_successful_login_writes_one_access_log_entry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            inputs = iter(["1", "cloud@example.com"])
+            app = TerminalApp(
+                project_root=Path(directory),
+                input_fn=lambda _prompt: next(inputs),
+                password_fn=lambda _prompt: "correct-horse-123",
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+            app.store.create_account("miguel", "correct-horse")
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertEqual(len(firebase.access_log_written), 1)
+            entry = firebase.access_log_written[0]
+            self.assertEqual(entry["uid"], "firebase-uid-1")
+            self.assertEqual(entry["deviceId"], app.store.ensure_device_id())
+            self.assertEqual(entry["method"], "password")
+            self.assertEqual(app.store.list_failed_logins(), [])
+
+    def test_failed_logins_land_in_the_local_log_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            firebase = FakeFailingFirebaseClient()
+            inputs = iter(["1", "a@example.com"] * 5)
+            app = TerminalApp(
+                project_root=Path(directory),
+                input_fn=lambda _prompt: next(inputs),
+                password_fn=lambda _prompt: "wrong-password-123",
+                output_fn=lambda _message: None,
+                firebase_client=firebase,
+            )
+            app.store.create_account("miguel", "correct-horse")
+
+            self.assertIsNone(app._login())
+            self.assertEqual(firebase.access_log_written, [])
+            failures = app.store.list_failed_logins()
+            self.assertEqual(len(failures), 5)
+            # Newest first: the fifth failure is the lockout.
+            self.assertEqual(failures[0][1], "locked_out")
+            self.assertTrue(all(item[1] == "wrong_password" for item in failures[1:]))
+            self.assertTrue(all(item[0] == "a@example.com" for item in failures))
+            # No password is ever recorded.
+            self.assertNotIn(
+                "wrong-password-123", "\n".join(item[0] for item in failures)
+            )
+
+    def test_network_failure_is_recorded_as_network(self):
+        with tempfile.TemporaryDirectory() as directory:
+
+            class UnreachableClient(FakeFirebaseClient):
+                def login(self, email: str, password: str) -> None:
+                    raise FirebaseError("Falha de ligação ao Firebase: sem rede.")
+
+            firebase = UnreachableClient()
+            inputs = iter(["1", "net@example.com"] * 5)
+            app = TerminalApp(
+                project_root=Path(directory),
+                input_fn=lambda _prompt: next(inputs),
+                password_fn=lambda _prompt: "correct-horse-123",
+                output_fn=lambda _message: None,
+                firebase_client=firebase,
+            )
+            app.store.create_account("miguel", "correct-horse")
+
+            self.assertIsNone(app._login())
+            failures = app.store.list_failed_logins()
+            self.assertEqual(len(failures), 5)
+            self.assertEqual(failures[0][1], "locked_out")
+            self.assertTrue(all(item[1] == "network" for item in failures[1:]))
+
+    def test_non_admin_cannot_use_accesslog(self):
+        from caoatrevido_os.commands import CommandEngine
+
+        engine = CommandEngine(is_admin=lambda: False)
+        result = engine.execute("accesslog")
+        self.assertIsNone(result.action)
+        self.assertIn("só para o administrador", result.output)
+        self.assertNotIn("accesslog", engine._descriptions())
+
+    def test_admin_accesslog_lists_local_failures(self):
+        from caoatrevido_os.admin import ADMIN_UID
+        from caoatrevido_os.commands import CommandEngine, CommandResult
+
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.local_id = ADMIN_UID
+            app = TerminalApp(
+                project_root=Path(directory),
+                input_fn=lambda _prompt: "logout",
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+            app.current_user_id = ADMIN_UID
+            app.store.record_failed_login("a@example.com", "wrong_password")
+
+            engine = CommandEngine(is_admin=app._is_admin_uid)
+            result = engine.execute("accesslog")
+            self.assertEqual(result.action, "accesslog")
+            app.perform_action(CommandResult("", action="accesslog"), "miguel")
+            self.assertTrue(
+                any("a@example.com" in line for line in output), output
+            )
+            self.assertTrue(
+                any("palavra-passe errada" in line for line in output), output
+            )
+
+    def test_admin_accesslog_uid_reads_firestore_log(self):
+        from caoatrevido_os.admin import ADMIN_UID
+        from caoatrevido_os.commands import CommandEngine
+
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.local_id = ADMIN_UID
+            firebase.access_log_entries = [
+                {
+                    "uid": "other-uid",
+                    "entryId": "entry-1",
+                    "deviceId": "device-abcdef",
+                    "method": "password",
+                    "result": "ok",
+                    "createdAt": "2026-12-11T10:00:00+00:00",
+                }
+            ]
+            app = TerminalApp(
+                project_root=Path(directory),
+                input_fn=lambda _prompt: "logout",
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+            app.current_user_id = ADMIN_UID
+
+            engine = CommandEngine(is_admin=app._is_admin_uid)
+            result = engine.execute("admin accesslog other-uid")
+            self.assertEqual(result.action, "admin:accesslog:other-uid")
+            app._handle_admin_action("admin:accesslog:other-uid")
+            self.assertTrue(
+                any("device-abcde" in line for line in output), output
+            )
+            self.assertTrue(
+                any("2026-12-11 10:00" in line for line in output), output
+            )
+
+
+class AutoLockTests(unittest.TestCase):
+    """Feature 3: the session locks after inactivity, local password only."""
+
+    def _make_app(self, directory, inputs, passwords, output):
+        app = TerminalApp(
+            project_root=Path(directory),
+            input_fn=lambda _prompt: next(inputs),
+            password_fn=lambda _prompt: next(passwords),
+            output_fn=output.append,
+        )
+        app.store.create_account("miguel", "correct-horse")
+        return app
+
+    def test_auto_lock_triggers_after_timeout_and_unlocks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            clock = [0.0]
+            # "help" at minute 0, then an empty read that lets 16
+            # idle minutes pass, then "logout".
+            inputs = iter(["help", "", "logout"])
+            app = self._make_app(
+                directory,
+                inputs,
+                iter(["correct-horse"]),
+                output,
+            )
+            app._monotonic = lambda: clock[0]
+            original_input = app.input_fn
+
+            def advancing_input(prompt):
+                value = original_input(prompt)
+                if value == "":
+                    clock[0] = 16 * 60
+                return value
+
+            app.input_fn = advancing_input
+
+            self.assertTrue(app._session("firebase-uid-1"))
+            self.assertTrue(any("bloqueada" in line for line in output), output)
+            self.assertTrue(
+                any("desbloqueada" in line for line in output), output
+            )
+
+    def test_wrong_local_password_does_not_unlock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            clock = [0.0]
+            inputs = iter(["help", "", "logout"])
+            app = self._make_app(
+                directory,
+                inputs,
+                iter(["wrong-password", "correct-horse"]),
+                output,
+            )
+            app._monotonic = lambda: clock[0]
+            original_input = app.input_fn
+
+            def advancing_input(prompt):
+                value = original_input(prompt)
+                if value == "":
+                    clock[0] = 16 * 60
+                return value
+
+            app.input_fn = advancing_input
+
+            self.assertTrue(app._session("firebase-uid-1"))
+            self.assertTrue(any("incorreta" in line for line in output), output)
+            self.assertTrue(
+                any("desbloqueada" in line for line in output), output
+            )
+
+    def test_lock_command_locks_immediately(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            app = self._make_app(
+                directory,
+                iter(["lock", "logout"]),
+                iter(["correct-horse"]),
+                output,
+            )
+            self.assertTrue(app._session("firebase-uid-1"))
+            self.assertTrue(any("bloqueada" in line for line in output), output)
+
+    def test_lock_timeout_command_changes_the_timeout(self):
+        from caoatrevido_os.commands import CommandEngine, CommandResult
+
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            app = TerminalApp(
+                project_root=Path(directory),
+                input_fn=lambda _prompt: "logout",
+                output_fn=output.append,
+            )
+            app.store.create_account("miguel", "correct-horse")
+            app._local_username = "miguel"
+            app._in_session = True
+            engine = CommandEngine()
+
+            self.assertEqual(app.lock_timeout_minutes, 15)
+            result = engine.execute("lock timeout 30")
+            self.assertEqual(result.action, "lock:timeout:30")
+            app.perform_action(CommandResult("", action="lock:timeout:30"), "miguel")
+            self.assertEqual(app.lock_timeout_minutes, 30)
+            # The setting survives a new TerminalApp on the same store.
+            again = TerminalApp(
+                project_root=Path(directory),
+                output_fn=lambda _message: None,
+            )
+            self.assertEqual(again.lock_timeout_minutes, 30)
+
+            result = engine.execute("lock timeout 0")
+            app.perform_action(CommandResult("", action="lock:timeout:0"), "miguel")
+            self.assertEqual(app.lock_timeout_minutes, 0)
+            app._monotonic = lambda: 10_000.0
+            self.assertFalse(app.auto_lock_due())
+
+            result = engine.execute("lock timeout 999")
+            self.assertIsNone(result.action)
+            self.assertIn("Uso: lock timeout", result.output)
+            self.assertEqual(app.lock_timeout_minutes, 0)
+
+    def test_busy_operation_pauses_the_timer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            clock = [0.0]
+            app = TerminalApp(
+                project_root=Path(directory),
+                output_fn=lambda _message: None,
+            )
+            app.store.create_account("miguel", "correct-horse")
+            app._monotonic = lambda: clock[0]
+            app._local_username = "miguel"
+            app._in_session = True
+            app.note_activity()
+            clock[0] = 16 * 60
+            self.assertTrue(app.auto_lock_due())
+            with app._busy():
+                self.assertFalse(app.auto_lock_due())
+            self.assertEqual(app._busy_count, 0)
+            self.assertTrue(app.auto_lock_due())
+
+    def test_no_lock_without_a_local_account(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+
+            def never_password(_prompt):
+                raise AssertionError("unlock must never be attempted")
+
+            app = TerminalApp(
+                project_root=Path(directory),
+                input_fn=lambda _prompt: "logout",
+                password_fn=never_password,
+                output_fn=output.append,
+            )
+            app._monotonic = lambda: 10_000.0
+            self.assertTrue(app._session("test-user"))
+            self.assertFalse(any("bloqueada" in line for line in output))
+
+    def test_lock_is_allowed_in_safety_mode(self):
+        from caoatrevido_os.commands import CommandEngine
+
+        engine = CommandEngine()
+        result = engine.execute("lock", safe_mode=True)
+        self.assertEqual(result.action, "lock")
+
+
+class LoginApprovalTests(unittest.TestCase):
+    """Feature 4: login approval via the site (no TOTP anywhere)."""
+
+    def _make_app(self, directory, firebase, output):
+        inputs = iter(["1", "cloud@example.com"])
+        app = TerminalApp(
+            project_root=Path(directory),
+            input_fn=lambda _prompt: next(inputs),
+            password_fn=lambda _prompt: "correct-horse-123",
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.store.create_account("miguel", "correct-horse")
+        app._approval_poll_seconds = 0
+        app._approval_timeout_seconds = 0.05
+        return app
+
+    def test_2fa_off_login_proceeds_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.approval_setting = None
+            app = self._make_app(directory, firebase, output)
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertEqual(firebase.created_approvals, [])
+            self.assertEqual(len(firebase.access_log_written), 1)
+            self.assertEqual(
+                firebase.access_log_written[0]["method"], "password"
+            )
+
+    def test_2fa_on_approved_login_proceeds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.approval_setting = True
+            firebase.approval_status = "approved"
+            app = self._make_app(directory, firebase, output)
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertEqual(len(firebase.created_approvals), 1)
+            request = firebase.created_approvals[0]
+            self.assertEqual(request["uid"], "firebase-uid-1")
+            self.assertEqual(request["deviceId"], app.store.ensure_device_id())
+            self.assertTrue(request["deviceName"])
+            self.assertEqual(len(firebase.access_log_written), 1)
+            self.assertEqual(
+                firebase.access_log_written[0]["method"], "password+approval"
+            )
+            self.assertTrue(
+                any("aprovação" in line for line in output), output
+            )
+
+    def test_2fa_on_denied_login_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.approval_setting = True
+            firebase.approval_status = "denied"
+            app = self._make_app(directory, firebase, output)
+
+            self.assertIsNone(app._login())
+            self.assertTrue(firebase.logged_out)
+            self.assertEqual(firebase.access_log_written, [])
+            failures = app.store.list_failed_logins()
+            self.assertEqual(len(failures), 1)
+            self.assertEqual(failures[0][1], "approval_denied")
+            # A denial never counts towards the 5-login lockout:
+            # the password was right.
+            self.assertEqual(app._failed_firebase_logins, 0)
+            self.assertTrue(any("recusado" in line for line in output), output)
+
+    def test_2fa_on_timeout_deletes_the_request_and_refuses(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.approval_setting = True
+            firebase.approval_status = "pending"
+            app = self._make_app(directory, firebase, output)
+
+            self.assertIsNone(app._login())
+            self.assertTrue(firebase.logged_out)
+            self.assertEqual(firebase.deleted_approvals, ["request-1"])
+            failures = app.store.list_failed_logins()
+            self.assertEqual(len(failures), 1)
+            self.assertEqual(failures[0][1], "approval_expired")
+            self.assertEqual(app._failed_firebase_logins, 0)
+
+    def test_decision_for_another_device_is_ignored(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.approval_setting = True
+            firebase.approval_status = "approved"
+            firebase.approval_device_override = "some-other-device"
+            app = self._make_app(directory, firebase, output)
+
+            self.assertIsNone(app._login())
+            self.assertTrue(firebase.logged_out)
+            self.assertEqual(firebase.access_log_written, [])
+
+    def test_unreadable_setting_proceeds_with_a_warning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.approval_setting_error = FirebaseError(
+                "HTTP 403: Firestore recusou o pedido."
+            )
+            app = self._make_app(directory, firebase, output)
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertEqual(firebase.created_approvals, [])
+            self.assertTrue(any("Aviso" in line for line in output), output)
+
+    def test_request_creation_failure_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.approval_setting = True
+            firebase.approval_create_error = FirebaseError(
+                "HTTP 403: Firestore recusou o pedido."
+            )
+            app = self._make_app(directory, firebase, output)
+
+            self.assertIsNone(app._login())
+            self.assertTrue(firebase.logged_out)
+            self.assertEqual(firebase.access_log_written, [])
+
+
+class PunishmentTests(unittest.TestCase):
+    """Phase 5: hack warnings and punishments (warn/suspend/ban)."""
+
+    def _make_app(self, directory, firebase, output):
+        inputs = iter(["1", "cloud@example.com"])
+        app = TerminalApp(
+            project_root=Path(directory),
+            input_fn=lambda _prompt: next(inputs),
+            password_fn=lambda _prompt: "correct-horse-123",
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.store.create_account("miguel", "correct-horse")
+        return app
+
+    def test_warn_is_recorded_and_shown_after_login_without_blocking(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.set_punishment(
+                "firebase-uid-1", "warn", "primeiro aviso", "admin-uid"
+            )
+            app = self._make_app(directory, firebase, output)
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertFalse(firebase.logged_out)
+            self.assertTrue(
+                any("Aviso do administrador: primeiro aviso" in line for line in output),
+                output,
+            )
+
+    def test_suspend_blocks_login_with_the_reason(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.set_punishment(
+                "firebase-uid-1", "suspend", "conta suspensa", "admin-uid"
+            )
+            app = self._make_app(directory, firebase, output)
+
+            self.assertIsNone(app._login())
+            self.assertTrue(firebase.logged_out)
+            self.assertEqual(firebase.access_log_written, [])
+            self.assertTrue(any("suspensa" in line for line in output), output)
+            self.assertTrue(
+                any("conta suspensa" in line for line in output), output
+            )
+
+    def test_ban_blocks_login_and_revokes_devices_and_removes_premium(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.devices = [
+                {"uid": "firebase-uid-1", "deviceId": "device-a"},
+                {"uid": "firebase-uid-1", "deviceId": "device-b"},
+                {"uid": "other-uid", "deviceId": "device-c"},
+            ]
+            app = self._make_app(directory, firebase, output)
+
+            app._admin_punish("firebase-uid-1", "ban", "conta banida")
+            self.assertEqual(
+                firebase.revoked_devices, ["device-a", "device-b"]
+            )
+            self.assertEqual(firebase.premium_deleted, ["firebase-uid-1"])
+            self.assertTrue(any("banida" in line for line in output), output)
+
+            self.assertIsNone(app._login())
+            self.assertTrue(firebase.logged_out)
+            self.assertTrue(any("banida" in line for line in output), output)
+
+    def test_unpunish_lifts_it_and_login_works_again(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.set_punishment(
+                "firebase-uid-1", "suspend", "conta suspensa", "admin-uid"
+            )
+            app = self._make_app(directory, firebase, output)
+
+            self.assertIsNone(app._login())
+            app._admin_unpunish("firebase-uid-1")
+            # A second login needs fresh inputs (the local account
+            # already exists, so the second app skips creating it).
+            inputs2 = iter(["1", "cloud@example.com"])
+            app2 = TerminalApp(
+                project_root=Path(directory),
+                input_fn=lambda _prompt: next(inputs2),
+                password_fn=lambda _prompt: "correct-horse-123",
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+            self.assertEqual(app2._login(), "firebase-uid-1")
+            self.assertTrue(
+                any("levantada" in line for line in output), output
+            )
+
+    def test_punishment_mid_session_is_found_at_the_next_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            app = self._make_app(directory, firebase, output)
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertIsNone(app.maybe_check_punishment(force=True))
+            firebase.set_punishment(
+                "firebase-uid-1", "suspend", "conta suspensa", "admin-uid"
+            )
+            found = app.maybe_check_punishment(force=True)
+            self.assertIsNotNone(found)
+            self.assertEqual(found["type"], "suspend")
+            self.assertEqual(found["reason"], "conta suspensa")
+            # Lifting it clears the record at the next check.
+            firebase.delete_punishment("firebase-uid-1")
+            self.assertIsNone(app.maybe_check_punishment(force=True))
+
+    def test_unreadable_punishment_fails_open(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.punishment_error = FirebaseError(
+                "HTTP 403: Firestore recusou o pedido."
+            )
+            app = self._make_app(directory, firebase, output)
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertFalse(firebase.logged_out)
+
+    def test_admin_warnings_lists_warnings_newest_first(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.hack_warnings = [
+                {
+                    "reporterUid": "user-3",
+                    "warningId": "warning-1",
+                    "targetUid": "",
+                    "message": "A minha conta foi atacada.",
+                    "email": "user@example.com",
+                    "createdAt": "2026-12-11T10:00:00Z",
+                }
+            ]
+            app = self._make_app(directory, firebase, output)
+
+            app._show_admin_warnings()
+            self.assertTrue(
+                any("A minha conta foi atacada." in line for line in output),
+                output,
+            )
+            self.assertTrue(any("user@example.com" in line for line in output), output)
+
+            output.clear()
+            firebase.hack_warnings = []
+            app._show_admin_warnings()
+            self.assertTrue(
+                any("Ainda não há avisos" in line for line in output), output
+            )
+
+    def test_admin_punish_rejects_bad_reason_without_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+
+            app._admin_punish("uid-1", "suspend", "ok")
+            self.assertEqual(firebase.punishments, {})
+            app._admin_punish("uid-1", "mega", "motivo válido")
+            self.assertEqual(firebase.punishments, {})
+            self.assertTrue(any("Uso:" in line for line in output), output)
+
+    def test_non_admin_cannot_punish_or_list_warnings(self):
+        from caoatrevido_os.commands import CommandEngine
+
+        engine = CommandEngine(is_admin=lambda: False)
+        for command in (
+            "admin warnings",
+            "admin punish uid-1 warn motivo",
+            "admin unpunish uid-1",
+            "admin punishments",
+        ):
+            self.assertIsNone(engine.execute(command).action, command)
+
+
+class AdminModeTests(unittest.TestCase):
+    """Phase 6: python main.py --admin (admin-only terminal entry)."""
+
+    def _make_app(self, directory, firebase, output, admin_mode=True):
+        from caoatrevido_os.admin import ADMIN_UID
+
+        inputs = iter(["1", "cloud@example.com"])
+        app = TerminalApp(
+            project_root=Path(directory),
+            input_fn=lambda _prompt: next(inputs),
+            password_fn=lambda _prompt: "correct-horse-123",
+            output_fn=output.append,
+            firebase_client=firebase,
+            admin_mode=admin_mode,
+        )
+        app.store.create_account("miguel", "correct-horse")
+        return app, ADMIN_UID
+
+    def test_admin_uid_signs_in_and_reaches_the_admin_terminal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            app, admin_uid = self._make_app(directory, firebase, output)
+            firebase.local_id = admin_uid
+
+            self.assertEqual(app._login(), admin_uid)
+            self.assertFalse(firebase.logged_out)
+            # Admin commands are available in the session.
+            result = app.engine.execute("admin status")
+            self.assertEqual(result.action, "admin:status")
+
+    def test_non_admin_is_signed_out_and_refused_with_the_exact_message(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            app, _admin_uid = self._make_app(directory, firebase, output)
+
+            self.assertIsNone(app._login())
+            self.assertTrue(firebase.logged_out)
+            self.assertTrue(
+                any(
+                    "Esta entrada é só para o administrador do C_A OS." in line
+                    for line in output
+                ),
+                output,
+            )
+            self.assertFalse(
+                any("Terminal de administração" in line for line in output),
+                output,
+            )
+
+    def test_non_admin_never_reaches_the_terminal_or_the_desktop(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            app, _admin_uid = self._make_app(directory, firebase, output)
+
+            # run() returns at once: the refused login ends the app,
+            # it does not loop back to another login prompt.
+            app.run()
+            self.assertTrue(firebase.logged_out)
+            self.assertTrue(
+                any(
+                    "Esta entrada é só para o administrador do C_A OS." in line
+                    for line in output
+                ),
+                output,
+            )
+            self.assertFalse(app._in_session)
+
+    def test_admin_run_shows_admin_status_once_at_start(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            inputs = iter(["1", "cloud@example.com", "off"])
+            app, admin_uid = self._make_app(directory, firebase, output)
+            firebase.local_id = admin_uid
+            app.input_fn = lambda _prompt: next(inputs)
+
+            app.run()
+            joined = "\n".join(output)
+            self.assertIn("Terminal de administração — C_A OS", joined)
+            self.assertIn("Admin: sim (UID verificado)", joined)
+            # Shown once, not once per command.
+            self.assertEqual(
+                joined.count("Terminal de administração — C_A OS"), 1
+            )
+
+    def test_revoked_device_is_refused_before_the_admin_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": True}
+            app, admin_uid = self._make_app(directory, firebase, output)
+            firebase.local_id = admin_uid
+
+            self.assertIsNone(app._login())
+            self.assertTrue(firebase.logged_out)
+            self.assertTrue(any("revogado" in line for line in output), output)
+            self.assertFalse(
+                any(
+                    "Esta entrada é só para o administrador" in line
+                    for line in output
+                ),
+                output,
+            )
+
+    def test_suspended_admin_is_refused_before_the_admin_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            app, admin_uid = self._make_app(directory, firebase, output)
+            firebase.local_id = admin_uid
+            firebase.set_punishment(
+                admin_uid, "suspend", "conta suspensa", admin_uid
+            )
+
+            self.assertIsNone(app._login())
+            self.assertTrue(firebase.logged_out)
+            self.assertTrue(any("suspensa" in line for line in output), output)
+            self.assertFalse(
+                any(
+                    "Esta entrada é só para o administrador" in line
+                    for line in output
+                ),
+                output,
+            )
+
+    def test_wrong_password_and_lockout_behave_as_the_normal_flow(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFailingFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            app, _admin_uid = self._make_app(directory, firebase, output)
+            # Five failed attempts: the prompt is offered again after
+            # each one until the lockout.
+            attempts = iter(["1", "cloud@example.com"] * 5)
+            app.input_fn = lambda _prompt: next(attempts)
+
+            self.assertIsNone(app._login())
+            self.assertEqual(app._failed_firebase_logins, 5)
+            # The normal flow: the lockout message, not the admin
+            # refusal — the gate was never reached, the password was.
+            self.assertTrue(
+                any("Demasiadas tentativas" in line for line in output),
+                output,
+            )
+            self.assertFalse(
+                any(
+                    "Esta entrada é só para o administrador" in line
+                    for line in output
+                ),
+                output,
+            )
+
+    def test_safety_mode_still_blocks_admin_commands_in_admin_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            app, admin_uid = self._make_app(directory, firebase, output)
+            firebase.local_id = admin_uid
+
+            self.assertEqual(app._login(), admin_uid)
+            result = app.engine.execute("admin status", safe_mode=True)
+            self.assertIsNone(result.action)
+            self.assertIn("Modo de segurança ativo", result.output)
 
 
 if __name__ == "__main__":

@@ -270,6 +270,11 @@ class SiteWikiMatchesBundledTests(unittest.TestCase):
                 "pixlet-go",
                 "sincronizacao",
                 "terminal-admin",
+                "revogacao-imediata",
+                "registo-acessos",
+                "bloqueio-automatico",
+                "aprovacao-inicio-sessao",
+                "avisos-punicoes",
                 "CAO26x00002",
                 "CAO26x00007",
                 "CAO26x00008",
@@ -301,7 +306,7 @@ class LocalSiteServerWikiTests(unittest.TestCase):
                 )
                 ok, count, _message = sync.refresh(timeout=5)
                 self.assertTrue(ok)
-                self.assertEqual(count, 10)
+                self.assertEqual(count, 15)
                 site_payload = json.loads(
                     (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
                 )

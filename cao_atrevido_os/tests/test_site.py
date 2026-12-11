@@ -415,7 +415,7 @@ class SiteTests(unittest.TestCase):
         text = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
         payload = json.loads(text)
         self.assertEqual(payload["version"], 1)
-        self.assertEqual(len(payload["pages"]), 10)
+        self.assertEqual(len(payload["pages"]), 15)
         self.assertEqual(
             [page["id"] for page in payload["pages"]],
             [
@@ -426,6 +426,11 @@ class SiteTests(unittest.TestCase):
                 "pixlet-go",
                 "sincronizacao",
                 "terminal-admin",
+                "revogacao-imediata",
+                "registo-acessos",
+                "bloqueio-automatico",
+                "aprovacao-inicio-sessao",
+                "avisos-punicoes",
                 "CAO26x00002",
                 "CAO26x00007",
                 "CAO26x00008",
@@ -490,7 +495,7 @@ class SiteTests(unittest.TestCase):
         # Changelog: every entry is a real commit (hash + date from
         # git log, newest first) — no invented versions or dates.
         for short_hash in (
-            "258757f",
+            "8494022",
             "a24fa72",
             "36c2220",
             "3c95979",
@@ -515,7 +520,7 @@ class SiteTests(unittest.TestCase):
             self.skipTest("git log unavailable for the changelog check")
         logged = set(result.stdout.split())
         for short_hash in (
-            "258757f",
+            "8494022",
             "a24fa72",
             "36c2220",
             "3c95979",
@@ -528,7 +533,7 @@ class SiteTests(unittest.TestCase):
         # Newest first: the admin-terminal entry comes before the
         # wiki entry, which comes before the restructure entry.
         self.assertLess(
-            html.index("258757f"), html.index("a24fa72")
+            html.index("8494022"), html.index("a24fa72")
         )
         self.assertLess(html.index("a24fa72"), html.index("36c2220"))
         # Status: only facts verified from the repo/site.
@@ -668,7 +673,9 @@ class SiteTests(unittest.TestCase):
         ):
             self.assertIn(marker, rules, marker)
         # The admin can read other users' reports; nobody else can.
-        reports = rules.split("match /reports/{reportId}")[1]
+        # Only the reports match block: later blocks (access log,
+        # login approvals, installs) have their own update rules.
+        reports = rules.split("match /reports/{reportId}")[1].split("}")[0]
         self.assertIn("allow read: if isOwner(userId) || isAdmin();", reports)
         self.assertNotIn("allow update", reports)
         # The draft warning and the collection-group index note stay.
@@ -681,6 +688,202 @@ class SiteTests(unittest.TestCase):
             'id="admin-reports-status"',
         ):
             self.assertIn(marker, account_html, marker)
+
+
+    def test_access_log_flow_in_app_js_rules_account_page_and_terminal(self):
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "loadAccessLog",
+            "access-log",
+            "access-log-list",
+            "access-log-status",
+            "orderBy(\"createdAt\", \"desc\")",
+        ):
+            self.assertIn(marker, app_js, marker)
+        # The owner reads their own log under their own document area.
+        self.assertIn(
+            'collection(db, "users", currentUser.uid, "accessLog")', app_js
+        )
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        for marker in (
+            "match /accessLog/{entryId}",
+            "function validAccessLog()",
+            "data.method in ['password', 'password+approval']",
+            "data.result in ['ok']",
+        ):
+            self.assertIn(marker, rules, marker)
+        # The owner creates/reads their log; the admin reads any log.
+        access_log = rules.split("match /accessLog/{entryId}")[1].split("}")[0]
+        self.assertIn("allow read: if isOwner(userId) || isAdmin();", access_log)
+        self.assertIn(
+            "allow create: if isOwner(userId) && validAccessLog();", access_log
+        )
+        self.assertNotIn("allow update", access_log)
+        account_html = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="access-log"',
+            'id="access-log-list"',
+            'id="access-log-status"',
+        ):
+            self.assertIn(marker, account_html, marker)
+        terminal_js = (SITE_ROOT / "admin-terminal.js").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "accesslog <uid>",
+            "listAccessLog",
+            '"accessLog"',
+            "MAX_ACCESS_LOG",
+        ):
+            self.assertIn(marker, terminal_js, marker)
+
+
+    def test_login_approval_flow_in_app_js_rules_and_account_page(self):
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "loadLoginApprovalSetting",
+            "setLoginApprovalSetting",
+            "watchLoginApprovals",
+            "decideLoginApproval",
+            "login-approval-toggle",
+            "login-approvals",
+            "login-approvals-list",
+            "login-approvals-history",
+            '"loginApprovals"',
+            '"settings", "security"',
+            "Aprovar",
+            "Recusar",
+        ):
+            self.assertIn(marker, app_js, marker)
+        # The toggle writes only the owner's own setting document.
+        self.assertIn(
+            'doc(db, "users", currentUser.uid, "settings", "security")',
+            app_js,
+        )
+        # No TOTP, no authenticator app, no 6-digit codes anywhere.
+        self.assertNotIn("TOTP", app_js)
+        self.assertNotIn("totp", app_js.lower())
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        for marker in (
+            "match /loginApprovals/{requestId}",
+            "match /settings/security",
+            "function validLoginApproval()",
+            "function validLoginApprovalDecision()",
+            "function validSecuritySettings()",
+            "data.status in ['approved', 'denied']",
+            "data.loginApproval is bool",
+        ):
+            self.assertIn(marker, rules, marker)
+        # Only the owner reads/writes their own setting and requests:
+        # nobody else, not even the admin, may approve them.
+        approvals = rules.split("match /loginApprovals/{requestId}")[1].split(
+            "match /pendingInstalls"
+        )[0]
+        self.assertNotIn("isAdmin", approvals)
+        settings = rules.split("match /settings/security")[1].split("}")[0]
+        self.assertNotIn("isAdmin", settings)
+        account_html = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="login-approvals"',
+            'id="login-approval-toggle"',
+            'id="login-approval-status"',
+            'id="login-approvals-list"',
+            'id="login-approvals-history"',
+        ):
+            self.assertIn(marker, account_html, marker)
+
+    def test_hack_warnings_and_punishments_in_app_js_rules_account_page_and_terminal(self):
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "submitHackWarning",
+            "loadAdminWarnings",
+            "loadPunishmentNotice",
+            "hack-warning-form",
+            "hack-warning-message",
+            "hack-warning-target-uid",
+            "hack-warning-status",
+            "admin-warnings",
+            "admin-warnings-list",
+            "admin-warnings-status",
+            "punishment-notice",
+            "punishment-notice-text",
+            '"hackWarnings"',
+            'doc(db, "punishments", currentUser.uid)',
+        ):
+            self.assertIn(marker, app_js, marker)
+        # Warnings live under the reporting user's own document area.
+        self.assertIn(
+            'collection(db, "users", currentUser.uid, "hackWarnings")', app_js
+        )
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        for marker in (
+            "match /hackWarnings/{warningId}",
+            "match /punishments/{userId}",
+            "function validHackWarning()",
+            "function validPunishment()",
+            "function validPunishmentUpdate()",
+            "data.type in ['warn', 'suspend', 'ban']",
+            "data.keys().hasOnly(['type', 'reason', 'issuedBy', 'issuedAt', 'active'])",
+            "data.keys().hasOnly(['targetUid', 'message', 'email', 'createdAt'])",
+            "data.reason.size() >= 3",
+            "data.reason.size() <= 500",
+            "data.message.size() >= 10",
+            "data.message.size() <= 1000",
+        ):
+            self.assertIn(marker, rules, marker)
+        # A warning is filed once and never edited; only the admin
+        # reads other users' warnings.
+        warnings = rules.split("match /hackWarnings/{warningId}")[1].split("}")[0]
+        self.assertIn("allow read: if isOwner(userId) || isAdmin();", warnings)
+        self.assertIn(
+            "allow create: if isOwner(userId) && validHackWarning();", warnings
+        )
+        self.assertNotIn("allow update", warnings)
+        # A punishment is never writable by the punished user: only
+        # the admin creates, updates or deletes it; the owner only
+        # reads their own record.
+        punishments = rules.split("match /punishments/{userId}")[1]
+        self.assertIn("allow read: if isOwner(userId) || isAdmin();", punishments)
+        self.assertIn(
+            "allow create: if isAdmin() && validPunishment();", punishments
+        )
+        self.assertIn(
+            "allow update: if isAdmin() && validPunishmentUpdate();",
+            punishments,
+        )
+        self.assertIn("allow delete: if isAdmin();", punishments)
+        self.assertNotIn("allow create: if isOwner", punishments)
+        self.assertNotIn("allow update: if isOwner", punishments)
+        self.assertNotIn("allow delete: if isOwner", punishments)
+        account_html = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="hack-warning-form"',
+            'id="hack-warning-message"',
+            'id="hack-warning-target-uid"',
+            'id="hack-warning-status"',
+            'id="admin-warnings"',
+            'id="admin-warnings-list"',
+            'id="admin-warnings-status"',
+            'id="punishment-notice"',
+            'id="punishment-notice-text"',
+        ):
+            self.assertIn(marker, account_html, marker)
+        terminal_js = (SITE_ROOT / "admin-terminal.js").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "warnings — lista os avisos de hack",
+            "punish <uid> <warn|suspend|ban> <motivo>",
+            "unpunish <uid>",
+            "punishments [uid]",
+            "listWarnings",
+            "punishAccount",
+            "unpunishAccount",
+            "listPunishments",
+            '"hackWarnings"',
+            '"punishments"',
+        ):
+            self.assertIn(marker, terminal_js, marker)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
+from .admin import ADMIN_UID
 from .cli import TerminalApp
 from .commands import CommandEngine
 from .firebase_client import FirebaseError
@@ -47,6 +48,22 @@ class _StubFirebaseClient:
         self.upserted_devices: List[dict] = []
         self.logged_out = False
         self.registered: List[Tuple[str, str]] = []
+        # Login approval: the setting the OS reads, the decision
+        # the site returns, and the requests it created/deleted.
+        self.approval_setting: Optional[bool] = None
+        self.approval_status = "approved"
+        self.approval_device_override: Optional[str] = None
+        self._created_approval_device: Optional[str] = None
+        self.created_approvals: List[dict] = []
+        self.deleted_approvals: List[str] = []
+        # Punishments and hack warnings: one record per punished
+        # user, the devices a ban revokes, and the warnings the
+        # admin lists.
+        self.punishments: Dict[str, dict] = {}
+        self.hack_warnings: List[dict] = []
+        self.devices: List[dict] = []
+        self.revoked_devices: List[str] = []
+        self.premium_deleted: List[str] = []
 
     def register(self, email: str, password: str) -> None:
         if self.fail_login:
@@ -75,6 +92,80 @@ class _StubFirebaseClient:
         os_version: str = "0.1",
     ) -> None:
         self.upserted_devices.append({"uid": uid, "device_id": device_id})
+
+    def get_login_approval_setting(self, uid: str) -> Optional[bool]:
+        return self.approval_setting
+
+    def create_login_approval(
+        self, uid: str, device_id: str, device_name: str
+    ) -> str:
+        self._created_approval_device = device_id
+        self.created_approvals.append(
+            {"uid": uid, "deviceId": device_id, "deviceName": device_name}
+        )
+        return "request-1"
+
+    def get_login_approval(self, uid: str, request_id: str) -> Optional[dict]:
+        device_id = (
+            self.approval_device_override
+            if self.approval_device_override is not None
+            else self._created_approval_device
+        )
+        return {
+            "uid": uid,
+            "requestId": request_id,
+            "deviceId": device_id,
+            "deviceName": "audit device",
+            "status": self.approval_status,
+            "createdAt": "2026-12-11T10:00:00+00:00",
+            "decidedAt": "2026-12-11T10:00:30+00:00",
+        }
+
+    def delete_login_approval(self, uid: str, request_id: str) -> None:
+        self.deleted_approvals.append(request_id)
+
+    def get_punishment(self, uid: str) -> Optional[dict]:
+        return self.punishments.get(uid)
+
+    def set_punishment(
+        self, uid: str, punishment_type: str, reason: str, issued_by: str
+    ) -> None:
+        self.punishments[uid] = {
+            "uid": uid,
+            "type": punishment_type,
+            "reason": reason,
+            "issuedBy": issued_by,
+            "issuedAt": "2026-12-11T10:00:00+00:00",
+            "active": True,
+        }
+
+    def delete_punishment(self, uid: str) -> bool:
+        return self.punishments.pop(uid, None) is not None
+
+    def list_punishments(self, limit: int = 20) -> List[dict]:
+        return sorted(
+            self.punishments.values(),
+            key=lambda record: record["issuedAt"],
+            reverse=True,
+        )[:limit]
+
+    def list_hack_warnings(self, limit: int = 20) -> List[dict]:
+        return self.hack_warnings[:limit]
+
+    def list_devices(self, uid: str) -> List[dict]:
+        return [device for device in self.devices if device.get("uid") == uid]
+
+    def revoke_device(self, uid: str, device_id: str) -> None:
+        self.revoked_devices.append(device_id)
+
+    def delete_premium(self, uid: str) -> bool:
+        if uid in self.premium_deleted:
+            return False
+        self.premium_deleted.append(uid)
+        return True
+
+    def get_premium(self, uid: str) -> Optional[dict]:
+        return None
 
 
 def _check_start_os_is_gone() -> Check:
@@ -241,6 +332,398 @@ def _check_revoked_device_refused() -> Check:
             "FAIL",
             f"login returned {result!r}",
         )
+
+
+def _check_revoked_session_ends_mid_session() -> Check:
+    # Immediate revocation: a device revoked after login ends its
+    # running session at the next periodic check, and a server that
+    # cannot be reached never ends a session on its own (fail open).
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        firebase = _StubFirebaseClient()
+        firebase.device_record = {"activated": True, "revoked": True}
+        output: List[str] = []
+        app = TerminalApp(
+            project_root=Path(temporary_directory),
+            input_fn=lambda _prompt: "logout",
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.current_user_id = "audit-uid-1"
+        app.current_user_email = "audit@example.com"
+        app._monotonic = lambda: 1000.0
+        app._last_revocation_check = 0.0
+        if not app.maybe_check_revocation():
+            return (
+                "revoked device ends a running session at the next check",
+                "FAIL",
+                "maybe_check_revocation did not report the revocation",
+            )
+        if app._session("audit-user"):
+            return (
+                "revoked device ends a running session at the next check",
+                "FAIL",
+                "session loop kept running after revocation",
+            )
+        if not firebase.logged_out:
+            return (
+                "revoked device ends a running session at the next check",
+                "FAIL",
+                "session was not signed out of Firebase",
+            )
+        return (
+            "revoked device ends a running session at the next check",
+            "PASS",
+            "session signed out and returned to the login screen",
+        )
+
+
+def _check_access_log_rules_and_shape() -> Check:
+    # Access log: the draft rules must name the collection with
+    # owner create/read and admin read, the entry must carry
+    # exactly the four validated fields (never a password, token
+    # or code), and a server document must parse back to them.
+    rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+    for marker in (
+        "function validAccessLog()",
+        "match /accessLog/{entryId}",
+        "allow read: if isOwner(userId) || isAdmin();",
+        "allow create: if isOwner(userId) && validAccessLog();",
+        "data.method in ['password', 'password+approval']",
+    ):
+        if marker not in rules:
+            return (
+                "access log rules name owner create/read and admin read",
+                "FAIL",
+                f"missing in firestore.rules: {marker}",
+            )
+    from .admin import access_log_fields, parse_access_log_document
+
+    fields = access_log_fields("device-1", "password")
+    if set(fields) != {"createdAt", "deviceId", "method", "result"}:
+        return (
+            "access log rules name owner create/read and admin read",
+            "FAIL",
+            f"entry fields are {sorted(fields)}",
+        )
+    if fields["result"].get("stringValue") != "ok":
+        return (
+            "access log rules name owner create/read and admin read",
+            "FAIL",
+            "entry result is not 'ok'",
+        )
+    document = {
+        "name": (
+            "projects/p/databases/(default)/documents/users/uid-1/"
+            "accessLog/entry-1"
+        ),
+        "fields": fields,
+    }
+    parsed = parse_access_log_document(document)
+    if parsed is None or parsed.get("uid") != "uid-1":
+        return (
+            "access log rules name owner create/read and admin read",
+            "FAIL",
+            "entry document did not parse back",
+        )
+    return (
+        "access log rules name owner create/read and admin read",
+        "PASS",
+        "rules + entry shape (4 fields, no secrets) + parse round-trip",
+    )
+
+
+def _check_auto_lock_needs_local_password() -> Check:
+    # Auto-lock: after the timeout the session asks for the LOCAL
+    # password; a wrong password never unlocks, and a busy
+    # operation pauses the timer. The clock is injected so the
+    # check runs without waiting 15 minutes.
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        clock = [0.0]
+        passwords = iter(["wrong-password", "correct-horse"])
+        output: List[str] = []
+        app = TerminalApp(
+            project_root=Path(temporary_directory),
+            input_fn=lambda _prompt: "logout",
+            password_fn=lambda _prompt: next(passwords),
+            output_fn=output.append,
+        )
+        app.store.create_account("miguel", "correct-horse")
+        app._monotonic = lambda: clock[0]
+        app._local_username = "miguel"
+        app._in_session = True
+        app.note_activity()
+        clock[0] = 16 * 60
+        if not app.auto_lock_due():
+            return (
+                "auto-lock asks for the local password after the timeout",
+                "FAIL",
+                "lock was not due after 16 idle minutes",
+            )
+        app._lock_session()
+        if app._locked:
+            return (
+                "auto-lock asks for the local password after the timeout",
+                "FAIL",
+                "session stayed locked after the right password",
+            )
+        if not any("incorreta" in line for line in output):
+            return (
+                "auto-lock asks for the local password after the timeout",
+                "FAIL",
+                "wrong password was not refused",
+            )
+        # A long operation pauses the timer.
+        app.note_activity()
+        clock[0] += 16 * 60
+        with app._busy():
+            if app.auto_lock_due():
+                return (
+                    "auto-lock asks for the local password after the timeout",
+                    "FAIL",
+                    "lock was due while a long operation was running",
+                )
+        if app.lock_timeout_minutes != 15:
+            return (
+                "auto-lock asks for the local password after the timeout",
+                "FAIL",
+                f"default timeout is {app.lock_timeout_minutes}, not 15",
+            )
+        return (
+            "auto-lock asks for the local password after the timeout",
+            "PASS",
+            "wrong password refused, right password unlocks, busy pauses the timer",
+        )
+
+
+def _check_login_approval_flow() -> Check:
+    # Login approval: the draft rules must name the setting and
+    # the requests with owner-only access (nobody else, not even
+    # the admin, may approve another user's request), and the OS
+    # must wait for approval when it is on, refuse on denial, and
+    # ignore a decision for another device.
+    name = "login approval waits for the site when it is on"
+    rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+    for marker in (
+        "function validSecuritySettings()",
+        "function validLoginApproval()",
+        "function validLoginApprovalDecision()",
+        "match /settings/security",
+        "match /loginApprovals/{requestId}",
+        "data.status in ['approved', 'denied']",
+    ):
+        if marker not in rules:
+            return (name, "FAIL", f"missing in firestore.rules: {marker}")
+    approvals = rules.split("match /loginApprovals/{requestId}")[1].split(
+        "match /pendingInstalls"
+    )[0]
+    if "isAdmin" in approvals:
+        return (name, "FAIL", "rules let the admin read/approve requests")
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        firebase = _StubFirebaseClient()
+        output: List[str] = []
+        app = TerminalApp(
+            project_root=Path(temporary_directory),
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.current_user_email = "audit@example.com"
+        app._approval_poll_seconds = 0
+        app._approval_timeout_seconds = 0.05
+        # Off (or never enabled): login proceeds unchanged.
+        if app._require_login_approval("audit-uid-1") != "password":
+            return (name, "FAIL", "approval off did not proceed as today")
+        if firebase.created_approvals:
+            return (name, "FAIL", "approval off created a request")
+        # On + approved: proceeds, with the approval method.
+        firebase.approval_setting = True
+        if app._require_login_approval("audit-uid-1") != "password+approval":
+            return (name, "FAIL", "approved request did not proceed")
+        if len(firebase.created_approvals) != 1:
+            return (name, "FAIL", "approved sign-in created no request")
+        # On + denied: refused and signed out.
+        firebase.approval_status = "denied"
+        firebase.logged_out = False
+        if app._require_login_approval("audit-uid-1") is not None:
+            return (name, "FAIL", "denied request proceeded")
+        if not firebase.logged_out:
+            return (name, "FAIL", "denied request did not sign out")
+        failures = app.store.list_failed_logins()
+        if not failures or failures[0][1] != "approval_denied":
+            return (name, "FAIL", "denial was not recorded locally")
+        # On + approved for another device: ignored, then timeout.
+        firebase.approval_status = "approved"
+        firebase.approval_device_override = "some-other-device"
+        firebase.deleted_approvals = []
+        if app._require_login_approval("audit-uid-1") is not None:
+            return (name, "FAIL", "another device's approval proceeded")
+        if "request-1" not in firebase.deleted_approvals:
+            return (name, "FAIL", "timed-out request was not deleted")
+    return (
+        name,
+        "PASS",
+        "off proceeds; approved proceeds; denied refuses; wrong-device decision ignored",
+    )
+
+
+def _check_punishments_and_warnings() -> Check:
+    # Punishments and hack warnings: the draft rules must name the
+    # punishment record with admin-only writes (a punished user can
+    # never write their own record) and the warnings with
+    # owner-create/admin-read; the OS must refuse a suspended login,
+    # show a warning without blocking, end a session at the next
+    # check when punished mid-session, and a ban must revoke the
+    # devices and remove premium.
+    name = "punishments refuse login; warnings reach the admin"
+    rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+    for marker in (
+        "function validPunishment()",
+        "function validHackWarning()",
+        "match /punishments/{userId}",
+        "match /hackWarnings/{warningId}",
+        "data.type in ['warn', 'suspend', 'ban']",
+    ):
+        if marker not in rules:
+            return (name, "FAIL", f"missing in firestore.rules: {marker}")
+    punishments_block = rules.split("match /punishments/{userId}")[1]
+    for marker in (
+        "allow read: if isOwner(userId) || isAdmin();",
+        "allow create: if isAdmin() && validPunishment();",
+        "allow update: if isAdmin() && validPunishmentUpdate();",
+        "allow delete: if isAdmin();",
+    ):
+        if marker not in punishments_block:
+            return (name, "FAIL", f"punishments rules wrong: {marker}")
+    if "allow create: if isOwner" in punishments_block:
+        return (name, "FAIL", "punishments rules let the owner write")
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        firebase = _StubFirebaseClient()
+        output: List[str] = []
+        app = TerminalApp(
+            project_root=Path(temporary_directory),
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.current_user_email = "audit@example.com"
+        # No punishment: login proceeds.
+        if app._check_punishment_at_login("audit-uid-1") is not None:
+            return (name, "FAIL", "no punishment was read as one")
+        # Warn: recorded, never blocks login, shown after login.
+        firebase.set_punishment(
+            "audit-uid-1", "warn", "primeiro aviso", "admin-uid"
+        )
+        record = app._check_punishment_at_login("audit-uid-1")
+        if record is None or record.get("type") != "warn":
+            return (name, "FAIL", "warn was not read back")
+        # Suspend: the periodic check reports it, so the session
+        # loop ends it at the next check.
+        firebase.set_punishment(
+            "audit-uid-1", "suspend", "conta suspensa", "admin-uid"
+        )
+        app._last_punishment_check = 0.0
+        found = app.maybe_check_punishment(force=True)
+        if found is None or found.get("type") != "suspend":
+            return (name, "FAIL", "suspend was not found mid-session")
+        # Ban: revokes every device and removes premium.
+        firebase.devices = [
+            {"uid": "audit-uid-2", "deviceId": "device-a"},
+            {"uid": "audit-uid-2", "deviceId": "device-b"},
+        ]
+        app._admin_punish("audit-uid-2", "ban", "conta banida")
+        if firebase.revoked_devices != ["device-a", "device-b"]:
+            return (name, "FAIL", "ban did not revoke the devices")
+        if firebase.premium_deleted != ["audit-uid-2"]:
+            return (name, "FAIL", "ban did not remove premium")
+        # Unpunish: the record is deleted, login works again.
+        app._admin_unpunish("audit-uid-1")
+        if app._check_punishment_at_login("audit-uid-1") is not None:
+            return (name, "FAIL", "unpunish did not lift the record")
+        # Warnings: the admin lists them, messages truncated.
+        firebase.hack_warnings = [
+            {
+                "reporterUid": "audit-uid-3",
+                "warningId": "warning-1",
+                "targetUid": "",
+                "message": "A minha conta foi atacada.",
+                "email": "audit@example.com",
+                "createdAt": "2026-12-11T10:00:00+00:00",
+            }
+        ]
+        output.clear()
+        app._show_admin_warnings()
+        if "A minha conta foi atacada." not in "\n".join(output):
+            return (name, "FAIL", "admin warnings did not list the warning")
+    return (
+        name,
+        "PASS",
+        "suspend refuses; warn shows; ban revokes devices + removes premium; unpunish lifts; warnings listed",
+    )
+
+
+def _check_admin_mode_entry() -> Check:
+    # python main.py --admin: the flag must exist and be documented
+    # in --help, imply terminal mode (no desktop), and gate the
+    # session on the admin UID — after the device and punishment
+    # checks, so a revoked device or a suspended account is refused
+    # first even for the admin.
+    name = "main.py --admin is an admin-only terminal entry"
+    main_py = (OS_ROOT / "main.py").read_text(encoding="utf-8")
+    for marker in (
+        '"--admin"',
+        "admin-only terminal entry",
+        "UID-checked",
+        "admin_mode=arguments.admin",
+    ):
+        if marker not in main_py:
+            return (name, "FAIL", f"missing in main.py: {marker}")
+    if "arguments.terminal or arguments.admin" not in main_py:
+        return (name, "FAIL", "--admin does not imply terminal mode")
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        firebase = _StubFirebaseClient()
+        firebase.device_record = {"activated": True, "revoked": False}
+        output: List[str] = []
+        inputs = iter(["1", "audit@example.com"])
+        app = TerminalApp(
+            project_root=Path(temporary_directory),
+            input_fn=lambda _prompt: next(inputs),
+            password_fn=lambda _prompt: "audit-password-123",
+            output_fn=output.append,
+            firebase_client=firebase,
+            admin_mode=True,
+        )
+        app.store.create_account("admin", "correct-horse")
+        # Non-admin: signed out at once, refused, never a session.
+        if app._login() is not None:
+            return (name, "FAIL", "non-admin UID reached the admin terminal")
+        if not firebase.logged_out:
+            return (name, "FAIL", "refused non-admin was not signed out")
+        if not any(
+            "Esta entrada é só para o administrador do C_A OS." in line
+            for line in output
+        ):
+            return (name, "FAIL", "refusal message is wrong")
+        # Admin: signs in and reaches the session.
+        firebase.local_id = ADMIN_UID
+        firebase.logged_out = False
+        inputs = iter(["1", "audit@example.com"])
+        app.input_fn = lambda _prompt: next(inputs)
+        if app._login() != ADMIN_UID:
+            return (name, "FAIL", "admin UID did not sign in")
+        if firebase.logged_out:
+            return (name, "FAIL", "admin was signed out")
+        # Revoked device still refuses first, even for the admin.
+        firebase.device_record = {"activated": True, "revoked": True}
+        output.clear()
+        inputs = iter(["1", "audit@example.com"])
+        app.input_fn = lambda _prompt: next(inputs)
+        if app._login() is not None:
+            return (name, "FAIL", "revoked device entered admin mode")
+        if not any("revogado" in line for line in output):
+            return (name, "FAIL", "revoked device was not refused first")
+    return (
+        name,
+        "PASS",
+        "admin UID signs in; non-admin refused and signed out; revoked device refused first",
+    )
 
 
 def _check_server_record_decides_activation() -> Check:
@@ -692,6 +1175,12 @@ CHECKS: List[Callable[[], Check]] = [
     _check_weak_firebase_password_rejected,
     _check_lockout_after_five_failures,
     _check_revoked_device_refused,
+    _check_revoked_session_ends_mid_session,
+    _check_access_log_rules_and_shape,
+    _check_auto_lock_needs_local_password,
+    _check_login_approval_flow,
+    _check_punishments_and_warnings,
+    _check_admin_mode_entry,
     _check_server_record_decides_activation,
     _check_token_system_is_gone,
     _check_device_id_persists,

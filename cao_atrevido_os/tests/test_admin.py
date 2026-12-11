@@ -17,13 +17,25 @@ from unittest.mock import patch
 from caoatrevido_os.admin import (
     ADMIN_UID,
     MAX_REPORTS,
+    access_log_fields,
+    format_access_log,
+    format_hack_warning,
+    format_punishment,
     format_report,
     format_reports,
     is_admin_uid,
     is_valid_premium_uid,
+    is_valid_punishment_reason,
+    login_approval_fields,
+    parse_access_log_document,
+    parse_hack_warning_document,
+    parse_login_approval_document,
+    parse_login_approval_setting,
     parse_premium_document,
+    parse_punishment_document,
     parse_report_document,
     premium_grant_fields,
+    punishment_fields,
 )
 from caoatrevido_os.cli import TerminalApp
 from caoatrevido_os.commands import CommandEngine, CommandResult
@@ -132,6 +144,196 @@ class AdminModuleTests(unittest.TestCase):
             format_reports([report, report]).count("instalar ·"), 2
         )
 
+    def test_access_log_fields_match_the_rules(self):
+        fields = access_log_fields("device-1", "password")
+        self.assertEqual(
+            set(fields), {"createdAt", "deviceId", "method", "result"}
+        )
+        self.assertEqual(fields["method"], {"stringValue": "password"})
+        self.assertEqual(fields["result"], {"stringValue": "ok"})
+        self.assertIn("timestampValue", fields["createdAt"])
+
+    def test_parse_access_log_document_takes_uid_from_the_path(self):
+        document = {
+            "name": "projects/p/databases/(default)/documents/users/user-1/accessLog/e1",
+            "fields": {
+                "createdAt": {"timestampValue": "2026-12-11T10:00:00Z"},
+                "deviceId": {"stringValue": "device-abcdef"},
+                "method": {"stringValue": "password"},
+                "result": {"stringValue": "ok"},
+            },
+        }
+        parsed = parse_access_log_document(document)
+        self.assertEqual(parsed["uid"], "user-1")
+        self.assertEqual(parsed["entryId"], "e1")
+        self.assertEqual(parsed["deviceId"], "device-abcdef")
+        self.assertEqual(parsed["method"], "password")
+        self.assertIsNone(parse_access_log_document(None))
+        self.assertIsNone(parse_access_log_document({"name": "no-access-log"}))
+        # A method the rules would never allow is rejected.
+        bad = dict(document)
+        bad["fields"] = dict(document["fields"])
+        bad["fields"]["method"] = {"stringValue": "magic-link"}
+        self.assertIsNone(parse_access_log_document(bad))
+
+    def test_format_access_log_truncates_long_device_ids(self):
+        entry = {
+            "deviceId": "device-abcdefghijklmnopqrstuvwxyz",
+            "method": "password",
+            "result": "ok",
+            "createdAt": "2026-12-11T10:00:00Z",
+        }
+        text = format_access_log([entry])
+        self.assertIn("2026-12-11 10:00 · device-abcde… · password · ok", text)
+
+    def test_login_approval_fields_match_the_rules(self):
+        fields = login_approval_fields("device-1", "Test PC (Linux)")
+        self.assertEqual(
+            set(fields), {"deviceId", "deviceName", "createdAt", "status"}
+        )
+        self.assertEqual(fields["status"], {"stringValue": "pending"})
+        self.assertEqual(
+            fields["deviceName"], {"stringValue": "Test PC (Linux)"}
+        )
+        self.assertIn("timestampValue", fields["createdAt"])
+
+    def test_parse_login_approval_document_takes_ids_from_the_path(self):
+        document = {
+            "name": "projects/p/databases/(default)/documents/users/user-1/loginApprovals/abc123",
+            "fields": {
+                "deviceId": {"stringValue": "device-1"},
+                "deviceName": {"stringValue": "Test PC"},
+                "createdAt": {"timestampValue": "2026-12-11T10:00:00Z"},
+                "status": {"stringValue": "approved"},
+                "decidedAt": {"timestampValue": "2026-12-11T10:00:30Z"},
+            },
+        }
+        parsed = parse_login_approval_document(document)
+        self.assertEqual(parsed["uid"], "user-1")
+        self.assertEqual(parsed["requestId"], "abc123")
+        self.assertEqual(parsed["status"], "approved")
+        self.assertEqual(parsed["deviceName"], "Test PC")
+        self.assertIsNone(parse_login_approval_document(None))
+        self.assertIsNone(parse_login_approval_document({"name": "nope"}))
+        bad = dict(document)
+        bad["fields"] = dict(document["fields"])
+        bad["fields"]["status"] = {"stringValue": "maybe"}
+        self.assertIsNone(parse_login_approval_document(bad))
+
+    def test_parse_login_approval_setting(self):
+        self.assertIs(
+            parse_login_approval_setting(
+                {"fields": {"loginApproval": {"booleanValue": True}}}
+            ),
+            True,
+        )
+        self.assertIs(
+            parse_login_approval_setting(
+                {"fields": {"loginApproval": {"booleanValue": False}}}
+            ),
+            False,
+        )
+        self.assertIsNone(parse_login_approval_setting({"fields": {}}))
+        self.assertIsNone(parse_login_approval_setting(None))
+
+    def test_punishment_fields_match_the_rules(self):
+        fields = punishment_fields("suspend", "mau comportamento", "admin-uid")
+        self.assertEqual(
+            set(fields),
+            {"type", "reason", "issuedBy", "issuedAt", "active"},
+        )
+        self.assertEqual(fields["type"], {"stringValue": "suspend"})
+        self.assertEqual(
+            fields["reason"], {"stringValue": "mau comportamento"}
+        )
+        self.assertEqual(fields["issuedBy"], {"stringValue": "admin-uid"})
+        self.assertEqual(fields["active"], {"booleanValue": True})
+        self.assertIn("timestampValue", fields["issuedAt"])
+        # No expiry: the record has exactly these five fields.
+        self.assertNotIn("expiresAt", fields)
+
+    def test_punishment_reason_validation(self):
+        self.assertTrue(is_valid_punishment_reason("mau comportamento"))
+        self.assertFalse(is_valid_punishment_reason("ok"))
+        self.assertFalse(is_valid_punishment_reason("  "))
+        self.assertFalse(is_valid_punishment_reason("x" * 501))
+        self.assertTrue(is_valid_punishment_reason("x" * 500))
+        self.assertFalse(is_valid_punishment_reason(123))
+
+    def test_parse_punishment_document_takes_uid_from_the_path(self):
+        document = {
+            "name": "projects/p/databases/(default)/documents/punishments/user-1",
+            "fields": {
+                "type": {"stringValue": "ban"},
+                "reason": {"stringValue": "conta banida"},
+                "issuedBy": {"stringValue": "admin-uid"},
+                "issuedAt": {"timestampValue": "2026-12-11T10:00:00Z"},
+                "active": {"booleanValue": True},
+            },
+        }
+        parsed = parse_punishment_document(document)
+        self.assertEqual(parsed["uid"], "user-1")
+        self.assertEqual(parsed["type"], "ban")
+        self.assertEqual(parsed["reason"], "conta banida")
+        self.assertTrue(parsed["active"])
+        self.assertIsNone(parse_punishment_document(None))
+        self.assertIsNone(parse_punishment_document({"name": "nope"}))
+        bad = dict(document)
+        bad["fields"] = dict(document["fields"])
+        bad["fields"]["type"] = {"stringValue": "mega"}
+        self.assertIsNone(parse_punishment_document(bad))
+        wrong_shape = dict(document)
+        wrong_shape["fields"] = dict(document["fields"])
+        wrong_shape["fields"]["extra"] = {"stringValue": "nope"}
+        self.assertIsNone(parse_punishment_document(wrong_shape))
+
+    def test_format_punishment_shows_reason_and_level(self):
+        record = {
+            "uid": "user-1",
+            "type": "suspend",
+            "reason": "mau comportamento",
+            "issuedBy": "admin-uid",
+            "issuedAt": "2026-12-11T10:00:00Z",
+            "active": True,
+        }
+        text = format_punishment(record)
+        self.assertIn("user-1", text)
+        self.assertIn("suspensão", text)
+        self.assertIn("mau comportamento", text)
+        self.assertIn("ativa", text)
+
+    def test_parse_hack_warning_document_takes_ids_from_the_path(self):
+        document = {
+            "name": "projects/p/databases/(default)/documents/users/user-1/hackWarnings/abc123",
+            "fields": {
+                "targetUid": {"stringValue": "user-2"},
+                "message": {"stringValue": "A minha conta foi atacada."},
+                "email": {"stringValue": "user@example.com"},
+                "createdAt": {"timestampValue": "2026-12-11T10:00:00Z"},
+            },
+        }
+        parsed = parse_hack_warning_document(document)
+        self.assertEqual(parsed["reporterUid"], "user-1")
+        self.assertEqual(parsed["warningId"], "abc123")
+        self.assertEqual(parsed["targetUid"], "user-2")
+        self.assertEqual(parsed["message"], "A minha conta foi atacada.")
+        self.assertIsNone(parse_hack_warning_document(None))
+        self.assertIsNone(parse_hack_warning_document({"name": "nope"}))
+
+    def test_format_hack_warning_truncates_long_messages(self):
+        record = {
+            "reporterUid": "user-1",
+            "warningId": "abc123",
+            "targetUid": "",
+            "message": "x" * 500,
+            "email": "user@example.com",
+            "createdAt": "2026-12-11T10:00:00Z",
+        }
+        text = format_hack_warning(record)
+        self.assertIn("a minha conta", text)
+        self.assertIn("user@example.com", text)
+        self.assertTrue(len(text) < 500, text)
+
 
 class AdminEngineTests(unittest.TestCase):
     def test_non_admin_gets_a_refusal_and_no_admin_help(self):
@@ -159,6 +361,11 @@ class AdminEngineTests(unittest.TestCase):
             "admin premium grant uid-1 plus",
             "admin premium revoke uid-1",
             "admin premium show uid-1",
+            "admin warnings",
+            "admin punish uid-1 warn motivo",
+            "admin unpunish uid-1",
+            "admin punishments",
+            "admin punishments uid-1",
         ):
             self.assertIsNone(engine.execute(command).action, command)
 
@@ -170,6 +377,10 @@ class AdminEngineTests(unittest.TestCase):
             "admin premium revoke",
             "admin premium show",
             "admin reports",
+            "admin warnings",
+            "admin punish",
+            "admin unpunish",
+            "admin punishments",
         ):
             self.assertIn(marker, output)
         self.assertIn("premium grant", engine.execute("admin help").output)
@@ -195,6 +406,45 @@ class AdminEngineTests(unittest.TestCase):
             engine.execute("admin premium show uid-1").action,
             "admin:premium:show:uid-1",
         )
+        self.assertEqual(
+            engine.execute("admin warnings").action, "admin:warnings"
+        )
+        self.assertEqual(
+            engine.execute("admin punish uid-1 warn mau comportamento").action,
+            "admin:punish:uid-1:warn:mau comportamento",
+        )
+        self.assertEqual(
+            engine.execute("admin unpunish uid-1").action,
+            "admin:unpunish:uid-1",
+        )
+        self.assertEqual(
+            engine.execute("admin punishments").action, "admin:punishments"
+        )
+        self.assertEqual(
+            engine.execute("admin punishments uid-1").action,
+            "admin:punishments:uid-1",
+        )
+
+    def test_admin_punish_rejects_bad_type_reason_and_uid(self):
+        engine = CommandEngine(is_admin=lambda: True)
+        result = engine.execute("admin punish uid-1 mega motivo")
+        self.assertIn("Tipo inválido", result.output)
+        self.assertIsNone(result.action)
+        result = engine.execute("admin punish uid/1 warn motivo")
+        self.assertIn("UID inválido", result.output)
+        self.assertIsNone(result.action)
+        result = engine.execute("admin punish uid-1 warn ok")
+        self.assertIn("3 a 500", result.output)
+        self.assertIsNone(result.action)
+        result = engine.execute("admin punish uid-1 warn")
+        self.assertIn("Uso:", result.output)
+        self.assertIsNone(result.action)
+        result = engine.execute("admin unpunish uid/1")
+        self.assertIn("UID inválido", result.output)
+        self.assertIsNone(result.action)
+        result = engine.execute("admin punishments uid/1")
+        self.assertIn("UID inválido", result.output)
+        self.assertIsNone(result.action)
 
     def test_admin_rejects_bad_level_and_bad_uid_without_an_action(self):
         engine = CommandEngine(is_admin=lambda: True)

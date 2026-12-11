@@ -9,10 +9,21 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
 
 from .admin import (
+    MAX_ACCESS_LOG,
+    MAX_PUNISHMENTS,
     MAX_REPORTS,
+    MAX_WARNINGS,
+    access_log_fields,
+    login_approval_fields,
+    parse_access_log_document,
+    parse_hack_warning_document,
+    parse_login_approval_document,
+    parse_login_approval_setting,
     parse_premium_document,
+    parse_punishment_document,
     parse_report_document,
     premium_grant_fields,
+    punishment_fields,
 )
 from .wiki import (
     ERROR_FIREBASE_CONFIG,
@@ -382,6 +393,361 @@ class FirebaseClient:
                 return False
             raise
         return True
+
+    def _access_log_url(self, uid: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + urllib.parse.quote(uid, safe="")
+            + "/accessLog"
+        )
+
+    def log_access(
+        self, uid: str, device_id: str, method: str = "password"
+    ) -> None:
+        """Write one successful sign-in to users/{uid}/accessLog.
+
+        The entry records when, from which device and with which
+        method the sign-in happened — never a password, token or
+        code. Firestore assigns the entry id. The caller treats a
+        failure as best-effort: a sign-in that succeeded must not
+        be refused because the log write failed.
+        """
+        self._request(
+            self._access_log_url(uid),
+            method="POST",
+            payload={"fields": access_log_fields(device_id, method)},
+            authenticated=True,
+        )
+
+    def list_access_log(
+        self, uid: str, limit: int = MAX_ACCESS_LOG
+    ) -> List[Dict[str, Any]]:
+        """List one user's access-log entries, newest first.
+
+        Returns an empty list when the user has no entries yet.
+        Reading another user's log needs the admin UID (the rules
+        enforce it); a permission error is raised for the caller
+        to report honestly.
+        """
+        query = urllib.parse.urlencode(
+            {"orderBy": "createdAt desc", "pageSize": max(1, min(limit, 50))}
+        )
+        result = self._request(
+            self._access_log_url(uid) + "?" + query, authenticated=True
+        )
+        documents = result.get("documents", [])
+        if not isinstance(documents, list):
+            return []
+        entries: List[Dict[str, Any]] = []
+        for document in documents:
+            parsed = parse_access_log_document(document)
+            if parsed is not None:
+                entries.append(parsed)
+        return entries
+
+    def _login_approvals_url(self, uid: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + urllib.parse.quote(uid, safe="")
+            + "/loginApprovals"
+        )
+
+    def _security_settings_url(self, uid: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + urllib.parse.quote(uid, safe="")
+            + "/settings/security"
+        )
+
+    def get_login_approval_setting(self, uid: str) -> Optional[bool]:
+        """Read the user's login-approval 2FA setting.
+
+        Returns True when it is on, False when it is off, and None
+        when the setting was never written (no document, 404).
+        Other Firebase errors are raised so the caller can decide
+        how to fail.
+        """
+        try:
+            document = self._request(
+                self._security_settings_url(uid), authenticated=True
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return None
+            raise
+        return parse_login_approval_setting(document)
+
+    def create_login_approval(
+        self, uid: str, device_id: str, device_name: str
+    ) -> str:
+        """Create a pending login-approval request, return its id.
+
+        The id is Firestore's random auto-id, so it is
+        unguessable. The request starts as status "pending"; the
+        site approves or denies it. Only the device id and name
+        are recorded — never a password, token or code.
+        """
+        document = self._request(
+            self._login_approvals_url(uid),
+            method="POST",
+            payload={"fields": login_approval_fields(device_id, device_name)},
+            authenticated=True,
+        )
+        name = document.get("name", "")
+        request_id = name.rsplit("/", 1)[-1] if isinstance(name, str) else ""
+        if not request_id:
+            raise FirebaseError(
+                "O Firestore não devolveu o pedido de aprovação."
+            )
+        return request_id
+
+    def get_login_approval(
+        self, uid: str, request_id: str
+    ) -> Optional[Dict[str, Any]]:
+        """Read one login-approval request, or None when it is gone."""
+        url = (
+            self._login_approvals_url(uid)
+            + "/"
+            + urllib.parse.quote(request_id, safe="")
+        )
+        try:
+            document = self._request(url, authenticated=True)
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return None
+            raise
+        return parse_login_approval_document(document)
+
+    def delete_login_approval(self, uid: str, request_id: str) -> None:
+        """Delete one login-approval request (timeout/cancel).
+
+        A request that is already gone (404) is not an error.
+        """
+        url = (
+            self._login_approvals_url(uid)
+            + "/"
+            + urllib.parse.quote(request_id, safe="")
+        )
+        try:
+            self._request(url, method="DELETE", authenticated=True)
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return
+            raise
+
+    def _punishment_document_url(self, uid: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/punishments/"
+            + urllib.parse.quote(uid, safe="")
+        )
+
+    def get_punishment(self, uid: str) -> Optional[Dict[str, Any]]:
+        """Read one punishments/{uid} record, or None.
+
+        A missing document (404) means "no punishment", never an
+        error. Other Firebase errors are raised so the caller can
+        decide whether to fail open (login) or report (admin).
+        """
+        try:
+            document = self._request(
+                self._punishment_document_url(uid), authenticated=True
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return None
+            raise
+        return parse_punishment_document(document)
+
+    def set_punishment(
+        self, uid: str, punishment_type: str, reason: str, issued_by: str
+    ) -> None:
+        """Create or replace a punishments/{uid} record (admin only).
+
+        Writes exactly the five fields the Firestore rules
+        validate (type, reason, issuedBy, issuedAt, active). The
+        rules refuse this from anyone but the admin.
+        """
+        base_url = self._punishment_document_url(uid)
+        update_mask = "&".join(
+            "updateMask.fieldPaths=" + field
+            for field in ("type", "reason", "issuedBy", "issuedAt", "active")
+        )
+        self._request(
+            base_url + "?" + update_mask,
+            method="PATCH",
+            payload={
+                "fields": punishment_fields(punishment_type, reason, issued_by)
+            },
+            authenticated=True,
+        )
+
+    def delete_punishment(self, uid: str) -> bool:
+        """Delete a punishments/{uid} record (admin only, lifts it).
+
+        Returns True when a record was deleted, False when there
+        was no record to delete (404). Other errors are raised.
+        """
+        try:
+            self._request(
+                self._punishment_document_url(uid),
+                method="DELETE",
+                authenticated=True,
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return False
+            raise
+        return True
+
+    def list_punishments(self, limit: int = MAX_PUNISHMENTS) -> List[Dict[str, Any]]:
+        """List punishment records, newest first (admin only).
+
+        A plain collection list (no orderBy, so no extra index is
+        needed); the entries are sorted here by issuedAt, newest
+        first, and capped. Only the admin may read them (the rules
+        enforce it).
+        """
+        url = (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/punishments"
+        )
+        result = self._request(url, authenticated=True)
+        documents = result.get("documents", [])
+        if not isinstance(documents, list):
+            return []
+        punishments: List[Dict[str, Any]] = []
+        for document in documents:
+            parsed = parse_punishment_document(document)
+            if parsed is not None:
+                punishments.append(parsed)
+        punishments.sort(key=lambda item: item.get("issuedAt", ""), reverse=True)
+        return punishments[: max(1, min(limit, 50))]
+
+    def list_hack_warnings(self, limit: int = MAX_WARNINGS) -> List[Dict[str, Any]]:
+        """List hack warnings across all users, newest first.
+
+        Uses a Firestore runQuery over the "hackWarnings"
+        collection group — the same query the site's admin
+        warnings view runs. The query needs the one-time
+        "hackWarnings" collection-group index in the Firebase
+        Console; without it Firestore answers with an error the
+        caller reports. Only the admin may read other users'
+        warnings (the rules enforce it).
+        """
+        url = (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents:runQuery"
+        )
+        payload = {
+            "structuredQuery": {
+                "from": [
+                    {"collectionId": "hackWarnings", "allDescendants": True}
+                ],
+                "orderBy": [
+                    {
+                        "field": {"fieldPath": "createdAt"},
+                        "direction": "DESCENDING",
+                    }
+                ],
+                "limit": limit,
+            }
+        }
+        result = self._request_json(
+            url, method="POST", payload=payload, authenticated=True
+        )
+        if not isinstance(result, list):
+            return []
+        warnings: List[Dict[str, Any]] = []
+        for entry in result:
+            if not isinstance(entry, dict):
+                continue
+            parsed = parse_hack_warning_document(entry.get("document"))
+            if parsed is not None:
+                warnings.append(parsed)
+        return warnings
+
+    def list_devices(self, uid: str) -> List[Dict[str, Any]]:
+        """List one user's device records (admin use: ban).
+
+        Returns one dict per device ({deviceId, name, revoked,
+        activated}). An empty list means no devices on record.
+        Reading another user's devices needs the admin UID (the
+        rules enforce it).
+        """
+        url = (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + urllib.parse.quote(uid, safe="")
+            + "/devices"
+        )
+        result = self._request(url, authenticated=True)
+        documents = result.get("documents", [])
+        if not isinstance(documents, list):
+            return []
+        devices: List[Dict[str, Any]] = []
+        for document in documents:
+            if not isinstance(document, dict):
+                continue
+            name = document.get("name", "")
+            device_id = name.rsplit("/", 1)[-1] if isinstance(name, str) else ""
+            fields = document.get("fields", {})
+            if not isinstance(fields, dict) or not device_id:
+                continue
+            revoked = fields.get("revoked", {})
+            activated = fields.get("activated", {})
+            devices.append(
+                {
+                    "deviceId": device_id,
+                    "name": fields.get("name", {}).get("stringValue") or "",
+                    "revoked": bool(revoked.get("booleanValue", False))
+                    if isinstance(revoked, dict)
+                    else False,
+                    "activated": bool(activated.get("booleanValue", False))
+                    if isinstance(activated, dict)
+                    else False,
+                }
+            )
+        return devices
+
+    def revoke_device(self, uid: str, device_id: str) -> None:
+        """Mark one device revoked (admin use: ban).
+
+        Only the revoked flag is written (via an update mask), so
+        nothing else about the device record changes.
+        """
+        base_url = self._device_document_url(uid, device_id)
+        self._request(
+            base_url + "?updateMask.fieldPaths=revoked",
+            method="PATCH",
+            payload={"fields": {"revoked": {"booleanValue": True}}},
+            authenticated=True,
+        )
 
     def list_reports(self, limit: int = MAX_REPORTS) -> List[Dict[str, Any]]:
         """List wiki reports across all users, newest first.

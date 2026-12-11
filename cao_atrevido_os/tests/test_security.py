@@ -443,7 +443,9 @@ class WikiReportsRulesTests(unittest.TestCase):
         self.assertIn("data.message.size() <= 1000", rules)
         self.assertIn("data.pageId is string", rules)
         self.assertIn("data.createdAt is timestamp", rules)
-        reports = rules.split("match /reports/{reportId}")[1]
+        # Only the reports match block: later blocks (access log,
+        # login approvals, installs) have their own update rules.
+        reports = rules.split("match /reports/{reportId}")[1].split("}")[0]
         # The owner writes their own reports; the admin reads every
         # user's reports for the admin view. Nobody else can read
         # another user's reports, and reports are never updated.

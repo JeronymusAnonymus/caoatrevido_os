@@ -171,6 +171,47 @@
           <button type="submit" class="button button-primary">Mudar palavra-passe</button>
         </form>
         <p id="password-message" role="status"></p>
+
+        <section id="punishment-notice" aria-label="Punição da conta" hidden>
+          <h3>Aviso da administração</h3>
+          <p id="punishment-notice-text" role="status"></p>
+          <p>Se achas que a punição foi um engano, envia um aviso de
+          hack no separador C_A Shield — é o canal para falar com o
+          admin. Só o admin pode levantar uma punição.</p>
+        </section>
+
+        <section id="access-log" aria-label="Registo de acessos" hidden>
+          <h3>Registo de acessos</h3>
+          <p>Os teus inícios de sessão no C_A OS, os mais recentes
+          primeiro. Cada entrada mostra quando foi, de que dispositivo
+          e com que método. As tentativas falhadas não aparecem aqui:
+          ficam só no computador onde aconteceram, e só o admin as vê.</p>
+          <p id="access-log-status" role="status">A carregar…</p>
+          <ul id="access-log-list"></ul>
+        </section>
+
+        <section id="login-approvals" aria-label="Centro de notificações" hidden>
+          <h3>Centro de notificações — aprovação de início de sessão</h3>
+          <p>Quando ligas a aprovação, cada início de sessão no C_A OS
+          precisa da tua aprovação aqui antes de entrar. O pedido
+          expira ao fim de 5 minutos sem resposta.</p>
+          <label class="toggle-row">
+            <input type="checkbox" id="login-approval-toggle" />
+            Exigir aprovação no site para cada início de sessão
+          </label>
+          <p id="login-approval-status" role="status"></p>
+          <h4>Pedidos pendentes</h4>
+          <p id="login-approvals-status" role="status">A carregar…</p>
+          <ul id="login-approvals-list"></ul>
+          <h4>Decisões recentes</h4>
+          <ul id="login-approvals-history"></ul>
+          <p class="honest-note">Só tu vês os teus pedidos — nem o admin
+          os pode aprovar ou desligar por ti. Se perderes o acesso à
+          tua sessão no site, desliga a aprovação a partir de outra
+          sessão com início de sessão, ou apaga o documento
+          <code>users/{uid}/settings/security</code> no Console do
+          Firebase. A aprovação só funciona com ligação ao site.</p>
+        </section>
       </section>
 
       <section id="tab-devices" class="tab" aria-label="Dispositivos" hidden>
@@ -204,6 +245,22 @@
         <ul id="shield-checklist" class="checklist"></ul>
         <p id="shield-summary"></p>
         <ul id="shield-revoked-list"></ul>
+        <h3>Aviso de hack</h3>
+        <p>Se a tua conta foi atacada, ou se viste uma conta a
+        comportar-se mal, envia um aviso ao admin. O aviso fica
+        guardado na tua área e só o admin o vê.</p>
+        <form id="hack-warning-form">
+          <label>
+            O que aconteceu (10 a 1000 caracteres)
+            <textarea id="hack-warning-message" required minlength="10" maxlength="1000" rows="3"></textarea>
+          </label>
+          <label>
+            Conta do aviso (UID, opcional — vazio significa a tua conta)
+            <input type="text" id="hack-warning-target-uid" autocomplete="off" />
+          </label>
+          <button type="submit" class="button button-primary">Enviar aviso de hack</button>
+        </form>
+        <p id="hack-warning-status" role="status"></p>
         <p class="honest-note">O C_A Shield protege o início de sessão por
         dispositivo, mas nenhum sistema é inviolável. O que está protegido
         — e os limites — estão no
@@ -224,6 +281,21 @@
       quando a consulta corre pela primeira vez). As regras Firestore
       ainda são um rascunho e precisam de ser publicadas para isto ser
       imposto.</p>
+    </section>
+
+    <section id="admin-warnings" class="admin-panel" aria-label="Avisos de hack" hidden>
+      <h2>Avisos de hack</h2>
+      <p>Só visível para o admin. Avisos enviados por utilizadores com
+      sessão iniciada, a partir do separador C_A Shield.</p>
+      <p id="admin-warnings-status" role="status">A carregar…</p>
+      <ul id="admin-warnings-list"></ul>
+      <p class="honest-note">Os avisos vivem em
+      <code>users/{uid}/hackWarnings</code> de cada utilizador. Para
+      esta lista funcionar, o índice de grupo de coleções
+      «hackWarnings» tem de existir no Firestore (o Console do
+      Firebase oferece criá-lo quando a consulta corre pela primeira
+      vez). As regras Firestore ainda são um rascunho e precisam de
+      ser publicadas para isto ser imposto.</p>
     </section>
 
     <p id="app-status" role="status"></p>

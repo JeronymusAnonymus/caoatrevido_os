@@ -49,6 +49,12 @@ class LocalStore:
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS failed_logins (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    email TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 """
             )
 
@@ -123,6 +129,28 @@ class LocalStore:
         with self._connect() as connection:
             row = connection.execute("SELECT 1 FROM accounts LIMIT 1").fetchone()
         return row is not None
+
+    def list_usernames(self) -> List[str]:
+        """Local account usernames, in creation order."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT username FROM accounts ORDER BY rowid"
+            ).fetchall()
+        return [row["username"] for row in rows]
+
+    def get_local_username(self) -> Optional[str]:
+        """The local username recorded at first-run setup, if any."""
+        return self._app_state_value("local_username")
+
+    def set_local_username(self, username: str) -> None:
+        """Remember which local account this computer's session uses.
+
+        The auto-lock asks for this account's password to unlock,
+        so the name is recorded when the first local account is
+        created. Older installs without it fall back to the first
+        account in the database.
+        """
+        self._set_app_state_value("local_username", username)
 
     def create_account(self, username: str, password: str) -> None:
         normalized = username.strip()
@@ -201,6 +229,40 @@ class LocalStore:
                     for command, output in history[-500:]
                 ],
             )
+
+    def record_failed_login(self, email: str, reason: str) -> None:
+        """Record one failed Firebase sign-in, locally only.
+
+        Failed sign-ins cannot go to Firestore (there is no
+        authenticated session yet), so they live in this SQLite
+        table next to the other local data. Only the email
+        attempted and a reason category are stored — never the
+        password. The table keeps the newest 200 entries.
+        """
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO failed_logins (email, reason, created_at) "
+                "VALUES (?, ?, ?)",
+                (email, reason, datetime.now(timezone.utc).isoformat()),
+            )
+            connection.execute(
+                "DELETE FROM failed_logins WHERE id NOT IN "
+                "(SELECT id FROM failed_logins ORDER BY id DESC LIMIT 200)"
+            )
+
+    def list_failed_logins(
+        self, limit: int = 50
+    ) -> List[Tuple[str, str, str]]:
+        """Failed Firebase sign-ins, newest first: (email, reason, time)."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT email, reason, created_at FROM failed_logins "
+                "ORDER BY id DESC LIMIT ?",
+                (max(1, min(limit, 200)),),
+            ).fetchall()
+        return [
+            (row["email"], row["reason"], row["created_at"]) for row in rows
+        ]
 
     def create_backup(self, destination: Path) -> Path:
         destination = Path(destination)

@@ -32,6 +32,343 @@ PREMIUM_LEVEL_LABELS = {
 MAX_REPORTS = 20
 MAX_REPORT_MESSAGE_SHOWN = 200
 
+# Access-log entries shown by the admin terminals, newest first.
+MAX_ACCESS_LOG = 20
+# Sign-in methods recorded in the access log. "password+approval"
+# is used when login-approval 2FA (feature 4) was required.
+ACCESS_LOG_METHODS = ("password", "password+approval")
+
+# Why a Firebase sign-in failed, as recorded in the local
+# failed-login log (storage.failed_logins). The password itself is
+# never recorded — only the reason category.
+FAILED_LOGIN_REASONS = {
+    "wrong_password": "palavra-passe errada",
+    "locked_out": "bloqueado após demasiadas tentativas",
+    "network": "falha de ligação",
+    # Login approval (feature 4): the password was right, so these
+    # never count towards the 5-failed-login lockout.
+    "approval_denied": "aprovação recusada",
+    "approval_expired": "aprovação expirou",
+}
+
+
+def access_log_fields(device_id: str, method: str) -> Dict[str, Any]:
+    """The Firestore REST fields for one access-log entry.
+
+    Exactly the four fields the draft rules validate
+    (``validAccessLog``): createdAt, deviceId, method and result.
+    No passwords, tokens or codes are ever written here.
+    """
+    return {
+        "createdAt": {
+            "timestampValue": datetime.now(timezone.utc).isoformat()
+        },
+        "deviceId": {"stringValue": device_id},
+        "method": {"stringValue": method},
+        "result": {"stringValue": "ok"},
+    }
+
+
+def parse_access_log_document(document: Any) -> Optional[Dict[str, Any]]:
+    """Parse one access-log document into plain values.
+
+    The document name is
+    ``.../documents/users/{uid}/accessLog/{entryId}``; the user UID
+    comes from that path, never from a field. Returns None for
+    entries without a usable document.
+    """
+    if not isinstance(document, dict):
+        return None
+    name = document.get("name", "")
+    if not isinstance(name, str) or "/accessLog/" not in name:
+        return None
+    parts = name.split("/")
+    try:
+        users_index = parts.index("users")
+        uid = parts[users_index + 1]
+        entry_id = parts[-1]
+    except (ValueError, IndexError):
+        return None
+    if not uid or not entry_id:
+        return None
+    fields = document.get("fields", {})
+    if not isinstance(fields, dict):
+        return None
+    method = _firestore_string(fields, "method")
+    if method not in ACCESS_LOG_METHODS:
+        return None
+    return {
+        "uid": uid,
+        "entryId": entry_id,
+        "deviceId": _firestore_string(fields, "deviceId"),
+        "method": method,
+        "result": _firestore_string(fields, "result"),
+        "createdAt": _firestore_string(fields, "createdAt"),
+    }
+
+
+def format_access_log_entry(entry: Dict[str, Any]) -> str:
+    """One access-log entry as a single terminal line."""
+    device = entry.get("deviceId") or "—"
+    if len(device) > 12:
+        device = device[:12] + "…"
+    return (
+        _short_date(entry.get("createdAt", ""))
+        + " · "
+        + device
+        + " · "
+        + (entry.get("method") or "—")
+        + " · "
+        + (entry.get("result") or "—")
+    )
+
+
+def format_access_log(entries: List[Dict[str, Any]]) -> str:
+    """Access-log entries newest first, one per line."""
+    return "\n".join(format_access_log_entry(entry) for entry in entries)
+
+
+# Login approval (feature 4): the OS creates one pending request
+# per sign-in when the user turned login approval on, and the site
+# approves or denies it. The request id is Firestore's random
+# auto-id, so it is unguessable.
+APPROVAL_STATUSES = ("pending", "approved", "denied")
+
+
+def login_approval_fields(device_id: str, device_name: str) -> Dict[str, Any]:
+    """The Firestore REST fields for a pending approval request.
+
+    Exactly the four fields the draft rules validate
+    (``validLoginApproval``): deviceId, deviceName, createdAt and
+    status ("pending"). No passwords, tokens or codes are ever
+    written here.
+    """
+    return {
+        "deviceId": {"stringValue": device_id},
+        "deviceName": {"stringValue": device_name},
+        "createdAt": {
+            "timestampValue": datetime.now(timezone.utc).isoformat()
+        },
+        "status": {"stringValue": "pending"},
+    }
+
+
+def parse_login_approval_document(document: Any) -> Optional[Dict[str, Any]]:
+    """Parse one login-approval document into plain values.
+
+    The document name is
+    ``.../documents/users/{uid}/loginApprovals/{requestId}``; the
+    user UID and the request id come from that path, never from a
+    field. Returns None for entries without a usable document.
+    """
+    if not isinstance(document, dict):
+        return None
+    name = document.get("name", "")
+    if not isinstance(name, str) or "/loginApprovals/" not in name:
+        return None
+    parts = name.split("/")
+    try:
+        users_index = parts.index("users")
+        uid = parts[users_index + 1]
+        request_id = parts[-1]
+    except (ValueError, IndexError):
+        return None
+    if not uid or not request_id:
+        return None
+    fields = document.get("fields", {})
+    if not isinstance(fields, dict):
+        return None
+    status = _firestore_string(fields, "status")
+    if status not in APPROVAL_STATUSES:
+        return None
+    return {
+        "uid": uid,
+        "requestId": request_id,
+        "deviceId": _firestore_string(fields, "deviceId"),
+        "deviceName": _firestore_string(fields, "deviceName"),
+        "status": status,
+        "createdAt": _firestore_string(fields, "createdAt"),
+        "decidedAt": _firestore_string(fields, "decidedAt"),
+    }
+
+
+def parse_login_approval_setting(document: Any) -> Optional[bool]:
+    """Parse the users/{uid}/settings/security document.
+
+    Returns True when login approval is on, False when it is off,
+    and None when the document has no usable setting (never
+    enabled, or unreadable shape).
+    """
+    if not isinstance(document, dict):
+        return None
+    fields = document.get("fields", {})
+    if not isinstance(fields, dict):
+        return None
+    value = fields.get("loginApproval", {})
+    if not isinstance(value, dict) or "booleanValue" not in value:
+        return None
+    return bool(value.get("booleanValue"))
+
+
+# Punishments (phase 5): one record per punished user in the
+# top-level punishments/{uid} collection. The punished user always
+# sees the reason; a punishment is never secret from them.
+PUNISHMENT_TYPES = ("warn", "suspend", "ban")
+PUNISHMENT_LABELS = {
+    "warn": "aviso",
+    "suspend": "suspensão",
+    "ban": "banimento",
+}
+MAX_WARNINGS = 20
+MAX_PUNISHMENTS = 20
+MAX_WARNING_MESSAGE_SHOWN = 200
+
+
+def is_valid_punishment_reason(reason: Any) -> bool:
+    """True for a punishment reason: 3–500 characters of text."""
+    return isinstance(reason, str) and 3 <= len(reason.strip()) <= 500
+
+
+def punishment_fields(
+    punishment_type: str, reason: str, issued_by: str
+) -> Dict[str, Any]:
+    """The Firestore REST fields for a punishment record.
+
+    Exactly the five fields the draft rules validate
+    (``validPunishment``): type, reason, issuedBy, issuedAt and
+    active. No expiry: a punishment lasts until the admin lifts
+    it with `admin unpunish`.
+    """
+    return {
+        "type": {"stringValue": punishment_type},
+        "reason": {"stringValue": reason.strip()},
+        "issuedBy": {"stringValue": issued_by},
+        "issuedAt": {
+            "timestampValue": datetime.now(timezone.utc).isoformat()
+        },
+        "active": {"booleanValue": True},
+    }
+
+
+def parse_punishment_document(document: Any) -> Optional[Dict[str, Any]]:
+    """Parse a punishments/{uid} document into plain values.
+
+    The document name is ``.../documents/punishments/{uid}``; the
+    punished UID comes from that path, never from a field. Returns
+    None for documents without a usable record.
+    """
+    if not isinstance(document, dict):
+        return None
+    name = document.get("name", "")
+    if not isinstance(name, str) or "/punishments/" not in name:
+        return None
+    parts = name.split("/")
+    try:
+        punishments_index = parts.index("punishments")
+        uid = parts[punishments_index + 1]
+    except (ValueError, IndexError):
+        return None
+    if not uid:
+        return None
+    fields = document.get("fields", {})
+    if not isinstance(fields, dict):
+        return None
+    # The record has exactly the five fields the draft rules
+    # validate (validPunishment): anything else is not a
+    # punishment record.
+    if set(fields) != {"type", "reason", "issuedBy", "issuedAt", "active"}:
+        return None
+    punishment_type = _firestore_string(fields, "type")
+    if punishment_type not in PUNISHMENT_TYPES:
+        return None
+    active = fields.get("active", {})
+    return {
+        "uid": uid,
+        "type": punishment_type,
+        "reason": _firestore_string(fields, "reason"),
+        "issuedBy": _firestore_string(fields, "issuedBy"),
+        "issuedAt": _firestore_string(fields, "issuedAt"),
+        "active": bool(active.get("booleanValue", False))
+        if isinstance(active, dict)
+        else False,
+    }
+
+
+def format_punishment(punishment: Dict[str, Any]) -> str:
+    """One punishment as two terminal lines (reason truncated)."""
+    reason = punishment.get("reason", "")
+    if len(reason) > MAX_WARNING_MESSAGE_SHOWN:
+        reason = reason[:MAX_WARNING_MESSAGE_SHOWN] + "…"
+    label = PUNISHMENT_LABELS.get(punishment.get("type", ""), punishment.get("type", "—"))
+    state = "ativa" if punishment.get("active") else "inativa"
+    header = (
+        (punishment.get("uid") or "—")
+        + " · " + label + " (" + state + ") · "
+        + _short_date(punishment.get("issuedAt", ""))
+    )
+    return header + "\n  " + reason
+
+
+def format_punishments(punishments: List[Dict[str, Any]]) -> str:
+    """Punishments newest first, one blank line between entries."""
+    return "\n\n".join(format_punishment(item) for item in punishments)
+
+
+def parse_hack_warning_document(document: Any) -> Optional[Dict[str, Any]]:
+    """Parse one hack-warning document into plain values.
+
+    The document name is
+    ``.../documents/users/{uid}/hackWarnings/{warningId}``; the
+    reporting user's UID comes from that path, never from a field.
+    Returns None for entries without a usable document.
+    """
+    if not isinstance(document, dict):
+        return None
+    name = document.get("name", "")
+    if not isinstance(name, str) or "/hackWarnings/" not in name:
+        return None
+    parts = name.split("/")
+    try:
+        users_index = parts.index("users")
+        uid = parts[users_index + 1]
+        warning_id = parts[-1]
+    except (ValueError, IndexError):
+        return None
+    if not uid or not warning_id:
+        return None
+    fields = document.get("fields", {})
+    if not isinstance(fields, dict):
+        return None
+    return {
+        "reporterUid": uid,
+        "warningId": warning_id,
+        "targetUid": _firestore_string(fields, "targetUid"),
+        "email": _firestore_string(fields, "email"),
+        "message": _firestore_string(fields, "message"),
+        "createdAt": _firestore_string(fields, "createdAt"),
+    }
+
+
+def format_hack_warning(warning: Dict[str, Any]) -> str:
+    """One hack warning as two terminal lines (message truncated)."""
+    message = warning.get("message", "")
+    if len(message) > MAX_WARNING_MESSAGE_SHOWN:
+        message = message[:MAX_WARNING_MESSAGE_SHOWN] + "…"
+    target = warning.get("targetUid") or "a minha conta"
+    header = (
+        target
+        + " · "
+        + (warning.get("email") or "—")
+        + " · "
+        + _short_date(warning.get("createdAt", ""))
+    )
+    return header + "\n  " + message
+
+
+def format_hack_warnings(warnings: List[Dict[str, Any]]) -> str:
+    """Hack warnings newest first, one blank line between entries."""
+    return "\n\n".join(format_hack_warning(item) for item in warnings)
+
 
 def is_admin_uid(uid: Optional[str]) -> bool:
     """True only for Miguel's C_A Firebase UID."""

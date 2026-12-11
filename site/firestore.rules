@@ -1,4 +1,14 @@
-// C_A Shield Firestore rules — DRAFT ONLY. Not deployed.
+// C_A Shield Firestore rules — partly deployed, partly draft.
+//
+// Miguel published these rules in the Firebase Console on 11 Dec
+// 2026 (the version covering devices, sync, linked accounts,
+// premium, reports and pending installs). The entries added after
+// that date — the access log below, and later the login approvals
+// and punishments — are DRAFT until he publishes them again
+// (Firestore Database > Rules). Until then, those new entries are
+// NOT enforced: reading another user's access log fails, and
+// writing an access-log entry is refused, with an honest message
+// in the OS and on the site.
 //
 // What lives here:
 // - Each user's own data (devices, sync, linked accounts): only that
@@ -28,6 +38,29 @@
 //   can delete their own. The wiki itself is NOT in Firestore: it
 //   lives in site/wiki.json in the repository, so only people with
 //   repo write access (Miguel) can add or change wiki pages.
+// - Access log (users/{uid}/accessLog/{entryId}): the OS writes
+//   one entry per successful sign-in under the user's own area,
+//   validated below (timestamp, device id, method, result — never
+//   a password, token or code). The owner reads their own log on
+//   the account page; the admin reads any user's log with
+//   `admin accesslog <uid>`. No update: an entry is written once
+//   and never edited. The owner may delete their own entries.
+//   Failed sign-ins never reach Firestore (no session yet): they
+//   stay in the local SQLite log on the computer, visible only to
+//   the admin with the `accesslog` command.
+// - Login approval (users/{uid}/loginApprovals/{requestId} and
+//   users/{uid}/settings/security): the per-user 2FA setting and
+//   the pending sign-in requests. The owner turns approval on or
+//   off on the account page (a bool + timestamp, validated
+//   below); the OS reads it after the password sign-in and, when
+//   it is on, creates a pending request (device id + name,
+//   timestamp, status "pending") and waits up to 5 minutes for
+//   the owner to approve or deny it in the notification centre.
+//   Only the owner reads or writes their own setting and
+//   requests — not even the admin may read or approve another
+//   user's requests. A request that times out or is cancelled is
+//   deleted by the OS; a denied request stays as history.
+//   (No TOTP, no authenticator app, no 6-digit codes anywhere.)
 // - Remote installs (users/{uid}/pendingInstalls/{appId}): a
 //   signed-in user queues an app install on the site; the OS reads
 //   the queue after login and during sync, installs the app through
@@ -41,10 +74,13 @@
 // There is no activation-token document any more: the 12-token system
 // was removed, and activation is per-device under users/{uid}/devices.
 //
-// IMPORTANT: this file is still a DRAFT and is NOT deployed. Until
-// Miguel publishes it in the Firebase Console (Firestore Database >
-// Rules), NONE of the rules above are enforced — including the reports
-// rules added here.
+// IMPORTANT: the access-log, login-approval and settings entries
+// below (validAccessLog, validLoginApproval,
+// validLoginApprovalDecision, validSecuritySettings and their
+// matches) are DRAFT — they were added after the 11 Dec 2026
+// publish, so they are not enforced until Miguel publishes the
+// rules again in the Firebase Console (Firestore Database >
+// Rules). The same applies to every entry added after that date.
 rules_version = '2';
 
 service cloud.firestore {
@@ -124,6 +160,109 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    // An access-log entry: only the validated fields, with the
+    // right types. createdAt is a timestamp, deviceId is the
+    // device that signed in, method is 'password' (or
+    // 'password+approval' when login approval was required) and
+    // result is 'ok'. No passwords, tokens or codes are ever
+    // written here.
+    function validAccessLog() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['createdAt', 'deviceId', 'method', 'result'])
+        && data.keys().hasAll(['createdAt', 'deviceId', 'method', 'result'])
+        && data.createdAt is timestamp
+        && data.deviceId is string
+        && data.deviceId.size() >= 1 && data.deviceId.size() <= 128
+        && data.method in ['password', 'password+approval']
+        && data.result in ['ok'];
+    }
+
+    // The login-approval setting: only the validated fields.
+    // loginApproval is a bool, updatedAt is a timestamp.
+    function validSecuritySettings() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['loginApproval', 'updatedAt'])
+        && data.keys().hasAll(['loginApproval', 'updatedAt'])
+        && data.loginApproval is bool
+        && data.updatedAt is timestamp;
+    }
+
+    // A pending login-approval request, as the OS creates it:
+    // device id + name, timestamp, status "pending".
+    function validLoginApproval() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['deviceId', 'deviceName', 'createdAt', 'status'])
+        && data.keys().hasAll(['deviceId', 'deviceName', 'createdAt', 'status'])
+        && data.deviceId is string
+        && data.deviceId.size() >= 1 && data.deviceId.size() <= 128
+        && data.deviceName is string
+        && data.deviceName.size() >= 1 && data.deviceName.size() <= 128
+        && data.createdAt is timestamp
+        && data.status == 'pending';
+    }
+
+    // A decision on a login-approval request, as the site writes
+    // it: the same fields plus decidedAt, with status "approved"
+    // or "denied". The device, name and creation time must be
+    // unchanged — only the decision changes.
+    function validLoginApprovalDecision() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['deviceId', 'deviceName', 'createdAt', 'status', 'decidedAt'])
+        && data.keys().hasAll(['deviceId', 'deviceName', 'createdAt', 'status', 'decidedAt'])
+        && data.deviceId == resource.data.deviceId
+        && data.deviceName == resource.data.deviceName
+        && data.createdAt == resource.data.createdAt
+        && data.status in ['approved', 'denied']
+        && data.decidedAt is timestamp;
+    }
+
+    // A hack warning: only the validated fields, with the right
+    // types. The message is the reporter's words about a hack or a
+    // misbehaving account (10-1000 characters, like reports); the
+    // target UID is optional — empty means the reporter's own
+    // account. No passwords, tokens or codes are ever written here.
+    function validHackWarning() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['targetUid', 'message', 'email', 'createdAt'])
+        && data.keys().hasAll(['targetUid', 'message', 'email', 'createdAt'])
+        && data.targetUid is string
+        && data.targetUid.size() <= 128
+        && data.message is string
+        && data.message.size() >= 10 && data.message.size() <= 1000
+        && data.email is string
+        && data.email.size() <= 254
+        && data.createdAt is timestamp;
+    }
+
+    // A punishment: only the validated fields, with the right
+    // types. type is 'warn', 'suspend' or 'ban'; reason is 3-500
+    // characters and is always visible to the punished account;
+    // issuedBy is the admin UID; issuedAt is a timestamp; active
+    // is a bool. No expiry — a punishment lasts until the admin
+    // lifts it.
+    function validPunishment() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['type', 'reason', 'issuedBy', 'issuedAt', 'active'])
+        && data.keys().hasAll(['type', 'reason', 'issuedBy', 'issuedAt', 'active'])
+        && data.type in ['warn', 'suspend', 'ban']
+        && data.reason is string
+        && data.reason.size() >= 3 && data.reason.size() <= 500
+        && data.issuedBy is string
+        && data.issuedBy.size() >= 1 && data.issuedBy.size() <= 128
+        && data.issuedAt is timestamp
+        && data.active is bool;
+    }
+
+    // A punishment update keeps the same fixed fields: the admin
+    // may change the type, reason or active flag, but never who
+    // issued it or when — and never add fields.
+    function validPunishmentUpdate() {
+      let data = request.resource.data;
+      return validPunishment()
+        && data.issuedBy == resource.data.issuedBy
+        && data.issuedAt == resource.data.issuedAt;
+    }
+
     // A remote install request: only the validated fields, with the
     // right types. The app id must be one of the 15 published store
     // apps; 'status' is 'pending' when queued and 'failed' when the
@@ -174,6 +313,49 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
+      // Access log. The OS writes one entry per successful
+      // sign-in under the user's own area (validated shape
+      // above). The owner reads their own log; the admin reads
+      // any user's log so `admin accesslog <uid>` works. No
+      // update: an entry is written once and never edited. The
+      // owner may delete their own entries.
+      match /accessLog/{entryId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && validAccessLog();
+        allow delete: if isOwner(userId);
+      }
+
+      // Hack warnings. The reporter writes their own warning
+      // (validated shape above) and can delete it; the admin can
+      // read every user's warnings so the admin warnings view on
+      // conta.html works. No update: a warning is filed once and
+      // never edited.
+      match /hackWarnings/{warningId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && validHackWarning();
+        allow delete: if isOwner(userId);
+      }
+
+      // Login-approval 2FA setting. Only the owner reads or
+      // writes it; the OS only reads it, never changes it.
+      match /settings/security {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && validSecuritySettings();
+        allow delete: if isOwner(userId);
+      }
+
+      // Login-approval requests. The OS creates a pending request
+      // after the password sign-in; the owner approves or denies
+      // it in the notification centre. Only the owner reads,
+      // creates, decides or deletes their own requests — nobody
+      // else, not even the admin, may read or approve them.
+      match /loginApprovals/{requestId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && validLoginApproval();
+        allow update: if isOwner(userId) && validLoginApprovalDecision();
+        allow delete: if isOwner(userId);
+      }
+
       // Remote installs queued on the site. The owner writes them;
       // the OS reads them after login and during sync, installs the
       // app through the existing App Store path, and deletes the
@@ -194,6 +376,20 @@ service cloud.firestore {
       allow read: if isOwner(userId) || isAdmin();
       allow create, update: if isAdmin() && validPremiumGrant();
       // Delete needs no field validation: there is no new document.
+      allow delete: if isAdmin();
+    }
+
+    // Punishments: one record per punished user. The owner can
+    // read their own punishment (the reason is never secret from
+    // the punished account); the admin reads all of them. Only
+    // the admin can create, update or delete a punishment — a
+    // punished user can never write their own record. The OS is
+    // the real gate for OS sign-in; these rules are the gate for
+    // who can write punishments.
+    match /punishments/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAdmin() && validPunishment();
+      allow update: if isAdmin() && validPunishmentUpdate();
       allow delete: if isAdmin();
     }
   }

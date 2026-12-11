@@ -28,6 +28,7 @@ class TkTerminal:
         self.prompt_hidden = False
         self.hidden_input = ""
         self.desktop: Optional[DesktopShell] = None
+        self.lock_overlay: Optional[tk.Toplevel] = None
         self.boot_splash: Optional[tk.Frame] = None
         self.boot_image: Optional[tk.PhotoImage] = None
         self.backend = TerminalApp(
@@ -69,7 +70,66 @@ class TkTerminal:
     def run(self) -> None:
         self.root.after(50, self._start_backend)
         self.root.after(150, self._start_update_check)
+        self.root.after(1000, self._start_security_poll)
         self.root.mainloop()
+
+    def _start_security_poll(self) -> None:
+        """Poll the backend for revocation while the UI is idle.
+
+        The backend thread is blocked waiting for input while the
+        user is in the desktop or at a prompt, so its own periodic
+        checks cannot run then. This UI-thread poll (every 30 s)
+        starts the revocation check in a worker thread when one is
+        due, and acts on the result: a revoked session is ended at
+        once instead of waiting for the next typed command.
+        """
+        self._security_poll()
+
+    def _security_poll(self) -> None:
+        if self.closing:
+            return
+        self.root.after(30000, self._security_poll)
+        backend = self.backend
+        if backend.session_revoked:
+            self._handle_revoked_session()
+            return
+        if backend.firebase_session_active() and backend.revocation_check_due():
+            worker = threading.Thread(
+                target=self._revocation_check_worker, daemon=True
+            )
+            worker.start()
+        # Auto-lock: the backend thread is blocked waiting for
+        # input while the user is in the desktop, so this UI poll
+        # is what notices the idle timeout and shows the overlay.
+        # request_lock is a no-op when already locked.
+        if backend.auto_lock_due():
+            backend.request_lock()
+
+    def _revocation_check_worker(self) -> None:
+        try:
+            revoked = self.backend.maybe_check_revocation(force=True)
+        except Exception:
+            return
+        if revoked:
+            self._schedule_on_ui(self._handle_revoked_session)
+
+    def _handle_revoked_session(self) -> None:
+        if self.closing:
+            return
+        if self.lock_overlay is not None:
+            self.lock_overlay.destroy()
+            self.lock_overlay = None
+        if self.desktop is not None:
+            self.desktop.destroy()
+            self.desktop = None
+            self.root.title("C_A OS")
+            self.terminal.pack(expand=True, fill=tk.BOTH)
+        self._append_output(
+            "Este dispositivo foi revogado no site C_A Shield. A sessão foi encerrada."
+        )
+        # Wake the backend loop so it logs out and returns to the
+        # login prompt; the loop re-checks the revocation itself.
+        self.responses.put("")
 
     def _start_update_check(self) -> None:
         worker = threading.Thread(
@@ -244,6 +304,76 @@ class TkTerminal:
             self._schedule_on_ui(self._show_boot_splash)
         elif action == "clear_terminal":
             self._schedule_on_ui(self._clear_terminal)
+        elif action == "return_to_terminal":
+            self._schedule_on_ui(self._return_to_terminal)
+        elif action == "lock_screen":
+            self._schedule_on_ui(self._show_lock_overlay)
+
+    def _show_lock_overlay(self) -> None:
+        """Fullscreen lock screen asking for the local password.
+
+        Shown when the session locks (timeout or the `lock`
+        command). Verifies the LOCAL account password through
+        LocalStore — never the Firebase password — and on success
+        releases the backend lock and wakes its loop.
+        """
+        if self.closing or self.lock_overlay is not None:
+            return
+        username = self.backend.current_local_username
+        overlay = tk.Toplevel(self.root)
+        overlay.title("C_A OS — Sessão bloqueada")
+        overlay.attributes("-fullscreen", True)
+        overlay.configure(bg="black")
+        overlay.protocol("WM_DELETE_WINDOW", lambda: None)
+        frame = tk.Frame(overlay, bg="black")
+        frame.place(relx=0.5, rely=0.45, anchor=tk.CENTER)
+        tk.Label(
+            frame,
+            text="Sessão bloqueada",
+            bg="black",
+            fg="white",
+            font=("Mojangles v2", 20),
+        ).pack(pady=(0, 8))
+        tk.Label(
+            frame,
+            text="Escreve a palavra-passe local de " + username + " para continuar.",
+            bg="black",
+            fg="#d7e3ff",
+            font=("Mojangles v2", 12),
+        ).pack(pady=(0, 16))
+        entry = tk.Entry(frame, show="•", font=("Mojangles v2", 14), width=30)
+        entry.pack(pady=(0, 8))
+        entry.focus_set()
+        error = tk.Label(frame, text="", bg="black", fg="#ff8080", font=("Mojangles v2", 12))
+        error.pack(pady=(0, 8))
+
+        def unlock() -> None:
+            password = entry.get()
+            entry.delete(0, tk.END)
+            try:
+                ok = self.backend.store.verify_account(username, password)
+            except Exception:
+                ok = False
+            if not ok:
+                error.config(text="Palavra-passe incorreta. Tenta novamente.")
+                entry.focus_set()
+                return
+            self.lock_overlay = None
+            overlay.destroy()
+            self.backend.unlock_from_ui()
+            # Wake the backend loop so it leaves the lock wait and
+            # continues the session.
+            self.responses.put("")
+
+        tk.Button(
+            frame,
+            text="Desbloquear",
+            command=unlock,
+            font=("Mojangles v2", 12),
+        ).pack()
+        entry.bind("<Return>", lambda _event: unlock())
+        overlay.grab_set()
+        self.lock_overlay = overlay
 
     def _clear_terminal(self) -> None:
         if not self.closing:

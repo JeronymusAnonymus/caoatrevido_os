@@ -1,5 +1,6 @@
 """Interactive terminal application built only with the Python standard library."""
 
+import functools
 import getpass
 import html
 import json
@@ -7,11 +8,14 @@ import os
 import platform
 import subprocess
 import sys
+import threading
+import time
 import webbrowser
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from pathlib import PurePosixPath
-from typing import Any, Callable, Dict, List, Optional, Tuple, cast
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, cast
 
 try:
     import readline
@@ -20,11 +24,18 @@ except ImportError:
 
 from .admin import (
     ADMIN_UID,
+    FAILED_LOGIN_REASONS,
     PREMIUM_LEVEL_LABELS,
     PREMIUM_LEVELS,
+    PUNISHMENT_LABELS,
+    PUNISHMENT_TYPES,
+    format_access_log,
+    format_hack_warnings,
+    format_punishments,
     format_reports,
     is_admin_uid,
     is_valid_premium_uid,
+    is_valid_punishment_reason,
 )
 from .app_store import (
     STORE_APP_BY_ID,
@@ -54,6 +65,39 @@ MIN_FIREBASE_PASSWORD_LENGTH = 12
 MAX_FAILED_FIREBASE_LOGINS = 5
 # Version reported to C_A Shield for this device (see _register_device).
 OS_VERSION = "0.1"
+# How often a running session re-checks its own device record for a
+# revocation (see maybe_check_revocation): every 5 minutes of activity
+# and on every cloud sync. Only an explicit revoked=true from the
+# server ends a session.
+REVOCATION_CHECK_INTERVAL_SECONDS = 300
+# Auto-lock (see note_activity / auto_lock_due): the session locks
+# after this many minutes without terminal input. 0 disables it.
+# The user changes it with `lock timeout <minutos>`; it is stored in
+# app_state as lock_timeout_minutes.
+LOCK_TIMEOUT_DEFAULT_MINUTES = 15
+LOCK_TIMEOUT_MAX_MINUTES = 480
+# Login approval (feature 4): when the user turned it on, the OS
+# waits this long for the site to approve or deny the sign-in,
+# asking again every few seconds. Ctrl+C cancels the wait.
+LOGIN_APPROVAL_TIMEOUT_SECONDS = 300
+LOGIN_APPROVAL_POLL_SECONDS = 5
+
+
+def _marks_busy(method):
+    """Run a long operation with the auto-lock timer paused.
+
+    Decorates TerminalApp methods the user starts that can take a
+    while (installs, updates, cloud sync): while one runs, the
+    session cannot lock mid-operation. Nested calls count, so a
+    sync that picks up installs stays busy throughout.
+    """
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._busy():
+            return method(self, *args, **kwargs)
+
+    return wrapper
 
 
 class TerminalApp:
@@ -69,6 +113,7 @@ class TerminalApp:
         ui_action_fn: Optional[Callable[[str], None]] = None,
         desktop_on_login: bool = False,
         wiki_auto_refresh: bool = False,
+        admin_mode: bool = False,
     ) -> None:
         self.project_root = (
             Path(project_root).resolve()
@@ -110,6 +155,13 @@ class TerminalApp:
         # opened automatically after a successful login. In --terminal mode
         # this stays False and the session stays in the terminal.
         self.desktop_on_login = desktop_on_login
+        # Admin mode (python main.py --admin): the OS starts in the
+        # terminal and only the admin UID gets a session — see the
+        # gate in _login. Admin mode never bypasses safety mode:
+        # it starts with safety mode off, like every start, and if
+        # safety mode is turned on during the session the admin
+        # commands are blocked exactly as in a normal session.
+        self.admin_mode = admin_mode
         self._failed_firebase_logins = 0
         self.firebase_client = firebase_client
         self.firebase_error: Optional[str] = None
@@ -124,6 +176,44 @@ class TerminalApp:
                 self.firebase_error = str(error)
         self.safe_mode = False
         self.color_enabled = True
+        # Immediate revocation (see maybe_check_revocation): a running
+        # session re-checks its device record every 5 minutes and on
+        # every sync. _session_revoked is set only when the server
+        # explicitly says revoked=true; it is cleared on logout and
+        # on the next successful sign-in.
+        self._monotonic = time.monotonic
+        self._last_revocation_check: float = 0.0
+        self._revocation_lock = threading.Lock()
+        self._session_revoked = False
+        # Punishments (phase 5): a punishment applied mid-session
+        # ends it at the next periodic check, on the same cadence
+        # as the revocation check (5 minutes / every sync) and
+        # with the same fail-open rule — only an explicit active
+        # punishment from the server ends a session.
+        self._last_punishment_check: float = 0.0
+        self._punishment_lock = threading.Lock()
+        self._session_punishment: Optional[Dict[str, Any]] = None
+        self._last_warn_shown: Optional[str] = None
+        self._login_warning: Optional[str] = None
+        # Auto-lock (see _lock_session): the inactivity clock, the
+        # busy counter that pauses it while a long operation the
+        # user started is running, and the unlock handshake with
+        # the window UI. _last_activity starts at construction so
+        # the lock never fires in tests or headless runs that never
+        # reach a session; _session resets it on entry.
+        self._last_activity: float = self._monotonic()
+        self._busy_count = 0
+        self._busy_lock = threading.Lock()
+        self._locked = False
+        self._in_session = False
+        self._local_username = ""
+        self._unlock_event = threading.Event()
+        self._unlock_prompt_active = False
+        # Login approval (see _require_login_approval): how long to
+        # wait for the site, and how often to ask again. Tests set
+        # these small; the defaults are 5 minutes / 5 seconds.
+        self._approval_timeout_seconds = LOGIN_APPROVAL_TIMEOUT_SECONDS
+        self._approval_poll_seconds = LOGIN_APPROVAL_POLL_SECONDS
         self.os_update_check_completed = False
         self.os_update_available = False
         self.os_update_commit: Optional[str] = None
@@ -150,6 +240,10 @@ class TerminalApp:
                 username = self._login()
                 if username is None:
                     return
+                if self.admin_mode:
+                    # The admin sees at once that this is an admin
+                    # session (account, device, premium).
+                    self._show_admin_status()
                 if self.desktop_on_login:
                     self.open_desktop()
                 if not self._session(username):
@@ -211,6 +305,10 @@ class TerminalApp:
                 except ValueError as error:
                     self.output_fn(str(error) + " Tenta novamente.")
                     continue
+                try:
+                    self.store.set_local_username(username)
+                except Exception:
+                    pass
                 self.output_fn(
                     "Utilizador local '" + username + "' criado neste computador."
                 )
@@ -297,6 +395,19 @@ class TerminalApp:
                 )
             except FirebaseError as error:
                 self._failed_firebase_logins += 1
+                # Failed sign-ins have no session yet, so they cannot
+                # go to Firestore: they are recorded locally, with
+                # the reason only — never the password.
+                if self._failed_firebase_logins >= MAX_FAILED_FIREBASE_LOGINS:
+                    reason = "locked_out"
+                elif "ligação" in str(error) or "ligacao" in str(error):
+                    reason = "network"
+                else:
+                    reason = "wrong_password"
+                try:
+                    self.store.record_failed_login(email, reason)
+                except Exception:
+                    pass
                 self.firebase_logout()
                 self.output_fn("Firebase: " + str(error))
                 if self._failed_firebase_logins >= MAX_FAILED_FIREBASE_LOGINS:
@@ -311,11 +422,44 @@ class TerminalApp:
                 password = ""
                 confirmation = ""
             self._failed_firebase_logins = 0
+            self._session_revoked = False
             if not self._check_device_not_revoked(user_id):
                 self.firebase_logout()
                 self.output_fn(
                     "Este dispositivo foi revogado no site C_A Shield. "
                     "Desfaz a revogação no site para voltares a entrar."
+                )
+                return None
+            # Punishment (phase 5): a suspended or banned account
+            # cannot sign in — the reason is always shown. A warning
+            # never blocks login; it is shown after login instead.
+            punishment = self._check_punishment_at_login(user_id)
+            if punishment is not None and punishment.get("active"):
+                ptype = punishment.get("type")
+                reason = (punishment.get("reason") or "").strip()
+                if ptype in {"suspend", "ban"}:
+                    self.firebase_logout()
+                    word = "suspensa" if ptype == "suspend" else "banida"
+                    self.output_fn(
+                        "Esta conta está " + word
+                        + (": " + reason if reason else ".")
+                        + " Fala com o administrador para resolver."
+                    )
+                    return None
+                if ptype == "warn":
+                    self._session_punishment = punishment
+                    self._login_warning = reason
+            # Admin mode (python main.py --admin): after the device
+            # and punishment checks — a revoked device or a suspended
+            # account is refused first, even for the admin — only the
+            # admin UID gets in. Anyone else is signed out at once
+            # and refused, and never reaches the terminal, the
+            # desktop or any admin command. The check is the same
+            # UID check the admin commands use (never the email).
+            if self.admin_mode and not self._is_admin_uid():
+                self.firebase_logout()
+                self.output_fn(
+                    "Esta entrada é só para o administrador do C_A OS."
                 )
                 return None
             try:
@@ -325,14 +469,336 @@ class TerminalApp:
                 self.output_fn("Ativação: " + str(error))
                 continue
             self._register_device(user_id)
+            # Login approval 2FA: when the user turned it on, the
+            # sign-in waits for the site to approve it. A refusal
+            # here returns None (already signed out).
+            method = self._require_login_approval(user_id)
+            if method is None:
+                return None
             self.current_user_id = user_id
+            # The 5-minute revocation clock starts at sign-in.
+            self._last_revocation_check = self._monotonic()
+            self._last_punishment_check = self._monotonic()
+            # A successful sign-in is written to the user's Firestore
+            # access log (when, from which device, with which method).
+            # Best-effort: a log failure never refuses a sign-in that
+            # already succeeded.
+            try:
+                if self.firebase_client is not None:
+                    self.firebase_client.log_access(
+                        user_id, self.store.ensure_device_id(), method
+                    )
+            except Exception:
+                pass
             self.output_fn("Sessão Firebase iniciada para " + self.current_user_email + ".")
+            if self._login_warning:
+                self.output_fn(
+                    "Aviso do administrador: " + self._login_warning
+                )
+                self._last_warn_shown = (
+                    self._session_punishment or {}
+                ).get("issuedAt")
+                self._login_warning = None
             # Remote installs queued on the site are picked up here,
             # before the desktop opens, so a newly installed app is
             # already in the Start menu. Best-effort: failures never
             # block the login.
             self.process_pending_installs()
             return user_id
+
+    @property
+    def session_revoked(self) -> bool:
+        """True once the server has said this device is revoked."""
+        return self._session_revoked
+
+    def firebase_session_active(self) -> bool:
+        """True when a Firebase session is signed in for this terminal."""
+        client = self.firebase_client
+        return bool(
+            client is not None
+            and client.is_authenticated
+            and self.current_user_id not in {"", "offline", "offline-exit"}
+        )
+
+    def revocation_check_due(self) -> bool:
+        """True when 5 minutes passed since the last revocation check."""
+        return (
+            self._monotonic() - self._last_revocation_check
+            >= REVOCATION_CHECK_INTERVAL_SECONDS
+        )
+
+    def maybe_check_revocation(self, force: bool = False) -> bool:
+        """Re-check whether this device was revoked, mid-session.
+
+        Returns True only when the server explicitly says the device
+        record has revoked=true. Any failure to reach the server is
+        fail-open: the session continues, and only an explicit revoked
+        flag ends it. Never raises. Thread-safe: the window UI polls
+        this from a worker thread while the session loop may call it
+        too, so the check itself is guarded by a lock.
+        """
+        if self._session_revoked:
+            return True
+        client = self.firebase_client
+        if client is None or not client.is_authenticated:
+            return False
+        uid = self.current_user_id or client.local_id
+        if not uid or uid in {"", "offline", "offline-exit"}:
+            return False
+        get_device = getattr(client, "get_device", None)
+        if not callable(get_device):
+            return False
+        with self._revocation_lock:
+            if not force and not self.revocation_check_due():
+                return False
+            self._last_revocation_check = self._monotonic()
+            try:
+                record = get_device(uid, self.store.ensure_device_id())
+            except Exception:
+                return False
+        if record is None:
+            return False
+        revoked = bool(record.get("revoked"))
+        try:
+            self.store.set_device_revoked_cached(revoked)
+        except Exception:
+            pass
+        if revoked:
+            self._session_revoked = True
+        return revoked
+
+    def punishment_check_due(self) -> bool:
+        """True when 5 minutes passed since the last punishment check."""
+        return (
+            self._monotonic() - self._last_punishment_check
+            >= REVOCATION_CHECK_INTERVAL_SECONDS
+        )
+
+    def maybe_check_punishment(
+        self, force: bool = False
+    ) -> Optional[Dict[str, Any]]:
+        """Re-check whether this account was punished, mid-session.
+
+        Returns the active punishment record when one exists, else
+        None. A lifted punishment clears the stored record at the
+        next check. Any failure to reach the server is fail-open:
+        the last known record stands, and only an explicit active
+        punishment from the server ends a session. Never raises.
+        Thread-safe.
+        """
+        client = self.firebase_client
+        if client is None or not client.is_authenticated:
+            return self._session_punishment
+        uid = self.current_user_id or client.local_id
+        if not uid or uid in {"", "offline", "offline-exit"}:
+            return self._session_punishment
+        get_punishment = getattr(client, "get_punishment", None)
+        if not callable(get_punishment):
+            return self._session_punishment
+        with self._punishment_lock:
+            if not force and not self.punishment_check_due():
+                return self._session_punishment
+            self._last_punishment_check = self._monotonic()
+            try:
+                record = get_punishment(uid)
+            except Exception:
+                return self._session_punishment
+        if record is None or not record.get("active"):
+            self._session_punishment = None
+            return None
+        self._session_punishment = record
+        return record
+
+    def _check_punishment_at_login(
+        self, user_id: str
+    ) -> Optional[Dict[str, Any]]:
+        """Read this account's punishment record at login.
+
+        Returns the record (active or not) or None when there is
+        none or it cannot be read. An unreadable record fails
+        open — the same bootstrapping reason as login approval:
+        the record can only exist if the rules allowed writing it,
+        so an unreadable record means none was ever written (for
+        example the new rules are not published yet). The periodic
+        check applies it as soon as the server answers.
+        """
+        client = self.firebase_client
+        if client is None:
+            return None
+        get_punishment = getattr(client, "get_punishment", None)
+        if not callable(get_punishment):
+            return None
+        try:
+            return get_punishment(user_id)
+        except Exception:
+            return None
+
+    @property
+    def lock_timeout_minutes(self) -> int:
+        """Auto-lock timeout in minutes (0 disables it)."""
+        try:
+            raw = self.store._app_state_value("lock_timeout_minutes")
+        except Exception:
+            return LOCK_TIMEOUT_DEFAULT_MINUTES
+        if raw is None:
+            return LOCK_TIMEOUT_DEFAULT_MINUTES
+        try:
+            value = int(raw)
+        except ValueError:
+            return LOCK_TIMEOUT_DEFAULT_MINUTES
+        return max(0, min(LOCK_TIMEOUT_MAX_MINUTES, value))
+
+    def set_lock_timeout_minutes(self, minutes: int) -> bool:
+        """Store a new auto-lock timeout (0–480 minutes)."""
+        if not 0 <= minutes <= LOCK_TIMEOUT_MAX_MINUTES:
+            return False
+        try:
+            self.store._set_app_state_value(
+                "lock_timeout_minutes", str(minutes)
+            )
+        except Exception:
+            return False
+        return True
+
+    def note_activity(self) -> None:
+        """Restart the inactivity clock (a command was typed or run)."""
+        self._last_activity = self._monotonic()
+
+    @contextmanager
+    def _busy(self) -> Iterator[None]:
+        """Mark a long operation the user started as running.
+
+        While busy the auto-lock timer is paused, so an install,
+        update or sync the user started is never interrupted by
+        the lock. The clock restarts when the operation finishes
+        (see the note_activity call in _session).
+        """
+        with self._busy_lock:
+            self._busy_count += 1
+        try:
+            yield
+        finally:
+            with self._busy_lock:
+                self._busy_count = max(0, self._busy_count - 1)
+
+    @property
+    def current_local_username(self) -> str:
+        """The local account this computer's session unlocks with.
+
+        Recorded at first-run setup; older installs fall back to
+        the first local account in the database. Empty when this
+        computer has no local account yet (before first setup).
+        """
+        try:
+            stored = self.store.get_local_username()
+        except Exception:
+            stored = None
+        if stored:
+            return stored
+        try:
+            names = self.store.list_usernames()
+        except Exception:
+            return ""
+        return names[0] if names else ""
+
+    def auto_lock_due(self) -> bool:
+        """True when the session has been idle past the timeout.
+
+        Never true while locked already, while a long operation
+        is running, when the timeout is 0 (disabled), before a
+        session has a local account to unlock with, or outside a
+        running session (never at the login prompt).
+        """
+        if not self._in_session:
+            return False
+        if self._locked or not self._local_username:
+            return False
+        timeout = self.lock_timeout_minutes
+        if timeout <= 0:
+            return False
+        with self._busy_lock:
+            if self._busy_count > 0:
+                return False
+        return (
+            self._monotonic() - self._last_activity >= timeout * 60
+        )
+
+    def request_lock(self) -> None:
+        """Lock the session now (manual `lock` or the UI poll).
+
+        In window mode this also asks the UI to show the lock
+        overlay; in terminal mode the next loop iteration prompts
+        for the local password. Signalling twice is harmless: an
+        overlay that is already up is not shown again.
+        """
+        self._locked = True
+        if self.ui_action_fn is not None and not self._unlock_prompt_active:
+            try:
+                self._unlock_prompt_active = True
+                self._unlock_event.clear()
+                self.ui_action_fn("lock_screen")
+            except Exception:
+                self._unlock_prompt_active = False
+
+    def unlock_from_ui(self) -> None:
+        """Release a lock the window UI verified (overlay success)."""
+        self._unlock_event.set()
+        self._unlock_prompt_active = False
+        self.note_activity()
+
+    def _lock_session(self) -> None:
+        """Block the session until the local password unlocks it.
+
+        Unlock verifies the LOCAL account password through
+        LocalStore (PBKDF2, the same check as first-run setup) —
+        never the Firebase password. In window mode the overlay
+        asks for the password; this waits for its answer (and does
+        not prompt a second time, even if the overlay unlocked
+        before this wait started). In terminal mode the prompt
+        runs here, until the password is right.
+        """
+        if not self._local_username:
+            self._locked = False
+            self.output_fn(
+                "Não há utilizador local para desbloquear a sessão."
+            )
+            return
+        self._locked = True
+        if self.ui_action_fn is not None:
+            if not self._unlock_event.is_set() and not self._unlock_prompt_active:
+                self._unlock_event.clear()
+                self._unlock_prompt_active = True
+                try:
+                    self.ui_action_fn("lock_screen")
+                except Exception:
+                    self._unlock_prompt_active = False
+            self._unlock_event.wait()
+        else:
+            self.output_fn(
+                "Sessão bloqueada. Escreve a palavra-passe local para continuar."
+            )
+            while True:
+                password = self.password_fn(
+                    "Palavra-passe local para desbloquear: "
+                )
+                if self.store.verify_account(self._local_username, password):
+                    break
+                self.output_fn("Palavra-passe incorreta. Tenta novamente.")
+        self._locked = False
+        self._unlock_prompt_active = False
+        self.note_activity()
+        self.output_fn("Sessão desbloqueada.")
+
+    def lock_now(self) -> None:
+        """Lock immediately (the `lock` command)."""
+        if not self._local_username:
+            self.output_fn(
+                "Não há utilizador local para desbloquear a sessão."
+            )
+            return
+        self.output_fn("A bloquear a sessão...")
+        self.request_lock()
+        self._lock_session()
 
     def _check_device_not_revoked(self, user_id: str) -> bool:
         """Return True when this device may sign in, False when revoked.
@@ -358,6 +824,127 @@ class TerminalApp:
             return not bool(record.get("revoked"))
         return not self.store.is_device_revoked_cached()
 
+    def _device_name(self) -> str:
+        """This computer's name, as shown on the site and in approvals."""
+        name = platform.node() or "dispositivo"
+        system_name = platform.system()
+        if system_name:
+            name = name + " (" + system_name + ")"
+        return name
+
+    def _require_login_approval(self, user_id: str) -> Optional[str]:
+        """Enforce login-approval 2FA when the user turned it on.
+
+        Returns the access-log method ("password" when approval is
+        off, "password+approval" when it approved the sign-in), or
+        None when the sign-in must be refused (the session is
+        already signed out by then). A setting that is off, missing
+        or unreadable never blocks a normal login: a setting can
+        only be ON if the Firestore rules allowed writing it, so an
+        unreadable setting means it was never enabled (for example
+        the new rules are not published yet) — the login proceeds
+        with a warning line. Once the setting is known to be ON,
+        the flow fails closed: a request that cannot be created, a
+        denial, a timeout or a cancel all refuse the session.
+        Approval denials and timeouts go in the local failed-login
+        log, but never count towards the 5-failed-login lockout —
+        the password was right.
+        """
+        client = self.firebase_client
+        if client is None:
+            return "password"
+        get_setting = getattr(client, "get_login_approval_setting", None)
+        if not callable(get_setting):
+            # A client without the approval methods (older mocks)
+            # never has approval on: proceed as today.
+            return "password"
+        try:
+            setting = get_setting(user_id)
+        except FirebaseError:
+            self.output_fn(
+                "Aviso: não foi possível ler a definição de aprovação de "
+                "início de sessão; a entrar sem aprovação."
+            )
+            return "password"
+        if setting is not True:
+            return "password"
+        device_id = self.store.ensure_device_id()
+        try:
+            request_id = client.create_login_approval(
+                user_id, device_id, self._device_name()
+            )
+        except FirebaseError as error:
+            self.firebase_logout()
+            self.output_fn(
+                "Não foi possível pedir a aprovação de início de sessão: "
+                + str(error)
+            )
+            return None
+        self.output_fn(
+            "À espera de aprovação no site... Aprova ou recusa o início "
+            "de sessão no Centro de notificações da tua conta (Ctrl+C cancela)."
+        )
+        started = self._monotonic()
+        try:
+            while True:
+                if (
+                    self._monotonic() - started
+                    >= self._approval_timeout_seconds
+                ):
+                    try:
+                        client.delete_login_approval(user_id, request_id)
+                    except Exception:
+                        pass
+                    try:
+                        self.store.record_failed_login(
+                            self.current_user_email or user_id,
+                            "approval_expired",
+                        )
+                    except Exception:
+                        pass
+                    self.firebase_logout()
+                    self.output_fn(
+                        "A aprovação expirou (5 minutos sem resposta). "
+                        "O início de sessão foi recusado."
+                    )
+                    return None
+                try:
+                    decision = client.get_login_approval(user_id, request_id)
+                except FirebaseError:
+                    decision = None
+                if decision is not None:
+                    status = decision.get("status")
+                    if status == "approved":
+                        # The decision must belong to this request
+                        # and this device; anything else is ignored.
+                        if decision.get("deviceId") == device_id:
+                            return "password+approval"
+                    elif status == "denied":
+                        try:
+                            self.store.record_failed_login(
+                                self.current_user_email or user_id,
+                                "approval_denied",
+                            )
+                        except Exception:
+                            pass
+                        self.firebase_logout()
+                        self.output_fn(
+                            "O início de sessão foi recusado no site. "
+                            "A sessão foi encerrada."
+                        )
+                        return None
+                time.sleep(self._approval_poll_seconds)
+        except KeyboardInterrupt:
+            try:
+                client.delete_login_approval(user_id, request_id)
+            except Exception:
+                pass
+            self.firebase_logout()
+            self.output_fn(
+                "Aprovação cancelada. O início de sessão foi recusado."
+            )
+            return None
+
     def _register_device(self, user_id: str) -> None:
         """Register or update this device in Firestore, best effort.
 
@@ -372,10 +959,7 @@ class TerminalApp:
         if not callable(upsert_device):
             return
         try:
-            name = platform.node() or "dispositivo"
-            system_name = platform.system()
-            if system_name:
-                name = name + " (" + system_name + ")"
+            name = self._device_name()
             upsert_device(
                 user_id,
                 self.store.ensure_device_id(),
@@ -508,6 +1092,12 @@ class TerminalApp:
         return self.firebase_client.local_id
 
     def _session(self, username: str) -> bool:
+        # The session username is the Firebase UID (or "offline");
+        # the lock unlocks with the LOCAL account instead, so it is
+        # resolved here. The inactivity clock starts here too.
+        self._local_username = self.current_local_username
+        self._in_session = True
+        self.note_activity()
         self.output_fn("Digite help para ver os comandos disponíveis.")
         if self._use_readline:
             self._prepare_readline(username)
@@ -516,6 +1106,55 @@ class TerminalApp:
                     "Dica: ↑/↓ percorre o histórico, Tab completa comandos e Ctrl+R pesquisa o histórico."
                 )
         while True:
+            # Immediate revocation: a device revoked on the site ends
+            # its running session at the next check (5 minutes of
+            # activity, or a sync), not just at the next sign-in.
+            if self._session_revoked or self.maybe_check_revocation():
+                self.firebase_logout()
+                self._signal_return_to_terminal()
+                self.output_fn(
+                    "Este dispositivo foi revogado no site C_A Shield. "
+                    "A sessão foi encerrada."
+                )
+                self._in_session = False
+                return False
+            # Punishment (phase 5): a suspension or ban applied
+            # mid-session ends it at the next check, like a
+            # revocation. A warning is shown once, as a notice.
+            punishment = self.maybe_check_punishment()
+            if punishment is not None and punishment.get("type") in {
+                "suspend",
+                "ban",
+            }:
+                self.firebase_logout()
+                self._signal_return_to_terminal()
+                word = (
+                    "suspensa"
+                    if punishment.get("type") == "suspend"
+                    else "banida"
+                )
+                reason = (punishment.get("reason") or "").strip()
+                self.output_fn(
+                    "A tua conta foi " + word
+                    + (": " + reason if reason else ".")
+                    + " A sessão foi encerrada."
+                )
+                self._in_session = False
+                return False
+            if punishment is not None and punishment.get("type") == "warn":
+                issued_at = punishment.get("issuedAt")
+                if self._last_warn_shown != issued_at:
+                    self._last_warn_shown = issued_at
+                    reason = (punishment.get("reason") or "").strip()
+                    if reason:
+                        self.output_fn(
+                            "Aviso do administrador: " + reason
+                        )
+            # Auto-lock: after the timeout without input (or when
+            # the user locked manually) the session asks for the
+            # local password before any command runs.
+            if self._locked or self.auto_lock_due():
+                self._lock_session()
             command = (
                 self._read_command_line(self._prompt(username))
                 if self._use_readline
@@ -523,6 +1162,10 @@ class TerminalApp:
             )
             if not command.strip():
                 continue
+            # Typing a command is activity; the clock restarts
+            # again after the command finishes (below), so a long
+            # command never locks mid-run.
+            self.note_activity()
             result = self.engine.execute(command, safe_mode=self.safe_mode)
             if result.output:
                 self.output_fn(result.output)
@@ -537,10 +1180,15 @@ class TerminalApp:
             self.store.add_history(username, history_command, result.output)
             if not self.perform_action(result, username):
                 self.firebase_logout()
+                self._in_session = False
                 return False
+            # The command finished: restart the inactivity clock,
+            # so a long operation never ends with an instant lock.
+            self.note_activity()
             if result.action == "logout":
                 self.firebase_logout()
                 self.output_fn("")
+                self._in_session = False
                 return True
 
     def _prepare_readline(self, username: str) -> None:
@@ -734,6 +1382,40 @@ class TerminalApp:
             self.color_enabled = not self.color_enabled
             state = "ativadas" if self.color_enabled else "desativadas"
             self.output_fn("Cores ANSI " + state + ".")
+        elif action == "accesslog":
+            self._show_local_failed_logins()
+        elif action == "lock":
+            self.lock_now()
+        elif action == "lock:timeout":
+            timeout = self.lock_timeout_minutes
+            if timeout <= 0:
+                self.output_fn("Bloqueio automático desativado.")
+            else:
+                self.output_fn(
+                    "Bloqueio automático após "
+                    + str(timeout)
+                    + " minutos sem atividade."
+                )
+        elif action.startswith("lock:timeout:"):
+            try:
+                minutes = int(action.rsplit(":", 1)[1])
+            except ValueError:
+                minutes = -1
+            if minutes < 0 or minutes > LOCK_TIMEOUT_MAX_MINUTES:
+                self.output_fn(
+                    "Uso: lock timeout <minutos> (0 a 480; 0 desativa)."
+                )
+            elif self.set_lock_timeout_minutes(minutes):
+                if minutes == 0:
+                    self.output_fn("Bloqueio automático desativado.")
+                else:
+                    self.output_fn(
+                        "Bloqueio automático após "
+                        + str(minutes)
+                        + " minutos sem atividade."
+                    )
+            else:
+                self.output_fn("Não foi possível guardar o tempo de bloqueio.")
         return True
 
     def _handle_admin_action(self, action: str) -> None:
@@ -757,6 +1439,43 @@ class TerminalApp:
             return
         if parts == ["admin", "reports"]:
             self._show_admin_reports()
+            return
+        if parts == ["admin", "warnings"]:
+            self._show_admin_warnings()
+            return
+        if action.startswith("admin:punish:"):
+            rest = action[len("admin:punish:"):]
+            fields = rest.split(":", 2)
+            if len(fields) != 3:
+                self.output_fn(
+                    "Uso: admin punish <uid> <warn|suspend|ban> <motivo>"
+                )
+                return
+            self._admin_punish(fields[0], fields[1], fields[2])
+            return
+        if len(parts) == 3 and parts[1] == "unpunish":
+            uid = parts[2]
+            if not is_valid_premium_uid(uid):
+                self.output_fn("Uso: admin unpunish <uid>")
+                return
+            self._admin_unpunish(uid)
+            return
+        if parts == ["admin", "punishments"]:
+            self._show_admin_punishments(None)
+            return
+        if len(parts) == 3 and parts[1] == "punishments":
+            uid = parts[2]
+            if not is_valid_premium_uid(uid):
+                self.output_fn("Uso: admin punishments [uid]")
+                return
+            self._show_admin_punishments(uid)
+            return
+        if len(parts) == 3 and parts[1] == "accesslog":
+            uid = parts[2]
+            if not is_valid_premium_uid(uid):
+                self.output_fn("Uso: admin accesslog <uid>")
+                return
+            self._show_admin_access_log(uid)
             return
         if (
             len(parts) == 5
@@ -848,6 +1567,183 @@ class TerminalApp:
             elif not any(line.startswith("Premium:") for line in lines):
                 lines.append("Premium: sem registo")
         self.output_fn("\n".join(lines))
+
+    def _show_admin_access_log(self, uid: str) -> None:
+        """One user's Firestore access log, newest first (admin only)."""
+        client = self.firebase_client
+        if client is None:
+            self.output_fn("É preciso sessão Firebase para ver o registo de acessos.")
+            return
+        try:
+            entries = client.list_access_log(uid)
+        except FirebaseError as error:
+            self.output_fn(
+                "Não foi possível carregar o registo de acessos: " + str(error) + " "
+                "Só o dono da conta e o admin o podem ler — se as regras "
+                "Firestore ainda não foram publicadas, a leitura de outra "
+                "conta falha."
+            )
+            return
+        if not entries:
+            self.output_fn("Ainda não há inícios de sessão registados para " + uid + ".")
+            return
+        self.output_fn(
+            "Registo de acessos de " + uid + " (" + str(len(entries)) + "):\n"
+            + format_access_log(entries)
+        )
+
+    def _show_local_failed_logins(self) -> None:
+        """Failed Firebase sign-ins on this computer (admin only).
+
+        The local log can name other users' accounts on a shared
+        computer, so only the admin sees it.
+        """
+        if not self._is_admin_uid():
+            self.output_fn("Este comando é só para o administrador do C_A OS.")
+            return
+        try:
+            failures = self.store.list_failed_logins()
+        except Exception as error:
+            self.output_fn("Não foi possível ler o registo local: " + str(error))
+            return
+        if not failures:
+            self.output_fn("Ainda não há inícios de sessão falhados neste computador.")
+            return
+        lines = ["Inícios de sessão falhados neste computador:"]
+        for email, reason, created_at in failures:
+            label = FAILED_LOGIN_REASONS.get(reason, reason)
+            lines.append(
+                (created_at or "—")[:16] + " · " + email + " · " + label
+            )
+        self.output_fn("\n".join(lines))
+
+    def _show_admin_warnings(self) -> None:
+        """Hack warnings across all users, newest first (admin only)."""
+        client = self.firebase_client
+        if client is None:
+            self.output_fn("É preciso sessão Firebase para ver os avisos.")
+            return
+        try:
+            warnings = client.list_hack_warnings()
+        except FirebaseError as error:
+            self.output_fn(
+                "Não foi possível carregar os avisos de hack: " + str(error) + " "
+                "Se o erro falar de um índice em falta, cria o índice de "
+                "grupo de coleções «hackWarnings» no Console do Firebase."
+            )
+            return
+        if not warnings:
+            self.output_fn("Ainda não há avisos de hack.")
+            return
+        self.output_fn(
+            "Avisos de hack (" + str(len(warnings)) + "):\n"
+            + format_hack_warnings(warnings)
+        )
+
+    def _admin_punish(self, uid: str, punishment_type: str, reason: str) -> None:
+        """Punish an account: warn, suspend or ban (admin only).
+
+        The punishment record is written first, so enforcement is
+        in place even if the ban cleanup below fails. A ban then
+        revokes every device of the account and removes its
+        premium grant.
+        """
+        client = self.firebase_client
+        if client is None:
+            self.output_fn("É preciso sessão Firebase para punir uma conta.")
+            return
+        if (
+            not is_valid_premium_uid(uid)
+            or punishment_type not in PUNISHMENT_TYPES
+            or not is_valid_punishment_reason(reason)
+        ):
+            self.output_fn(
+                "Uso: admin punish <uid> <warn|suspend|ban> <motivo (3 a 500 caracteres)>"
+            )
+            return
+        try:
+            client.set_punishment(
+                uid, punishment_type, reason, client.local_id or ""
+            )
+        except FirebaseError as error:
+            self.output_fn("Não foi possível registar a punição: " + str(error))
+            return
+        if punishment_type == "warn":
+            self.output_fn("Aviso registado para " + uid + ".")
+            return
+        if punishment_type == "suspend":
+            self.output_fn("Conta " + uid + " suspensa.")
+            return
+        revoked = 0
+        try:
+            devices = client.list_devices(uid)
+        except FirebaseError as error:
+            devices = []
+            self.output_fn(
+                "Não foi possível listar os dispositivos: " + str(error)
+            )
+        for device in devices:
+            try:
+                client.revoke_device(uid, device["deviceId"])
+                revoked += 1
+            except FirebaseError:
+                pass
+        try:
+            premium_removed = client.delete_premium(uid)
+        except FirebaseError as error:
+            premium_removed = False
+            self.output_fn("Não foi possível remover o premium: " + str(error))
+        self.output_fn(
+            "Conta " + uid + " banida. Dispositivos revogados: "
+            + str(revoked)
+            + ". Premium: "
+            + ("removido." if premium_removed else "não havia registo.")
+        )
+
+    def _admin_unpunish(self, uid: str) -> None:
+        """Lift a punishment by deleting its record (admin only)."""
+        client = self.firebase_client
+        if client is None:
+            self.output_fn("É preciso sessão Firebase para levantar uma punição.")
+            return
+        try:
+            removed = client.delete_punishment(uid)
+        except FirebaseError as error:
+            self.output_fn("Não foi possível levantar a punição: " + str(error))
+            return
+        if removed:
+            self.output_fn("Punição de " + uid + " levantada.")
+        else:
+            self.output_fn("Não havia punição para " + uid + ".")
+
+    def _show_admin_punishments(self, uid: Optional[str]) -> None:
+        """Punishments, newest first: all, or one account (admin only)."""
+        client = self.firebase_client
+        if client is None:
+            self.output_fn("É preciso sessão Firebase para ver as punições.")
+            return
+        try:
+            if uid is None:
+                punishments = client.list_punishments()
+            else:
+                record = client.get_punishment(uid)
+                punishments = [record] if record is not None else []
+        except FirebaseError as error:
+            self.output_fn(
+                "Não foi possível carregar as punições: " + str(error)
+            )
+            return
+        if not punishments:
+            self.output_fn(
+                "Ainda não há punições."
+                if uid is None
+                else "Não há punição para " + uid + "."
+            )
+            return
+        self.output_fn(
+            "Punições (" + str(len(punishments)) + "):\n"
+            + format_punishments(punishments)
+        )
 
     def _show_admin_reports(self) -> None:
         """Wiki reports across all users, newest first (admin only)."""
@@ -1057,6 +1953,7 @@ class TerminalApp:
         self._pixlet_go_processes.append(self.pixlet_go_updater.launch())
         self.output_fn("Pixlet-Go foi iniciado.")
 
+    @_marks_busy
     def _update_pixlet_go(self, only_if_installed: bool = False) -> None:
         try:
             if only_if_installed and not self.pixlet_go_updater.is_installed():
@@ -1098,6 +1995,7 @@ class TerminalApp:
             if output:
                 self.output_fn(output)
 
+    @_marks_busy
     def _update_from_github(self) -> bool:
         try:
             update = self.updater.check()
@@ -1286,10 +2184,25 @@ class TerminalApp:
             )
         self.output_fn(output or "Comando concluído sem saída.")
 
+    def _signal_return_to_terminal(self) -> None:
+        """Ask the window UI to show the terminal again, best effort.
+
+        Used when a running session ends on its own (revocation):
+        the backend thread cannot touch Tk widgets, so the UI action
+        is scheduled on the UI thread by the terminal frontend.
+        """
+        if self.ui_action_fn is None:
+            return
+        try:
+            self.ui_action_fn("return_to_terminal")
+        except Exception:
+            pass
+
     def firebase_logout(self) -> None:
         if self.firebase_client is not None:
             self.firebase_client.logout()
         self.current_user_email = ""
+        self._session_revoked = False
 
     def _cloud_authenticate(self, action: str) -> None:
         if self.firebase_client is None:
@@ -1332,6 +2245,7 @@ class TerminalApp:
             password = ""
         self.output_fn("Firebase ligado como " + (self.firebase_client.email or email) + ".")
 
+    @_marks_busy
     def _cloud_backup(self, username: str) -> None:
         if self.firebase_client is None:
             self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
@@ -1378,6 +2292,7 @@ class TerminalApp:
                 raise FirebaseError("A workspace excede o limite de 200 ficheiros .txt por snapshot.")
         return files
 
+    @_marks_busy
     def _cloud_restore(self, username: str) -> None:
         if self.firebase_client is None:
             self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
@@ -1457,6 +2372,11 @@ class TerminalApp:
             self.output_fn("Falha ao restaurar do Firebase: " + str(error))
             return
         self.output_fn("Ficheiros .txt e histórico restaurados do Firestore; ficheiros locais extra foram mantidos.")
+        # Every cloud sync also re-checks the revocation and the
+        # punishment: a revoked device or a suspended account ends
+        # its session at the next loop iteration.
+        self.maybe_check_revocation(force=True)
+        self.maybe_check_punishment(force=True)
         # The normal sync also picks up installs queued on the site.
         self.process_pending_installs()
 
@@ -1502,6 +2422,7 @@ class TerminalApp:
         for app_id, app in sorted(installed.items()):
             self.output_fn("  " + app_id + " — " + app.name + " " + app.version)
 
+    @_marks_busy
     def process_pending_installs(self) -> None:
         """Install apps queued on the site (users/{uid}/pendingInstalls).
 
@@ -1585,6 +2506,7 @@ class TerminalApp:
         except Exception:
             pass
 
+    @_marks_busy
     def _install_store_app(self, app_id: str) -> None:
         app = STORE_APP_BY_ID.get(app_id)
         app_name = app.name if app is not None else app_id

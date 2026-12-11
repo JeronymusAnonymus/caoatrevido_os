@@ -6,7 +6,12 @@ from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from .admin import PREMIUM_LEVELS, is_valid_premium_uid
+from .admin import (
+    PUNISHMENT_TYPES,
+    PREMIUM_LEVELS,
+    is_valid_premium_uid,
+    is_valid_punishment_reason,
+)
 from .app_store import is_valid_app_id
 from .games import GAME_BY_SLUG
 from .wiki import (
@@ -66,6 +71,8 @@ class CommandEngine:
         "clear | cls": "Limpa o ecrã do terminal.",
         "logout": "Termina a sessão atual.",
         "off": "Fecha C_A OS.",
+        "lock": "Bloqueia a sessão (pede a palavra-passe local para continuar).",
+        "lock timeout <minutos>": "Mostra ou muda o tempo de bloqueio automático (0 a 480 minutos; 0 desativa).",
         "osaccess [normal|safety-mode]": "Consulta ou altera o modo de segurança.",
         "browse <URL>": "Abre um endereço HTTP ou HTTPS no browser predefinido.",
         "appstore [list|installed|install <id>]": (
@@ -92,7 +99,7 @@ class CommandEngine:
         "cloud.refresh": "Restaura o snapshot do Firestore.",
     }
     COMMANDS = tuple(COMMAND_DESCRIPTIONS)
-    SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "sos", "wiki"}
+    SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "sos", "wiki", "lock"}
 
     # Admin-only commands. They are NOT in COMMAND_DESCRIPTIONS on
     # purpose: a non-admin never sees them in help, in completions or
@@ -107,6 +114,12 @@ class CommandEngine:
         "admin premium revoke <uid>": "Remove o premium de uma conta.",
         "admin premium show <uid>": "Mostra o premium de uma conta.",
         "admin reports": "Lista os reports da wiki (os mais recentes primeiro).",
+        "admin accesslog <uid>": "Lista os inícios de sessão de uma conta (os mais recentes primeiro).",
+        "admin warnings": "Lista os avisos de hack (os mais recentes primeiro).",
+        "admin punish <uid> <warn|suspend|ban> <motivo>": "Pune uma conta: aviso, suspensão ou banimento.",
+        "admin unpunish <uid>": "Levanta a punição de uma conta.",
+        "admin punishments [uid]": "Lista as punições (todas, ou de uma conta).",
+        "accesslog": "Lista os inícios de sessão falhados neste computador (só o admin).",
     }
     ADMIN_HELP_TEXT = (
         "Terminal de administração — só para o admin:\n"
@@ -116,7 +129,13 @@ class CommandEngine:
         "  admin premium grant <uid> <starter|premium|plus> — atribui premium a uma conta\n"
         "  admin premium revoke <uid> — remove o premium de uma conta\n"
         "  admin premium show <uid> — mostra o premium de uma conta\n"
-        "  admin reports — lista os reports da wiki"
+        "  admin reports — lista os reports da wiki\n"
+        "  admin accesslog <uid> — lista os inícios de sessão de uma conta\n"
+        "  admin warnings — lista os avisos de hack\n"
+        "  admin punish <uid> <warn|suspend|ban> <motivo> — pune uma conta\n"
+        "  admin unpunish <uid> — levanta a punição de uma conta\n"
+        "  admin punishments [uid] — lista as punições\n"
+        "  accesslog — lista os inícios de sessão falhados neste computador"
     )
 
     def _descriptions(self) -> dict:
@@ -252,12 +271,43 @@ class CommandEngine:
             else:
                 limit = 20
             return CommandResult("A consultar o histórico...", action="history:" + str(limit))
+        if command_key == "accesslog":
+            # Admin-only: failed sign-ins on a shared computer can
+            # name other users' accounts, so only the admin sees them.
+            if not self._admin():
+                return CommandResult(
+                    "Este comando é só para o administrador do C_A OS."
+                )
+            if arguments:
+                return CommandResult("Uso: accesslog")
+            return CommandResult(
+                "A carregar os inícios de sessão falhados...", action="accesslog"
+            )
         if command_key in {"clear", "cls"}:
             if arguments:
                 return CommandResult("Uso: clear | cls")
             return CommandResult("", action="clear_terminal")
         if command_key == "logout":
             return CommandResult("Sessão encerrada.", action="logout")
+        if command_key == "lock":
+            if not arguments:
+                return CommandResult("A bloquear a sessão...", action="lock")
+            if arguments[0].casefold() != "timeout" or len(arguments) > 2:
+                return CommandResult("Uso: lock | lock timeout [minutos]")
+            if len(arguments) == 1:
+                return CommandResult(
+                    "A consultar o tempo de bloqueio...", action="lock:timeout"
+                )
+            try:
+                minutes = int(arguments[1])
+            except ValueError:
+                return CommandResult("Uso: lock timeout <minutos> (0 a 480; 0 desativa).")
+            if not 0 <= minutes <= 480:
+                return CommandResult("Uso: lock timeout <minutos> (0 a 480; 0 desativa).")
+            return CommandResult(
+                "A guardar o tempo de bloqueio...",
+                action="lock:timeout:" + str(minutes),
+            )
         if command_key == "off":
             return CommandResult("C_A OS foi desligado.", action="shutdown")
         if command_key == "osaccess":
@@ -413,6 +463,75 @@ class CommandEngine:
                     return CommandResult("Uso: admin reports")
                 return CommandResult(
                     "A carregar os reports da wiki...", action="admin:reports"
+                )
+            if subcommand == "accesslog":
+                if len(arguments) != 2:
+                    return CommandResult("Uso: admin accesslog <uid>")
+                uid = arguments[1]
+                if not is_valid_premium_uid(uid):
+                    return CommandResult(
+                        "UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado)."
+                    )
+                return CommandResult(
+                    "A carregar o registo de acessos...",
+                    action="admin:accesslog:" + uid,
+                )
+            if subcommand == "warnings":
+                if len(arguments) != 1:
+                    return CommandResult("Uso: admin warnings")
+                return CommandResult(
+                    "A carregar os avisos de hack...", action="admin:warnings"
+                )
+            if subcommand == "punish":
+                if len(arguments) < 4:
+                    return CommandResult(
+                        "Uso: admin punish <uid> <warn|suspend|ban> <motivo>"
+                    )
+                uid, punishment_type = arguments[1], arguments[2].casefold()
+                reason = " ".join(arguments[3:])
+                if not is_valid_premium_uid(uid):
+                    return CommandResult(
+                        "UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado)."
+                    )
+                if punishment_type not in PUNISHMENT_TYPES:
+                    return CommandResult(
+                        "Tipo inválido. Usa warn, suspend ou ban."
+                    )
+                if not is_valid_punishment_reason(reason):
+                    return CommandResult(
+                        "O motivo precisa de 3 a 500 caracteres."
+                    )
+                return CommandResult(
+                    "A punir a conta...",
+                    action="admin:punish:"
+                    + uid + ":" + punishment_type + ":" + reason,
+                )
+            if subcommand == "unpunish":
+                if len(arguments) != 2:
+                    return CommandResult("Uso: admin unpunish <uid>")
+                uid = arguments[1]
+                if not is_valid_premium_uid(uid):
+                    return CommandResult(
+                        "UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado)."
+                    )
+                return CommandResult(
+                    "A levantar a punição...", action="admin:unpunish:" + uid
+                )
+            if subcommand == "punishments":
+                if len(arguments) > 2:
+                    return CommandResult("Uso: admin punishments [uid]")
+                if len(arguments) == 2:
+                    uid = arguments[1]
+                    if not is_valid_premium_uid(uid):
+                        return CommandResult(
+                            "UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado)."
+                        )
+                    return CommandResult(
+                        "A carregar as punições...",
+                        action="admin:punishments:" + uid,
+                    )
+                return CommandResult(
+                    "A carregar as punições...", action="admin:punishments"
                 )
             if subcommand == "premium":
                 if len(arguments) < 2:

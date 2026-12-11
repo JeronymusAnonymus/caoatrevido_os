@@ -123,6 +123,7 @@ let currentUser = null;
 let devices = [];
 let deviceFilter = "";
 let unsubscribeDevices = null;
+let unsubscribeLoginApprovals = null;
 let unsubscribeLinked = null;
 let linkedAccounts = { usc: null, pixlet: null };
 let premiumGrant = null;
@@ -874,6 +875,16 @@ onAuthStateChanged(auth, (user) => {
     if (statusEl) statusEl.textContent = "";
     const adminReports = $("admin-reports");
     if (adminReports) adminReports.hidden = true;
+    const adminWarnings = $("admin-warnings");
+    if (adminWarnings) adminWarnings.hidden = true;
+    const punishmentNotice = $("punishment-notice");
+    if (punishmentNotice) punishmentNotice.hidden = true;
+    const accessLogSection = $("access-log");
+    if (accessLogSection) accessLogSection.hidden = true;
+    if (unsubscribeLoginApprovals) unsubscribeLoginApprovals();
+    unsubscribeLoginApprovals = null;
+    const loginApprovalsSection = $("login-approvals");
+    if (loginApprovalsSection) loginApprovalsSection.hidden = true;
     updateWikiReportForm();
     watchPendingInstalls(null);
     renderLinkedAccounts();
@@ -889,6 +900,11 @@ onAuthStateChanged(auth, (user) => {
   }
   updateWikiReportForm();
   void loadAdminReports();
+  void loadAdminWarnings();
+  void loadAccessLog();
+  void loadLoginApprovalSetting();
+  void loadPunishmentNotice();
+  watchLoginApprovals(user);
   watchPendingInstalls(user);
 });
 
@@ -1091,6 +1107,308 @@ async function loadAdminReports() {
       "Não foi possível carregar os reports. Se o erro falar de um índice em falta, cria o índice de grupo de coleções «reports» no Console do Firebase.";
   }
 }
+
+// The signed-in user's own access log (conta.html, tab Conta): the
+// OS writes one entry per successful sign-in to
+// users/{uid}/accessLog, and the owner reads it back here, newest
+// first. Only the owner (and the admin, via the admin terminal) can
+// read a log; until the draft rules are published, the read may fail
+// and the section says so honestly.
+async function loadAccessLog() {
+  const section = $("access-log");
+  if (!section || !currentUser) return;
+  section.hidden = false;
+  const listEl = $("access-log-list");
+  const statusEl = $("access-log-status");
+  if (!listEl || !statusEl) return;
+  statusEl.textContent = "A carregar…";
+  try {
+    const snapshot = await getDocs(
+      query(
+        collection(db, "users", currentUser.uid, "accessLog"),
+        orderBy("createdAt", "desc"),
+        limit(20)
+      )
+    );
+    listEl.innerHTML = "";
+    if (snapshot.empty) {
+      statusEl.textContent = "Ainda não há inícios de sessão registados.";
+      return;
+    }
+    for (const entryDoc of snapshot.docs) {
+      const entry = entryDoc.data();
+      const device = (entry.deviceId || "—").slice(0, 12);
+      const item = document.createElement("li");
+      item.textContent = `${formatDate(toDate(entry.createdAt))} · ${device} · ${entry.method || "—"} · ${entry.result || "—"}`;
+      listEl.append(item);
+    }
+    statusEl.textContent = `${snapshot.size} início(s) de sessão registado(s).`;
+  } catch (error) {
+    statusEl.textContent =
+      "Não foi possível carregar o registo de acessos. Se as regras Firestore ainda não foram publicadas, publica-as no Console do Firebase.";
+  }
+}
+
+// Login approval (notification centre, conta.html): the per-user
+// 2FA setting and the pending sign-in requests. The setting lives
+// in users/{uid}/settings/security (loginApproval bool); the OS
+// reads it after the password sign-in and, when it is on, waits
+// for the user to approve the request here. Only the owner reads
+// or writes their own setting and requests — not even the admin.
+async function loadLoginApprovalSetting() {
+  const section = $("login-approvals");
+  if (!section || !currentUser) return;
+  section.hidden = false;
+  const toggle = $("login-approval-toggle");
+  const statusEl = $("login-approval-status");
+  if (!toggle || !statusEl) return;
+  try {
+    const snapshot = await getDoc(
+      doc(db, "users", currentUser.uid, "settings", "security")
+    );
+    toggle.checked = Boolean(
+      snapshot.exists() && snapshot.data().loginApproval === true
+    );
+    statusEl.textContent = toggle.checked
+      ? "Aprovação ligada: cada início de sessão precisa da tua aprovação aqui."
+      : "Aprovação desligada: o início de sessão funciona como antes.";
+  } catch (error) {
+    statusEl.textContent =
+      "Não foi possível ler a definição de aprovação. Se as regras Firestore ainda não foram publicadas, publica-as no Console do Firebase.";
+  }
+}
+
+async function setLoginApprovalSetting(enabled) {
+  const statusEl = $("login-approval-status");
+  if (!currentUser) return;
+  try {
+    await setDoc(doc(db, "users", currentUser.uid, "settings", "security"), {
+      loginApproval: enabled,
+      updatedAt: serverTimestamp(),
+    });
+    if (statusEl) {
+      statusEl.textContent = enabled
+        ? "Aprovação ligada: cada início de sessão precisa da tua aprovação aqui."
+        : "Aprovação desligada: o início de sessão funciona como antes.";
+    }
+  } catch (error) {
+    if (statusEl) {
+      statusEl.textContent =
+        "Não foi possível guardar a definição. Tenta novamente.";
+    }
+    const toggle = $("login-approval-toggle");
+    if (toggle) toggle.checked = !enabled;
+  }
+}
+
+function watchLoginApprovals(user) {
+  if (unsubscribeLoginApprovals) unsubscribeLoginApprovals();
+  const section = $("login-approvals");
+  if (!section) return;
+  section.hidden = false;
+  const listEl = $("login-approvals-list");
+  const historyEl = $("login-approvals-history");
+  const statusEl = $("login-approvals-status");
+  if (!listEl || !historyEl || !statusEl) return;
+  unsubscribeLoginApprovals = onSnapshot(
+    query(
+      collection(db, "users", user.uid, "loginApprovals"),
+      orderBy("createdAt", "desc"),
+      limit(20)
+    ),
+    (snapshot) => {
+      listEl.innerHTML = "";
+      historyEl.innerHTML = "";
+      const pending = [];
+      const decided = [];
+      for (const entryDoc of snapshot.docs) {
+        const entry = { id: entryDoc.id, ...entryDoc.data() };
+        if (entry.status === "pending") pending.push(entry);
+        else decided.push(entry);
+      }
+      if (pending.length === 0) {
+        statusEl.textContent = "Nenhum pedido pendente.";
+      } else {
+        statusEl.textContent = `${pending.length} pedido(s) pendente(s).`;
+      }
+      for (const entry of pending) {
+        const item = document.createElement("li");
+        const text = document.createElement("p");
+        text.textContent = `${entry.deviceName || entry.deviceId || "—"} · ${formatDate(toDate(entry.createdAt))}`;
+        const approve = document.createElement("button");
+        approve.type = "button";
+        approve.className = "button button-primary";
+        approve.textContent = "Aprovar";
+        approve.addEventListener("click", () => decideLoginApproval(entry.id, "approved"));
+        const deny = document.createElement("button");
+        deny.type = "button";
+        deny.className = "button";
+        deny.textContent = "Recusar";
+        deny.addEventListener("click", () => decideLoginApproval(entry.id, "denied"));
+        item.append(text, approve, deny);
+        listEl.append(item);
+      }
+      for (const entry of decided) {
+        const item = document.createElement("li");
+        const label = entry.status === "approved" ? "Aprovado" : "Recusado";
+        item.textContent = `${label} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(toDate(entry.decidedAt || entry.createdAt))}`;
+        historyEl.append(item);
+      }
+    },
+    (error) => {
+      statusEl.textContent =
+        "Não foi possível carregar os pedidos. Se as regras Firestore ainda não foram publicadas, publica-as no Console do Firebase.";
+    }
+  );
+}
+
+async function decideLoginApproval(requestId, status) {
+  const statusEl = $("login-approvals-status");
+  if (!currentUser) return;
+  try {
+    await updateDoc(
+      doc(db, "users", currentUser.uid, "loginApprovals", requestId),
+      { status, decidedAt: serverTimestamp() }
+    );
+  } catch (error) {
+    if (statusEl) {
+      statusEl.textContent =
+        "Não foi possível registar a decisão. Tenta novamente.";
+    }
+  }
+}
+
+on("login-approval-toggle", "change", (event) => {
+  void setLoginApprovalSetting(event.target.checked);
+});
+
+// Hack warnings: a signed-in user sends a warning about their own
+// account (or another account's UID) to the admin. The warning is
+// written under the reporter's own document area
+// (users/{uid}/hackWarnings/{warningId}), validated by the draft
+// rules; the admin reads every user's warnings.
+function isValidUid(value) {
+  return (
+    typeof value === "string" &&
+    value.length >= 1 &&
+    value.length <= 128 &&
+    /^[A-Za-z0-9_-]+$/.test(value)
+  );
+}
+
+async function submitHackWarning(event) {
+  event.preventDefault();
+  const messageEl = $("hack-warning-message");
+  const targetEl = $("hack-warning-target-uid");
+  const statusEl = $("hack-warning-status");
+  if (!messageEl || !statusEl) return;
+  if (!currentUser) {
+    statusEl.textContent = "Entra na tua conta para enviares o aviso.";
+    return;
+  }
+  const message = messageEl.value.trim();
+  if (message.length < 10 || message.length > 1000) {
+    statusEl.textContent = "O aviso precisa de 10 a 1000 caracteres.";
+    return;
+  }
+  const targetUid = targetEl ? targetEl.value.trim() : "";
+  if (targetUid && !isValidUid(targetUid)) {
+    statusEl.textContent =
+      "O UID da conta tem de ter 1 a 128 caracteres (letras, números, hífen ou sublinhado).";
+    return;
+  }
+  statusEl.textContent = "A enviar…";
+  try {
+    await addDoc(collection(db, "users", currentUser.uid, "hackWarnings"), {
+      targetUid,
+      message,
+      email: currentUser.email,
+      createdAt: serverTimestamp(),
+    });
+    messageEl.value = "";
+    if (targetEl) targetEl.value = "";
+    statusEl.textContent = "Aviso enviado. Obrigado!";
+  } catch (error) {
+    statusEl.textContent = "Não foi possível enviar o aviso. Tenta novamente.";
+  }
+}
+
+// Admin-only hack-warnings view (conta.html): the admin reads
+// warnings from every user through a collection-group query. The
+// query needs a collection-group index on "hackWarnings", created
+// once in the Firebase Console — the first run's error message
+// carries the link to create it.
+async function loadAdminWarnings() {
+  const section = $("admin-warnings");
+  if (!section || !currentUser || currentUser.uid !== ADMIN_UID) return;
+  section.hidden = false;
+  const listEl = $("admin-warnings-list");
+  const statusEl = $("admin-warnings-status");
+  if (!listEl || !statusEl) return;
+  statusEl.textContent = "A carregar…";
+  try {
+    const snapshot = await getDocs(
+      query(
+        collectionGroup(db, "hackWarnings"),
+        orderBy("createdAt", "desc"),
+        limit(50)
+      )
+    );
+    listEl.innerHTML = "";
+    if (snapshot.empty) {
+      statusEl.textContent = "Ainda não há avisos de hack.";
+      return;
+    }
+    for (const warningDoc of snapshot.docs) {
+      const warning = warningDoc.data();
+      const item = document.createElement("li");
+      item.className = "report-item";
+      const header = document.createElement("p");
+      header.textContent = `${warning.targetUid || "a minha conta"} · ${warning.email || "—"} · ${formatDate(toDate(warning.createdAt))}`;
+      const body = document.createElement("p");
+      body.textContent = warning.message || "";
+      item.append(header, body);
+      listEl.append(item);
+    }
+    statusEl.textContent = `${snapshot.size} aviso(s).`;
+  } catch (error) {
+    statusEl.textContent =
+      "Não foi possível carregar os avisos de hack. Se o erro falar de um índice em falta, cria o índice de grupo de coleções «hackWarnings» no Console do Firebase.";
+  }
+}
+
+// Punishment notice (conta.html): the signed-in user sees their own
+// active punishment, with the reason — punishments are never secret
+// from the punished account. The site cannot block Firebase Auth
+// sign-in itself: only the OS refuses a suspended account, at login
+// and mid-session. A warning never blocks anything.
+async function loadPunishmentNotice() {
+  const section = $("punishment-notice");
+  if (!section || !currentUser) return;
+  const textEl = $("punishment-notice-text");
+  if (!textEl) return;
+  try {
+    const snapshot = await getDoc(doc(db, "punishments", currentUser.uid));
+    if (!snapshot.exists()) return;
+    const record = snapshot.data();
+    if (!record.active) return;
+    const labels = { warn: "aviso", suspend: "suspensão", ban: "banimento" };
+    const label = labels[record.type] || record.type;
+    section.hidden = false;
+    if (record.type === "warn") {
+      textEl.textContent = `Tens um ${label} do administrador: ${record.reason || ""}`;
+    } else if (record.type === "suspend") {
+      textEl.textContent = `A tua conta está suspensa: ${record.reason || ""} Não podes entrar no C_A OS até o admin levantar a suspensão.`;
+    } else {
+      textEl.textContent = `A tua conta está banida: ${record.reason || ""} Não podes entrar no C_A OS, os teus dispositivos foram revogados e o premium foi removido.`;
+    }
+  } catch (error) {
+    // No punishment notice when the record cannot be read; the OS
+    // is the real gate for OS sign-in.
+  }
+}
+
+on("hack-warning-form", "submit", submitHackWarning);
 
 on("wiki-search", "input", (event) => renderWikiList(event.target.value));
 on("wiki-report-form", "submit", submitWikiReport);
