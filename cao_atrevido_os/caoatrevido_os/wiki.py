@@ -107,8 +107,10 @@ GUIDE_PAGES = {
         "mesma linguagem de comandos com a sessão iniciada como admin. Os "
         "comandos de admin nunca correm comandos do sistema nem avaliam "
         "texto como código, e ficam bloqueados no modo de segurança. A "
-        "aplicação do premium e a leitura dos reports continuam impostas "
-        "pelas regras Firestore — o terminal não contorna nada.",
+        "aplicação do premium continua imposta pelas regras Firestore, "
+        "e a leitura dos reports e dos avisos de hack continua imposta "
+        "pelas regras da Realtime Database — o terminal não contorna "
+        "nada.",
     ),
     "revogacao-imediata": (
         "Revogação imediata",
@@ -181,8 +183,9 @@ GUIDE_PAGES = {
         "mal, envia um aviso de hack no separador C_A Shield do site: "
         "escreve o que aconteceu (10 a 1000 caracteres) e, se souberes, "
         "o UID da conta de que se trata — vazio significa a tua conta. "
-        "O aviso fica guardado na tua área e só o admin o vê, na secção "
-        "de admin da página Conta ou com admin warnings no terminal. "
+        "O aviso fica guardado na Realtime Database e só o admin o vê, "
+        "na secção de admin da página Conta ou com admin warnings no "
+        "terminal. "
         "O admin pode punir uma conta com admin punish <uid> "
         "<warn|suspend|ban> <motivo>, e o motivo (3 a 500 caracteres) "
         "é sempre mostrado à conta punida — uma punição nunca é secreta "

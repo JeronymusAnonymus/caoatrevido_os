@@ -2,7 +2,8 @@
 // `admin` commands, running in the browser with the admin's own
 // Firebase session. Only the admin UID may use it — everyone else
 // sees a plain "not available" message. The Firestore rules refuse
-// premium writes and reports reads from anyone else, so this page
+// premium writes from anyone else, and the Realtime Database rules
+// refuse reports and warnings reads from anyone else, so this page
 // cannot do anything the signed-in admin could not already do in
 // the Firebase Console. Passwords are never shown, stored or logged.
 // This file follows the same rule as app.js: every web address here
@@ -18,7 +19,6 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
   collection,
-  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
@@ -30,6 +30,14 @@ import {
   serverTimestamp,
   setDoc,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import {
+  get,
+  getDatabase,
+  limitToLast,
+  orderByChild,
+  query as rtdbQuery,
+  ref,
+} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import firebaseConfig from "./firebase-config.js";
 
 // The admin account (Miguel). A UID is an identifier, not a secret —
@@ -52,6 +60,7 @@ const MAX_REPORT_MESSAGE_SHOWN = 200;
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const rtdb = getDatabase(app);
 
 const $ = (id) => document.getElementById(id);
 const logEl = $("admin-terminal-log");
@@ -131,20 +140,25 @@ async function showPremium(uid) {
 async function listReports() {
   printLine("A carregar os reports…");
   try {
-    const snapshot = await getDocs(
-      query(
-        collectionGroup(db, "reports"),
-        orderBy("createdAt", "desc"),
-        limit(MAX_REPORTS)
-      )
+    const snapshot = await get(
+      rtdbQuery(ref(rtdb, "reports"), orderByChild("createdAt"), limitToLast(MAX_REPORTS))
     );
-    if (snapshot.empty) {
+    const data = snapshot.val();
+    if (!data) {
       printLine("Ainda não há reports.");
       return;
     }
-    printLine(`Reports da wiki (${snapshot.size}):`);
-    for (const reportDoc of snapshot.docs) {
-      const report = reportDoc.data();
+    const reports = Object.values(data)
+      .filter((report) => report && typeof report.message === "string")
+      .sort((a, b) =>
+        String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+      );
+    if (reports.length === 0) {
+      printLine("Ainda não há reports.");
+      return;
+    }
+    printLine(`Reports da wiki (${reports.length}):`);
+    for (const report of reports) {
       let message = report.message || "";
       if (message.length > MAX_REPORT_MESSAGE_SHOWN) {
         message = message.slice(0, MAX_REPORT_MESSAGE_SHOWN) + "…";
@@ -154,8 +168,7 @@ async function listReports() {
     }
   } catch (error) {
     printLine(
-      "Não foi possível carregar os reports. Se o erro falar de um índice em falta, " +
-        "cria o índice de grupo de coleções «reports» no Console do Firebase."
+      "Não foi possível carregar os reports. Verifica as regras da Realtime Database no Console do Firebase."
     );
   }
 }
@@ -198,20 +211,25 @@ const PUNISHMENT_LABELS = {
 async function listWarnings() {
   printLine("A carregar os avisos de hack…");
   try {
-    const snapshot = await getDocs(
-      query(
-        collectionGroup(db, "hackWarnings"),
-        orderBy("createdAt", "desc"),
-        limit(MAX_REPORTS)
-      )
+    const snapshot = await get(
+      rtdbQuery(ref(rtdb, "hackWarnings"), orderByChild("createdAt"), limitToLast(MAX_REPORTS))
     );
-    if (snapshot.empty) {
+    const data = snapshot.val();
+    if (!data) {
       printLine("Ainda não há avisos de hack.");
       return;
     }
-    printLine(`Avisos de hack (${snapshot.size}):`);
-    for (const warningDoc of snapshot.docs) {
-      const warning = warningDoc.data();
+    const warnings = Object.values(data)
+      .filter((warning) => warning && typeof warning.message === "string")
+      .sort((a, b) =>
+        String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+      );
+    if (warnings.length === 0) {
+      printLine("Ainda não há avisos de hack.");
+      return;
+    }
+    printLine(`Avisos de hack (${warnings.length}):`);
+    for (const warning of warnings) {
       let message = warning.message || "";
       if (message.length > MAX_REPORT_MESSAGE_SHOWN) {
         message = message.slice(0, MAX_REPORT_MESSAGE_SHOWN) + "…";
@@ -221,8 +239,7 @@ async function listWarnings() {
     }
   } catch (error) {
     printLine(
-      "Não foi possível carregar os avisos de hack. Se o erro falar de um índice em falta, " +
-        "cria o índice de grupo de coleções «hackWarnings» no Console do Firebase."
+      "Não foi possível carregar os avisos de hack. Verifica as regras da Realtime Database no Console do Firebase."
     );
   }
 }

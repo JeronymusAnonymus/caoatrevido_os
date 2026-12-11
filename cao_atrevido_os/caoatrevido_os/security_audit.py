@@ -860,6 +860,7 @@ def _check_site_files_and_rules() -> Check:
     for key in (
         "apiKey",
         "authDomain",
+        "databaseURL",
         "projectId",
         "storageBucket",
         "messagingSenderId",
@@ -991,7 +992,7 @@ def _check_site_files_and_rules() -> Check:
                 "FAIL",
                 f"site/wiki.html lacks: {marker}",
             )
-    for marker in ('fetch("wiki.json")', "collectionGroup", '"reports"'):
+    for marker in ('fetch("wiki.json")', "getDatabase", '"reports"'):
         if marker not in app_js:
             return (
                 "site files and rules",
@@ -1112,6 +1113,35 @@ def _check_admin_terminal() -> Check:
                 "FAIL",
                 f"site/{name} ADMIN_UID disagrees with the OS ADMIN_UID",
             )
+    # The same UID must gate the Realtime Database reports and
+    # warnings: only the admin reads those nodes, so the UID has
+    # to agree there too — a different UID would lock the admin
+    # out of the reports he is meant to read.
+    import json as _json
+
+    try:
+        rtdb_rules = _json.loads(
+            (SITE_ROOT / "realtime-database.rules.json").read_text(
+                encoding="utf-8"
+            )
+        )
+    except ValueError:
+        return (
+            "admin terminal",
+            "FAIL",
+            "realtime-database.rules.json is not valid JSON",
+        )
+    for node in ("reports", "hackWarnings"):
+        read_rule = (
+            rtdb_rules.get("rules", {}).get(node, {}).get(".read", "")
+        )
+        if admin_uid not in read_rule:
+            return (
+                "admin terminal",
+                "FAIL",
+                f"realtime-database.rules.json {node} read is not "
+                "restricted to the admin UID",
+            )
     for name in ("admin.html", "admin-terminal.js"):
         if not (SITE_ROOT / name).is_file():
             return ("admin terminal", "FAIL", f"missing site/{name}")
@@ -1147,7 +1177,7 @@ def _check_admin_terminal() -> Check:
             "admin-terminal.js prints or repeats the admin UID",
         )
     for marker in (
-        "collectionGroup",
+        "getDatabase",
         '"reports"',
         "setDoc",
         "deleteDoc",
@@ -1245,12 +1275,50 @@ def _check_realtime_database() -> Check:
             f"site/realtime-database.rules.json is not valid JSON: {error}",
         )
     text = rules_path.read_text(encoding="utf-8")
-    for marker in ('"chat"', '"games"', '"presence"', "auth.uid"):
+    for marker in (
+        '"chat"',
+        '"games"',
+        '"presence"',
+        '"reports"',
+        '"hackWarnings"',
+        "auth.uid",
+        "newData.child('uid').val() == auth.uid",
+        "length >= 10",
+        "length <= 1000",
+    ):
         if marker not in text:
             return (
                 "realtime database",
                 "FAIL",
                 f"realtime-database.rules.json lacks: {marker}",
+            )
+    # Reports and warnings: only the admin reads them, and only
+    # the reporting user creates (or deletes) their own — nobody
+    # may edit one in place.
+    reports_rules = rules.get("rules", {}).get("reports", {})
+    warnings_rules = rules.get("rules", {}).get("hackWarnings", {})
+    for node, node_rules in (
+        ("reports", reports_rules),
+        ("hackWarnings", warnings_rules),
+    ):
+        if ".read" not in node_rules or ".validate" not in node_rules.get(
+            "$id", {}
+        ):
+            return (
+                "realtime database",
+                "FAIL",
+                f"realtime-database.rules.json {node} lacks read/validate",
+            )
+        write_rule = node_rules.get("$id", {}).get(".write", "")
+        if (
+            "!data.exists()" not in write_rule
+            or "!newData.exists()" not in write_rule
+        ):
+            return (
+                "realtime database",
+                "FAIL",
+                f"realtime-database.rules.json {node} write is not "
+                "create-or-delete-only",
             )
     if not isinstance(rules.get("rules"), dict):
         return (

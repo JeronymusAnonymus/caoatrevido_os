@@ -5,6 +5,7 @@ served, so a leaked credential or a wrong CDN URL is caught before the
 site is ever opened.
 """
 
+import json
 import re
 import unittest
 from pathlib import Path
@@ -694,7 +695,8 @@ class SiteTests(unittest.TestCase):
         )
         for marker in (
             "ADMIN_UID",
-            "collectionGroup",
+            "getDatabase",
+            "firebase-database.js",
             '"reports"',
             "setDoc",
             "deleteDoc",
@@ -731,7 +733,8 @@ class SiteTests(unittest.TestCase):
         app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
         for marker in (
             'fetch("wiki.json")',
-            "collectionGroup",
+            "getDatabase",
+            "firebase-database.js",
             '"reports"',
             "admin-reports",
             "loadAdminReports",
@@ -739,8 +742,12 @@ class SiteTests(unittest.TestCase):
             "wiki-report-form",
         ):
             self.assertIn(marker, app_js, marker)
-        # Reports live under the reporting user's own document area.
-        self.assertIn(
+        # New reports go to the Realtime Database, newest first;
+        # nothing here writes them to Firestore any more.
+        self.assertIn('push(ref(rtdb, "reports")', app_js)
+        self.assertIn('orderByChild("createdAt")', app_js)
+        self.assertIn("limitToLast(50)", app_js)
+        self.assertNotIn(
             'collection(db, "users", currentUser.uid, "reports")', app_js
         )
         rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
@@ -758,9 +765,11 @@ class SiteTests(unittest.TestCase):
         reports = rules.split("match /reports/{reportId}")[1].split("}")[0]
         self.assertIn("allow read: if isOwner(userId) || isAdmin();", reports)
         self.assertNotIn("allow update", reports)
-        # The draft warning and the collection-group index note stay.
+        # The draft warning stays, and the rules now say the
+        # Firestore blocks cover only reports written before the
+        # migration to the Realtime Database.
         self.assertIn("DRAFT", rules)
-        self.assertIn("collection-group index", rules)
+        self.assertIn("OLD DATA ONLY", rules)
         account_html = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
         for marker in (
             'id="admin-reports"',
@@ -769,6 +778,46 @@ class SiteTests(unittest.TestCase):
         ):
             self.assertIn(marker, account_html, marker)
 
+    def test_rtdb_rules_for_reports_and_warnings(self):
+        text = (SITE_ROOT / "realtime-database.rules.json").read_text(
+            encoding="utf-8"
+        )
+        rules = json.loads(text)
+        admin_py = (OS_ROOT / "caoatrevido_os" / "admin.py").read_text(
+            encoding="utf-8"
+        )
+        admin_uid = re.search(r'ADMIN_UID = "([^"]+)"', admin_py).group(1)
+        # matches() with a string argument was a real bug before:
+        # it rejects strings and needs a regex literal. The reports
+        # and warnings rules do not need matches() at all.
+        self.assertNotIn("matches('", text)
+        self.assertNotIn('matches("', text)
+        for node in ("reports", "hackWarnings"):
+            self.assertIn(node, rules["rules"], node)
+            node_rules = rules["rules"][node]
+            # Only the admin reads them.
+            self.assertIn(admin_uid, node_rules[".read"], node)
+            # Only the reporting user creates (or deletes) their own;
+            # nobody may edit one in place.
+            write_rule = node_rules["$id"][".write"]
+            self.assertIn("!data.exists()", write_rule, node)
+            self.assertIn("!newData.exists()", write_rule, node)
+            self.assertIn("auth.uid", write_rule, node)
+            # Shape is validated: message length, string fields.
+            validate_rule = node_rules["$id"][".validate"]
+            self.assertIn("length >= 10", validate_rule, node)
+            self.assertIn("length <= 1000", validate_rule, node)
+            self.assertIn("isString()", validate_rule, node)
+        # The report shape needs the page id; the warning shape
+        # needs the target to be optional, not required — so it
+        # must not be in the required hasChildren list (it may
+        # still appear in the optional isString check).
+        report_validate = rules["rules"]["reports"]["$id"][".validate"]
+        required = report_validate.split("hasChildren(")[1].split(")")[0]
+        self.assertIn("pageId", required)
+        warning_validate = rules["rules"]["hackWarnings"]["$id"][".validate"]
+        required = warning_validate.split("hasChildren(")[1].split(")")[0]
+        self.assertNotIn("targetUid", required)
 
     def test_friends_flow_in_app_js_rules_account_page_and_terminal(self):
         app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
@@ -875,6 +924,43 @@ class SiteTests(unittest.TestCase):
             for fn in firestore_fns:
                 if re.search(rf"\b{fn}\s*\(", body):
                     self.assertIn(fn, imported, f"{js_name}: {fn}")
+        # Same regression, Realtime Database side: the reports and
+        # warnings code calls RTDB functions (push, get, ref...),
+        # which must be imported from firebase-database.js. "set"
+        # and "remove" are not listed: the site has its own local
+        # set() helper for the GitHub stats block, so a bare set(
+        # call is not the RTDB function, and neither file calls
+        # the RTDB remove at all.
+        rtdb_fns = (
+            "get",
+            "getDatabase",
+            "limitToLast",
+            "orderByChild",
+            "push",
+            "ref",
+        )
+        for js_name in ("app.js", "admin-terminal.js"):
+            js = (SITE_ROOT / js_name).read_text(encoding="utf-8")
+            imports = re.search(
+                r"import\s*\{([^}]*)\}\s*from\s*\"https://www\.gstatic\.com/firebasejs/[^/]+/firebase-database\.js\"",
+                js,
+            )
+            self.assertIsNotNone(imports, js_name)
+            imported = {
+                name.strip()
+                for name in imports.group(1).split(",")
+                if name.strip()
+            }
+            body = js[: imports.start()] + js[imports.end():]
+            for fn in rtdb_fns:
+                if re.search(rf"\b{fn}\s*\(", body):
+                    self.assertIn(fn, imported, f"{js_name}: {fn}")
+            # query is imported aliased (query as rtdbQuery) because
+            # the Firestore query is already in scope.
+            if re.search(r"\brtdbQuery\s*\(", body):
+                self.assertIn(
+                    "query as rtdbQuery", imports.group(1), js_name
+                )
 
     def test_installed_apps_flow_in_app_js_rules_and_apps_page(self):
         app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
@@ -1053,9 +1139,13 @@ class SiteTests(unittest.TestCase):
             'doc(db, "punishments", currentUser.uid)',
         ):
             self.assertIn(marker, app_js, marker)
-        # Warnings live under the reporting user's own document area.
-        self.assertIn(
-            'collection(db, "users", currentUser.uid, "hackWarnings")', app_js
+        # New warnings go to the Realtime Database, newest first;
+        # nothing here writes them to Firestore any more.
+        self.assertIn('push(ref(rtdb, "hackWarnings")', app_js)
+        self.assertIn("limitToLast(50)", app_js)
+        self.assertNotIn(
+            'collection(db, "users", currentUser.uid, "hackWarnings")',
+            app_js,
         )
         rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
         for marker in (

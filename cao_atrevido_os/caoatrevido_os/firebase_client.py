@@ -31,6 +31,8 @@ from .admin import (
     parse_premium_document,
     parse_punishment_document,
     parse_report_document,
+    parse_rtdb_hack_warning,
+    parse_rtdb_report,
     premium_grant_fields,
     punishment_fields,
 )
@@ -983,46 +985,32 @@ class FirebaseClient:
     def list_hack_warnings(self, limit: int = MAX_WARNINGS) -> List[Dict[str, Any]]:
         """List hack warnings across all users, newest first.
 
-        Uses a Firestore runQuery over the "hackWarnings"
-        collection group — the same query the site's admin
-        warnings view runs. The query needs the one-time
-        "hackWarnings" collection-group index in the Firebase
-        Console; without it Firestore answers with an error the
-        caller reports. Only the admin may read other users'
-        warnings (the rules enforce it).
+        Reads the Realtime Database node "hackWarnings" — the
+        same node the site's admin warnings view reads — ordered
+        by createdAt with limitToLast, then reversed to newest
+        first. Only the admin may read them (the RTDB rules
+        enforce it). When the database is not configured, the
+        realtime client raises RTDBError, like chat does — the
+        caller reports it and nothing crashes.
         """
-        url = (
-            self.FIRESTORE_BASE
-            + "/projects/"
-            + urllib.parse.quote(str(self.project_id), safe="")
-            + "/databases/(default)/documents:runQuery"
+        data = self.realtime().get(
+            "hackWarnings",
+            {"orderBy": '"createdAt"', "limitToLast": str(limit)},
         )
-        payload = {
-            "structuredQuery": {
-                "from": [
-                    {"collectionId": "hackWarnings", "allDescendants": True}
-                ],
-                "orderBy": [
-                    {
-                        "field": {"fieldPath": "createdAt"},
-                        "direction": "DESCENDING",
-                    }
-                ],
-                "limit": limit,
-            }
-        }
-        result = self._request_json(
-            url, method="POST", payload=payload, authenticated=True
-        )
-        if not isinstance(result, list):
+        if not isinstance(data, dict):
             return []
         warnings: List[Dict[str, Any]] = []
-        for entry in result:
-            if not isinstance(entry, dict):
-                continue
-            parsed = parse_hack_warning_document(entry.get("document"))
+        for push_id, entry in data.items():
+            parsed = parse_rtdb_hack_warning(push_id, entry)
             if parsed is not None:
                 warnings.append(parsed)
+        warnings.sort(
+            key=lambda warning: (
+                warning.get("createdAt", ""),
+                warning.get("warningId", ""),
+            ),
+            reverse=True,
+        )
         return warnings
 
     def list_devices(self, uid: str) -> List[Dict[str, Any]]:
@@ -1087,45 +1075,32 @@ class FirebaseClient:
     def list_reports(self, limit: int = MAX_REPORTS) -> List[Dict[str, Any]]:
         """List wiki reports across all users, newest first.
 
-        Uses a Firestore runQuery over the "reports" collection
-        group — the same query the site's admin reports view runs.
-        The query needs the one-time "reports" collection-group index
-        in the Firebase Console; without it Firestore answers with
-        an error the caller reports. Only the admin may read other
-        users' reports (the rules enforce it).
+        Reads the Realtime Database node "reports" — the same
+        node the site's admin reports view reads — ordered by
+        createdAt with limitToLast, then reversed to newest
+        first. Only the admin may read them (the RTDB rules
+        enforce it). When the database is not configured, the
+        realtime client raises RTDBError, like chat does — the
+        caller reports it and nothing crashes.
         """
-        url = (
-            self.FIRESTORE_BASE
-            + "/projects/"
-            + urllib.parse.quote(str(self.project_id), safe="")
-            + "/databases/(default)/documents:runQuery"
+        data = self.realtime().get(
+            "reports",
+            {"orderBy": '"createdAt"', "limitToLast": str(limit)},
         )
-        payload = {
-            "structuredQuery": {
-                "from": [
-                    {"collectionId": "reports", "allDescendants": True}
-                ],
-                "orderBy": [
-                    {
-                        "field": {"fieldPath": "createdAt"},
-                        "direction": "DESCENDING",
-                    }
-                ],
-                "limit": limit,
-            }
-        }
-        result = self._request_json(
-            url, method="POST", payload=payload, authenticated=True
-        )
-        if not isinstance(result, list):
+        if not isinstance(data, dict):
             return []
         reports: List[Dict[str, Any]] = []
-        for entry in result:
-            if not isinstance(entry, dict):
-                continue
-            parsed = parse_report_document(entry.get("document"))
+        for push_id, entry in data.items():
+            parsed = parse_rtdb_report(push_id, entry)
             if parsed is not None:
                 reports.append(parsed)
+        reports.sort(
+            key=lambda report: (
+                report.get("createdAt", ""),
+                report.get("reportId", ""),
+            ),
+            reverse=True,
+        )
         return reports
 
     def _request(

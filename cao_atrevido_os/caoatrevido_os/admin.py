@@ -400,6 +400,44 @@ def parse_hack_warning_document(document: Any) -> Optional[Dict[str, Any]]:
     }
 
 
+def parse_rtdb_hack_warning(push_id: Any, data: Any) -> Optional[Dict[str, Any]]:
+    """Parse one Realtime Database hack warning into plain values.
+
+    The warning lives at ``hackWarnings/{pushId}`` with the
+    fields the RTDB rules validate: the reporter's UID, the
+    optional target UID, the message (10–1000 characters), the
+    reporter's email and the ISO creation time. Returns None for
+    entries without a usable record.
+    """
+    if not isinstance(push_id, str) or not push_id:
+        return None
+    if not isinstance(data, dict):
+        return None
+    uid = data.get("uid")
+    target_uid = data.get("targetUid", "")
+    message = data.get("message")
+    email = data.get("email")
+    created_at = data.get("createdAt")
+    if not isinstance(uid, str) or not uid:
+        return None
+    if not isinstance(target_uid, str):
+        return None
+    if not isinstance(message, str) or not 10 <= len(message) <= 1000:
+        return None
+    if not isinstance(email, str):
+        return None
+    if not isinstance(created_at, str) or not created_at:
+        return None
+    return {
+        "reporterUid": uid,
+        "warningId": push_id,
+        "targetUid": target_uid,
+        "email": email,
+        "message": message,
+        "createdAt": created_at,
+    }
+
+
 def format_hack_warning(warning: Dict[str, Any]) -> str:
     """One hack warning as two terminal lines (message truncated)."""
     message = warning.get("message", "")
@@ -783,6 +821,44 @@ def parse_report_document(document: Any) -> Optional[Dict[str, Any]]:
         "pageId": _firestore_string(fields, "pageId"),
         "email": _firestore_string(fields, "email"),
         "message": _firestore_string(fields, "message"),
+        "createdAt": created_at,
+    }
+
+
+def parse_rtdb_report(push_id: Any, data: Any) -> Optional[Dict[str, Any]]:
+    """Parse one Realtime Database report into plain values.
+
+    The report lives at ``reports/{pushId}`` with exactly the
+    five fields the RTDB rules validate: the reporting user's
+    UID, the wiki page id, the message (10–1000 characters),
+    the reporter's email and the ISO creation time. Returns None
+    for entries without a usable record.
+    """
+    if not isinstance(push_id, str) or not push_id:
+        return None
+    if not isinstance(data, dict):
+        return None
+    uid = data.get("uid")
+    page_id = data.get("pageId")
+    message = data.get("message")
+    email = data.get("email")
+    created_at = data.get("createdAt")
+    if not isinstance(uid, str) or not uid:
+        return None
+    if not isinstance(page_id, str) or not page_id:
+        return None
+    if not isinstance(message, str) or not 10 <= len(message) <= 1000:
+        return None
+    if not isinstance(email, str):
+        return None
+    if not isinstance(created_at, str) or not created_at:
+        return None
+    return {
+        "uid": uid,
+        "reportId": push_id,
+        "pageId": page_id,
+        "email": email,
+        "message": message,
         "createdAt": created_at,
     }
 

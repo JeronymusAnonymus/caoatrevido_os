@@ -37,6 +37,20 @@
         ".validate": "newData.hasChildren(['lastSeen']) && newData.child('lastSeen').isString()",
         ".write": "auth != null && auth.uid == $uid"
       }
+    },
+    "reports": {
+      ".read": "auth != null && auth.uid == 'MMfPDwIF21Y7ikGsvHZ43meDVOI2'",
+      "$id": {
+        ".validate": "newData.hasChildren(['uid', 'pageId', 'message', 'email', 'createdAt']) && newData.child('uid').isString() && newData.child('uid').val() == auth.uid && newData.child('pageId').isString() && newData.child('message').isString() && newData.child('message').val().length >= 10 && newData.child('message').val().length <= 1000 && newData.child('email').isString() && newData.child('createdAt').isString()",
+        ".write": "auth != null && ((!data.exists() && newData.exists() && newData.child('uid').val() == auth.uid) || (data.exists() && !newData.exists() && data.child('uid').val() == auth.uid))"
+      }
+    },
+    "hackWarnings": {
+      ".read": "auth != null && auth.uid == 'MMfPDwIF21Y7ikGsvHZ43meDVOI2'",
+      "$id": {
+        ".validate": "newData.hasChildren(['uid', 'message', 'email', 'createdAt']) && newData.child('uid').isString() && newData.child('uid').val() == auth.uid && (!newData.hasChild('targetUid') || newData.child('targetUid').isString()) && newData.child('message').isString() && newData.child('message').val().length >= 10 && newData.child('message').val().length <= 1000 && newData.child('email').isString() && newData.child('createdAt').isString()",
+        ".write": "auth != null && ((!data.exists() && newData.exists() && newData.child('uid').val() == auth.uid) || (data.exists() && !newData.exists() && data.child('uid').val() == auth.uid))"
+      }
     }
   }
 }

@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from caoatrevido_os.firebase_client import FirebaseClient, FirebaseError
+from caoatrevido_os.realtime import RTDBError
 
 
 class FakeResponse:
@@ -651,50 +652,103 @@ class PunishmentClientTests(unittest.TestCase):
             self.assertIn("/punishments", request.full_url)
             self.assertNotIn("orderBy", request.full_url)
 
+    def _rtdb_client(self, directory):
+        config_path = Path(directory) / "firebase_config.json"
+        config_path.write_text(
+            json.dumps(
+                {
+                    "apiKey": "public-key",
+                    "projectId": "test-project",
+                    "databaseURL": "https://test-project-default-rtdb.europe-west1.firebasedatabase.app/",
+                }
+            ),
+            encoding="utf-8",
+        )
+        client = FirebaseClient(config_path)
+        client.id_token = "id-token"
+        client.local_id = "user-1"
+        return client
+
     @patch("urllib.request.urlopen")
-    def test_list_hack_warnings_runs_a_collection_group_run_query(
-        self, urlopen
-    ):
+    def test_list_hack_warnings_reads_rtdb_newest_first(self, urlopen):
         with tempfile.TemporaryDirectory() as directory:
-            client = self._punish_client(directory)
+            client = self._rtdb_client(directory)
             urlopen.return_value = FakeResponse(
                 json.dumps(
-                    [
-                        {
-                            "document": {
-                                "name": "projects/test-project/databases/(default)/documents/users/user-3/hackWarnings/abc123",
-                                "fields": {
-                                    "targetUid": {"stringValue": ""},
-                                    "message": {
-                                        "stringValue": "A minha conta foi atacada."
-                                    },
-                                    "email": {"stringValue": "user@example.com"},
-                                    "createdAt": {
-                                        "timestampValue": "2026-12-11T10:00:00Z"
-                                    },
-                                },
-                            }
-                        }
-                    ]
+                    {
+                        "-push-old": {
+                            "uid": "user-3",
+                            "targetUid": "",
+                            "message": "A minha conta foi atacada.",
+                            "email": "user@example.com",
+                            "createdAt": "2026-12-10T10:00:00+00:00",
+                        },
+                        "-push-new": {
+                            "uid": "user-4",
+                            "targetUid": "user-9",
+                            "message": "Outra conta a fazer trapalhices.",
+                            "email": "other@example.com",
+                            "createdAt": "2026-12-11T10:00:00+00:00",
+                        },
+                        "-push-bad": {"uid": "user-4", "message": "curto"},
+                    }
                 ).encode("utf-8")
             )
             warnings = client.list_hack_warnings()
-            self.assertEqual(len(warnings), 1)
-            self.assertEqual(warnings[0]["reporterUid"], "user-3")
-            self.assertEqual(warnings[0]["warningId"], "abc123")
-            self.assertEqual(
-                warnings[0]["message"], "A minha conta foi atacada."
-            )
+            self.assertEqual(len(warnings), 2)
+            self.assertEqual(warnings[0]["reporterUid"], "user-4")
+            self.assertEqual(warnings[0]["warningId"], "-push-new")
+            self.assertEqual(warnings[1]["reporterUid"], "user-3")
+            self.assertEqual(warnings[1]["warningId"], "-push-old")
             request = urlopen.call_args.args[0]
-            self.assertIn(":runQuery", request.full_url)
-            payload = json.loads(request.data.decode("utf-8"))
-            self.assertEqual(
-                payload["structuredQuery"]["from"][0]["collectionId"],
-                "hackWarnings",
+            self.assertIn("/hackWarnings.json", request.full_url)
+            self.assertIn("orderBy=%22createdAt%22", request.full_url)
+            self.assertIn("limitToLast=20", request.full_url)
+            self.assertNotIn(":runQuery", request.full_url)
+
+    @patch("urllib.request.urlopen")
+    def test_list_reports_reads_rtdb_newest_first(self, urlopen):
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._rtdb_client(directory)
+            urlopen.return_value = FakeResponse(
+                json.dumps(
+                    {
+                        "-push-old": {
+                            "uid": "user-3",
+                            "pageId": "terminal-admin",
+                            "message": "Esta página tem um erro.",
+                            "email": "user@example.com",
+                            "createdAt": "2026-12-10T10:00:00+00:00",
+                        },
+                        "-push-new": {
+                            "uid": "user-4",
+                            "pageId": "avisos-punicoes",
+                            "message": "Outra página com um erro.",
+                            "email": "other@example.com",
+                            "createdAt": "2026-12-11T10:00:00+00:00",
+                        },
+                        "-push-bad": {"uid": "user-4", "message": "curto"},
+                    }
+                ).encode("utf-8")
             )
-            self.assertTrue(
-                payload["structuredQuery"]["from"][0]["allDescendants"]
-            )
+            reports = client.list_reports()
+            self.assertEqual(len(reports), 2)
+            self.assertEqual(reports[0]["uid"], "user-4")
+            self.assertEqual(reports[0]["reportId"], "-push-new")
+            self.assertEqual(reports[1]["uid"], "user-3")
+            self.assertEqual(reports[1]["reportId"], "-push-old")
+            request = urlopen.call_args.args[0]
+            self.assertIn("/reports.json", request.full_url)
+            self.assertIn("orderBy=%22createdAt%22", request.full_url)
+            self.assertIn("limitToLast=20", request.full_url)
+            self.assertNotIn(":runQuery", request.full_url)
+
+    def test_list_reports_without_database_url_reports_not_configured(self):
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._punish_client(directory)
+            with self.assertRaises(RTDBError) as error:
+                client.list_reports()
+            self.assertIn("não está configurada", str(error.exception))
 
     @patch("urllib.request.urlopen")
     def test_list_devices_and_revoke_device(self, urlopen):

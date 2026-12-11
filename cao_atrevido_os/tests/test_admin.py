@@ -34,6 +34,8 @@ from caoatrevido_os.admin import (
     parse_premium_document,
     parse_punishment_document,
     parse_report_document,
+    parse_rtdb_hack_warning,
+    parse_rtdb_report,
     premium_grant_fields,
     punishment_fields,
 )
@@ -128,6 +130,30 @@ class AdminModuleTests(unittest.TestCase):
         self.assertIsNone(parse_report_document(None))
         self.assertIsNone(parse_report_document({"name": "no-reports-here"}))
         self.assertIsNone(parse_report_document({"fields": {}}))
+
+    def test_parse_rtdb_report_keeps_the_firestore_shape(self):
+        data = {
+            "uid": "reporter-1",
+            "pageId": "instalar",
+            "email": "r@example.com",
+            "message": "O passo 2 falhou.",
+            "createdAt": "2026-12-11T10:00:00+00:00",
+        }
+        parsed = parse_rtdb_report("-push-id", data)
+        self.assertEqual(parsed["uid"], "reporter-1")
+        self.assertEqual(parsed["reportId"], "-push-id")
+        self.assertEqual(parsed["pageId"], "instalar")
+        self.assertEqual(parsed["message"], "O passo 2 falhou.")
+        self.assertIsNone(parse_rtdb_report("-push-id", None))
+        self.assertIsNone(parse_rtdb_report("", data))
+        self.assertIsNone(
+            parse_rtdb_report(
+                "-push-id", {**data, "message": "curto"}
+            )
+        )
+        self.assertIsNone(
+            parse_rtdb_report("-push-id", {**data, "pageId": 7})
+        )
 
     def test_format_report_truncates_long_messages(self):
         report = {
@@ -319,6 +345,32 @@ class AdminModuleTests(unittest.TestCase):
         self.assertEqual(parsed["message"], "A minha conta foi atacada.")
         self.assertIsNone(parse_hack_warning_document(None))
         self.assertIsNone(parse_hack_warning_document({"name": "nope"}))
+
+    def test_parse_rtdb_hack_warning_keeps_the_firestore_shape(self):
+        data = {
+            "uid": "user-1",
+            "targetUid": "user-2",
+            "message": "A minha conta foi atacada.",
+            "email": "user@example.com",
+            "createdAt": "2026-12-11T10:00:00+00:00",
+        }
+        parsed = parse_rtdb_hack_warning("-push-id", data)
+        self.assertEqual(parsed["reporterUid"], "user-1")
+        self.assertEqual(parsed["warningId"], "-push-id")
+        self.assertEqual(parsed["targetUid"], "user-2")
+        self.assertEqual(parsed["message"], "A minha conta foi atacada.")
+        # targetUid is optional: a warning about one's own account
+        # may leave it out entirely.
+        self.assertEqual(
+            parse_rtdb_hack_warning("-push-id", {k: v for k, v in data.items() if k != "targetUid"})["targetUid"],
+            "",
+        )
+        self.assertIsNone(parse_rtdb_hack_warning("-push-id", None))
+        self.assertIsNone(
+            parse_rtdb_hack_warning(
+                "-push-id", {**data, "message": "x" * 1001}
+            )
+        )
 
     def test_format_hack_warning_truncates_long_messages(self):
         record = {
@@ -743,52 +795,56 @@ class PremiumClientTests(unittest.TestCase):
             client = self._authed_client(directory)
             self.assertFalse(client.delete_premium("uid-9"))
 
+    def _rtdb_client(self, directory):
+        config_path = Path(directory) / "firebase_config.json"
+        config_path.write_text(
+            json.dumps(
+                {
+                    "apiKey": "public-key",
+                    "projectId": "test-project",
+                    "databaseURL": "https://test-project-default-rtdb.europe-west1.firebasedatabase.app/",
+                }
+            ),
+            encoding="utf-8",
+        )
+        client = FirebaseClient(config_path)
+        client.id_token = "id-token"
+        client.local_id = ADMIN_UID
+        return client
+
     @patch("urllib.request.urlopen")
-    def test_list_reports_runs_a_collection_group_run_query(
-        self, urlopen
-    ):
-        payload = [
-            {
-                "document": {
-                    "name": "projects/p/databases/(default)/documents/users/u1/reports/r1",
-                    "fields": {
-                        "pageId": {"stringValue": "instalar"},
-                        "email": {"stringValue": "a@example.com"},
-                        "message": {"stringValue": "Passo 2 falhou."},
-                        "createdAt": {"timestampValue": "2026-12-11T10:00:00Z"},
-                    },
-                }
+    def test_list_reports_reads_rtdb_newest_first(self, urlopen):
+        payload = {
+            "-push-old": {
+                "uid": "u2",
+                "pageId": "terminal",
+                "email": "b@example.com",
+                "message": "Falta um exemplo.",
+                "createdAt": "2026-12-10T09:00:00+00:00",
             },
-            {"readTime": "2026-12-11T10:00:00Z"},
-            {
-                "document": {
-                    "name": "projects/p/databases/(default)/documents/users/u2/reports/r2",
-                    "fields": {
-                        "pageId": {"stringValue": "terminal"},
-                        "email": {"stringValue": "b@example.com"},
-                        "message": {"stringValue": "Falta um exemplo."},
-                        "createdAt": {"timestampValue": "2026-12-10T09:00:00Z"},
-                    },
-                }
+            "-push-new": {
+                "uid": "u1",
+                "pageId": "instalar",
+                "email": "a@example.com",
+                "message": "Passo 2 falhou.",
+                "createdAt": "2026-12-11T10:00:00+00:00",
             },
-        ]
-        urlopen.return_value = FakeResponse(json.dumps(payload).encode("utf-8"))
+            "-push-bad": {"uid": "u1", "message": "curto"},
+        }
+        urlopen.return_value = FakeResponse(
+            json.dumps(payload).encode("utf-8")
+        )
         with tempfile.TemporaryDirectory() as directory:
-            client = self._authed_client(directory)
+            client = self._rtdb_client(directory)
             reports = client.list_reports()
             request = urlopen.call_args.args[0]
-            self.assertEqual(request.get_method(), "POST")
-            self.assertTrue(request.full_url.endswith(":runQuery"))
-            body = json.loads(request.data.decode("utf-8"))
-            structured = body["structuredQuery"]
-            self.assertEqual(
-                structured["from"],
-                [{"collectionId": "reports", "allDescendants": True}],
+            self.assertEqual(request.get_method(), "GET")
+            self.assertIn("/reports.json", request.full_url)
+            self.assertIn("orderBy=%22createdAt%22", request.full_url)
+            self.assertIn(
+                "limitToLast=%d" % MAX_REPORTS, request.full_url
             )
-            self.assertEqual(structured["limit"], MAX_REPORTS)
-            self.assertEqual(
-                structured["orderBy"][0]["field"]["fieldPath"], "createdAt"
-            )
+            self.assertNotIn(":runQuery", request.full_url)
             self.assertEqual(len(reports), 2)
             self.assertEqual(reports[0]["uid"], "u1")
             self.assertEqual(reports[0]["pageId"], "instalar")
@@ -796,11 +852,10 @@ class PremiumClientTests(unittest.TestCase):
 
     @patch("urllib.request.urlopen")
     def test_list_reports_empty_result_is_an_empty_list(self, urlopen):
-        urlopen.return_value = FakeResponse(b"[]")
+        urlopen.return_value = FakeResponse(b"null")
         with tempfile.TemporaryDirectory() as directory:
-            client = self._authed_client(directory)
+            client = self._rtdb_client(directory)
             self.assertEqual(client.list_reports(), [])
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,6 +7,7 @@
 export default {
   apiKey: "AIzaSyA6F4G0yVFWNEaynsfDBM9qVbPWqc0bzrM",
   authDomain: "pixelcloudarchive.firebaseapp.com",
+  databaseURL: "https://pixelcloudarchive-default-rtdb.europe-west1.firebasedatabase.app/",
   projectId: "pixelcloudarchive",
   storageBucket: "pixelcloudarchive.firebasestorage.app",
   messagingSenderId: "587541372480",

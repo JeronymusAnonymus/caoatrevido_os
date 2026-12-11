@@ -267,12 +267,13 @@
   wiki. Opção futura (não construída): coleção Firestore só de
   escrita do admin com editor só para o admin.
 - Reports: um utilizador com sessão iniciada reporta um problema numa
-  página da wiki em `users/{uid}/reports/{reportId}` (a sua própria
-  área), validado por `validReport()` nas regras; o admin lê todos os
-  reports com uma consulta de grupo de coleções (`collectionGroup`)
-  na secção só-admin de `conta.html`. A consulta precisa do índice
-  de grupo de coleções «reports», criado uma vez no Console do
-  Firebase. As regras continuam um rascunho NÃO deployado.
+  página da wiki — desde a migração para a Realtime Database (ver a
+  secção «Reports e avisos de hack na Realtime Database» mais abaixo)
+  os reports novos vão para `reports/{pushId}` na RTDB; o admin lê-os
+  na secção só-admin de `conta.html`. Os reports antigos continuam em
+  `users/{uid}/reports/{reportId}` no Firestore, validado por
+  `validReport()` nas regras, mas já não aparecem nas vistas novas.
+  As regras continuam um rascunho NÃO deployado.
 - pip no setup: `RUN_THIS_FIRST.ps1` atualiza o pip primeiro
   (`Start-PipUpgrade`, propósito `pip-upgrade`) e só depois instala
   os requisitos; a atualização é best-effort — qualquer que seja o
@@ -392,11 +393,15 @@
   é "sem registo"), `set_premium` (PATCH com os 4 campos que as
   regras validam: level, active, grantedBy, grantedAt),
   `delete_premium` (404 é "não havia registo", devolve bool) e
-  `list_reports` (POST `:runQuery`, coleção `reports` com
-  `allDescendants`, ordem por `createdAt` desc, limite 20; a resposta
-  é um array, por isso `_request` foi dividido em `_request_json`).
-  A aplicação real é das regras: só o admin escreve `premium/{uid}`
-  e lê reports de outros utilizadores.
+  `list_reports` / `list_hack_warnings` (GET na Realtime Database —
+  `reports` / `hackWarnings` com `orderBy="createdAt"` +
+  `limitToLast`, ordenados do mais recente para o mais antigo no
+  cliente; a resposta é um dicionário `{pushId: {...}}`, por isso os
+  parsers novos são `parse_rtdb_report` / `parse_rtdb_hack_warning`
+  em `admin.py`, que devolvem a mesma forma que os parsers Firestore).
+  A aplicação real é das regras: só o admin escreve `premium/{uid}`;
+  só o admin lê reports e avisos de outros utilizadores (agora pelas
+  regras RTDB em `site/realtime-database.rules.json`).
 - No site, `admin.html` + `admin-terminal.js` (script próprio, para
   o `app.js` continuar só com URLs do CDN Firebase): a mesma
   linguagem de comandos com a sessão iniciada no browser. A página
@@ -567,6 +572,68 @@
   localmente (todas as páginas HTTP 200). Testes com clientes
   simulados (sem ecrã, sem credenciais); nada disto foi testado
   contra o Firestore/RTDB ao vivo nem com sessão real no browser.
+
+## Reports e avisos de hack na Realtime Database (2026-12-11, branch `rtdb-reports-warnings`)
+
+- Porquê: os reports da wiki e os avisos de hack viviam no Firestore
+  em `users/{uid}/reports/{reportId}` e `users/{uid}/hackWarnings/{warningId}`,
+  lidos pelo admin com consultas de grupo de coleções
+  (`collectionGroup`). Essas consultas falhavam no site ao vivo porque
+  o projeto tem o âmbito de grupo de coleções Desativado nos índices
+  automáticos — o Miguel decidiu passar tudo para a Realtime Database,
+  que não precisa de índices. As isenções de índice que ele criou no
+  Console ficaram desnecessárias (não fazem mal, podem ficar).
+- Layout novo na RTDB: `reports/{pushId}` com `{uid, pageId, message,
+  email, createdAt}` (createdAt é uma string ISO) e
+  `hackWarnings/{pushId}` com `{uid, targetUid, message, email,
+  createdAt}`. O admin lê tudo, do mais recente para o mais antigo,
+  com limite 20 no OS e 50 no site. O dono cria com push e apaga os
+  seus; não há atualização. O OS NÃO tem caminho de envio de
+  reports/avisos — só leituras de admin (`list_reports` /
+  `list_hack_warnings`); o envio é só no site.
+- Regras em `site/realtime-database.rules.json` (rascunho, NÃO
+  publicadas — o Miguel tem de as publicar no Console, porque os nós
+  `reports` e `hackWarnings` são novos): `.read` só o admin (o mesmo
+  UID de `firestore.rules`/`app.js`/`admin-terminal.js`/`admin.py` —
+  o audit verifica a concordância); `.write` + `.validate` em `$id`:
+  criar só com sessão iniciada e `newData.child('uid').val() ==
+  auth.uid`, mensagem 10–1000 caracteres, tipos string, `pageId`
+  obrigatório nos reports, `targetUid` opcional nos avisos; apagar
+  só o dono. Nunca usar `matches()` com argumento string nas regras
+  RTDB — precisa de um literal regex (`/.../`); aqui não é preciso.
+- Site: `site/firebase-config.js` ganhou `databaseURL` (igual ao de
+  `cao_atrevido_os/firebase_config.json`); `app.js` e
+  `admin-terminal.js` importam o SDK `firebase-database.js` v10.12.0
+  (`getDatabase`, `ref`, `query as rtdbQuery`, `orderByChild`,
+  `limitToLast`, `get`, `push`) e usam `getDatabase()` na app já
+  inicializada. Os formulários de report/aviso fazem push para a
+  RTDB; as vistas de admin leem com `orderByChild("createdAt")` +
+  `limitToLast(50)` e invertem para o mais recente primeiro. O
+  `collectionGroup` desapareceu dos dois ficheiros (e o `addDoc` do
+  `app.js`, que já não era usado) — o teste
+  `test_site_js_firestore_imports_cover_usage` cobre agora também
+  os imports RTDB. A correção do `where` (62cbbb2) continua intacta.
+- Firestore: os blocos `match /reports/{reportId}` e
+  `match /hackWarnings/{warningId}` em `site/firestore.rules`
+  CONTINUAM — só os dados antigos é que ficam legíveis por eles
+  (comentários dizem «OLD DATA ONLY»). Não remover. Os dados antigos
+  NÃO migram: reports/avisos já no Firestore não aparecem nas
+  vistas novas. A republicação do `firestore.rules` é opcional
+  (só ganhou comentários).
+- Audit (`security_audit.py`): `_check_admin_terminal` verifica agora
+  que o UID do admin está no `.read` de `reports`/`hackWarnings` nas
+  regras RTDB; `_check_realtime_database` exige os dois nós com
+  leitura de admin e escrita só criar-ou-apagar; `_check_site_files_and_rules`
+  exige `getDatabase` no `app.js` e compara também `databaseURL`
+  entre `site/firebase-config.js` e `firebase_config.json`.
+- Wiki: páginas `terminal-admin` e `avisos-punicoes` em `wiki.py`
+  atualizadas (reports/avisos na RTDB) e `site/wiki.json` regenerado
+  a partir de `bundled_wiki_payload()`.
+- Verificação: 439 testes OK (1 saltado, imagens Tk sem ecrã), audit
+  22 pass 0 fail 1 skip (rede), `node --check` nos JS alterados,
+  `git diff --check`, `compileall`, site servido localmente (páginas
+  HTTP 200). NÃO testado contra o Firebase ao vivo nem com sessão
+  real no browser.
 
 ## Limites obrigatórios
 

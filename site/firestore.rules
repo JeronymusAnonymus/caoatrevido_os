@@ -31,16 +31,16 @@
 //   grant or revoke premium for any user. Nobody else can grant
 //   themselves premium: a premium flag written in the user's own
 //   users/{uid} document is never read as premium anywhere.
-// - Wiki reports (users/{uid}/reports/{reportId}): a signed-in user
-//   reports a problem on a wiki page; the report is written under
-//   their own document area and field-validated below. The admin can
-//   read every user's reports (so the admin reports view works) via
-//   a collection-group query on "reports". That query needs a
-//   collection-group index on the "reports" collection, created once
-//   in the Firebase Console. Reports are never updated — the owner
-//   can delete their own. The wiki itself is NOT in Firestore: it
-//   lives in site/wiki.json in the repository, so only people with
-//   repo write access (Miguel) can add or change wiki pages.
+// - Wiki reports (users/{uid}/reports/{reportId}): OLD DATA ONLY.
+//   New reports go to the Realtime Database (reports/{pushId}),
+//   because the collection-group query on "reports" needed a
+//   collection-group index the project does not create. Reports
+//   written before the migration stay here, field-validated below,
+//   and the admin can still read them. Reports are never updated —
+//   the owner can delete their own. The wiki itself is NOT in
+//   Firestore: it lives in site/wiki.json in the repository, so
+//   only people with repo write access (Miguel) can add or change
+//   wiki pages.
 // - Access log (users/{uid}/accessLog/{entryId}): the OS writes
 //   one entry per successful sign-in under the user's own area,
 //   validated below (timestamp, device id, method, result — never
@@ -411,9 +411,11 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
-      // Wiki reports. The owner writes their own reports (validated
-      // shape above) and can delete them; the admin can read every
-      // user's reports so the admin reports view on conta.html works.
+      // Wiki reports — OLD DATA ONLY. New reports go to the
+      // Realtime Database (reports/{pushId}); this block covers
+      // reports written before the migration. The owner writes
+      // their own reports (validated shape above) and can delete
+      // them; the admin can read every user's reports.
       // No update: a report is filed once and never edited.
       match /reports/{reportId} {
         allow read: if isOwner(userId) || isAdmin();
@@ -433,11 +435,12 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
-      // Hack warnings. The reporter writes their own warning
-      // (validated shape above) and can delete it; the admin can
-      // read every user's warnings so the admin warnings view on
-      // conta.html works. No update: a warning is filed once and
-      // never edited.
+      // Hack warnings — OLD DATA ONLY. New warnings go to the
+      // Realtime Database (hackWarnings/{pushId}); this block
+      // covers warnings written before the migration. The reporter
+      // writes their own warning (validated shape above) and can
+      // delete it; the admin can read every user's warnings.
+      // No update: a warning is filed once and never edited.
       match /hackWarnings/{warningId} {
         allow read: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId) && validHackWarning();

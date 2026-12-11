@@ -32,9 +32,7 @@ import {
   updatePassword,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
-  addDoc,
   collection,
-  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
@@ -49,6 +47,15 @@ import {
   updateDoc,
   where,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import {
+  get,
+  getDatabase,
+  limitToLast,
+  orderByChild,
+  push,
+  query as rtdbQuery,
+  ref,
+} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import firebaseConfig from "./firebase-config.js";
 import uscConfig from "./usc-config.js";
 import pixletConfig from "./pixlet-config.js";
@@ -101,6 +108,7 @@ const STORE_APPS = [
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const rtdb = getDatabase(app);
 
 // Secondary Firebase apps, one per linked account. Signing in to one
 // proves the user owns that account; the session is closed again right
@@ -1286,9 +1294,11 @@ async function loadGithubStats() {
 }
 
 // Reports: a signed-in user reports a problem on the wiki page they
-// are reading. The report is written under their own document area
-// (users/{uid}/reports/{reportId}), so it fits the current own-document
-// rules, and it is validated by the draft rules before it is stored.
+// are reading. The report is pushed to the Realtime Database
+// (reports/{pushId}: uid, pageId, message, email, createdAt as an
+// ISO string), validated by the RTDB rules before it is stored.
+// Reports written before the migration still live in Firestore
+// (users/{uid}/reports/{reportId}) and are NOT shown here.
 async function submitWikiReport(event) {
   event.preventDefault();
   const messageEl = $("report-message");
@@ -1309,11 +1319,12 @@ async function submitWikiReport(event) {
   }
   statusEl.textContent = "A enviar…";
   try {
-    await addDoc(collection(db, "users", currentUser.uid, "reports"), {
+    await push(ref(rtdb, "reports"), {
+      uid: currentUser.uid,
       pageId: wikiCurrentId,
       message,
       email: currentUser.email,
-      createdAt: serverTimestamp(),
+      createdAt: new Date().toISOString(),
     });
     messageEl.value = "";
     statusEl.textContent = "Report enviado. Obrigado!";
@@ -1323,11 +1334,11 @@ async function submitWikiReport(event) {
 }
 
 // Admin-only reports view (conta.html): the admin reads reports from
-// every user through a collection-group query. The draft Firestore
-// rules allow the admin to read users/{uid}/reports; until they are
-// published, this list is not enforced. The query needs a
-// collection-group index on "reports", created once in the Firebase
-// Console — the first run's error message carries the link to create it.
+// the Realtime Database (reports/{pushId}), newest first. The RTDB
+// rules let only the admin read them; the database needs its
+// databaseURL in firebase-config.js and the RTDB rules published.
+// Reports written before the migration still live in Firestore
+// (users/{uid}/reports/{reportId}) and are NOT shown here.
 async function loadAdminReports() {
   const section = $("admin-reports");
   if (!section || !currentUser || currentUser.uid !== ADMIN_UID) return;
@@ -1337,20 +1348,25 @@ async function loadAdminReports() {
   if (!listEl || !statusEl) return;
   statusEl.textContent = "A carregar…";
   try {
-    const snapshot = await getDocs(
-      query(
-        collectionGroup(db, "reports"),
-        orderBy("createdAt", "desc"),
-        limit(50)
-      )
+    const snapshot = await get(
+      rtdbQuery(ref(rtdb, "reports"), orderByChild("createdAt"), limitToLast(50))
     );
+    const data = snapshot.val();
     listEl.innerHTML = "";
-    if (snapshot.empty) {
+    if (!data) {
       statusEl.textContent = "Ainda não há reports.";
       return;
     }
-    for (const reportDoc of snapshot.docs) {
-      const report = reportDoc.data();
+    const reports = Object.values(data)
+      .filter((report) => report && typeof report.message === "string")
+      .sort((a, b) =>
+        String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+      );
+    if (reports.length === 0) {
+      statusEl.textContent = "Ainda não há reports.";
+      return;
+    }
+    for (const report of reports) {
       const item = document.createElement("li");
       item.className = "report-item";
       const header = document.createElement("p");
@@ -1360,10 +1376,10 @@ async function loadAdminReports() {
       item.append(header, body);
       listEl.append(item);
     }
-    statusEl.textContent = `${snapshot.size} report(s).`;
+    statusEl.textContent = `${reports.length} report(s).`;
   } catch (error) {
     statusEl.textContent =
-      "Não foi possível carregar os reports. Se o erro falar de um índice em falta, cria o índice de grupo de coleções «reports» no Console do Firebase.";
+      "Não foi possível carregar os reports. Verifica as regras da Realtime Database no Console do Firebase.";
   }
 }
 
@@ -1540,9 +1556,11 @@ on("login-approval-toggle", "change", (event) => {
 
 // Hack warnings: a signed-in user sends a warning about their own
 // account (or another account's UID) to the admin. The warning is
-// written under the reporter's own document area
-// (users/{uid}/hackWarnings/{warningId}), validated by the draft
-// rules; the admin reads every user's warnings.
+// pushed to the Realtime Database (hackWarnings/{pushId}: uid,
+// targetUid, message, email, createdAt as an ISO string), validated
+// by the RTDB rules; the admin reads every user's warnings.
+// Warnings written before the migration still live in Firestore
+// (users/{uid}/hackWarnings/{warningId}) and are NOT shown here.
 function isValidUid(value) {
   return (
     typeof value === "string" &&
@@ -1575,11 +1593,12 @@ async function submitHackWarning(event) {
   }
   statusEl.textContent = "A enviar…";
   try {
-    await addDoc(collection(db, "users", currentUser.uid, "hackWarnings"), {
+    await push(ref(rtdb, "hackWarnings"), {
+      uid: currentUser.uid,
       targetUid,
       message,
       email: currentUser.email,
-      createdAt: serverTimestamp(),
+      createdAt: new Date().toISOString(),
     });
     messageEl.value = "";
     if (targetEl) targetEl.value = "";
@@ -1590,10 +1609,10 @@ async function submitHackWarning(event) {
 }
 
 // Admin-only hack-warnings view (conta.html): the admin reads
-// warnings from every user through a collection-group query. The
-// query needs a collection-group index on "hackWarnings", created
-// once in the Firebase Console — the first run's error message
-// carries the link to create it.
+// warnings from the Realtime Database (hackWarnings/{pushId}),
+// newest first. The RTDB rules let only the admin read them.
+// Warnings written before the migration still live in Firestore
+// (users/{uid}/hackWarnings/{warningId}) and are NOT shown here.
 async function loadAdminWarnings() {
   const section = $("admin-warnings");
   if (!section || !currentUser || currentUser.uid !== ADMIN_UID) return;
@@ -1603,20 +1622,25 @@ async function loadAdminWarnings() {
   if (!listEl || !statusEl) return;
   statusEl.textContent = "A carregar…";
   try {
-    const snapshot = await getDocs(
-      query(
-        collectionGroup(db, "hackWarnings"),
-        orderBy("createdAt", "desc"),
-        limit(50)
-      )
+    const snapshot = await get(
+      rtdbQuery(ref(rtdb, "hackWarnings"), orderByChild("createdAt"), limitToLast(50))
     );
+    const data = snapshot.val();
     listEl.innerHTML = "";
-    if (snapshot.empty) {
+    if (!data) {
       statusEl.textContent = "Ainda não há avisos de hack.";
       return;
     }
-    for (const warningDoc of snapshot.docs) {
-      const warning = warningDoc.data();
+    const warnings = Object.values(data)
+      .filter((warning) => warning && typeof warning.message === "string")
+      .sort((a, b) =>
+        String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+      );
+    if (warnings.length === 0) {
+      statusEl.textContent = "Ainda não há avisos de hack.";
+      return;
+    }
+    for (const warning of warnings) {
       const item = document.createElement("li");
       item.className = "report-item";
       const header = document.createElement("p");
@@ -1626,10 +1650,10 @@ async function loadAdminWarnings() {
       item.append(header, body);
       listEl.append(item);
     }
-    statusEl.textContent = `${snapshot.size} aviso(s).`;
+    statusEl.textContent = `${warnings.length} aviso(s).`;
   } catch (error) {
     statusEl.textContent =
-      "Não foi possível carregar os avisos de hack. Se o erro falar de um índice em falta, cria o índice de grupo de coleções «hackWarnings» no Console do Firebase.";
+      "Não foi possível carregar os avisos de hack. Verifica as regras da Realtime Database no Console do Firebase.";
   }
 }
 

@@ -1724,11 +1724,10 @@ class TerminalApp:
             return
         try:
             warnings = client.list_hack_warnings()
-        except FirebaseError as error:
+        except (FirebaseError, RTDBError) as error:
             self.output_fn(
                 "Não foi possível carregar os avisos de hack: " + str(error) + " "
-                "Se o erro falar de um índice em falta, cria o índice de "
-                "grupo de coleções «hackWarnings» no Console do Firebase."
+                "Verifica as regras da Realtime Database no Console do Firebase."
             )
             return
         if not warnings:
@@ -1852,11 +1851,10 @@ class TerminalApp:
             return
         try:
             reports = client.list_reports()
-        except FirebaseError as error:
+        except (FirebaseError, RTDBError) as error:
             self.output_fn(
                 "Não foi possível carregar os reports: " + str(error) + " "
-                "Se o erro falar de um índice em falta, cria o índice de "
-                "grupo de coleções «reports» no Console do Firebase."
+                "Verifica as regras da Realtime Database no Console do Firebase."
             )
             return
         if not reports:

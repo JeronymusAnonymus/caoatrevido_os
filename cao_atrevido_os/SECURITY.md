@@ -62,10 +62,13 @@ what to do if you are hacked again.
 - **Hack warnings and punishments.** A signed-in user can send a
   hack warning from the C_A Shield tab on the site (what happened,
   10–1000 characters, plus the UID of the account it is about, or
-  empty for their own account); the warning is stored under the
-  reporter's own area (`users/{uid}/hackWarnings`) and only the
-  admin sees all warnings (`admin warnings` in the OS or the
-  remote terminal, or the admin section of the account page). The
+  empty for their own account); the warning is stored in the
+  Realtime Database (`hackWarnings/{pushId}`) and only the admin
+  sees all warnings (`admin warnings` in the OS or the remote
+  terminal, or the admin section of the account page). Warnings
+  written before the migration stay in Firestore under the
+  reporter's own area (`users/{uid}/hackWarnings`) and are not
+  shown in the new views. The
   admin can punish an account with `admin punish <uid>
   <warn|suspend|ban> <reason>`: `warn` is a formal warning the
   user sees at login and on the account page and blocks nothing;
