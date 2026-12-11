@@ -3,8 +3,7 @@
 import queue
 import threading
 import tkinter as tk
-from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import messagebox
 from typing import Callable, Optional
 
 from .cli import TerminalApp
@@ -23,7 +22,6 @@ class TkTerminal:
         self.root.bind_all("<F11>", self._block_fullscreen_toggle)
 
         self.responses: "queue.Queue[Optional[str]]" = queue.Queue()
-        self.access_key_file_responses: "queue.Queue[Optional[str]]" = queue.Queue()
         self.closing = False
         self.backend_done = False
         self.prompt_active = False
@@ -37,7 +35,6 @@ class TkTerminal:
             password_fn=self._read_password,
             output_fn=self._write_output,
             ui_action_fn=self._handle_ui_action,
-            access_keys_file_fn=self._choose_access_keys_file,
             # Window-first startup: the desktop opens automatically after
             # login + activation, with no `start os` step.
             desktop_on_login=True,
@@ -104,24 +101,6 @@ class TkTerminal:
 
     def _read_password(self, prompt: str) -> str:
         return self._read_prompt(prompt, hidden=True)
-
-    def _choose_access_keys_file(self) -> Optional[Path]:
-        if self.closing:
-            return None
-        self._schedule_on_ui(self._show_access_keys_dialog)
-        selected_file = self.access_key_file_responses.get()
-        return Path(selected_file) if selected_file else None
-
-    def _show_access_keys_dialog(self) -> None:
-        selected_file = filedialog.askopenfilename(
-            parent=self.root,
-            title="Seleciona o ficheiro com os tokens de ativação",
-            filetypes=(
-                ("Ficheiros de tokens", "*.txt"),
-                ("Todos os ficheiros", "*.*"),
-            ),
-        )
-        self.access_key_file_responses.put(selected_file or None)
 
     def _read_prompt(self, prompt: str, hidden: bool) -> str:
         if self.closing:

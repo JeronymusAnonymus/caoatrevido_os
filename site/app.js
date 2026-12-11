@@ -1,8 +1,11 @@
 // C_A Shield website: account, devices and security status for C_A OS.
 // Firebase Web SDK v10+ via the official CDN (Auth + Firestore only).
 // The Firebase project config lives in ./firebase-config.js, which is
-// created locally from firebase-config.example.js and never committed.
-// This site never shows, stores or logs activation tokens or passwords.
+// committed: its values are public web-app identifiers already published
+// in firebase_config.json at the repo root (security is enforced by Auth
+// + Firestore rules, not by hiding them), and Netlify needs the file in
+// the repo to deploy the site.
+// This site never shows, stores or logs passwords.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import {
   EmailAuthProvider,

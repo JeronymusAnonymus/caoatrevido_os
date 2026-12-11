@@ -20,13 +20,11 @@ import tempfile
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from .access_keys import ACCESS_TOKEN_COUNT
 from .cli import TerminalApp
 from .commands import CommandEngine
 from .firebase_client import FirebaseError
 from .storage import LocalStore
 
-TOKENS = ["token-%08d" % number for number in range(1, ACCESS_TOKEN_COUNT + 1)]
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SITE_ROOT = REPO_ROOT / "site"
 
@@ -42,7 +40,6 @@ class _StubFirebaseClient:
 
     def __init__(self, fail_login: bool = False) -> None:
         self.fail_login = fail_login
-        self.access_keys: Optional[List[str]] = list(TOKENS)
         self.device_record: Optional[dict] = None
         self.upserted_devices: List[dict] = []
         self.logged_out = False
@@ -61,12 +58,6 @@ class _StubFirebaseClient:
 
     def logout(self) -> None:
         self.logged_out = True
-
-    def download_access_keys(self) -> Optional[List[str]]:
-        return self.access_keys
-
-    def upload_access_keys(self, access_keys: List[str]) -> None:
-        self.access_keys = list(access_keys)
 
     def get_device(self, uid: str, device_id: str) -> Optional[dict]:
         return self.device_record
@@ -249,31 +240,87 @@ def _check_revoked_device_refused() -> Check:
         )
 
 
-def _check_flipped_activated_flag_needs_tokens() -> Check:
+def _check_server_record_decides_activation() -> Check:
+    # Activation is decided by the server device record, never by the
+    # local SQLite flag and never by any token: a record that says the
+    # device is activated activates it even when the local flag is off,
+    # and a revoked record refuses it even when the local flag is on.
     with tempfile.TemporaryDirectory() as temporary_directory:
         firebase = _StubFirebaseClient()
-        firebase.device_record = None
-        prompts: List[str] = []
-        passwords = iter(TOKENS)
+        firebase.device_record = {"activated": True, "revoked": False}
         app = TerminalApp(
             project_root=Path(temporary_directory),
-            password_fn=lambda _prompt: (prompts.append(_prompt), next(passwords))[1],
+            output_fn=lambda _message: None,
+            firebase_client=firebase,
+        )
+        app._activate_if_needed()
+        if not app.store.is_activated():
+            return (
+                "server record decides activation, not the local flag",
+                "FAIL",
+                "a server record that says activated did not activate the device",
+            )
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        firebase = _StubFirebaseClient()
+        firebase.device_record = {"activated": True, "revoked": True}
+        app = TerminalApp(
+            project_root=Path(temporary_directory),
             output_fn=lambda _message: None,
             firebase_client=firebase,
         )
         app.store.activate()  # attacker flips activated=1 in the local DB
-        app._activate_if_needed()
-        if len(prompts) == ACCESS_TOKEN_COUNT:
+        try:
+            app._activate_if_needed()
+        except FirebaseError:
             return (
-                "flipped local activated flag still requires tokens",
+                "server record decides activation, not the local flag",
                 "PASS",
-                "all 12 activation tokens were demanded despite the local flag",
+                "activated record activates, revoked record refuses despite the local flag",
             )
         return (
-            "flipped local activated flag still requires tokens",
+            "server record decides activation, not the local flag",
             "FAIL",
-            f"only {len(prompts)} token prompts were shown",
+            "a revoked server record did not refuse activation",
         )
+
+
+def _check_token_system_is_gone() -> Check:
+    # There must be no activation-token code left anywhere in the
+    # package or the entry point: no access_keys module, no
+    # systemConfig/accessKeys document, no token provisioning.
+    package = REPO_ROOT / "caoatrevido_os"
+    for path in sorted(package.rglob("*.py")):
+        if path.name == "security_audit.py":
+            # This file is the checker: the forbidden strings below are
+            # the patterns it searches for, not part of the token system.
+            continue
+        text = path.read_text(encoding="utf-8")
+        for forbidden in ("access_keys", "systemConfig/accessKeys"):
+            if forbidden in text:
+                return (
+                    "activation token system is gone",
+                    "FAIL",
+                    f"{path.name} still mentions {forbidden}",
+                )
+    for name in ("access_keys.py",):
+        if (package / name).exists():
+            return (
+                "activation token system is gone",
+                "FAIL",
+                f"caoatrevido_os/{name} still exists",
+            )
+    entry = (REPO_ROOT / "main.py").read_text(encoding="utf-8")
+    if "provision" in entry or "access_keys" in entry:
+        return (
+            "activation token system is gone",
+            "FAIL",
+            "main.py still provisions activation tokens",
+        )
+    return (
+        "activation token system is gone",
+        "PASS",
+        "no access_keys module, no token document and no provisioning left",
+    )
 
 
 def _check_device_id_persists() -> Check:
@@ -302,12 +349,36 @@ def _check_site_files_and_rules() -> Check:
     ):
         if not (SITE_ROOT / name).is_file():
             return ("site files and rules", "FAIL", f"missing site/{name}")
-    if (SITE_ROOT / "firebase-config.js").exists():
+    config_path = SITE_ROOT / "firebase-config.js"
+    if not config_path.is_file():
         return (
             "site files and rules",
             "FAIL",
-            "site/firebase-config.js exists: the real config must stay local-only",
+            "missing site/firebase-config.js: Netlify needs it to deploy",
         )
+    # The site config is committed on purpose (Netlify deploys from the
+    # repo): it must match the public values already published in the
+    # root firebase_config.json, so it adds no new exposure.
+    import json
+
+    root_config = json.loads(
+        (REPO_ROOT / "firebase_config.json").read_text(encoding="utf-8")
+    )
+    site_config = config_path.read_text(encoding="utf-8")
+    for key in (
+        "apiKey",
+        "authDomain",
+        "projectId",
+        "storageBucket",
+        "messagingSenderId",
+        "appId",
+    ):
+        if root_config[key] not in site_config:
+            return (
+                "site files and rules",
+                "FAIL",
+                f"site/firebase-config.js does not match firebase_config.json ({key})",
+            )
     app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
     if "http://" in app_js:
         return ("site files and rules", "FAIL", "app.js contains a non-HTTPS URL")
@@ -317,7 +388,7 @@ def _check_site_files_and_rules() -> Check:
     ):
         return ("site files and rules", "FAIL", "app.js does not use the Firebase CDN only")
     for path in SITE_ROOT.iterdir():
-        if path.is_file():
+        if path.is_file() and path.name != "firebase-config.js":
             text = path.read_text(encoding="utf-8")
             if "AIza" in text or "pixelcloudarchive" in text:
                 return (
@@ -328,16 +399,16 @@ def _check_site_files_and_rules() -> Check:
     rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
     if "request.auth.uid == userId" not in rules:
         return ("site files and rules", "FAIL", "firestore.rules lacks the owner UID check")
-    if 'request.auth.uid == "OPERATOR_FIREBASE_UID"' not in rules:
+    if "systemConfig" in rules or "accessKeys" in rules:
         return (
             "site files and rules",
             "FAIL",
-            "firestore.rules lets non-operators read the activation tokens",
+            "firestore.rules still mentions the removed token document",
         )
     return (
         "site files and rules",
         "PASS",
-        "site files exist, CDN is HTTPS-only, no hardcoded apiKey, rules require the owner UID",
+        "site files exist, CDN is HTTPS-only, config matches firebase_config.json, rules require the owner UID",
     )
 
 
@@ -357,7 +428,8 @@ CHECKS: List[Callable[[], Check]] = [
     _check_weak_firebase_password_rejected,
     _check_lockout_after_five_failures,
     _check_revoked_device_refused,
-    _check_flipped_activated_flag_needs_tokens,
+    _check_server_record_decides_activation,
+    _check_token_system_is_gone,
     _check_device_id_persists,
     _check_site_files_and_rules,
     _check_network,

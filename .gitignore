@@ -5,9 +5,10 @@ node_modules/
 .firebase/
 firebase-debug.log
 functions/.env*
-TOKENS_OS_CA.txt
 data/*
 !data/.gitkeep
-# Local Firebase web config for the C_A Shield site (never commit the
-# real values; copy site/firebase-config.example.js to this path).
-site/firebase-config.js
+# The C_A Shield site Firebase config (site/firebase-config.js) IS
+# committed: its values are public web-app identifiers already published
+# in firebase_config.json at the repo root, and Netlify needs the file
+# in the repo to deploy caoos.netlify.app. Never put passwords or tokens
+# in the site.

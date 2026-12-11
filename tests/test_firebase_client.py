@@ -78,44 +78,13 @@ class FirebaseClientTests(unittest.TestCase):
             self.assertEqual(snapshot, {"version": 1, "note": "hello", "history": []})
 
     @patch("urllib.request.urlopen")
-    def test_access_keys_are_written_as_a_string_in_the_shared_document(self, urlopen):
-        urlopen.return_value = FakeResponse(b"{}")
-        tokens = ["paper-secret-{0:02d}".format(index) for index in range(1, 13)]
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            client = self.make_client(temporary_directory)
-            client.id_token = "test-token"
-            client.local_id = "uid-private"
-            client.upload_access_keys(tokens)
-
-            request = urlopen.call_args.args[0]
-            document = json.loads(request.data.decode("utf-8"))
-            self.assertIn("/documents/systemConfig/accessKeys", request.full_url)
-            self.assertNotIn("uid-private", request.full_url)
-            self.assertEqual(
-                document["fields"]["tokens"]["stringValue"], "\n".join(tokens)
-            )
-            self.assertNotIn("payload", document["fields"])
-            self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
-
-    @patch("urllib.request.urlopen")
-    def test_download_access_keys_reads_the_firestore_string(self, urlopen):
-        tokens = ["paper-secret-{0:02d}".format(index) for index in range(1, 13)]
-        body = json.dumps(
-            {"fields": {"tokens": {"stringValue": "\n".join(tokens)}}}
-        ).encode("utf-8")
-        urlopen.return_value = FakeResponse(body)
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            client = self.make_client(temporary_directory)
-            client.id_token = "test-token"
-            client.local_id = "uid-private"
-
-            self.assertEqual(client.download_access_keys(), tokens)
-
-    @patch("urllib.request.urlopen")
     def test_firestore_permission_error_has_wiki_id(self, urlopen):
+        # A 403 from Firestore carries the permission-denied wiki ID,
+        # whatever document was requested (there is no token document
+        # any more, so this uses the device document URL).
         urlopen.side_effect = urllib.error.HTTPError(
             "https://firestore.googleapis.com/v1/projects/test-project/"
-            "databases/(default)/documents/systemConfig/accessKeys",
+            "databases/(default)/documents/users/user-1/devices/device-1",
             403,
             "PERMISSION_DENIED",
             {},
@@ -127,24 +96,17 @@ class FirebaseClientTests(unittest.TestCase):
             client.local_id = "user-1"
 
             with self.assertRaises(FirebaseError) as error:
-                client.download_access_keys()
+                client.get_device("user-1", "device-1")
 
             self.assertIn("CAO26x00002", str(error.exception))
 
-    @patch("urllib.request.urlopen")
-    def test_invalid_token_string_has_wiki_id(self, urlopen):
-        urlopen.return_value = FakeResponse(
-            b'{"fields":{"tokens":{"stringValue":"not-enough-tokens"}}}'
-        )
+    def test_client_has_no_activation_token_methods(self):
+        # The 12-token system was removed: the client must not offer any
+        # way to upload or download activation tokens.
         with tempfile.TemporaryDirectory() as temporary_directory:
             client = self.make_client(temporary_directory)
-            client.id_token = "test-token"
-            client.local_id = "user-1"
-
-            with self.assertRaises(FirebaseError) as error:
-                client.download_access_keys()
-
-            self.assertIn("CAO26x00003", str(error.exception))
+            self.assertFalse(hasattr(client, "upload_access_keys"))
+            self.assertFalse(hasattr(client, "download_access_keys"))
 
 
 if __name__ == "__main__":

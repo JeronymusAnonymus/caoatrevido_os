@@ -20,15 +20,12 @@ what to do if you are hacked again.
 - **Tampering with the local database.** Activation is
   server-authoritative: the local SQLite `activated=1` flag is only a
   copy of the server's device record. Editing the local database to
-  flip that flag does **not** skip the 12-token gate — a device with
-  no server record, or a record that says it was never activated,
-  must still enter the tokens. Deleting or changing the stored device
+  flip that flag does **not** activate a device by itself — the
+  server record decides, and a revoked record refuses the sign-in
+  regardless of the local flag. Deleting or changing the stored device
   ID registers a *new* device, visible on the site, that does not
-  inherit the old device's activation.
-- **Wrong activation tokens.** The 12 tokens are compared in order
-  against the Firestore document; wrong tokens are rejected and the
-  device is not activated. A tampered token file (wrong count, wrong
-  order, short tokens) is rejected too.
+  inherit the old device's activation. There is no token gate to
+  bypass any more: the 12-token system was removed entirely.
 - **Brute-force Firebase login.** After 5 failed Firebase sign-ins in
   one app session, the login prompt stops offering immediate retries
   and tells the user to wait and try again later. The lockout also
@@ -50,7 +47,8 @@ what to do if you are hacked again.
   does not control the computer the OS runs on.
 - **The Firebase project owner, or a compromised Firebase project.**
   The project owner (and anyone with the Firebase Console) can read
-  the tokens, change the rules, and revoke or un-revoke devices.
+  your Firestore data, change the rules, and revoke or un-revoke
+  devices.
   If the Firebase project itself is compromised, revoke from there
   first (see below).
 - **A device that was never seen revoked, while offline.** If a
@@ -58,14 +56,17 @@ what to do if you are hacked again.
   its local cache does not know about the revocation, an offline
   session can still start. This is a known limitation: the OS cannot
   ask the server while it is offline.
-- **The 12 shared tokens, as stored today.** The tokens are stored in
-  plaintext in Firestore at `systemConfig/accessKeys` and, under the
-  currently published rules, any authenticated user can read them.
-  That is why activation is per-device on top of the tokens — but the
-  tokens themselves are still shared. The follow-up migration is to
-  hash the tokens (or validate them server-side) and deploy the
-  operator-only rules in `site/firestore.rules`, which would break
-  the current activation flow unless the migration is done together.
+- **The old token document, if it is still in your Firebase
+  project.** The 12-token system was removed from the code, but the
+  old document `systemConfig/accessKeys` still exists in Firestore
+  until you delete it — and it still contains the 12 tokens in
+  plaintext. The OS and the site never read or write it any more,
+  so deleting it breaks nothing. Delete it in the Firebase Console:
+  **Firestore Database > Data > systemConfig > accessKeys > Delete
+  document** (and delete the `systemConfig` collection afterwards if
+  it becomes empty). Do this as soon as you can; until then, anyone
+  who could already read that document still has the old tokens,
+  but they are useless now — there is no code left that accepts them.
 - **Session revocation via the Admin SDK.** The site and the OS do
   not revoke Firebase ID tokens themselves: a device that is already
   signed in keeps its Firebase session until it expires or the user
@@ -92,13 +93,14 @@ prints PASS/FAIL per check. The adversarial tests live in
    blocks its next sign-in.
 2. **Change the Firebase password** — on the site (Account tab, with
    re-authentication) or in the Firebase Console.
-3. **Rotate the 12 tokens**: generate a new set, replace the `tokens`
-   string in `systemConfig/accessKeys`, and update the token file on
-   your devices. The old tokens stop working immediately.
+3. **Delete the old token document** if you have not already:
+   in the Firebase Console, **Firestore Database > Data >
+   systemConfig > accessKeys > Delete document**. The tokens in it
+   are dead — no code accepts them any more — but there is no reason
+   to leave plaintext secrets in your project.
 4. **Check the Devices tab** for devices you do not recognise — a
    changed device ID shows up as a new device, which is how you spot
    it.
 5. If the Firebase project itself looks compromised, change the
    project owner's password and review the Firebase Console (Auth
-   users, Firestore rules, and the `systemConfig/accessKeys`
-   document) before trusting the OS again.
+   users and Firestore rules) before trusting the OS again.

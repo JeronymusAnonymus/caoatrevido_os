@@ -5,9 +5,10 @@ estática, sem passo de build e sem npm: HTML + CSS + JavaScript, com o
 Firebase Web SDK v10+ carregado por CDN (Auth + Firestore apenas), no
 mesmo projeto Firebase do `firebase_config.json`.
 
-O site nunca mostra tokens, palavras-passe nem os 12 tokens de ativação.
-Tudo fica atrás do início de sessão Firebase com email e palavra-passe
-(mínimo de 12 caracteres, como no SO).
+O site nunca mostra palavras-passe. Tudo fica atrás do início de
+sessão Firebase com email e palavra-passe (mínimo de 12 caracteres,
+como no SO). Não há sistema de tokens de ativação: a ativação é
+por dispositivo, no C_A Shield (ver abaixo).
 
 ## O que faz
 
@@ -24,18 +25,15 @@ Tudo fica atrás do início de sessão Firebase com email e palavra-passe
 - **C_A Shield:** estado de segurança — se a conta tem um dispositivo
   associado, quantos dispositivos há e quantos estão revogados.
 
-## Configurar (uma vez)
+## Configuração
 
-1. Copia o modelo para o ficheiro local (gitignored, nunca é commitado):
-
-   ```sh
-   cp site/firebase-config.example.js site/firebase-config.js
-   ```
-
-2. Abre `firebase_config.json` na raiz do repositório e copia os valores
-   para `site/firebase-config.js`: `apiKey`, `authDomain`, `projectId`,
-   `storageBucket`, `messagingSenderId` e `appId`. Não escrevas a apiKey
-   noutro ficheiro do site.
+O ficheiro `site/firebase-config.js` **é commitado** e já está no
+repositório, com os mesmos valores do `firebase_config.json` da raiz.
+Esses valores são identificadores públicos da app web do Firebase, não
+são segredos — a segurança é imposta pelo Auth e pelas regras do
+Firestore, não por esconder a apiKey. É preciso que o ficheiro esteja
+no repositório para o Netlify o incluir no deploy. Não escrevas
+palavras-passe nem tokens em nenhum ficheiro do site.
 
 ## Abrir localmente
 
@@ -48,20 +46,22 @@ Depois abre `http://localhost:8000` no navegador. (Abrir o ficheiro
 diretamente com `file://` não funciona, porque o JavaScript usa módulos
 ES e importa a configuração como módulo.)
 
-## Alojamento gratuito (opcional, não feito)
+## Alojamento — Netlify (https://caoos.netlify.app)
 
-Podes alojar a pasta `site/` num serviço estático gratuito, por exemplo
-Firebase Hosting, Netlify ou GitHub Pages. Nada disto foi feito nem
-deployado neste trabalho: se quiseres publicar, é um passo manual teu.
-O `site/firebase-config.js` local tem de ser copiado para o alojamento
-junto com os outros ficheiros.
+O site está no Netlify, ligado ao repositório
+`JeronymusAnonymus/caoatrevido_os`. O ficheiro `netlify.toml` na raiz
+do repositório define tudo: **Publish directory** `site/`, sem build
+command (o site não tem passo de build). Cada push para a branch
+`main` faz o Netlify publicar de novo automaticamente em
+https://caoos.netlify.app.
+
+Depois de publicado, abre esse endereço e inicia sessão com a conta
+Firebase para confirmar que a conta e os dispositivos aparecem.
 
 ## Regras do Firestore (rascunho, não deployado)
 
 `firestore.rules` é apenas um rascunho: **não foi deployado**. Garante
 que cada utilizador só lê/escreve os seus próprios dispositivos
-(`request.auth.uid == userId`) e que os tokens de ativação em
-`systemConfig/accessKeys` só podem ser lidos pelo operador. Atenção:
-deployar este rascunho como está quebraria a ativação atual, porque o
-SO ainda lê os 12 tokens como qualquer utilizador autenticado — faz
-parte da migração de armazenamento de tokens descrita em `SECURITY.md`.
+(`request.auth.uid == userId`) e os seus dados de sincronização.
+Não há nenhuma regra para tokens de ativação: esse sistema foi
+removido e o documento antigo já não é usado pelo SO nem pelo site.

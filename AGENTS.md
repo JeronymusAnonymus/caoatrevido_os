@@ -25,29 +25,40 @@
   para de oferecer novas tentativas imediatas e diz ao utilizador para
   aguardar e tentar mais tarde (`MAX_FAILED_FIREBASE_LOGINS = 5`,
   contador `TerminalApp._failed_firebase_logins`, reposto a zero após um
-  início de sessão com sucesso). Palavras-passe e tokens de ativação nunca
-  são impressos e são limpos das variáveis locais após o uso, sempre que
-  prático.
-- Tokens de ativação: o formato Firestore NÃO foi alterado nesta tarefa.
-  Os 12 tokens continuam guardados em texto simples em
-  `systemConfig/accessKeys` e qualquer utilizador autenticado pode lê-los.
-  A migração para tokens com hash/validação no servidor é um trabalho
-  futuro separado, porque invalidaria os 12 tokens existentes.
+  início de sessão com sucesso). Palavras-passe nunca são impressas e são
+  limpas das variáveis locais após o uso, sempre que prático.
+- Tokens de ativação: REMOVIDOS (2026-12-11, branch
+  `remove-activation-tokens`). A pedido do Miguel ("Forget the tokens!"),
+  o sistema de 12 tokens foi apagado por completo, não migrado:
+  `caoatrevido_os/access_keys.py` apagado; `collect_access_keys()`,
+  `verify_access_keys()`, `provision_global_access_keys()` e o gate de
+  tokens em `_activate_if_needed()` removidos; `upload/download_access_keys`
+  e `_security_document_url` removidos de `firebase_client.py`;
+  `--provision-access-keys` / `--key-count` removidos de `main.py`; o
+  bypass de admin por `admin_email.txt` para ativação também acabou
+  (`_is_admin_account` continua a existir, mas só o desktop o usa, para
+  mostrar o botão do publicador da App Store). A ativação agora é só
+  o registo do dispositivo no C_A Shield (ver abaixo). O documento
+  antigo `systemConfig/accessKeys` continua a existir no projeto
+  Firebase até o Miguel o apagar manualmente (ver `SECURITY.md`) —
+  o SO e o site já não o leem nem escrevem.
 
 ## C_A Shield — registo de dispositivos e site (2026-12-11, mesma branch)
 
 - Site em `site/`: `index.html`, `app.js`, `styles.css`, `README.md`,
   `firestore.rules` (rascunho, NÃO deployado) e
-  `firebase-config.example.js`. Sem build, sem npm; Firebase Web SDK
-  v10+ por CDN (Auth + Firestore), mesmo projeto do
-  `firebase_config.json`. A config real vive em
-  `site/firebase-config.js`, gitignored (`.gitignore` tem a entrada);
-  nunca hardcodar a apiKey no site. O site mostra conta (email, UID,
+  `firebase-config.example.js` e `firebase-config.js`. Sem build, sem
+  npm; Firebase Web SDK v10+ por CDN (Auth + Firestore), mesmo projeto
+  do `firebase_config.json`. A config em `site/firebase-config.js` é
+  commitada de propósito: são os mesmos identificadores públicos da
+  app web já publicados em `firebase_config.json`, e o Netlify precisa
+  do ficheiro no repositório para o deploy. Nunca hardcodar
+  palavras-passe nem tokens no site. O site mostra conta (email, UID,
   data de criação e último início de sessão dos metadados Auth),
   mudança de palavra-passe com re-autenticação, e dispositivos em
   `users/{uid}/devices/{deviceId}` com renomear, revogar
   (`revoked=true`) e remover, mais a página de estado C_A Shield.
-  Nunca mostra tokens nem palavras-passe.
+  Nunca mostra palavras-passe.
 - Registo no SO: `LocalStore.ensure_device_id()` / `get_device_id()`
   guardam um ID persistente por dispositivo em `app_state`
   (`secrets.token_urlsafe(24)`, gerado uma vez, nunca regenerado).
@@ -63,31 +74,36 @@
   limitação offline conhecida, ver `SECURITY.md`). Depois,
   `_activate_if_needed(user_id)` e `_register_device(user_id)`
   (best-effort: falha de Firestore não bloqueia o login).
-- Ativação server-authoritative: `_activate_if_needed()` já não
-  confia no `activated=1` local. Confia no registo do dispositivo no
-  Firestore: revoked recusa, activated dispensa tokens, sem registo
-  ou não ativado exige os 12 tokens, e se o servidor não puder ser
-  lido também exige tokens (fail closed). A conta admin mantém o
-  bypass de tokens, mas um registo revogado também a recusa.
-  Testes que dependiam do flag local foram atualizados para definir
+- Ativação server-authoritative, sem tokens: `_activate_if_needed()`
+  já não confia no `activated=1` local. Confia no registo do
+  dispositivo no Firestore: revoked recusa; activated ativa o
+  dispositivo localmente; sem registo, ou registo com activated=false,
+  o dispositivo é ativado aqui e `_register_device()` escreve
+  activated=true no registo do servidor. Se o servidor não puder ser
+  lido, a ativação falha fechada (erro Firebase) — o flag local nunca
+  é confiado sozinho. Não há bypass de admin na ativação. Testes que
+  dependiam do flag local foram atualizados para definir
   `firebase.device_record = {"activated": True, "revoked": False}` no
   fake (ver `tests/test_cli.py`).
 - `firestore.rules` (rascunho): cada utilizador só lê/escreve os
-  seus próprios `users/{userId}/devices` (`request.auth.uid ==
-  userId`); `systemConfig/accessKeys` só para o UID do operador
-  (`OPERATOR_FIREBASE_UID`). NÃO deployar como está: quebraria a
-  ativação atual, porque o SO ainda lê os 12 tokens como qualquer
-  utilizador autenticado. Pertence à migração de tokens (hash /
-  validação no servidor).
-- Verificação: `python -m caoatrevido_os.security_audit` corre 9
+  seus próprios `users/{userId}/devices` e `users/{userId}/sync`
+  (`request.auth.uid == userId`). Não há nenhuma regra para tokens:
+  o documento `systemConfig/accessKeys` foi removido das regras
+  quando o sistema de tokens foi apagado. NÃO deployado.
+- Site no Netlify: o site está no Netlify em
+  https://caoos.netlify.app, ligado ao repositório. O `netlify.toml`
+  na raiz define publish directory `site/` e nenhum build command;
+  cada push para `main` republica o site automaticamente. O
+  `site/firebase-config.js` é commitado (ver acima) para o deploy o
+  incluir.
+- Verificação: `python -m caoatrevido_os.security_audit` corre 10
   verificações locais (PASS/FAIL) + 1 SKIP de rede; os testes
   adversariais estão em `tests/test_security.py` e os estáticos do
   site em `tests/test_site.py`. O modelo de ameaças e os limites
   honestos estão em `SECURITY.md` — nunca dizer que o SO é
   inviolável/inquebrável. Limitações conhecidas: sem revogação de
   sessão via Admin SDK (revogar só bloqueia o próximo início de
-  sessão), bypass offline de um dispositivo nunca visto revogado,
-  e tokens ainda em texto simples no Firestore.
+  sessão) e bypass offline de um dispositivo nunca visto revogado.
 
 ## Prioridade imediata
 

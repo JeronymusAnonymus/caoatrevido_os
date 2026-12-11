@@ -6,13 +6,11 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, cast
+from typing import Any, Dict, Optional, cast
 
-from .access_keys import parse_access_keys, serialize_access_keys
 from .wiki import (
     ERROR_FIREBASE_CONFIG,
     ERROR_FIRESTORE_PERMISSION_DENIED,
-    ERROR_TOKEN_STRING_FORMAT,
     format_error,
 )
 
@@ -120,62 +118,6 @@ class FirebaseClient:
             raise FirebaseError("Formato de snapshot remoto inválido.")
         return cast(Dict[str, Any], snapshot)
 
-    def upload_access_keys(self, access_keys: Sequence[str]) -> None:
-        encoded = serialize_access_keys(access_keys)
-        self._request(
-            self._security_document_url(),
-            method="PATCH",
-            payload={
-                "fields": {
-                    "tokens": {"stringValue": encoded},
-                    "updatedAt": {
-                        "timestampValue": datetime.now(timezone.utc).isoformat()
-                    },
-                }
-            },
-            authenticated=True,
-        )
-
-    def download_access_keys(self) -> Optional[List[str]]:
-        try:
-            document = self._request(
-                self._security_document_url(), authenticated=True
-            )
-        except FirebaseError as error:
-            if str(error).startswith("HTTP 404:"):
-                return None
-            raise
-        fields = document.get("fields")
-        if not isinstance(fields, dict):
-            return None
-        token_field = fields.get("tokens")
-        if token_field is None:
-            return None
-        if not isinstance(token_field, dict):
-            raise FirebaseError(
-                format_error(
-                    ERROR_TOKEN_STRING_FORMAT,
-                    "O campo tokens tem de ser uma string com os 12 tokens, um por linha.",
-                )
-            )
-        encoded = token_field.get("stringValue")
-        if not isinstance(encoded, str):
-            raise FirebaseError(
-                format_error(
-                    ERROR_TOKEN_STRING_FORMAT,
-                    "O campo tokens tem de ser uma string com os 12 tokens, um por linha.",
-                )
-            )
-        try:
-            return parse_access_keys(encoded)
-        except ValueError as error:
-            raise FirebaseError(
-                format_error(
-                    ERROR_TOKEN_STRING_FORMAT,
-                    "O campo tokens tem de conter 12 tokens válidos, um por linha.",
-                )
-            ) from error
-
     def _document_url(self) -> str:
         if not self.is_authenticated or self.local_id is None:
             raise FirebaseError("Faça cloud.login email@example.com primeiro.")
@@ -187,16 +129,6 @@ class FirebaseClient:
             + "/databases/(default)/documents/users/"
             + uid
             + "/sync/state"
-        )
-
-    def _security_document_url(self) -> str:
-        if not self.is_authenticated:
-            raise FirebaseError("Faça login no Firebase antes de usar as chaves de acesso.")
-        return (
-            self.FIRESTORE_BASE
-            + "/projects/"
-            + urllib.parse.quote(str(self.project_id), safe="")
-            + "/databases/(default)/documents/systemConfig/accessKeys"
         )
 
     def _device_document_url(self, uid: str, device_id: str) -> str:

@@ -157,11 +157,11 @@ class CommandEngineTests(unittest.TestCase):
 
     def test_wiki_lists_error_ids_and_shows_resolution(self):
         index = self.engine.execute("wiki").output
-        self.assertIn("CAO26x00001", index)
+        self.assertIn("CAO26x00007", index)
         self.assertIn("wiki <ID>", index)
 
-        page = self.engine.execute("wiki cao26x00001").output
-        self.assertIn("systemConfig/accessKeys", page)
+        page = self.engine.execute("wiki cao26x00007").output
+        self.assertIn("firebase_config.json", page)
         self.assertIn("Como resolver:", page)
 
         missing = self.engine.execute("wiki CAO26x99999").output

@@ -1,0 +1,4 @@
+# Netlify deploys the C_A Shield site to caoos.netlify.app.
+# Publish directory is site/; there is no build step (plain HTML/CSS/JS).
+[build]
+  publish = "site/"

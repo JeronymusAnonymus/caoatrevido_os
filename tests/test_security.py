@@ -1,9 +1,11 @@
 """Adversarial C_A Shield tests: simulate an attacker, not happy paths.
 
 These tests attack the security model directly: a revoked device, a
-tampered local database, a changed device ID, wrong tokens, brute-force
-logins and a tampered token file. Every test here must fail if the
-protection can be bypassed by editing local files.
+tampered local database, a changed device ID and brute-force logins.
+There is no activation-token system any more, so there is nothing to
+steal, forge or tamper with on that front — the tests also prove the
+token code is gone. Every test here must fail if the protection can be
+bypassed by editing local files.
 """
 
 import sqlite3
@@ -12,13 +14,12 @@ import unittest
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from caoatrevido_os.access_keys import load_access_keys_file
 from caoatrevido_os.cli import TerminalApp
 from caoatrevido_os.firebase_client import FirebaseClient, FirebaseError
 from caoatrevido_os.storage import LocalStore
 
-TOKENS = ["token-%08d" % number for number in range(1, 13)]
 REPO_ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = REPO_ROOT / "caoatrevido_os"
 
 
 class FakeShieldClient:
@@ -29,7 +30,6 @@ class FakeShieldClient:
     local_id = "firebase-uid-1"
 
     def __init__(self) -> None:
-        self.access_keys: Optional[List[str]] = None
         self.device_record: Optional[Dict[str, Any]] = None
         self.upserted_devices: List[Dict[str, Any]] = []
         self.logged_out = False
@@ -49,12 +49,6 @@ class FakeShieldClient:
 
     def logout(self) -> None:
         self.logged_out = True
-
-    def download_access_keys(self) -> Optional[List[str]]:
-        return self.access_keys
-
-    def upload_access_keys(self, access_keys: List[str]) -> None:
-        self.access_keys = list(access_keys)
 
     def get_device(self, uid: str, device_id: str) -> Optional[Dict[str, Any]]:
         return self.device_record
@@ -220,44 +214,55 @@ class AttackerTests(unittest.TestCase):
             # The revocation was also cached locally for offline refusal.
             self.assertTrue(app.store.is_device_revoked_cached())
 
-    def test_flipped_local_activated_flag_still_requires_tokens(self):
+    def test_server_record_decides_activation_not_the_local_flag(self):
+        # The server record is the only authority: a record that says
+        # the device is activated activates it even when the local flag
+        # is off, and a revoked record refuses it even when the local
+        # flag was flipped on. There is no token gate any more.
         with tempfile.TemporaryDirectory() as temporary_directory:
             firebase = FakeShieldClient()
-            firebase.access_keys = list(TOKENS)
-            firebase.device_record = None  # no server record for this device
-            token_prompts: List[str] = []
-            passwords = iter(TOKENS)
-
-            def _password(prompt):
-                token_prompts.append(prompt)
-                return next(passwords)
-
+            firebase.device_record = {"activated": True, "revoked": False}
             app = TerminalApp(
                 project_root=Path(temporary_directory),
-                password_fn=_password,
+                output_fn=lambda _message: None,
+                firebase_client=firebase,
+            )
+            self.assertFalse(app.store.is_activated())
+
+            app._activate_if_needed()
+
+            self.assertTrue(app.store.is_activated())
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            firebase = FakeShieldClient()
+            firebase.device_record = {"activated": True, "revoked": True}
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
                 output_fn=lambda _message: None,
                 firebase_client=firebase,
             )
             app.store.activate()  # attacker flips activated=1 in SQLite
 
-            app._activate_if_needed()
-
-            # All 12 tokens were demanded even though the local flag said
-            # the device was already activated.
-            self.assertEqual(len(token_prompts), 12)
-            self.assertTrue(app.store.is_activated())
-
-    def test_wrong_activation_tokens_are_rejected(self):
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            firebase = FakeShieldClient()
-            firebase.access_keys = list(TOKENS)
-            firebase.device_record = None
-            passwords = iter(["wrong-token-0001"] * 12)
-            app = _make_app(temporary_directory, firebase, None, passwords)
-
             with self.assertRaises(FirebaseError):
                 app._activate_if_needed()
-            self.assertFalse(app.store.is_activated())
+
+    def test_login_works_with_no_tokens_at_all(self):
+        # Signing in needs only Firebase Auth plus the C_A Shield device
+        # record: no token file, no token prompts, no token document.
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            firebase = FakeShieldClient()
+            firebase.device_record = None  # brand-new device, no record yet
+            inputs = iter(["1", "cloud@example.com"])
+            passwords = iter(["cloud-password"])
+            output = []
+            app = _make_app(
+                temporary_directory, firebase, inputs, passwords, output
+            )
+            app.store.create_account("admin", "correct-horse")
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertTrue(app.store.is_activated())
+            self.assertEqual(len(firebase.upserted_devices), 1)
+            self.assertTrue(firebase.upserted_devices[0]["activated"])
 
     def test_wrong_password_five_times_locks_out_and_stays_locked_out(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -306,23 +311,14 @@ class AttackerTests(unittest.TestCase):
                 any("pelo menos 12 caracteres" in line for line in output)
             )
 
-    def test_tampered_token_file_is_rejected(self):
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            token_file = Path(temporary_directory) / "tokens.txt"
-            # Only 11 lines, one of them too short: not a valid 12-token file.
-            token_file.write_text("\n".join(TOKENS[:10] + ["bad"]), encoding="utf-8")
-            with self.assertRaises(ValueError):
-                load_access_keys_file(token_file)
-
     def test_changed_device_id_registers_as_a_new_device(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             db_path = root / "data" / "caoatrevido.db"
             firebase = FakeShieldClient()
-            firebase.access_keys = list(TOKENS)
             firebase.device_record = None
             inputs = iter(["1", "cloud@example.com"])
-            passwords = iter(["cloud-password"] + TOKENS)
+            passwords = iter(["cloud-password"])
             output = []
             app = _make_app(root, firebase, inputs, passwords, output)
             app.store.create_account("admin", "correct-horse")
@@ -340,8 +336,9 @@ class AttackerTests(unittest.TestCase):
 
             self.assertEqual(app._login(), "firebase-uid-1")
             # The new ID registered as a fresh device on the server, and
-            # it did not inherit the old device's activation: the token
-            # gate ran (12 token prompts were consumed) before the upsert.
+            # it did not inherit the old device's activation: a new
+            # device record was created and activated on sign-in, with
+            # no token prompts at all.
             self.assertEqual(len(firebase.upserted_devices), 1)
             upserted = firebase.upserted_devices[0]
             self.assertEqual(upserted["device_id"], "attacker-new-device-id")
@@ -367,16 +364,64 @@ class AttackerTests(unittest.TestCase):
 
 
 class FirestoreRulesTests(unittest.TestCase):
-    def test_rules_deny_cross_user_device_access_and_token_reads(self):
+    def test_rules_deny_cross_user_device_access_and_mention_no_tokens(self):
         rules = (REPO_ROOT / "site" / "firestore.rules").read_text(encoding="utf-8")
         # Devices may only be read/written by the user who owns them.
         self.assertIn("match /users/{userId}", rules)
         self.assertIn("match /devices/{deviceId}", rules)
         self.assertIn("request.auth.uid == userId", rules)
-        # The activation tokens document must not be readable by any
-        # authenticated user: only the operator UID may read it.
-        self.assertIn('request.auth.uid == "OPERATOR_FIREBASE_UID"', rules)
         self.assertNotIn("allow read: if request.auth != null;", rules)
+        # The token document is gone: no rule may mention it at all.
+        self.assertNotIn("systemConfig", rules)
+        self.assertNotIn("accessKeys", rules)
+        self.assertNotIn("OPERATOR_FIREBASE_UID", rules)
+
+
+class TokenRemovalTests(unittest.TestCase):
+    def test_no_code_path_references_the_token_system(self):
+        # The package and the entry point must not reference the removed
+        # system anywhere: no access_keys module, no token document.
+        # (Docs that explain the removal are allowed to say "tokens",
+        # but code must not reference them.)
+        for path in sorted(PACKAGE_ROOT.rglob("*.py")):
+            if path.name == "security_audit.py":
+                # The audit is the checker: its own strings are the
+                # patterns it searches for, not part of the token system.
+                continue
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("access_keys", text, path.name)
+            self.assertNotIn("systemConfig/accessKeys", text, path.name)
+        entry = (REPO_ROOT / "main.py").read_text(encoding="utf-8")
+        self.assertNotIn("access_keys", entry)
+        self.assertNotIn("provision", entry)
+        self.assertFalse((PACKAGE_ROOT / "access_keys.py").exists())
+
+    def test_token_methods_are_gone_from_the_app_and_the_client(self):
+        self.assertFalse(hasattr(TerminalApp, "collect_access_keys"))
+        self.assertFalse(hasattr(TerminalApp, "verify_access_keys"))
+        self.assertFalse(hasattr(TerminalApp, "provision_global_access_keys"))
+        self.assertFalse(hasattr(FirebaseClient, "upload_access_keys"))
+        self.assertFalse(hasattr(FirebaseClient, "download_access_keys"))
+
+    def test_device_registers_and_activates_via_the_server_record(self):
+        # End to end for the new model: sign in, the device record says
+        # activated, the device registers activated on the server.
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            firebase = FakeShieldClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            inputs = iter(["1", "cloud@example.com"])
+            app = _make_app(
+                temporary_directory,
+                firebase,
+                inputs,
+                iter(["cloud-password"]),
+            )
+            app.store.create_account("admin", "correct-horse")
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertTrue(app.store.is_activated())
+            self.assertEqual(len(firebase.upserted_devices), 1)
+            self.assertTrue(firebase.upserted_devices[0]["activated"])
 
 
 class SecurityAuditTests(unittest.TestCase):

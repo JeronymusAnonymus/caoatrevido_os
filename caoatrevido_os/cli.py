@@ -5,7 +5,6 @@ import html
 import json
 import os
 import platform
-import secrets
 import subprocess
 import sys
 import webbrowser
@@ -19,12 +18,6 @@ try:
 except ImportError:
     readline = None
 
-from .access_keys import (
-    ACCESS_TOKEN_COUNT,
-    MIN_ACCESS_KEY_LENGTH,
-    load_access_keys_file,
-    verify_access_keys,
-)
 from .app_store import STORE_APP_BY_ID, STORE_CATALOG, AppStoreError, AppStoreManager
 from .commands import CommandEngine, CommandResult
 from .firebase_client import FirebaseClient, FirebaseError
@@ -33,12 +26,6 @@ from .pixlet_go import PixletGoError, PixletGoUpdater
 from .storage import LocalStore
 from .updater import GitHubUpdater, UpdateError
 from .uscinfo import USCInfoClient, USCInfoError, USCInfoStatus
-from .wiki import (
-    ERROR_TOKEN_DOCUMENT_MISSING,
-    ERROR_TOKEN_INPUT,
-    ERROR_TOKENS_MISMATCH,
-    format_error,
-)
 
 PAIXEL_URL = (
     "https://pixlet.netlify.app/pixelapps/aplica%C3%A7%C3%B5espremium/"
@@ -65,7 +52,6 @@ class TerminalApp:
         browser_open: Optional[Callable[..., bool]] = None,
         firebase_client: Optional[FirebaseClient] = None,
         ui_action_fn: Optional[Callable[[str], None]] = None,
-        access_keys_file_fn: Optional[Callable[[], Optional[Path]]] = None,
         desktop_on_login: bool = False,
     ) -> None:
         self.project_root = (
@@ -95,7 +81,6 @@ class TerminalApp:
         self.output_fn = output_fn or print
         self.browser_open = browser_open or webbrowser.open_new_tab
         self.ui_action_fn = ui_action_fn
-        self.access_keys_file_fn = access_keys_file_fn
         # Window-first startup: when True (Tkinter mode), the desktop is
         # opened automatically after a successful login. In --terminal mode
         # this stays False and the session stays in the terminal.
@@ -306,57 +291,6 @@ class TerminalApp:
             self.output_fn("Sessão Firebase iniciada para " + self.current_user_email + ".")
             return user_id
 
-    def collect_access_keys(self) -> List[str]:
-        values: List[str] = []
-        for index in range(1, ACCESS_TOKEN_COUNT + 1):
-            value = self.password_fn(
-                "Token de ativação "
-                + str(index)
-                + "/"
-                + str(ACCESS_TOKEN_COUNT)
-                + " (mín. "
-                + str(MIN_ACCESS_KEY_LENGTH)
-                + " caracteres): "
-            )
-            if not value:
-                raise ValueError(
-                    format_error(
-                        ERROR_TOKEN_INPUT,
-                        "Os 12 tokens de ativação são obrigatórios.",
-                    )
-                )
-            if len(value) < MIN_ACCESS_KEY_LENGTH:
-                raise ValueError(
-                    format_error(
-                        ERROR_TOKEN_INPUT,
-                        "Cada token de ativação precisa de pelo menos "
-                        + str(MIN_ACCESS_KEY_LENGTH)
-                        + " caracteres.",
-                    )
-                )
-            values.append(value)
-        return values
-
-    def verify_access_keys(self, values: List[str]) -> None:
-        if self.firebase_client is None:
-            raise FirebaseError(self.firebase_error or "Configuração Firebase indisponível.")
-        stored = self.firebase_client.download_access_keys()
-        if stored is None:
-            raise FirebaseError(
-                format_error(
-                    ERROR_TOKEN_DOCUMENT_MISSING,
-                    "Os tokens globais ainda não foram provisionados ou o documento "
-                    "systemConfig/accessKeys não tem o campo tokens.",
-                )
-            )
-        if not verify_access_keys(values, stored):
-            raise FirebaseError(
-                format_error(
-                    ERROR_TOKENS_MISMATCH,
-                    "Os tokens de ativação não correspondem ao Firebase.",
-                )
-            )
-
     def _check_device_not_revoked(self, user_id: str) -> bool:
         """Return True when this device may sign in, False when revoked.
 
@@ -414,22 +348,31 @@ class TerminalApp:
             )
 
     def _activate_if_needed(self, user_id: Optional[str] = None) -> None:
-        """Activate this device, trusting the server, not the local DB.
+        """Activate this device through its C_A Shield device record.
 
-        C_A Shield is server-authoritative: activation is decided by the
-        device record in Firestore (users/{uid}/devices/{deviceId}), not
-        by the local ``activated`` flag in SQLite. Editing the local
-        database to set activated=1 does not bypass anything:
+        There is no activation-token system any more: a device is
+        activated when its record in Firestore
+        (users/{uid}/devices/{deviceId}) says so, and a first sign-in
+        activates a new device automatically. Activation is decided by
+        the server, not by the local ``activated`` flag in SQLite —
+        editing the local database to set activated=1 does not bypass
+        anything:
 
         - a server record that says revoked raises, before anything else;
-        - a server record that says activated returns without tokens;
-        - no server record, or a record that says not activated, must go
-          through the 12-token gate below;
-        - when the server cannot be read at all, the token gate also
-          runs (fail closed) — the local flag alone is never trusted.
+        - a server record that says activated marks the device activated
+          locally and returns;
+        - no server record, or a record that says not activated, means
+          this is a new (or not yet activated) device: it is activated
+          here, and ``_register_device`` then writes activated=true to
+          the server record;
+        - when the server cannot be read at all, activation fails
+          closed with a Firebase error — the local flag alone is never
+          trusted.
 
-        The admin account keeps its operator bypass (no tokens), but a
-        revoked device record still refuses it.
+        Any Firebase account activates its own devices; there is no
+        admin bypass any more. ``_is_admin_account`` still exists, but
+        only the desktop uses it, to decide whether to show the App
+        Store publisher button.
         """
         uid = user_id or self.current_user_id or (
             self.firebase_client.local_id
@@ -437,59 +380,32 @@ class TerminalApp:
             and self.firebase_client.is_authenticated
             else None
         )
-        device_record: Optional[Dict[str, Any]] = None
-        if uid and self.firebase_client is not None:
-            get_device = getattr(self.firebase_client, "get_device", None)
-            if callable(get_device):
-                try:
-                    device_record = get_device(
-                        uid, self.store.ensure_device_id()
-                    )
-                except FirebaseError:
-                    device_record = None
-        if device_record is not None:
-            if device_record.get("revoked"):
-                raise FirebaseError(
-                    "Este dispositivo foi revogado no site C_A Shield. "
-                    "Desfaz a revogação no site para voltares a entrar."
-                )
-            if device_record.get("activated"):
-                # The server says this device was activated; the local flag
-                # is only a copy of that fact.
-                self.store.activate()
-                return
-        if self._is_admin_account():
-            self.output_fn(
-                "Admin Firebase confirmado; tokens dispensados. "
-                "Este dispositivo continua por ativar para outras contas."
+        if self.firebase_client is None or not uid:
+            raise FirebaseError(
+                self.firebase_error or "Configuração Firebase indisponível."
             )
-            return
-        self.output_fn(
-            "Primeira ativação: escolhe o ficheiro com os 12 tokens ou introdu-los manualmente."
-        )
-        selected_file = (
-            self.access_keys_file_fn()
-            if self.access_keys_file_fn is not None
-            else None
-        )
-        access_tokens: List[str] = []
+        get_device = getattr(self.firebase_client, "get_device", None)
+        if not callable(get_device):
+            raise FirebaseError(
+                "Não foi possível verificar a ativação deste dispositivo."
+            )
         try:
-            if selected_file is None:
-                if self.access_keys_file_fn is not None:
-                    self.output_fn(
-                        "Nenhum ficheiro selecionado; introduz os tokens manualmente."
-                    )
-                access_tokens = self.collect_access_keys()
-            else:
-                access_tokens = load_access_keys_file(selected_file)
-                self.output_fn("Ficheiro lido; a validar os tokens de ativação.")
-            self.verify_access_keys(access_tokens)
-        finally:
-            # Tokens are never printed and are cleared as soon as they have
-            # been verified; only the activation flag is stored locally.
-            access_tokens.clear()
+            device_record = get_device(uid, self.store.ensure_device_id())
+        except FirebaseError as error:
+            raise FirebaseError(
+                "Não foi possível verificar a ativação deste dispositivo "
+                "no C_A Shield: " + str(error)
+            ) from error
+        if device_record is not None and device_record.get("revoked"):
+            raise FirebaseError(
+                "Este dispositivo foi revogado no site C_A Shield. "
+                "Desfaz a revogação no site para voltares a entrar."
+            )
+        if device_record is not None and not device_record.get("activated"):
+            self.output_fn("A ativar este dispositivo no C_A Shield...")
         self.store.activate()
-        self.output_fn("C_A OS ativado neste dispositivo.")
+        if device_record is None:
+            self.output_fn("Dispositivo novo registado e ativado no C_A Shield.")
 
     def _is_admin_account(self) -> bool:
         client = self.firebase_client
@@ -514,48 +430,6 @@ class TerminalApp:
             and "@" in configured_emails[0]
             and configured_emails[0].casefold() == client.email.casefold()
         )
-
-    def provision_global_access_keys(self, key_count: int = ACCESS_TOKEN_COUNT) -> None:
-        if self.firebase_client is None:
-            self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
-            return
-        if key_count != ACCESS_TOKEN_COUNT:
-            self.output_fn(
-                format_error(
-                    ERROR_TOKEN_INPUT,
-                    "O sistema exige exatamente 12 tokens de ativação.",
-                )
-            )
-            return
-        values: List[str] = []
-        try:
-            email = self.input_fn("Email do operador Firebase: ").strip()
-            password = self.password_fn("Palavra-passe Firebase do operador: ")
-            self.authenticate_firebase(email, password)
-            existing = self.firebase_client.download_access_keys()
-            if existing is not None:
-                confirmation = self.input_fn(
-                    "Chaves globais já existem. Escreve SUBSTITUIR para rodar as chaves: "
-                )
-                if confirmation != "SUBSTITUIR":
-                    self.output_fn("Provisionamento cancelado; as chaves atuais foram mantidas.")
-                    return
-            values = [secrets.token_urlsafe(18) for _ in range(ACCESS_TOKEN_COUNT)]
-            self.firebase_client.upload_access_keys(values)
-            self.output_fn(
-                "Os 12 tokens foram guardados no campo tokens de systemConfig/accessKeys."
-            )
-            self.output_fn("Copia agora estes tokens para papel; não serão escritos em ficheiro:")
-            for index, value in enumerate(values, start=1):
-                self.output_fn(str(index).zfill(2) + ": " + value)
-            self.input_fn("Depois de copiares as chaves para papel, pressiona Enter para limpar o ecrã: ")
-            self.output_fn("\033[2J\033[3J\033[H")
-            self.output_fn("Tokens globais provisionados; ecrã limpo.")
-        except (FirebaseError, ValueError) as error:
-            self.output_fn("Falha ao provisionar chaves globais: " + str(error))
-        finally:
-            values.clear()
-            self.firebase_logout()
 
     def authenticate_firebase(self, email: str, password: str, register: bool = False) -> str:
         if self.firebase_client is None:

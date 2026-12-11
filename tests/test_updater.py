@@ -30,8 +30,8 @@ class GitHubUpdaterTests(unittest.TestCase):
             (root / "firebase_config.json").write_text(
                 '{"local": true}', encoding="utf-8"
             )
-            (root / "TOKENS_OS_CA.txt").write_text(
-                "local tokens", encoding="utf-8"
+            (root / "local-notes.txt").write_text(
+                "local notes", encoding="utf-8"
             )
             (root / "data").mkdir()
             (root / "data" / "caoatrevido.db").write_bytes(b"local database")
@@ -96,8 +96,8 @@ class GitHubUpdaterTests(unittest.TestCase):
                 '{"local": true}',
             )
             self.assertEqual(
-                (root / "TOKENS_OS_CA.txt").read_text(encoding="utf-8"),
-                "local tokens",
+                (root / "local-notes.txt").read_text(encoding="utf-8"),
+                "local notes",
             )
             self.assertEqual(
                 (root / "data" / "caoatrevido.db").read_bytes(),
