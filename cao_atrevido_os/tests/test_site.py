@@ -521,9 +521,13 @@ class SiteTests(unittest.TestCase):
             self.assertIn(short_hash, html, short_hash)
         self.assertIn("11 dez 2026", html)
         self.assertIn("27 nov 2026", html)
+        # --all: feature-branch commits are not ancestors of main
+        # after a snapshot publish (the publish commit carries the
+        # files, not the branch history), so the check covers every
+        # local ref, not just main's history.
         try:
             result = subprocess.run(
-                ["git", "-C", str(REPO_ROOT), "log", "--format=%h"],
+                ["git", "-C", str(REPO_ROOT), "log", "--all", "--format=%h"],
                 capture_output=True,
                 text=True,
                 timeout=30,
