@@ -21,10 +21,13 @@ dispositivo, no C_A Shield (ver abaixo).
   os separadores Conta, Dispositivos e C_A Shield.
 - **`aplicacoes.html` — Aplicações.** A Loja de 15 aplicações, com o
   comando para instalar cada uma dentro do C_A OS.
+- **`wiki.html` — Wiki.** Guias de utilização e erros do C_A OS, a
+  mesma wiki que o sistema mostra no terminal, com procura e um
+  formulário para reportar problemas em cada página.
 - **`descarregar.html` — Descarregar.** O botão de download do C_A
   OS e os passos de instalação.
 
-O cabeçalho e o rodapé são os mesmos nas quatro páginas. Um só
+O cabeçalho e o rodapé são os mesmos nas cinco páginas. Um só
 `app.js` serve todas as páginas: cada acesso a elementos da página
 tem guardas, porque a maior parte deles só existe em `conta.html`.
 
@@ -46,12 +49,33 @@ tem guardas, porque a maior parte deles só existe em `conta.html`.
   os endereços do repositório vivem no atributo `data-repo` das
   grelhas nas páginas, para o `app.js` só carregar scripts do CDN
   do Firebase (ver `cao_atrevido_os/tests/test_site.py` e o
-  `security_audit`).
-- **Descarregar:** o botão descarrega o repositório em ZIP (codeload
-  do GitHub); as instruções explicam que o ZIP traz a pasta
-  `caoatrevido_os-main/` com a pasta do sistema `cao_atrevido_os/`
-  lá dentro, e os passos depois de descompactar
-  (`cd cao_atrevido_os`, instalar dependências, `python main.py`).
+  `security_audit`). Um C_A OS novo não traz nenhuma aplicação da
+  Loja instalada: só aparecem no menu Iniciar e no ambiente de
+  trabalho depois de instaladas — as versões embutidas no ambiente
+  de trabalho foram removidas, e as aplicações só existem como
+  downloads da Loja (ver `cao_atrevido_os/caoatrevido_os/desktop.py`,
+  `_visible_app_entries()`).
+- **Instalação remota:** com sessão iniciada, cada aplicação tem o
+  botão «Instalar no meu C_A OS». O botão escreve um pedido em
+  `users/{uid}/pendingInstalls/{appId}` (`appId`, `requestedAt`,
+  `status: "pending"`); o C_A OS lê a fila depois do início de
+  sessão e durante a sincronização, instala a aplicação pelo caminho
+  normal da App Store (com as mesmas verificações de ficheiros e
+  hashes) e apaga o pedido quando consegue instalar — ou marca-o
+  como `failed` com o erro, e a página mostra a falha com botões
+  para tentar novamente ou descartar. A página mostra o estado de
+  cada pedido («A instalar no teu C_A OS…» enquanto está pendente).
+  Sem sessão iniciada, os botões não aparecem e a página explica
+  que é preciso entrar com a conta. A página diz honestamente que o
+  pedido fica na conta, que a aplicação aparece no próximo arranque
+  ou sincronização, e que é preciso a mesma conta no site e no SO.
+- **Descarregar:** o botão copia os comandos de instalação (o
+  `git clone --sparse` só descarrega a pasta do sistema
+  `cao_atrevido_os/` — o código do site não vem incluído); a página
+  explica os passos depois de descarregar (`cd cao_atrevido_os`,
+  instalar dependências, `python main.py`). O repositório continua
+  a ser público, por isso o código do site continua visível no
+  GitHub — só deixa de vir dentro do download.
 - **C_A Shield:** uma explicação curta da segurança por dispositivo,
   com linguagem honesta — nenhum sistema é inviolável — e ligação ao
   `SECURITY.md` do repositório.
@@ -98,6 +122,40 @@ tem guardas, porque a maior parte deles só existe em `conta.html`.
   dispositivos associados e dispositivos revogados. A página repete a
   nota honesta: o C_A Shield protege o início de sessão, mas nenhum
   sistema é inviolável.
+- **Reports da wiki (só admin):** na conta, o Miguel vê os reports
+  enviados por utilizadores sobre páginas da wiki (uma consulta de
+  grupo de coleções sobre `reports`, ordenada por data, 50 no máximo).
+  A secção só aparece quando a sessão é do admin. Para a consulta
+  funcionar, é preciso criar uma vez o índice de grupo de coleções
+  «reports» no Console do Firebase — o erro da primeira consulta traz
+  a ligação para o criar.
+
+### Wiki (wiki.html)
+
+- **Conteúdo partilhado:** a wiki vive em `site/wiki.json` (páginas
+  com `id`, `kind` — `guia` ou `erro` — `title`, `summary`, `body`,
+  `updated` e `tags`) e é a mesma que o C_A OS descarrega de
+  `https://caoos.netlify.app/wiki.json` e mostra no terminal (comando
+  `wiki`, `wiki update` para atualizar). O ficheiro é gerado a partir
+  de `cao_atrevido_os/caoatrevido_os/wiki.py` (`bundled_wiki_payload()`)
+  — o SO guarda as mesmas páginas como reserva offline — por isso os
+  dois lados mostram sempre o mesmo conteúdo. A página lista todas as
+  páginas (com procura por título, resumo, texto e etiquetas) e mostra
+  uma página de cada vez (`wiki.html?page=<id>`).
+- **Só o Miguel pode adicionar páginas:** a wiki vive no repositório,
+  por isso só quem tem acesso de escrita ao repositório a pode mudar.
+  A página diz isto explicitamente. Não há editor público de wiki nem
+  escrita de conteúdo da wiki através do site. Opção futura (não
+  construída): uma coleção Firestore só de escrita do admin com um
+  editor só para o admin.
+- **Reports:** um utilizador com sessão iniciada pode reportar um
+  problema numa página da wiki (informação errada ou desatualizada,
+  instruções partidas) no formulário «Reportar problema nesta página»
+  — mensagem de 10 a 1000 caracteres. O report é guardado em
+  `users/{uid}/reports/{reportId}` (a própria área do utilizador),
+  com `pageId`, `message`, `email` e `createdAt`, e validado pelas
+  regras do Firestore (ver abaixo). Sem sessão iniciada, o formulário
+  fica escondido e a página pede para entrares na conta.
 
 ## Configuração
 
@@ -143,9 +201,18 @@ que cada utilizador só lê/escreve os seus próprios dispositivos
 as contas ligadas (chaves permitidas, tipos, `verified` booleano, nome
 Minecraft no formato da USC) e deixa os registos de premium
 (`premium/{uid}`) só para escrita do admin — o Miguel, que é Premium
-Plus por definição. Não há nenhuma regra para tokens de ativação: esse
-sistema foi removido e o documento antigo já não é usado pelo SO nem
-pelo site.
+Plus por definição. Os reports da wiki (`users/{uid}/reports/{id}`)
+só podem ser escritos pelo dono, com os campos validados
+(`pageId`, `message` de 10 a 1000 caracteres, `email`, `createdAt`),
+e lidos pelo dono ou pelo admin. Os pedidos de instalação remota
+(`users/{uid}/pendingInstalls/{appId}`) só podem ser lidos e escritos
+pelo dono, com o `appId` limitado às 15 aplicações publicadas e o
+`status` a `pending` ou `failed` — sem leitura do admin, porque não
+há nenhuma vista de admin para filas de instalação. Não há nenhuma
+regra para tokens de ativação: esse sistema foi removido e o documento
+antigo já não é usado pelo SO nem pelo site. Até as regras serem
+publicadas, nada disto é imposto — incluindo os reports e os pedidos
+de instalação.
 
 ## Testes do site
 
@@ -158,4 +225,6 @@ de credenciais fora dos ficheiros `*-config.js`; a página pública
 da Loja; a página de Descarregar (botão e passos); o catálogo das 15
 aplicações; a procura de dispositivos, o tempo relativo e o selo de
 revogado; a lista de verificação do C_A Shield; as regras de premium
-e contas ligadas; e o tema/responsivo do CSS.
+e contas ligadas; a wiki (JSON válido, páginas, procura, formulário de
+report, vista de reports do admin) e as regras dos reports; e o
+tema/responsivo do CSS.

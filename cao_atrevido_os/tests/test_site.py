@@ -24,9 +24,11 @@ FORBIDDEN_SUBSTRINGS = ("AIza", "pixelcloudarchive", "587541372480")
 # published by their own sites).
 CONFIG_FILES = {"firebase-config.js", "usc-config.js", "pixlet-config.js"}
 
-DOWNLOAD_URL = (
-    "https://codeload.github.com/JeronymusAnonymus/caoatrevido_os"
-    "/zip/refs/heads/main"
+# The download is a sparse checkout of the OS folder only — never
+# the whole-repo ZIP, which would bundle the site code with the OS.
+SPARSE_CLONE_COMMAND = (
+    "git clone --depth 1 --filter=blob:none --sparse "
+    "https://github.com/JeronymusAnonymus/caoatrevido_os.git"
 )
 
 
@@ -37,6 +39,8 @@ class SiteTests(unittest.TestCase):
             "conta.html",
             "aplicacoes.html",
             "descarregar.html",
+            "wiki.html",
+            "wiki.json",
             "app.js",
             "styles.css",
             "README.md",
@@ -151,8 +155,10 @@ class SiteTests(unittest.TestCase):
         self.assertIn("github.com/JeronymusAnonymus/caoatrevido_os", html)
         self.assertIn("Python 3.9", html)
         self.assertIn("caoos.netlify.app", html)
-        # The download button points at the repo ZIP.
-        self.assertIn(DOWNLOAD_URL, html)
+        # The landing download button leads to the download page with
+        # the OS-only steps — never to the whole-repo ZIP.
+        self.assertIn('href="descarregar.html">Ver como descarregar</a>', html)
+        self.assertNotIn("codeload.github.com", html)
         # Sign-in lives on the account page now, not on the landing.
         self.assertNotIn('id="auth-section"', html)
         self.assertNotIn('id="signin-form"', html)
@@ -194,11 +200,38 @@ class SiteTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn('id="download-button"', download_html)
-        self.assertIn(DOWNLOAD_URL, download_html)
+        # The download is a sparse checkout of the OS folder only:
+        # the whole-repo ZIP (which bundled the site code) is gone.
+        self.assertIn(SPARSE_CLONE_COMMAND, download_html)
+        self.assertIn("git sparse-checkout set cao_atrevido_os", download_html)
+        self.assertIn('id="download-commands"', download_html)
+        self.assertIn('id="download-status"', download_html)
+        self.assertNotIn("codeload.github.com", download_html)
+        self.assertNotIn("caoatrevido_os-main", download_html)
         # The instructions match the new layout: the OS folder first.
         self.assertIn("cd cao_atrevido_os", download_html)
         self.assertIn("python main.py", download_html)
-        self.assertIn("caoatrevido_os-main", download_html)
+        # The copy button is wired in app.js (with a visible fallback
+        # when the clipboard is unavailable).
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn("download-button", app_js)
+        self.assertIn("download-commands", app_js)
+        self.assertIn("navigator.clipboard.writeText", app_js)
+        # pip is a prerequisite, listed next to Python 3.9+: it is
+        # the installer itself, so it is not in requirements.txt,
+        # but the setup assistant upgrades it before installing.
+        self.assertIn("Python 3.9 ou superior</strong> com o", download_html)
+        self.assertIn("<strong>pip</strong>", download_html)
+        self.assertIn("atualiza", download_html)
+
+    def test_no_whole_repo_zip_link_anywhere_on_the_site(self):
+        # The whole-repo ZIP bundled the site code with the OS
+        # download; no site file may link to it any more.
+        for path in sorted(SITE_ROOT.iterdir()):
+            if path.is_file() and path.suffix in {".html", ".js", ".json"}:
+                text = path.read_text(encoding="utf-8")
+                self.assertNotIn("codeload.github.com", text, path.name)
+                self.assertNotIn("caoatrevido_os-main", text, path.name)
 
     def test_store_apps_catalog_lists_all_15_apps(self):
         app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
@@ -287,6 +320,59 @@ class SiteTests(unittest.TestCase):
         self.assertNotIn("systemConfig", rules)
         self.assertNotIn("accessKeys", rules)
 
+    def test_remote_install_from_the_store_page(self):
+        html = (SITE_ROOT / "aplicacoes.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="remote-install-note"',
+            "Instalar no meu C_A OS",
+            "põe o pedido na tua conta",
+            "próxima vez que ele arrancar ou sincronizar",
+            "mesma conta",
+            "não traz nenhuma aplicação da Loja instalada",
+        ):
+            self.assertIn(marker, html, marker)
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "pendingInstalls",
+            "requestRemoteInstall",
+            "watchPendingInstalls",
+            "dismissPendingInstall",
+            "Instalar no meu C_A OS",
+            "A instalar no teu C_A OS",
+            "Tentar novamente",
+            "Descartar",
+        ):
+            self.assertIn(marker, app_js, marker)
+        # The request is written under the user's own document area,
+        # with the queued status, and only while signed in.
+        self.assertIn(
+            'collection(db, "users", user.uid, "pendingInstalls")', app_js
+        )
+        self.assertIn(
+            'doc(db, "users", currentUser.uid, "pendingInstalls", appId)',
+            app_js,
+        )
+        self.assertIn('status: "pending"', app_js)
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        for marker in (
+            "match /pendingInstalls/{appId}",
+            "function validPendingInstall()",
+            "data.status in ['pending', 'failed']",
+            "data.requestedAt is timestamp",
+        ):
+            self.assertIn(marker, rules, marker)
+        # Only the 15 published store apps can be queued.
+        self.assertIn("'codepode', 'calculator', 'games'", rules)
+        self.assertIn("'pomodoro', 'paixel'", rules)
+        # Owner-only: no admin read on install queues (there is no
+        # admin view for them) and no open read.
+        pending = rules.split("match /pendingInstalls/{appId}")[1].split(
+            "match /premium/"
+        )[0]
+        self.assertIn("allow read: if isOwner(userId);", pending)
+        self.assertNotIn("isAdmin", pending)
+        self.assertNotIn("allow read: if request.auth != null;", pending)
+
     def test_styles_theme_cards_and_responsive_layout(self):
         css = (SITE_ROOT / "styles.css").read_text(encoding="utf-8")
         self.assertIn("prefers-color-scheme", css)
@@ -299,6 +385,120 @@ class SiteTests(unittest.TestCase):
         self.assertIn(".badge-premium", css)
         self.assertIn(".linked-account", css)
         self.assertIn(".premium-banner", css)
+        # The wiki and the admin reports view have their own styles.
+        for marker in (
+            "#wiki-list",
+            ".wiki-summary",
+            ".wiki-tags",
+            ".wiki-body",
+            ".report-item",
+            ".admin-panel",
+            ".app-remote-status",
+            "textarea",
+        ):
+            self.assertIn(marker, css, marker)
+
+    def test_wiki_json_is_valid_and_seeded_from_bundled_pages(self):
+        import json
+
+        text = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
+        payload = json.loads(text)
+        self.assertEqual(payload["version"], 1)
+        self.assertEqual(len(payload["pages"]), 9)
+        self.assertEqual(
+            [page["id"] for page in payload["pages"]],
+            [
+                "inicio",
+                "instalar",
+                "terminal",
+                "modo-seguro",
+                "pixlet-go",
+                "sincronizacao",
+                "CAO26x00002",
+                "CAO26x00007",
+                "CAO26x00008",
+            ],
+        )
+        for page in payload["pages"]:
+            for field in ("id", "kind", "title", "summary", "body", "updated"):
+                self.assertIsInstance(page[field], str, (page["id"], field))
+                self.assertTrue(page[field].strip(), (page["id"], field))
+            self.assertIn(page["kind"], ("guia", "erro"))
+            self.assertIsInstance(page.get("tags", []), list)
+        # The wiki carries no secrets and no activation-token leftovers.
+        self.assertNotIn("AIza", text)
+        self.assertNotIn("pixelcloudarchive", text)
+        self.assertNotIn("token", text)
+
+    def test_wiki_page_lists_searches_and_reports(self):
+        html = (SITE_ROOT / "wiki.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="wiki-search"',
+            'id="wiki-list"',
+            'id="wiki-detail"',
+            'id="wiki-detail-title"',
+            'id="wiki-detail-body"',
+            'id="wiki-report-form"',
+            'id="report-message"',
+            'id="wiki-report-status"',
+            "Reportar problema",
+        ):
+            self.assertIn(marker, html, marker)
+        # Only Miguel can add wiki pages, and the page says so.
+        self.assertIn(
+            "só ele pode adicionar ou alterar páginas", html
+        )
+
+    def test_every_page_links_to_the_wiki(self):
+        for name in (
+            "index.html",
+            "conta.html",
+            "aplicacoes.html",
+            "descarregar.html",
+            "wiki.html",
+        ):
+            html = (SITE_ROOT / name).read_text(encoding="utf-8")
+            self.assertIn('href="wiki.html"', html, name)
+
+    def test_wiki_reports_flow_in_app_js_rules_and_account_page(self):
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            'fetch("wiki.json")',
+            "collectionGroup",
+            '"reports"',
+            "admin-reports",
+            "loadAdminReports",
+            "submitWikiReport",
+            "wiki-report-form",
+        ):
+            self.assertIn(marker, app_js, marker)
+        # Reports live under the reporting user's own document area.
+        self.assertIn(
+            'collection(db, "users", currentUser.uid, "reports")', app_js
+        )
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        for marker in (
+            "match /reports/{reportId}",
+            "function validReport()",
+            "data.message.size() >= 10",
+            "data.message.size() <= 1000",
+            "data.createdAt is timestamp",
+        ):
+            self.assertIn(marker, rules, marker)
+        # The admin can read other users' reports; nobody else can.
+        reports = rules.split("match /reports/{reportId}")[1]
+        self.assertIn("allow read: if isOwner(userId) || isAdmin();", reports)
+        self.assertNotIn("allow update", reports)
+        # The draft warning and the collection-group index note stay.
+        self.assertIn("DRAFT", rules)
+        self.assertIn("collection-group index", rules)
+        account_html = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="admin-reports"',
+            'id="admin-reports-list"',
+            'id="admin-reports-status"',
+        ):
+            self.assertIn(marker, account_html, marker)
 
 
 if __name__ == "__main__":

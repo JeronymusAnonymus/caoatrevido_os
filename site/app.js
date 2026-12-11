@@ -32,12 +32,18 @@ import {
   updatePassword,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
+  addDoc,
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   getFirestore,
+  limit,
   onSnapshot,
+  orderBy,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -195,6 +201,75 @@ function renderAccount(user) {
   $("account-last-signin").textContent = formatDate(user.metadata.lastSignInTime);
 }
 
+// ---------- Remote install ----------
+// A signed-in user can queue an install on the site; the OS picks it
+// up after login and during sync (users/{uid}/pendingInstalls/{appId}),
+// installs the app through the existing App Store path, and deletes
+// the request when it succeeds (or marks it failed). The buttons only
+// exist while signed in — without a session the page just explains
+// how to install from inside the OS.
+let pendingInstalls = {};
+let unsubscribePendingInstalls = null;
+
+function renderAllAppGrids() {
+  for (const grid of document.querySelectorAll(".apps-grid")) {
+    renderApps(grid);
+  }
+}
+
+function watchPendingInstalls(user) {
+  if (unsubscribePendingInstalls) unsubscribePendingInstalls();
+  unsubscribePendingInstalls = null;
+  pendingInstalls = {};
+  if (!user) {
+    renderAllAppGrids();
+    return;
+  }
+  unsubscribePendingInstalls = onSnapshot(
+    collection(db, "users", user.uid, "pendingInstalls"),
+    (snapshot) => {
+      pendingInstalls = {};
+      snapshot.forEach((docSnap) => {
+        pendingInstalls[docSnap.id] = docSnap.data();
+      });
+      renderAllAppGrids();
+    },
+    () => {
+      pendingInstalls = {};
+      renderAllAppGrids();
+    }
+  );
+}
+
+async function requestRemoteInstall(appId, button) {
+  if (!currentUser) return;
+  if (button) button.disabled = true;
+  try {
+    await setDoc(doc(db, "users", currentUser.uid, "pendingInstalls", appId), {
+      appId,
+      requestedAt: serverTimestamp(),
+      status: "pending",
+    });
+  } catch (error) {
+    if (button) button.disabled = false;
+    const statusEl = document.querySelector(
+      `[data-remote-status="${appId}"]`
+    );
+    if (statusEl) {
+      statusEl.textContent = "Não foi possível pedir a instalação. Tenta novamente.";
+    }
+  }
+}
+
+async function dismissPendingInstall(appId) {
+  if (!currentUser) return;
+  try {
+    await deleteDoc(doc(db, "users", currentUser.uid, "pendingInstalls", appId));
+  } catch (error) {
+    // The snapshot keeps showing it; the user can try again.
+  }
+}
+
 function renderApps(container) {
   if (!container) return;
   container.innerHTML = "";
@@ -229,6 +304,55 @@ function renderApps(container) {
       link.href = `${repoBase}/${appInfo.id}`;
       link.textContent = "Ver no repositório";
       card.appendChild(link);
+    }
+
+    if (currentUser) {
+      const pending = pendingInstalls[appInfo.id];
+      if (pending && pending.status === "pending") {
+        const status = document.createElement("p");
+        status.className = "app-remote-status";
+        status.dataset.remoteStatus = appInfo.id;
+        status.textContent =
+          "A instalar no teu C_A OS… aparece quando o sistema arrancar ou sincronizar.";
+        card.appendChild(status);
+      } else if (pending && pending.status === "failed") {
+        const status = document.createElement("p");
+        status.className = "app-remote-status";
+        status.dataset.remoteStatus = appInfo.id;
+        status.textContent =
+          "A instalação falhou" +
+          (pending.error ? ": " + pending.error : ".");
+        card.appendChild(status);
+        const retry = document.createElement("button");
+        retry.className = "button";
+        retry.type = "button";
+        retry.textContent = "Tentar novamente";
+        retry.addEventListener("click", () =>
+          void requestRemoteInstall(appInfo.id, retry)
+        );
+        card.appendChild(retry);
+        const dismiss = document.createElement("button");
+        dismiss.className = "button button-ghost";
+        dismiss.type = "button";
+        dismiss.textContent = "Descartar";
+        dismiss.addEventListener("click", () =>
+          void dismissPendingInstall(appInfo.id)
+        );
+        card.appendChild(dismiss);
+      } else {
+        const installButton = document.createElement("button");
+        installButton.className = "button button-primary";
+        installButton.type = "button";
+        installButton.textContent = "Instalar no meu C_A OS";
+        installButton.addEventListener("click", () =>
+          void requestRemoteInstall(appInfo.id, installButton)
+        );
+        card.appendChild(installButton);
+        const status = document.createElement("p");
+        status.className = "app-remote-status";
+        status.dataset.remoteStatus = appInfo.id;
+        card.appendChild(status);
+      }
     }
 
     container.appendChild(card);
@@ -739,6 +863,10 @@ onAuthStateChanged(auth, (user) => {
     linkedAccounts = { usc: null, pixlet: null };
     premiumGrant = null;
     if (statusEl) statusEl.textContent = "";
+    const adminReports = $("admin-reports");
+    if (adminReports) adminReports.hidden = true;
+    updateWikiReportForm();
+    watchPendingInstalls(null);
     renderLinkedAccounts();
     renderPremium();
     return;
@@ -750,11 +878,234 @@ onAuthStateChanged(auth, (user) => {
     void refreshPremiumGrant();
     if (statusEl) statusEl.textContent = `Sessão iniciada como ${user.email}.`;
   }
+  updateWikiReportForm();
+  void loadAdminReports();
+  watchPendingInstalls(user);
+});
+
+// ---------- Wiki ----------
+// The wiki is shared with the C_A OS app: this page fetches the same
+// wiki.json the OS downloads, so both show the same pages. Only the
+// site owner (Miguel) can add or change wiki pages — the JSON lives in
+// the repository, and there is no public wiki editor on this site.
+let wikiPages = [];
+let wikiCurrentId = null;
+
+function wikiPageMatches(page, query) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  const haystack = [
+    page.title,
+    page.summary,
+    page.body,
+    (page.tags || []).join(" "),
+  ]
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(needle);
+}
+
+function renderWikiList(query) {
+  const listEl = $("wiki-list");
+  if (!listEl) return;
+  listEl.innerHTML = "";
+  const visible = wikiPages.filter((page) => wikiPageMatches(page, query));
+  if (visible.length === 0) {
+    const item = document.createElement("li");
+    item.textContent = "Nenhuma página corresponde à procura.";
+    listEl.append(item);
+    return;
+  }
+  for (const page of visible) {
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = `wiki.html?page=${encodeURIComponent(page.id)}`;
+    link.textContent = page.title;
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      showWikiPage(page.id);
+      window.history.replaceState(null, "", link.href);
+    });
+    const summary = document.createElement("p");
+    summary.className = "wiki-summary";
+    summary.textContent = page.summary;
+    item.append(link, summary);
+    if (page.tags && page.tags.length > 0) {
+      const tags = document.createElement("p");
+      tags.className = "wiki-tags";
+      tags.textContent = page.tags.join(" · ");
+      item.append(tags);
+    }
+    listEl.append(item);
+  }
+}
+
+function showWikiPage(pageId) {
+  const page = wikiPages.find((item) => item.id === pageId);
+  const detailEl = $("wiki-detail");
+  if (!detailEl) return;
+  if (!page) {
+    detailEl.hidden = true;
+    wikiCurrentId = null;
+    return;
+  }
+  wikiCurrentId = page.id;
+  const titleEl = $("wiki-detail-title");
+  const metaEl = $("wiki-detail-meta");
+  const bodyEl = $("wiki-detail-body");
+  if (titleEl) titleEl.textContent = page.title;
+  if (metaEl) {
+    metaEl.textContent = `Atualizada em ${page.updated} · ${
+      page.kind === "erro" ? "Erro" : "Guia"
+    }`;
+  }
+  if (bodyEl) bodyEl.textContent = page.body;
+  detailEl.hidden = false;
+  updateWikiReportForm();
+}
+
+function updateWikiReportForm() {
+  const form = $("wiki-report-form");
+  const signinNote = $("wiki-report-signin");
+  if (!form || !signinNote) return;
+  const signedIn = Boolean(currentUser);
+  form.hidden = !signedIn;
+  signinNote.hidden = signedIn;
+}
+
+async function loadWiki() {
+  const listEl = $("wiki-list");
+  if (!listEl) return;
+  const errorEl = $("wiki-error");
+  try {
+    const response = await fetch("wiki.json");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    if (!payload || !Array.isArray(payload.pages)) {
+      throw new Error("formato inválido");
+    }
+    wikiPages = payload.pages.filter(
+      (page) =>
+        page &&
+        typeof page.id === "string" &&
+        typeof page.title === "string" &&
+        typeof page.summary === "string" &&
+        typeof page.body === "string"
+    );
+    if (wikiPages.length === 0) throw new Error("sem páginas");
+    renderWikiList("");
+    const requested = new URLSearchParams(window.location.search).get("page");
+    if (requested) showWikiPage(requested);
+  } catch (error) {
+    showError(errorEl, "Não foi possível carregar a wiki. Tenta recarregar a página.");
+  }
+}
+
+// Reports: a signed-in user reports a problem on the wiki page they
+// are reading. The report is written under their own document area
+// (users/{uid}/reports/{reportId}), so it fits the current own-document
+// rules, and it is validated by the draft rules before it is stored.
+async function submitWikiReport(event) {
+  event.preventDefault();
+  const messageEl = $("report-message");
+  const statusEl = $("wiki-report-status");
+  if (!messageEl || !statusEl) return;
+  if (!currentUser) {
+    statusEl.textContent = "Entra na tua conta para enviares o report.";
+    return;
+  }
+  if (!wikiCurrentId) {
+    statusEl.textContent = "Escolhe primeiro uma página da wiki.";
+    return;
+  }
+  const message = messageEl.value.trim();
+  if (message.length < 10 || message.length > 1000) {
+    statusEl.textContent = "O report precisa de 10 a 1000 caracteres.";
+    return;
+  }
+  statusEl.textContent = "A enviar…";
+  try {
+    await addDoc(collection(db, "users", currentUser.uid, "reports"), {
+      pageId: wikiCurrentId,
+      message,
+      email: currentUser.email,
+      createdAt: serverTimestamp(),
+    });
+    messageEl.value = "";
+    statusEl.textContent = "Report enviado. Obrigado!";
+  } catch (error) {
+    statusEl.textContent = "Não foi possível enviar o report. Tenta novamente.";
+  }
+}
+
+// Admin-only reports view (conta.html): the admin reads reports from
+// every user through a collection-group query. The draft Firestore
+// rules allow the admin to read users/{uid}/reports; until they are
+// published, this list is not enforced. The query needs a
+// collection-group index on "reports", created once in the Firebase
+// Console — the first run's error message carries the link to create it.
+async function loadAdminReports() {
+  const section = $("admin-reports");
+  if (!section || !currentUser || currentUser.uid !== ADMIN_UID) return;
+  section.hidden = false;
+  const listEl = $("admin-reports-list");
+  const statusEl = $("admin-reports-status");
+  if (!listEl || !statusEl) return;
+  statusEl.textContent = "A carregar…";
+  try {
+    const snapshot = await getDocs(
+      query(
+        collectionGroup(db, "reports"),
+        orderBy("createdAt", "desc"),
+        limit(50)
+      )
+    );
+    listEl.innerHTML = "";
+    if (snapshot.empty) {
+      statusEl.textContent = "Ainda não há reports.";
+      return;
+    }
+    for (const reportDoc of snapshot.docs) {
+      const report = reportDoc.data();
+      const item = document.createElement("li");
+      item.className = "report-item";
+      const header = document.createElement("p");
+      header.textContent = `${report.pageId || "—"} · ${report.email || "—"} · ${formatDate(toDate(report.createdAt))}`;
+      const body = document.createElement("p");
+      body.textContent = report.message || "";
+      item.append(header, body);
+      listEl.append(item);
+    }
+    statusEl.textContent = `${snapshot.size} report(s).`;
+  } catch (error) {
+    statusEl.textContent =
+      "Não foi possível carregar os reports. Se o erro falar de um índice em falta, cria o índice de grupo de coleções «reports» no Console do Firebase.";
+  }
+}
+
+on("wiki-search", "input", (event) => renderWikiList(event.target.value));
+on("wiki-report-form", "submit", submitWikiReport);
+loadWiki();
+
+// Download page: the button copies the install commands (sparse
+// checkout of the OS folder only) to the clipboard. The commands are
+// also shown on the page, so a failed copy still leaves them visible.
+on("download-button", "click", async () => {
+  const codeEl = $("download-commands");
+  const statusEl = $("download-status");
+  if (!codeEl) return;
+  const commands = codeEl.textContent.trim();
+  try {
+    await navigator.clipboard.writeText(commands);
+    if (statusEl) statusEl.textContent = "Comandos copiados. Cola-os no PowerShell (ou no terminal).";
+  } catch (error) {
+    if (statusEl) {
+      statusEl.textContent = "Não foi possível copiar automaticamente — copia os comandos do bloco abaixo.";
+    }
+  }
 });
 
 // The public pages show the same App Store catalogue without sign-in.
-for (const grid of document.querySelectorAll(".apps-grid")) {
-  renderApps(grid);
-}
+renderAllAppGrids();
 renderLinkedAccounts();
 renderPremium();

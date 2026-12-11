@@ -11,7 +11,7 @@ from .desktop import DesktopShell, configure_mojangles
 
 
 class TkTerminal:
-    def __init__(self) -> None:
+    def __init__(self, wiki_auto_refresh: bool = False) -> None:
         self.root = tk.Tk()
         self.mojangles_available = configure_mojangles(self.root)
         self.root.title("C_A OS")
@@ -38,6 +38,7 @@ class TkTerminal:
             # Window-first startup: the desktop opens automatically after
             # login + activation, with no `start os` step.
             desktop_on_login=True,
+            wiki_auto_refresh=wiki_auto_refresh,
         )
         self.backend.color_enabled = False
 

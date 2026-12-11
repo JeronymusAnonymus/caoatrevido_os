@@ -120,6 +120,61 @@ class GitHubUpdaterTests(unittest.TestCase):
                 b"local database",
             )
 
+    def test_zipball_update_never_writes_site_files(self):
+        # The zipball carries the whole repo (including site/), but
+        # only files under cao_atrevido_os/ may ever reach the disk.
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            (root / "caoatrevido_os").mkdir()
+            (root / "main.py").write_text("old main\n", encoding="utf-8")
+            commit = "c" * 40
+            contents = {"main.py": b"new main\n"}
+            tree = [
+                {
+                    "path": "site/index.html",
+                    "mode": "100644",
+                    "type": "blob",
+                    "sha": git_blob_sha(b"<html>site</html>\n"),
+                },
+                {
+                    "path": "cao_atrevido_os/main.py",
+                    "mode": "100644",
+                    "type": "blob",
+                    "sha": git_blob_sha(contents["main.py"]),
+                },
+            ]
+            archive_bytes = io.BytesIO()
+            with zipfile.ZipFile(archive_bytes, "w") as archive:
+                archive.writestr(
+                    "owner-caoatrevido_os-" + commit[:7] + "/site/index.html",
+                    b"<html>site</html>\n",
+                )
+                archive.writestr(
+                    "owner-caoatrevido_os-" + commit[:7] + "/site/wiki.json",
+                    b'{"pages": []}\n',
+                )
+                archive.writestr(
+                    "owner-caoatrevido_os-"
+                    + commit[:7]
+                    + "/cao_atrevido_os/main.py",
+                    contents["main.py"],
+                )
+
+            updater = GitHubUpdater(root)
+            with patch.object(
+                updater,
+                "_fetch_json",
+                side_effect=[{"sha": commit}, {"truncated": False, "tree": tree}],
+            ), patch.object(
+                updater, "_fetch_bytes", return_value=archive_bytes.getvalue()
+            ):
+                update = updater.check()
+                updated_count = updater.install(update)
+
+            self.assertEqual(updated_count, 1)
+            self.assertEqual((root / "main.py").read_bytes(), b"new main\n")
+            self.assertFalse((root / "site").exists())
+
     def test_check_reports_no_update_when_local_files_match_github(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

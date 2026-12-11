@@ -258,7 +258,10 @@ $installTimer = New-Object System.Windows.Forms.Timer
 $installTimer.Interval = 500
 $installTimer.Add_Tick({
     if ($script:installProcess -and $script:installProcess.HasExited) {
-        $installExitCode = $script:installProcess.ExitCode
+        $finishedProcess = $script:installProcess
+        $script:installProcess = $null
+        $installExitCode = $finishedProcess.ExitCode
+        $finishedProcess.Dispose()
         $installPurpose = $script:installPurpose
         $installTimer.Stop()
         $script:installing = $false
@@ -266,7 +269,11 @@ $installTimer.Add_Tick({
         $script:installPurpose = $null
         $progress.Visible = $false
         $cancelButton.Enabled = $true
-        if ($installPurpose -eq "pillow") {
+        if ($installPurpose -eq "pip-upgrade") {
+            # Best-effort pip upgrade: whatever its exit code, the
+            # setup continues with the pip that is already there.
+            Start-RequirementsInstall
+        } elseif ($installPurpose -eq "pillow") {
             $dependenciesReady = $false
             if ($script:pythonInfo) {
                 & $script:pythonInfo.Executable -c "import PIL, cryptography" 2>$null
@@ -294,19 +301,62 @@ $installTimer.Add_Tick({
                 $installButton.Enabled = $true
             }
         }
-        $script:installProcess.Dispose()
-        $script:installProcess = $null
+        # The finished process was already disposed above; in the
+        # pip-upgrade branch a new install process now owns
+        # $script:installProcess and must be left running.
     } elseif ($script:installing -and $script:installStartedAt) {
         $elapsedMinutes = [int][Math]::Floor(
             ((Get-Date) - $script:installStartedAt).TotalMinutes
         )
         if ($elapsedMinutes -ge 1) {
-            $statusText.Text = "Installation is still running ($elapsedMinutes min). Check the winget or Python installer window for progress or prompts."
+            if ($script:installPurpose -eq "pip-upgrade") {
+                $statusText.Text = "Still updating pip ($elapsedMinutes min). Check the pip window for progress or prompts."
+            } else {
+                $statusText.Text = "Installation is still running ($elapsedMinutes min). Check the winget or Python installer window for progress or prompts."
+            }
         }
     }
 })
 
-function Start-PillowInstall {
+function Start-PipUpgrade {
+    # pip is the installer itself, so it does not belong in
+    # requirements.txt — but the setup upgrades it first, so the
+    # requirements install runs with a current pip. Best-effort: if
+    # the upgrade cannot start, or fails, the setup continues with
+    # the pip that is already installed.
+    try {
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = $script:pythonInfo.Executable
+        $startInfo.Arguments = "-m pip install --disable-pip-version-check --upgrade pip"
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $false
+        $startInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Normal
+        $startInfo.WorkingDirectory = $PSScriptRoot
+        $script:installProcess = New-Object System.Diagnostics.Process
+        $script:installProcess.StartInfo = $startInfo
+        if (-not $script:installProcess.Start()) {
+            throw "Pip could not be started."
+        }
+
+        $script:installPurpose = "pip-upgrade"
+        $script:installing = $true
+        $script:installStartedAt = Get-Date
+        $backButton.Enabled = $false
+        $installButton.Visible = $false
+        $nextButton.Enabled = $false
+        $cancelButton.Enabled = $false
+        $statusText.Text = "Updating pip first. If the upgrade fails, setup continues with the pip already installed."
+        $statusText.ForeColor = [System.Drawing.Color]::FromArgb(45, 70, 105)
+        $progress.Visible = $true
+        $installTimer.Start()
+    } catch {
+        # The upgrade could not even start: continue with the
+        # requirements install using the existing pip.
+        Start-RequirementsInstall
+    }
+}
+
+function Start-RequirementsInstall {
     try {
         $requirementsPath = Join-Path $PSScriptRoot "requirements.txt"
         $startInfo = New-Object System.Diagnostics.ProcessStartInfo
@@ -377,7 +427,7 @@ function Show-SetupPage {
                 $nextButton.Enabled = $true
                 $installButton.Visible = $false
             } else {
-                Start-PillowInstall
+                Start-PipUpgrade
             }
         } else {
             $statusText.Text = "A compatible Python with pip, Tkinter and pythonw was not found. Internet and winget are needed to install Python 3.12."

@@ -3,13 +3,14 @@
 import difflib
 import shlex
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from .app_store import is_valid_app_id
 from .games import GAME_BY_SLUG
 from .wiki import (
     ERROR_WIKI_PAGE_NOT_FOUND,
+    bundled_pages,
     format_error,
     render_wiki,
 )
@@ -23,9 +24,30 @@ class CommandResult:
 
 
 class CommandEngine:
+    def __init__(
+        self,
+        wiki_pages: Optional[Callable[[], List[dict]]] = None,
+        wiki_refresh: Optional[Callable[[], Tuple[bool, int, str]]] = None,
+    ) -> None:
+        # Pages to show: the synced site wiki when the caller provides
+        # one, else the bundled pages from wiki.py (always offline).
+        # wiki_refresh, when given, fetches the site wiki and returns
+        # (ok, page_count, message); it never raises.
+        self._wiki_pages = wiki_pages
+        self._wiki_refresh = wiki_refresh
+
+    def _active_wiki_pages(self) -> List[dict]:
+        if self._wiki_pages is None:
+            return bundled_pages()
+        try:
+            return self._wiki_pages()
+        except Exception:
+            return bundled_pages()
+
     COMMAND_DESCRIPTIONS = {
         "help [comando]": "Lista os comandos ou mostra a ajuda de um comando.",
         "wiki [página|ID]": "Abre guias de utilização ou artigos de erros.",
+        "wiki update": "Atualiza a wiki guardada a partir do site.",
         "history [1-100]": "Mostra os comandos e resultados recentes.",
         "clear | cls": "Limpa o ecrã do terminal.",
         "logout": "Termina a sessão atual.",
@@ -138,7 +160,37 @@ class CommandEngine:
                         "Uso: wiki [ID]",
                     )
                 )
-            return CommandResult(render_wiki(arguments[0] if arguments else None))
+            if arguments and arguments[0].casefold() == "update":
+                # Refreshing downloads from the site, so it is blocked
+                # in safety mode like every other network query.
+                if safe_mode:
+                    return CommandResult(
+                        "Modo de segurança ativo: a atualização da wiki está bloqueada."
+                    )
+                if self._wiki_refresh is None:
+                    return CommandResult(
+                        "A atualização da wiki não está disponível nesta sessão. "
+                        "A wiki guardada continua disponível com: wiki"
+                    )
+                try:
+                    ok, _count, message = self._wiki_refresh()
+                except Exception:
+                    return CommandResult(
+                        "Não foi possível atualizar a wiki. "
+                        "A mostrar a versão guardada."
+                    )
+                if ok:
+                    return CommandResult(message)
+                return CommandResult(
+                    "Não foi possível atualizar a wiki: " + message + " "
+                    "A mostrar a versão guardada."
+                )
+            return CommandResult(
+                render_wiki(
+                    arguments[0] if arguments else None,
+                    pages=self._active_wiki_pages(),
+                )
+            )
         if command_key == "history":
             if len(arguments) > 1:
                 return CommandResult("Uso: history [1-100]")

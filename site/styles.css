@@ -253,7 +253,8 @@ h3 { margin: 0 0 0.35rem; }
 /* ---------- Auth & dashboard ---------- */
 
 #auth-section,
-.tab {
+.tab,
+.admin-panel {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -270,7 +271,8 @@ form label {
   font-weight: 600;
 }
 
-input {
+input,
+textarea {
   display: block;
   width: 100%;
   margin-top: 0.3rem;
@@ -281,6 +283,7 @@ input {
   color: var(--text);
   font: inherit;
 }
+textarea { min-height: 5rem; resize: vertical; }
 input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .filter-label { max-width: 26rem; }
@@ -458,6 +461,31 @@ dd { margin: 0 0 0.5rem; color: var(--muted); }
 
 #app-status { color: var(--muted); margin-top: 1.5rem; }
 
+/* ---------- Wiki ---------- */
+
+.wiki-search { max-width: 26rem; }
+
+#wiki-list { list-style: none; padding: 0; margin: 1rem 0; }
+#wiki-list li { border-top: 1px solid var(--border); padding: 0.75rem 0; }
+#wiki-list a { font-weight: 700; }
+.wiki-summary { color: var(--muted); margin: 0.25rem 0 0; }
+.wiki-tags { color: var(--muted); font-size: 0.9rem; margin: 0.25rem 0 0; }
+
+#wiki-detail { margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+#wiki-detail h3 { margin-top: 0; }
+.meta { color: var(--muted); font-size: 0.9rem; }
+.wiki-body { white-space: pre-line; }
+#wiki-report { margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+
+.report-item { border-top: 1px solid var(--border); padding: 0.5rem 0; }
+.report-item p { margin: 0.25rem 0; }
+
+/* ---------- Remote install ---------- */
+
+.app-remote-status { color: var(--muted); font-size: 0.9rem; }
+.app-card .button { margin-top: 0.5rem; }
+.app-card .button + .button { margin-left: 0.5rem; }
+
 /* ---------- Responsive ---------- */
 
 @media (max-width: 640px) {
@@ -467,7 +495,8 @@ dd { margin: 0 0 0.5rem; color: var(--muted); }
   .cards-grid,
   .apps-grid { grid-template-columns: 1fr; }
   #auth-section,
-  .tab { padding: 1rem; }
+  .tab,
+  .admin-panel { padding: 1rem; }
   #signout-button { margin-left: 0; }
   .hero-stats { gap: 0.5rem 1.25rem; }
 }

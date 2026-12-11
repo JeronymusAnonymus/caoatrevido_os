@@ -18,9 +18,33 @@
 //   grant or revoke premium for any user. Nobody else can grant
 //   themselves premium: a premium flag written in the user's own
 //   users/{uid} document is never read as premium anywhere.
+// - Wiki reports (users/{uid}/reports/{reportId}): a signed-in user
+//   reports a problem on a wiki page; the report is written under
+//   their own document area and field-validated below. The admin can
+//   read every user's reports (so the admin reports view works) via
+//   a collection-group query on "reports". That query needs a
+//   collection-group index on the "reports" collection, created once
+//   in the Firebase Console. Reports are never updated — the owner
+//   can delete their own. The wiki itself is NOT in Firestore: it
+//   lives in site/wiki.json in the repository, so only people with
+//   repo write access (Miguel) can add or change wiki pages.
+// - Remote installs (users/{uid}/pendingInstalls/{appId}): a
+//   signed-in user queues an app install on the site; the OS reads
+//   the queue after login and during sync, installs the app through
+//   the existing App Store path, and deletes the request when it
+//   succeeds (or marks it 'failed'). Only the owner reads or writes
+//   their queue — there is no admin view for install queues, so the
+//   admin gets no read here. The app id must be one of the 15
+//   published store apps; anything else is rejected by the rules
+//   and ignored by the OS.
 //
 // There is no activation-token document any more: the 12-token system
 // was removed, and activation is per-device under users/{uid}/devices.
+//
+// IMPORTANT: this file is still a DRAFT and is NOT deployed. Until
+// Miguel publishes it in the Firebase Console (Firestore Database >
+// Rules), NONE of the rules above are enforced — including the reports
+// rules added here.
 rules_version = '2';
 
 service cloud.firestore {
@@ -83,6 +107,39 @@ service cloud.firestore {
         && (!('premiumUntil' in data) || data.premiumUntil is int);
     }
 
+    // A wiki report: only the validated fields, with the right
+    // types. The message is 10–1000 characters, the page id is the
+    // wiki page it was filed against, and createdAt is a timestamp.
+    // NOTE (honest limit): the rules check the shape, not the truth
+    // of the report — a user can file a report about any page id.
+    function validReport() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['pageId', 'message', 'email', 'createdAt'])
+        && data.keys().hasAll(['pageId', 'message', 'email', 'createdAt'])
+        && data.pageId is string
+        && data.pageId.size() >= 1 && data.pageId.size() <= 64
+        && data.message is string
+        && data.message.size() >= 10 && data.message.size() <= 1000
+        && data.email is string
+        && data.createdAt is timestamp;
+    }
+
+    // A remote install request: only the validated fields, with the
+    // right types. The app id must be one of the 15 published store
+    // apps; 'status' is 'pending' when queued and 'failed' when the
+    // OS could not install it (the site shows the failure, the OS
+    // never re-attempts a failed request).
+    function validPendingInstall() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['appId', 'requestedAt', 'status', 'error', 'failedAt'])
+        && data.keys().hasAll(['appId', 'requestedAt', 'status'])
+        && data.appId in ['codepode', 'calculator', 'games', 'calendar', 'tasks', 'timer', 'stopwatch', 'converter', 'colors', 'text_stats', 'random', 'system', 'images', 'pomodoro', 'paixel']
+        && data.requestedAt is timestamp
+        && data.status in ['pending', 'failed']
+        && (!('error' in data) || (data.error is string && data.error.size() <= 500))
+        && (!('failedAt' in data) || data.failedAt is timestamp);
+    }
+
     // Each user may only read/write their own data, including their
     // devices subcollection. Nobody can read or write another user's
     // devices, even if they know the other user's UID.
@@ -104,6 +161,28 @@ service cloud.firestore {
         allow create, update: if isOwner(userId)
           && provider in ['usc', 'pixlet']
           && validLinkedAccount();
+        allow delete: if isOwner(userId);
+      }
+
+      // Wiki reports. The owner writes their own reports (validated
+      // shape above) and can delete them; the admin can read every
+      // user's reports so the admin reports view on conta.html works.
+      // No update: a report is filed once and never edited.
+      match /reports/{reportId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && validReport();
+        allow delete: if isOwner(userId);
+      }
+
+      // Remote installs queued on the site. The owner writes them;
+      // the OS reads them after login and during sync, installs the
+      // app through the existing App Store path, and deletes the
+      // request when it succeeds (or marks it failed). No admin read:
+      // there is no admin view for install queues, and nobody else
+      // needs to see another user's queue.
+      match /pendingInstalls/{appId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && validPendingInstall();
         allow delete: if isOwner(userId);
       }
     }

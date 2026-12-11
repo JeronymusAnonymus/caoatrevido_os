@@ -8,12 +8,19 @@ every command in this file runs from inside `cao_atrevido_os/`
 unless it says otherwise. To get here from a fresh clone or download:
 
 ```sh
-git clone https://github.com/JeronymusAnonymus/caoatrevido_os
-cd caoatrevido_os/cao_atrevido_os
+git clone --depth 1 --filter=blob:none --sparse https://github.com/JeronymusAnonymus/caoatrevido_os
+cd caoatrevido_os
+git sparse-checkout set cao_atrevido_os
+cd cao_atrevido_os
 ```
 
-(If you downloaded the ZIP instead, unzip it and enter the
-`cao_atrevido_os` folder inside `caoatrevido_os-main/`.)
+This downloads only the `cao_atrevido_os/` folder — the website code
+in `site/` is not included. (The repository itself is public, so the
+site code is still visible to anyone browsing GitHub; it just isn't
+part of the download.) If you don't have git yet, install it first
+(on Windows: `winget install --id Git.Git`). A sparse checkout also
+keeps updates working: the OS updater uses the same git checkout
+(`git fetch` + fast-forward merge) and only ever touches OS files.
 
 C_A OS is a fullscreen Tkinter desktop simulation with a command terminal, not a replacement for Windows or a real operating system. It uses Python's standard library plus Pillow for scaled wallpaper and JPEG support; no administrator access is required.
 
@@ -53,7 +60,7 @@ The line-by-line mode uses the same first-run local-user setup and Firebase sign
 
 - `help [comando]`, `history [1-100]`, `search <texto>`, `clear`/`cls`, `logout`, `off`
 - `appstore list`, `appstore installed`, `appstore install <id>` consultam, listam ou instalam aplicações opcionais; a instalação pede confirmação e explica que as aplicações executam com as permissões do utilizador
-- After login, the Cão Atrevido desktop opens automatically in the window (there is no `start os` command any more). The desktop has 21 standard apps, including the App Store; the admin account also sees the app publisher. Its catalog covers CodePode, calculator, offline games, calendar, tasks, timer, stopwatch, unit converter, color palette, text statistics, random numbers, system information, image viewer, Pomodoro, and PAixel AI; those optional apps can be replaced by packages from the public App Store repository. The redesigned taskbar includes app search, pinned shortcuts, Firebase/local status, clock and direct access to settings; the searchable Start menu and desktop shortcuts expose the full app catalog. Definições can change the light/dark theme, accent color, taskbar position/size/alignment, desktop icon size, wallpaper, and Explorer icon. These preferences and the task list are stored locally. The Start menu can launch a Windows `.exe` selected by the user. CodePode edits text files in the C_A workspace but does not execute code. The calculator evaluates a restricted arithmetic syntax rather than Python code. The MIROBOTS multiplayer entry was only a placeholder, so online multiplayer is not included.
+- After login, the Cão Atrevido desktop opens automatically in the window (there is no `start os` command any more). The desktop has the built-in apps — files, notes, Pixlet-Go browser, terminal, settings and the App Store; the admin account also sees the app publisher. The App Store's 15 optional apps (CodePode, calculator, offline games, calendar, tasks, timer, stopwatch, unit converter, color palette, text statistics, random numbers, system information, image viewer, Pomodoro, and PAixel AI) only appear in the Start menu and on the desktop after they are installed from the App Store — a fresh install shows none of them. The redesigned taskbar includes app search, pinned shortcuts, Firebase/local status, clock and direct access to settings; the searchable Start menu and desktop shortcuts expose the installed apps. Definições can change the light/dark theme, accent color, taskbar position/size/alignment, desktop icon size, wallpaper, and Explorer icon. These preferences are stored locally. The Start menu can launch a Windows `.exe` selected by the user. The MIROBOTS multiplayer entry was only a placeholder, so online multiplayer is not included.
 - `pixlet-go` opens Pixlet-Go Browser; `pixlet-go update` updates it without opening.
 - `osaccess` shows the safety-mode state; `osaccess normal` or `osaccess safety-mode` disables or enables it.
 - `winaccess <comando do Windows>`; por exemplo, `winaccess dir`, `winaccess ipconfig` ou `winaccess notepad`

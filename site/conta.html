@@ -17,6 +17,7 @@
       <nav class="site-nav" aria-label="Navegação principal">
         <a href="index.html">Início</a>
         <a href="aplicacoes.html">Aplicações</a>
+        <a href="wiki.html">Wiki</a>
         <a href="descarregar.html">Descarregar</a>
         <a href="conta.html" aria-current="page">Conta</a>
       </nav>
@@ -207,6 +208,21 @@
         <a href="https://github.com/JeronymusAnonymus/caoatrevido_os/blob/main/cao_atrevido_os/SECURITY.md">SECURITY.md do repositório</a>.</p>
       </section>
     </div>
+
+    <section id="admin-reports" class="admin-panel" aria-label="Reports da wiki" hidden>
+      <h2>Reports da wiki</h2>
+      <p>Só visível para o admin. Reports enviados por utilizadores com
+      sessão iniciada, a partir das páginas da wiki.</p>
+      <p id="admin-reports-status" role="status">A carregar…</p>
+      <ul id="admin-reports-list"></ul>
+      <p class="honest-note">Os reports vivem em
+      <code>users/{uid}/reports</code> de cada utilizador. Para esta
+      lista funcionar, o índice de grupo de coleções «reports» tem de
+      existir no Firestore (o Console do Firebase oferece criá-lo
+      quando a consulta corre pela primeira vez). As regras Firestore
+      ainda são um rascunho e precisam de ser publicadas para isto ser
+      imposto.</p>
+    </section>
 
     <p id="app-status" role="status"></p>
   </main>

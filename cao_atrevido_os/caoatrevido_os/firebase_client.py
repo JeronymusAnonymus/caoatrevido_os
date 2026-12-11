@@ -6,7 +6,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional, cast
+from typing import Any, Dict, List, Optional, cast
 
 from .wiki import (
     ERROR_FIREBASE_CONFIG,
@@ -211,6 +211,97 @@ class FirebaseClient:
                 "lastSeen": {"timestampValue": last_seen},
                 "activated": {"booleanValue": activated},
                 "osVersion": {"stringValue": os_version},
+            }
+        }
+        self._request(
+            base_url + "?" + update_mask,
+            method="PATCH",
+            payload=payload,
+            authenticated=True,
+        )
+
+    def _pending_installs_url(self, uid: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + urllib.parse.quote(uid, safe="")
+            + "/pendingInstalls"
+        )
+
+    def _pending_install_document_url(self, uid: str, app_id: str) -> str:
+        return (
+            self._pending_installs_url(uid)
+            + "/"
+            + urllib.parse.quote(app_id, safe="")
+        )
+
+    def list_pending_installs(self, uid: str) -> List[Dict[str, str]]:
+        """List app installs queued on the site for this user.
+
+        Returns one dict per request ({appId, status, error}). An
+        empty queue — or no collection yet — is an empty list, never
+        an error.
+        """
+        result = self._request(
+            self._pending_installs_url(uid), authenticated=True
+        )
+        documents = result.get("documents", [])
+        requests: List[Dict[str, str]] = []
+        if not isinstance(documents, list):
+            return requests
+        for document in documents:
+            if not isinstance(document, dict):
+                continue
+            name = document.get("name", "")
+            doc_id = (
+                name.rsplit("/", 1)[-1] if isinstance(name, str) else ""
+            )
+            fields = document.get("fields", {})
+            if not isinstance(fields, dict):
+                continue
+            app_id = fields.get("appId", {}).get("stringValue") or doc_id
+            status = fields.get("status", {}).get("stringValue") or "pending"
+            error = fields.get("error", {}).get("stringValue") or ""
+            if not isinstance(app_id, str) or not app_id:
+                continue
+            requests.append(
+                {"appId": app_id, "status": status, "error": error}
+            )
+        return requests
+
+    def delete_pending_install(self, uid: str, app_id: str) -> None:
+        """Clear one queued install request (installed, or unknown id)."""
+        try:
+            self._request(
+                self._pending_install_document_url(uid, app_id),
+                method="DELETE",
+                authenticated=True,
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return
+            raise
+
+    def mark_pending_install_failed(
+        self, uid: str, app_id: str, error: str
+    ) -> None:
+        """Mark a queued install as failed so the site can show it."""
+        base_url = self._pending_install_document_url(uid, app_id)
+        update_mask = "&".join(
+            "updateMask.fieldPaths=" + field
+            for field in ("status", "error", "failedAt")
+        )
+        payload = {
+            "fields": {
+                "status": {"stringValue": "failed"},
+                "error": {"stringValue": error[:500]},
+                "failedAt": {
+                    "timestampValue": datetime.now(timezone.utc).isoformat()
+                },
             }
         }
         self._request(

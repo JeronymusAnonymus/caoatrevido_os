@@ -429,6 +429,65 @@ class PremiumAndLinkedAccountsRulesTests(unittest.TestCase):
         self.assertNotIn("resource.data.premium", rules)
 
 
+class WikiReportsRulesTests(unittest.TestCase):
+    def test_reports_are_owner_written_validated_and_admin_readable(self):
+        rules = (REPO_ROOT / "site" / "firestore.rules").read_text(encoding="utf-8")
+        self.assertIn("match /reports/{reportId}", rules)
+        self.assertIn("function validReport()", rules)
+        # Only the validated shape may be written: fixed keys, the
+        # message is 10–1000 characters, the page id and a timestamp.
+        self.assertIn(
+            "hasOnly(['pageId', 'message', 'email', 'createdAt'])", rules
+        )
+        self.assertIn("data.message.size() >= 10", rules)
+        self.assertIn("data.message.size() <= 1000", rules)
+        self.assertIn("data.pageId is string", rules)
+        self.assertIn("data.createdAt is timestamp", rules)
+        reports = rules.split("match /reports/{reportId}")[1]
+        # The owner writes their own reports; the admin reads every
+        # user's reports for the admin view. Nobody else can read
+        # another user's reports, and reports are never updated.
+        self.assertIn("allow create: if isOwner(userId) && validReport();", reports)
+        self.assertIn("allow read: if isOwner(userId) || isAdmin();", reports)
+        self.assertIn("allow delete: if isOwner(userId);", reports)
+        self.assertNotIn("allow update", reports)
+        self.assertNotIn("allow read: if request.auth != null;", reports)
+        # The rules are still a draft: the file says so, and the
+        # reports section says the index is a one-time console step.
+        self.assertIn("DRAFT", rules)
+        self.assertIn("collection-group index", rules)
+
+
+class PendingInstallRulesTests(unittest.TestCase):
+    def test_pending_installs_are_owner_only_and_validated(self):
+        rules = (REPO_ROOT / "site" / "firestore.rules").read_text(encoding="utf-8")
+        self.assertIn("match /pendingInstalls/{appId}", rules)
+        self.assertIn("function validPendingInstall()", rules)
+        # Only the validated shape may be written: fixed keys, the
+        # app id is one of the 15 published store apps, the status is
+        # pending or failed, and the request carries a timestamp.
+        self.assertIn(
+            "hasOnly(['appId', 'requestedAt', 'status', 'error', 'failedAt'])",
+            rules,
+        )
+        self.assertIn("data.status in ['pending', 'failed']", rules)
+        self.assertIn("data.requestedAt is timestamp", rules)
+        self.assertIn("'codepode', 'calculator', 'games'", rules)
+        pending = rules.split("match /pendingInstalls/{appId}")[1].split(
+            "match /premium/"
+        )[0]
+        # The owner reads and writes their own queue; the admin has
+        # no read here (there is no admin view for install queues).
+        self.assertIn("allow read: if isOwner(userId);", pending)
+        self.assertIn(
+            "allow create, update: if isOwner(userId) && validPendingInstall();",
+            pending,
+        )
+        self.assertIn("allow delete: if isOwner(userId);", pending)
+        self.assertNotIn("isAdmin", pending)
+        self.assertNotIn("allow read: if request.auth != null;", pending)
+
+
 class TokenRemovalTests(unittest.TestCase):
     def test_no_code_path_references_the_token_system(self):
         # The package and the entry point must not reference the removed

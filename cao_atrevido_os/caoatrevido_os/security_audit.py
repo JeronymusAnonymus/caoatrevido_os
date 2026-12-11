@@ -347,6 +347,8 @@ def _check_site_files_and_rules() -> Check:
         "conta.html",
         "aplicacoes.html",
         "descarregar.html",
+        "wiki.html",
+        "wiki.json",
         "app.js",
         "styles.css",
         "README.md",
@@ -460,10 +462,85 @@ def _check_site_files_and_rules() -> Check:
             "FAIL",
             "firestore.rules still has an unfilled admin UID placeholder",
         )
+    # The shared wiki: wiki.json must parse, every page must have the
+    # required fields, ids must be unique, and it must carry no
+    # secrets. The wiki page must say only Miguel can add pages, and
+    # reports must be wired through the app and the draft rules.
+    try:
+        wiki_text = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
+        wiki_payload = json.loads(wiki_text)
+    except (OSError, UnicodeError, ValueError) as error:
+        return ("site files and rules", "FAIL", f"site/wiki.json is not valid JSON: {error}")
+    if not isinstance(wiki_payload, dict) or not isinstance(
+        wiki_payload.get("pages"), list
+    ):
+        return ("site files and rules", "FAIL", "site/wiki.json has no pages list")
+    wiki_ids = set()
+    for page in wiki_payload["pages"]:
+        if not isinstance(page, dict):
+            return ("site files and rules", "FAIL", "site/wiki.json has a non-object page")
+        for field in ("id", "kind", "title", "summary", "body", "updated"):
+            if not isinstance(page.get(field), str) or not page[field].strip():
+                return (
+                    "site files and rules",
+                    "FAIL",
+                    f"site/wiki.json page lacks a valid {field}",
+                )
+        if page["id"] in wiki_ids:
+            return (
+                "site files and rules",
+                "FAIL",
+                f"site/wiki.json has a duplicate page id: {page['id']}",
+            )
+        wiki_ids.add(page["id"])
+    if "token" in wiki_text:
+        return ("site files and rules", "FAIL", "site/wiki.json mentions tokens")
+    wiki_html = (SITE_ROOT / "wiki.html").read_text(encoding="utf-8")
+    for marker in (
+        "só ele pode adicionar ou alterar páginas",
+        'id="wiki-search"',
+        'id="wiki-report-form"',
+    ):
+        if marker not in wiki_html:
+            return (
+                "site files and rules",
+                "FAIL",
+                f"site/wiki.html lacks: {marker}",
+            )
+    for marker in ('fetch("wiki.json")', "collectionGroup", '"reports"'):
+        if marker not in app_js:
+            return (
+                "site files and rules",
+                "FAIL",
+                f"app.js lacks the wiki/reports wiring: {marker}",
+            )
+    for marker in ("match /reports/{reportId}", "validReport"):
+        if marker not in rules:
+            return (
+                "site files and rules",
+                "FAIL",
+                f"firestore.rules lacks the reports check: {marker}",
+            )
+    # Remote installs: the queue is owner-only and validated, and the
+    # site queues installs through it.
+    for marker in ("match /pendingInstalls/{appId}", "validPendingInstall"):
+        if marker not in rules:
+            return (
+                "site files and rules",
+                "FAIL",
+                f"firestore.rules lacks the pending-install check: {marker}",
+            )
+    for marker in ("pendingInstalls", "Instalar no meu C_A OS"):
+        if marker not in app_js:
+            return (
+                "site files and rules",
+                "FAIL",
+                f"app.js lacks the remote-install wiring: {marker}",
+            )
     return (
         "site files and rules",
         "PASS",
-        "site files exist, CDN is HTTPS-only, configs match their projects, rules require the owner UID and keep premium admin-only",
+        "site files exist, CDN is HTTPS-only, configs match their projects, rules require the owner UID and keep premium admin-only, wiki JSON is valid and reports are wired, remote installs are queued owner-only",
     )
 
 

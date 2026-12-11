@@ -109,5 +109,113 @@ class FirebaseClientTests(unittest.TestCase):
             self.assertFalse(hasattr(client, "download_access_keys"))
 
 
+class PendingInstallClientTests(unittest.TestCase):
+    def make_client(self, directory):
+        config_path = Path(directory) / "firebase_config.json"
+        config_path.write_text(
+            json.dumps({"apiKey": "public-key", "projectId": "test-project"}),
+            encoding="utf-8",
+        )
+        return FirebaseClient(config_path)
+
+    def _pending_client(self, directory):
+        client = self.make_client(directory)
+        client.id_token = "id-token"
+        client.local_id = "user-1"
+        return client
+
+    @patch("urllib.request.urlopen")
+    def test_list_pending_installs_parses_documents(self, urlopen):
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._pending_client(directory)
+            urlopen.return_value = FakeResponse(
+                json.dumps(
+                    {
+                        "documents": [
+                            {
+                                "name": "projects/test-project/databases/(default)/documents/users/user-1/pendingInstalls/calculator",
+                                "fields": {
+                                    "appId": {"stringValue": "calculator"},
+                                    "status": {"stringValue": "pending"},
+                                },
+                            },
+                            {
+                                "name": "projects/test-project/databases/(default)/documents/users/user-1/pendingInstalls/pomodoro",
+                                "fields": {
+                                    "appId": {"stringValue": "pomodoro"},
+                                    "status": {"stringValue": "failed"},
+                                    "error": {"stringValue": "falha simulada"},
+                                },
+                            },
+                        ]
+                    }
+                ).encode("utf-8")
+            )
+            requests = client.list_pending_installs("user-1")
+            self.assertEqual(
+                requests,
+                [
+                    {"appId": "calculator", "status": "pending", "error": ""},
+                    {
+                        "appId": "pomodoro",
+                        "status": "failed",
+                        "error": "falha simulada",
+                    },
+                ],
+            )
+            request = urlopen.call_args.args[0]
+            self.assertIn("/users/user-1/pendingInstalls", request.full_url)
+            self.assertIn("firestore.googleapis.com", request.full_url)
+
+    @patch("urllib.request.urlopen")
+    def test_list_pending_installs_empty_collection_is_empty(self, urlopen):
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._pending_client(directory)
+            urlopen.return_value = FakeResponse(b"{}")
+            self.assertEqual(client.list_pending_installs("user-1"), [])
+
+    @patch("urllib.request.urlopen")
+    def test_delete_pending_install_sends_delete_and_ignores_404(self, urlopen):
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._pending_client(directory)
+            urlopen.return_value = FakeResponse(b"{}")
+            client.delete_pending_install("user-1", "calculator")
+            request = urlopen.call_args.args[0]
+            self.assertEqual(request.method, "DELETE")
+            self.assertTrue(
+                request.full_url.endswith("/pendingInstalls/calculator")
+            )
+            urlopen.side_effect = urllib.error.HTTPError(
+                "https://example.invalid/x",
+                404,
+                "Not Found",
+                None,
+                BytesIO(b'{"error":{"message":"not found"}}'),
+            )
+            # A request that is already gone is not an error.
+            client.delete_pending_install("user-1", "calculator")
+
+    @patch("urllib.request.urlopen")
+    def test_mark_pending_install_failed_patches_status_error_and_time(self, urlopen):
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._pending_client(directory)
+            urlopen.return_value = FakeResponse(b"{}")
+            client.mark_pending_install_failed(
+                "user-1", "calculator", "falha simulada"
+            )
+            request = urlopen.call_args.args[0]
+            self.assertEqual(request.method, "PATCH")
+            self.assertIn("updateMask.fieldPaths=status", request.full_url)
+            self.assertIn("updateMask.fieldPaths=error", request.full_url)
+            payload = json.loads(request.data.decode("utf-8"))
+            self.assertEqual(
+                payload["fields"]["status"], {"stringValue": "failed"}
+            )
+            self.assertEqual(
+                payload["fields"]["error"], {"stringValue": "falha simulada"}
+            )
+            self.assertIn("timestampValue", payload["fields"]["failedAt"])
+
+
 if __name__ == "__main__":
     unittest.main()

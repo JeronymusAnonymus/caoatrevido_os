@@ -23,6 +23,17 @@ class MojanglesAssetTests(unittest.TestCase):
         self.assertIn("Copyright (c) 2025, PhuWorks", notice)
         self.assertIn("assets\\fonts\\mojangles-v2.otf", setup_script)
         self.assertIn("Microsoft\\Windows NT\\CurrentVersion\\Fonts", setup_script)
+        # pip is the installer itself, so it is not in
+        # requirements.txt — but the setup upgrades it before
+        # installing the requirements, and the upgrade must not fail
+        # the setup if it fails (the requirements install follows
+        # whatever the upgrade's exit code was).
+        self.assertIn("--upgrade pip", setup_script)
+        self.assertIn('"pip-upgrade"', setup_script)
+        self.assertLess(
+            setup_script.index("--upgrade pip"),
+            setup_script.index("pip install --disable-pip-version-check -r"),
+        )
 
 
 class DesktopCatalogTests(unittest.TestCase):
@@ -83,13 +94,31 @@ class DesktopCatalogTests(unittest.TestCase):
         showwarning.assert_called_once()
         desktop.on_update.assert_not_called()
 
-    def test_desktop_catalog_has_more_than_ten_new_apps_and_unique_launchers(self):
-        additions = APP_CATALOG[8:]
-        self.assertGreater(len(additions), 10)
+    def test_desktop_catalog_lists_only_builtins_and_store_apps_come_from_installs(self):
+        # The desktop catalog is built-ins only now: a store app is
+        # not listed (and not launchable) until it is actually
+        # downloaded into the local apps directory.
+        self.assertEqual(
+            {entry[0] for entry in APP_CATALOG},
+            {
+                "files",
+                "notes",
+                "pixlet",
+                "terminal",
+                "settings",
+                "app_store",
+                "app_publisher",
+            },
+        )
         self.assertEqual(len({app_id for app_id, *_rest in APP_CATALOG}), len(APP_CATALOG))
         for _app_id, _name, _label, launcher in APP_CATALOG:
             self.assertTrue(callable(getattr(DesktopShell, launcher)))
         self.assertEqual(len(STORE_CATALOG), 15)
+        self.assertTrue(
+            {entry[0] for entry in APP_CATALOG}.isdisjoint(
+                {app.app_id for app in STORE_CATALOG}
+            )
+        )
         self.assertIn("app_store", {entry[0] for entry in APP_CATALOG})
         self.assertIn("app_publisher", {entry[0] for entry in APP_CATALOG})
 
@@ -193,11 +222,56 @@ class DesktopCatalogTests(unittest.TestCase):
             ],
         )
 
-    def test_color_and_duration_helpers_validate_and_format_values(self):
+    def test_fresh_profile_sees_zero_store_apps(self):
+        # A fresh profile has nothing installed: the Start menu and
+        # the desktop show the built-ins only — no store app appears
+        # (or can be launched) before it is downloaded.
+        desktop = DesktopShell.__new__(DesktopShell)
+        desktop.backend = SimpleNamespace(
+            app_store=SimpleNamespace(installed_apps=lambda: {}),
+            output_fn=lambda _message: None,
+        )
+        desktop.is_admin_account = False
+
+        entries = desktop._visible_app_entries()
+        self.assertTrue(
+            {entry[0] for entry in entries}.isdisjoint(
+                {app.app_id for app in STORE_CATALOG}
+            )
+        )
+        self.assertEqual(
+            {entry[0] for entry in entries},
+            {"files", "notes", "pixlet", "terminal", "settings", "app_store"},
+        )
+
+    def test_builtin_store_app_launchers_are_gone(self):
+        # The built-in Tk implementations of the store apps are gone:
+        # the apps only exist as downloads from the App Store now.
+        for launcher in (
+            "_open_calculator",
+            "_open_codepode",
+            "_open_games",
+            "_open_calendar",
+            "_open_tasks",
+            "_open_timer",
+            "_open_pomodoro",
+            "_open_stopwatch",
+            "_open_converter",
+            "_open_colors",
+            "_open_text_stats",
+            "_open_random",
+            "_open_system_info",
+            "_open_image_viewer",
+            "_open_paixel",
+        ):
+            self.assertFalse(hasattr(DesktopShell, launcher), launcher)
+
+    def test_hex_color_helper_validates_values(self):
+        # The countdown duration helper went away with the built-in
+        # timer/pomodoro: those are store apps now.
         self.assertTrue(DesktopShell._is_hex_color("#a1B2c3"))
         self.assertFalse(DesktopShell._is_hex_color("#12xyz0"))
         self.assertFalse(DesktopShell._is_hex_color("blue"))
-        self.assertEqual(DesktopShell._format_duration(3661), "61:01")
 
     def test_desktop_settings_load_taskbar_and_theme_preferences(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

@@ -174,10 +174,11 @@
   Dispositivos, C_A Shield), `aplicacoes.html` (Loja) e
   `descarregar.html` (download). Um só `app.js` com guardas em todos
   os acessos a elementos (a maior parte só existe em `conta.html`).
-  O botão de download aponta para o ZIP do repositório no codeload
-  (`.../zip/refs/heads/main`) e as instruções dizem honestamente que
-  descarrega o repositório todo (pasta `caoatrevido_os-main/` com
-  `cao_atrevido_os/` lá dentro).
+  O botão de download copia os comandos de instalação (o
+  `git clone --sparse` só descarrega a pasta do sistema
+  `cao_atrevido_os/` — o código do site não vem incluído; o
+  repositório continua público, por isso o código do site continua
+  visível no GitHub).
 - Contas ligadas (separador Conta, em `conta.html`): USC e Pixlet
   ligam-se por início de sessão verificado — a página inicializa as
   apps Firebase da USC (`usc-site-2026`, config em
@@ -233,6 +234,139 @@
 - `admin_email.txt` controla a visibilidade do botão para a conta Firebase correspondente. O email não autoriza escritas no GitHub; o token é a credencial de escrita.
 - O guia do utilizador está na secção da App Store do
   `cao_atrevido_os/README.md`.
+
+## Wiki partilhada site ↔ SO e reports (2026-12-11, branch `wiki-site-sync`)
+
+- A wiki vive em `site/wiki.json` (páginas com `id`, `kind` — `guia`
+  ou `erro` — `title`, `summary`, `body`, `updated`, `tags`) e é a
+  mesma que o SO mostra no terminal. O ficheiro é gerado a partir de
+  `cao_atrevido_os/caoatrevido_os/wiki.py` (`bundled_wiki_payload()`)
+  — as mesmas páginas são a reserva offline do SO — por isso os dois
+  lados mostram sempre o mesmo conteúdo. Se editares o conteúdo da
+  wiki, edita `wiki.py` e regenera `site/wiki.json` a partir dele; o
+  teste `test_site_wiki_json_matches_the_bundled_pages` em
+  `cao_atrevido_os/tests/test_wiki_sync.py` falha se os dois
+  divergirem.
+- `site/wiki.html` lista as páginas (procura por título, resumo, texto
+  e etiquetas) e mostra uma de cada vez (`?page=<id>`); vai buscar o
+  `wiki.json` ao próprio site com `fetch("wiki.json")`. Todas as
+  páginas têm ligação Wiki na navegação.
+- O SO descarrega a wiki em `cao_atrevido_os/caoatrevido_os/wiki_sync.py`
+  (`WikiSync`, modelado no `uscinfo.py`: HTTPS apenas — HTTP só para
+  `127.0.0.1`/`localhost` em testes locais — limite de 256 KiB,
+  timeout, validação do JSON como dados apenas, nunca executado).
+  A cache vive em `data/wiki.json` (ao lado de `caoatrevido.db`) e
+  sobrevive a reinícios; sem cache ou sem rede, o SO usa as páginas
+  embutidas de `wiki.py`. `wiki update` atualiza (bloqueado no modo
+  de segurança); o arranque tenta atualizar em silêncio com timeout
+  de 3 s (`wiki_auto_refresh=True` em `main.py`) e nunca bloqueia o
+  início de sessão. Uma atualização falhada nunca faz o SO falhar.
+- Só o Miguel pode adicionar páginas à wiki: o JSON vive no
+  repositório, por isso só quem tem escrita no repositório o pode
+  mudar; a página diz isto explicitamente. Não há editor público de
+  wiki. Opção futura (não construída): coleção Firestore só de
+  escrita do admin com editor só para o admin.
+- Reports: um utilizador com sessão iniciada reporta um problema numa
+  página da wiki em `users/{uid}/reports/{reportId}` (a sua própria
+  área), validado por `validReport()` nas regras; o admin lê todos os
+  reports com uma consulta de grupo de coleções (`collectionGroup`)
+  na secção só-admin de `conta.html`. A consulta precisa do índice
+  de grupo de coleções «reports», criado uma vez no Console do
+  Firebase. As regras continuam um rascunho NÃO deployado.
+- pip no setup: `RUN_THIS_FIRST.ps1` atualiza o pip primeiro
+  (`Start-PipUpgrade`, propósito `pip-upgrade`) e só depois instala
+  os requisitos; a atualização é best-effort — qualquer que seja o
+  seu código de saída, a instalação continua com o pip existente.
+  O pip não está no `requirements.txt` (é o instalador), mas a
+  página de download lista-o como pré-requisito junto ao Python 3.9+.
+- Verificação: 169 testes OK (1 saltado, imagens Tk sem ecrã),
+  `compileall`, audit 10 pass 0 fail 1 skip (rede), `git diff --check`.
+
+## Loja: só aparecem apps instaladas + instalação remota (2026-12-11, branch `wiki-site-sync`)
+
+- O catálogo do ambiente de trabalho (`APP_CATALOG` em
+  `cao_atrevido_os/caoatrevido_os/desktop.py`) é só peças embutidas
+  (ficheiros, notas, Pixlet-Go, terminal, definições, App Store,
+  publicador). As 15 aplicações da Loja NÃO estão no catálogo: as
+  implementações Tk embutidas (`_open_calculator`, `_open_codepode`,
+  `_open_games`, `_open_calendar`, `_open_tasks`, `_open_timer`,
+  `_open_pomodoro`, `_open_stopwatch`, `_open_converter`,
+  `_open_colors`, `_open_text_stats`, `_open_random`,
+  `_open_system_info`, `_open_image_viewer`, `_open_paixel` e os
+  seus ajudantes) foram apagadas — cerca de 1000 linhas. Uma app da
+  Loja só aparece no menu Iniciar / ambiente de trabalho quando está
+  instalada de facto em `data/apps/store` (`_visible_app_entries()`
+  acrescenta-a com `_launch_store_app`, que corre o código
+  descarregado via `AppStoreManager.launch()`). Um perfil novo vê
+  zero apps da Loja. O explorador de ficheiros abre ficheiros de
+  código com uma mensagem a mandar instalar o CodePode na Loja.
+  `calculator.py` (avaliação segura) ficou no repositório sem uso
+  em produção — só o seu teste o usa.
+- Instalação remota: na página da Loja (`aplicacoes.html`), um
+  utilizador com sessão iniciada carrega em «Instalar no meu C_A OS»
+  e o site escreve `users/{uid}/pendingInstalls/{appId}` (`appId`,
+  `requestedAt`, `status: "pending"`). O SO lê a fila depois do
+  início de sessão e durante a sincronização
+  (`TerminalApp.process_pending_installs()` em `cli.py`, com os
+  métodos REST em `firebase_client.py`: `list_pending_installs`,
+  `delete_pending_install`, `mark_pending_install_failed`), instala
+  pelo caminho normal da App Store (mesmas verificações) e apaga o
+  pedido — ou marca-o `failed` com o erro. IDs desconhecidos são
+  ignorados e o pedido é apagado; pedidos `failed` não são
+  re-tentados (o utilizador tenta novamente ou descarta no site).
+  Tudo best-effort: nada disto pode bloquear o início de sessão nem
+  a sincronização. Sem sessão iniciada, os botões não existem na
+  página (só a explicação).
+- Regras (rascunho, NÃO deployado): `validPendingInstall()` e
+  `match /pendingInstalls/{appId}` — só o dono lê/escreve, `appId`
+  limitado às 15 apps publicadas, `status` a `pending`/`failed`.
+  Sem leitura do admin: não há vista de admin para filas de
+  instalação.
+- Verificação: 182 testes OK (1 saltado, imagens Tk sem ecrã),
+  `compileall`, audit 10 pass 0 fail 1 skip (rede), `git diff --check`,
+  site servido localmente (todas as páginas HTTP 200), arranque
+  real com perfil novo: `appstore installed` vazio, `appstore list`
+  com as 15 disponíveis.
+
+## Download só com a pasta do SO (2026-12-11, branch `wiki-site-sync`)
+
+- O botão de download já NÃO aponta para o ZIP do repositório
+  (codeload). O download é um `git clone --depth 1
+  --filter=blob:none --sparse` seguido de `git sparse-checkout set
+  cao_atrevido_os`: só a pasta do sistema é descarregada, o código
+  do site (`site/`) não vem incluído. Não se usou nenhum serviço de
+  download de terceiros nem se guardou um ZIP binário no repo.
+  svn foi ponderado e rejeitado: não é padrão no Windows. O repo
+  continua público, por isso o código do site continua visível no
+  GitHub — a mudança só impede que venha dentro do download.
+- `descarregar.html`: o botão é agora «Copiar comandos de
+  instalação» (handler em `app.js`, `navigator.clipboard`, com
+  mensagem de estado e os comandos visíveis no bloco
+  `#download-commands` como fallback); se não houver `git`, o
+  primeiro passo é `winget install --id Git.Git`. `index.html`:
+  o botão da secção de download leva à página de Descarregar.
+  A wiki (`wiki.py`, guia `instalar`, e `site/wiki.json`
+  regenerado) e o README do SO ensinam o mesmo método. O README
+  também já não diz que o ambiente de trabalho tem 21 apps
+  embutidas: só as peças embutidas existem, as apps da Loja só
+  aparecem depois de instaladas.
+- Atualizador (`updater.py`): verificado, sem alterações. O
+  `check()` ignora entradas fora de `cao_atrevido_os/` na árvore
+  do GitHub; o `install()` por zipball (quando não há checkout
+  git) só extrai entradas sob `cao_atrevido_os/` e verifica o SHA
+  de cada ficheiro — o zipball vive só em memória e nenhum ficheiro
+  do site chega ao disco (coberto por
+  `test_zipball_update_never_writes_site_files`). O caminho git
+  (`git fetch` + merge fast-forward) também só toca na árvore
+  sparse, por isso um checkout sparse continua a atualizar-se.
+- Verificação: 184 testes OK (1 saltado, imagens Tk sem ecrã),
+  `compileall`, audit 10 pass 0 fail 1 skip (rede), `git diff --check`,
+  site servido localmente (todas as páginas HTTP 200), e grep sem
+  `codeload.github.com` nem `caoatrevido_os-main` fora das
+  asserções de guarda em `tests/test_site.py`. NÃO foi testado o
+  fluxo real do sparse checkout no Windows (sem Windows aqui) —
+  os comandos seguem a documentação do git e foram revistos, mas
+  vale um teste real no computador do Miguel antes de anunciar.
 
 ## Limites obrigatórios
 

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Wiki do C_A OS: guias de utilização e erros. A mesma wiki que o sistema mostra no terminal." />
+  <title>C_A OS — Wiki</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark" aria-hidden="true">C_A</span>
+        <span class="brand-text"><strong>C_A OS</strong><small>C_A Studios</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Navegação principal">
+        <a href="index.html">Início</a>
+        <a href="aplicacoes.html">Aplicações</a>
+        <a href="wiki.html" aria-current="page">Wiki</a>
+        <a href="descarregar.html">Descarregar</a>
+        <a href="conta.html">Conta</a>
+      </nav>
+      <a class="button button-primary" href="conta.html">Entrar</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="section" aria-label="Wiki do C_A OS">
+      <h2>Wiki do C_A OS</h2>
+      <p class="section-lead">Guias de utilização e erros do C_A OS —
+      a mesma wiki que o sistema mostra no terminal, atualizada ao
+      mesmo tempo nos dois lados.</p>
+      <p class="honest-note">A wiki é mantida pelo Miguel (Cao_Atrevido) —
+      só ele pode adicionar ou alterar páginas. Se encontrares um erro
+      ou informação desatualizada, reporta-o em baixo.</p>
+      <p id="wiki-error" class="error" role="status" hidden></p>
+
+      <label for="wiki-search">Procurar na wiki</label>
+      <input id="wiki-search" class="wiki-search" type="search"
+        placeholder="Ex.: instalar, modo de segurança, CAO26x00007"
+        autocomplete="off" />
+
+      <ul id="wiki-list" aria-label="Páginas da wiki"></ul>
+
+      <article id="wiki-detail" hidden>
+        <h3 id="wiki-detail-title"></h3>
+        <p id="wiki-detail-meta" class="meta"></p>
+        <div id="wiki-detail-body" class="wiki-body"></div>
+
+        <section id="wiki-report" aria-label="Reportar problema">
+          <h4>Reportar problema nesta página</h4>
+          <p id="wiki-report-signin">Entra na tua conta para reportares
+          um problema nesta página.</p>
+          <form id="wiki-report-form" hidden>
+            <label for="report-message">O que está errado ou desatualizado?</label>
+            <textarea id="report-message" required minlength="10" maxlength="1000"
+              placeholder="Ex.: o passo 2 já não funciona na versão atual…"></textarea>
+            <button class="button button-primary" type="submit">Enviar report</button>
+            <p id="wiki-report-status" role="status"></p>
+          </form>
+        </section>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p><strong>C_A OS</strong> · feito pela C_A Studios</p>
+    <nav aria-label="Ligações do rodapé">
+      <a href="https://github.com/JeronymusAnonymus/caoatrevido_os">GitHub — C_A OS</a>
+      <a href="https://caoos.netlify.app">caoos.netlify.app</a>
+      <a href="https://github.com/JeronymusAnonymus">C_A Studios</a>
+    </nav>
+    <p class="footer-note">As palavras-passe nunca são mostradas neste site.
+    Tudo fica atrás do início de sessão Firebase.</p>
+  </footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

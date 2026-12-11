@@ -6,7 +6,11 @@ from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 from unittest.mock import Mock, patch
 
-from caoatrevido_os.app_store import StoreApp
+from caoatrevido_os.app_store import (
+    AppStoreError,
+    InstalledApp,
+    StoreApp,
+)
 from caoatrevido_os.cli import TerminalApp
 from caoatrevido_os.firebase_client import FirebaseError
 from caoatrevido_os.pixlet_go import PixletGoUpdate
@@ -1108,6 +1112,148 @@ class TerminalAppTests(unittest.TestCase):
                 firebase.uploaded_snapshot["files"],
                 [{"path": "nota.txt", "content": "linha local\n"}],
             )
+
+
+class FakePendingInstallFirebaseClient(FakeFirebaseClient):
+    """Fake client with a pending-install queue from the site."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.pending_requests: List[Dict[str, str]] = []
+        self.deleted_requests: List[str] = []
+        self.failed_requests: List[Tuple[str, str]] = []
+
+    def list_pending_installs(self, uid: str) -> List[Dict[str, str]]:
+        del uid
+        return list(self.pending_requests)
+
+    def delete_pending_install(self, uid: str, app_id: str) -> None:
+        del uid
+        self.deleted_requests.append(app_id)
+
+    def mark_pending_install_failed(
+        self, uid: str, app_id: str, error: str
+    ) -> None:
+        del uid
+        self.failed_requests.append((app_id, error))
+
+
+class FakeAppStore:
+    """Fake store that records installs instead of downloading."""
+
+    def __init__(self, fail_ids=()) -> None:
+        self.installed: List[str] = []
+        self.fail_ids = set(fail_ids)
+
+    def install(self, app_id: str, output_fn=None) -> InstalledApp:
+        del output_fn
+        if app_id in self.fail_ids:
+            raise AppStoreError("falha simulada")
+        self.installed.append(app_id)
+        return InstalledApp(app_id, app_id, "1.0", "a" * 40, "main.py")
+
+
+class PendingInstallProcessingTests(unittest.TestCase):
+    def _make_app(self, directory, firebase=None, app_store=None):
+        output: List[str] = []
+        app = TerminalApp(
+            project_root=Path(directory),
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        if app_store is not None:
+            app.app_store = app_store
+        return app, output
+
+    def test_pending_install_is_installed_and_cleared(self):
+        with tempfile.TemporaryDirectory() as directory:
+            firebase = FakePendingInstallFirebaseClient()
+            firebase.pending_requests = [
+                {"appId": "calculator", "status": "pending", "error": ""}
+            ]
+            store = FakeAppStore()
+            app, output = self._make_app(directory, firebase, store)
+
+            app.process_pending_installs()
+
+            self.assertEqual(store.installed, ["calculator"])
+            self.assertEqual(firebase.deleted_requests, ["calculator"])
+            self.assertEqual(firebase.failed_requests, [])
+            self.assertTrue(
+                any("instalada (pedido do site)" in line for line in output)
+            )
+
+    def test_unknown_app_id_is_ignored_and_cleared_without_installing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            firebase = FakePendingInstallFirebaseClient()
+            firebase.pending_requests = [
+                {"appId": "notanapp", "status": "pending", "error": ""},
+                {"appId": "../escape", "status": "pending", "error": ""},
+            ]
+            store = FakeAppStore()
+            app, output = self._make_app(directory, firebase, store)
+
+            app.process_pending_installs()
+
+            self.assertEqual(store.installed, [])
+            self.assertEqual(
+                firebase.deleted_requests, ["notanapp", "../escape"]
+            )
+            self.assertTrue(
+                any("desconhecida" in line for line in output)
+            )
+
+    def test_failed_install_is_marked_failed_not_cleared(self):
+        with tempfile.TemporaryDirectory() as directory:
+            firebase = FakePendingInstallFirebaseClient()
+            firebase.pending_requests = [
+                {"appId": "calculator", "status": "pending", "error": ""}
+            ]
+            store = FakeAppStore(fail_ids={"calculator"})
+            app, output = self._make_app(directory, firebase, store)
+
+            app.process_pending_installs()
+
+            self.assertEqual(store.installed, [])
+            self.assertEqual(firebase.deleted_requests, [])
+            self.assertEqual(len(firebase.failed_requests), 1)
+            self.assertEqual(firebase.failed_requests[0][0], "calculator")
+            self.assertTrue(any("falha ao instalar" in line for line in output))
+
+    def test_failed_request_is_not_reattempted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            firebase = FakePendingInstallFirebaseClient()
+            firebase.pending_requests = [
+                {
+                    "appId": "calculator",
+                    "status": "failed",
+                    "error": "falha simulada",
+                }
+            ]
+            store = FakeAppStore()
+            app, _output = self._make_app(directory, firebase, store)
+
+            app.process_pending_installs()
+
+            self.assertEqual(store.installed, [])
+            self.assertEqual(firebase.deleted_requests, [])
+            self.assertEqual(firebase.failed_requests, [])
+
+    def test_no_firebase_client_and_broken_queue_are_silent_noops(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, output = self._make_app(directory, firebase=None)
+            app.process_pending_installs()
+            self.assertEqual(output, [])
+
+            class BrokenClient(FakePendingInstallFirebaseClient):
+                def list_pending_installs(self, uid: str):
+                    raise FirebaseError("Firebase: indisponível.")
+
+            app, output = self._make_app(
+                directory, BrokenClient(), FakeAppStore()
+            )
+            app.process_pending_installs()
+            self.assertEqual(output, [])
 
 
 if __name__ == "__main__":

@@ -18,7 +18,13 @@ try:
 except ImportError:
     readline = None
 
-from .app_store import STORE_APP_BY_ID, STORE_CATALOG, AppStoreError, AppStoreManager
+from .app_store import (
+    STORE_APP_BY_ID,
+    STORE_CATALOG,
+    AppStoreError,
+    AppStoreManager,
+    is_valid_app_id,
+)
 from .commands import CommandEngine, CommandResult
 from .firebase_client import FirebaseClient, FirebaseError
 from .games import GAME_CATALOG, start_game, submit_game_answer
@@ -26,6 +32,7 @@ from .pixlet_go import PixletGoError, PixletGoUpdater
 from .storage import LocalStore
 from .updater import GitHubUpdater, UpdateError
 from .uscinfo import USCInfoClient, USCInfoError, USCInfoStatus
+from .wiki_sync import STARTUP_TIMEOUT_SECONDS, WikiSync
 
 PAIXEL_URL = (
     "https://pixlet.netlify.app/pixelapps/aplica%C3%A7%C3%B5espremium/"
@@ -53,6 +60,7 @@ class TerminalApp:
         firebase_client: Optional[FirebaseClient] = None,
         ui_action_fn: Optional[Callable[[str], None]] = None,
         desktop_on_login: bool = False,
+        wiki_auto_refresh: bool = False,
     ) -> None:
         self.project_root = (
             Path(project_root).resolve()
@@ -69,7 +77,15 @@ class TerminalApp:
             self.data_path / "apps" / "store"
         )
         self.store = store or LocalStore(self.data_path / "caoatrevido.db")
-        self.engine = CommandEngine()
+        # Shared wiki: the OS shows the site wiki when it is cached,
+        # the bundled pages otherwise. The engine renders whatever
+        # pages the sync client currently holds.
+        self.wiki_sync = WikiSync(self.data_path)
+        self.wiki_auto_refresh = wiki_auto_refresh
+        self.engine = CommandEngine(
+            wiki_pages=self.wiki_sync.pages,
+            wiki_refresh=self.wiki_sync.refresh,
+        )
         self.uscinfo_client = USCInfoClient()
         self.updater = GitHubUpdater(self.project_root)
         self.input_fn = input_fn or input
@@ -104,8 +120,21 @@ class TerminalApp:
         self.os_update_commit: Optional[str] = None
         self.os_update_error = ""
 
+    def _refresh_wiki_best_effort(self) -> None:
+        """Refresh the shared wiki from the site, never blocking startup.
+
+        Silent either way: on failure the cached (or bundled) pages
+        stay in use and the user can retry with `wiki update`.
+        """
+        try:
+            self.wiki_sync.refresh(timeout=STARTUP_TIMEOUT_SECONDS)
+        except Exception:
+            pass
+
     def run(self) -> None:
         self.output_fn("C_A OS 0.1 | terminal local | biblioteca padrão do Python")
+        if self.wiki_auto_refresh:
+            self._refresh_wiki_best_effort()
         self._show_update_summary()
         try:
             while True:
@@ -289,6 +318,11 @@ class TerminalApp:
             self._register_device(user_id)
             self.current_user_id = user_id
             self.output_fn("Sessão Firebase iniciada para " + self.current_user_email + ".")
+            # Remote installs queued on the site are picked up here,
+            # before the desktop opens, so a newly installed app is
+            # already in the Start menu. Best-effort: failures never
+            # block the login.
+            self.process_pending_installs()
             return user_id
 
     def _check_device_not_revoked(self, user_id: str) -> bool:
@@ -1246,6 +1280,8 @@ class TerminalApp:
             self.output_fn("Falha ao restaurar do Firebase: " + str(error))
             return
         self.output_fn("Ficheiros .txt e histórico restaurados do Firestore; ficheiros locais extra foram mantidos.")
+        # The normal sync also picks up installs queued on the site.
+        self.process_pending_installs()
 
     def _list_files(self, folder: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
@@ -1288,6 +1324,89 @@ class TerminalApp:
         self.output_fn("Aplicações instaladas:")
         for app_id, app in sorted(installed.items()):
             self.output_fn("  " + app_id + " — " + app.name + " " + app.version)
+
+    def process_pending_installs(self) -> None:
+        """Install apps queued on the site (users/{uid}/pendingInstalls).
+
+        Runs after login and during cloud sync. Best-effort and never
+        raising: unknown app ids are ignored (request cleared), failed
+        installs are marked failed on the request so the site shows
+        them, and nothing here blocks login, sync or the session.
+        """
+        client = self.firebase_client
+        if client is None or not client.is_authenticated:
+            return
+        list_pending = getattr(client, "list_pending_installs", None)
+        if not callable(list_pending):
+            return
+        user_id = getattr(client, "local_id", None)
+        if not user_id:
+            return
+        try:
+            requests = list_pending(user_id)
+        except Exception:
+            return
+        if not isinstance(requests, list):
+            return
+        for request in requests:
+            if not isinstance(request, dict):
+                continue
+            try:
+                self._process_one_pending_install(client, user_id, request)
+            except Exception:
+                # One bad request must never break login or sync.
+                continue
+
+    def _process_one_pending_install(
+        self, client: Any, user_id: str, request: Dict[str, Any]
+    ) -> None:
+        app_id = request.get("appId", "")
+        if request.get("status") not in ("pending", ""):
+            # A failed request stays visible on the site until the
+            # user retries or dismisses it; it is not re-attempted.
+            return
+        if not isinstance(app_id, str) or not is_valid_app_id(app_id):
+            self._clear_pending_install(client, user_id, app_id)
+            self.output_fn(
+                "App Store: pedido de instalação ignorado "
+                "(app desconhecida: " + str(app_id) + ")."
+            )
+            return
+        if app_id not in STORE_APP_BY_ID:
+            self._clear_pending_install(client, user_id, app_id)
+            self.output_fn(
+                "App Store: pedido de instalação ignorado "
+                "(app desconhecida: " + app_id + ")."
+            )
+            return
+        name = STORE_APP_BY_ID[app_id].name
+        try:
+            installed = self.app_store.install(app_id, self.output_fn)
+        except AppStoreError as error:
+            try:
+                client.mark_pending_install_failed(user_id, app_id, str(error))
+            except Exception:
+                pass
+            self.output_fn(
+                "App Store: falha ao instalar " + name + " pedida no site: "
+                + str(error)
+            )
+            return
+        self._clear_pending_install(client, user_id, app_id)
+        self.output_fn(
+            installed.name + " " + installed.version + " instalada (pedido do site)."
+        )
+
+    def _clear_pending_install(
+        self, client: Any, user_id: str, app_id: str
+    ) -> None:
+        delete_pending = getattr(client, "delete_pending_install", None)
+        if not callable(delete_pending):
+            return
+        try:
+            delete_pending(user_id, app_id)
+        except Exception:
+            pass
 
     def _install_store_app(self, app_id: str) -> None:
         app = STORE_APP_BY_ID.get(app_id)

@@ -10,8 +10,8 @@ if __name__ == "__main__":
     )
     arguments = parser.parse_args()
     if arguments.terminal:
-        TerminalApp().run()
+        TerminalApp(wiki_auto_refresh=True).run()
     else:
         from caoatrevido_os.tk_terminal import TkTerminal
 
-        TkTerminal().run()
+        TkTerminal(wiki_auto_refresh=True).run()

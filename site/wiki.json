@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "updated": "2026-12-11",
+  "pages": [
+    {
+      "id": "inicio",
+      "kind": "guia",
+      "title": "Primeiros passos",
+      "summary": "Inicia sessão com Firebase ou escolhe o modo offline quando a configuração Firebase não estiver disponível.",
+      "body": "Inicia sessão com Firebase ou escolhe o modo offline quando a configuração Firebase não estiver disponível. Escreve help para consultar os comandos. Depois do início de sessão, o ambiente de trabalho abre automaticamente e off fecha C_A OS.",
+      "updated": "2026-12-11",
+      "tags": [
+        "início",
+        "conta",
+        "primeiros passos"
+      ]
+    },
+    {
+      "id": "instalar",
+      "kind": "guia",
+      "title": "Instalar o C_A OS",
+      "summary": "Descarrega só a pasta do sistema com o git: git clone --depth 1 --filter=blob:none --sparse https://github.com/JeronymusAnonymus/caoatrevido_os.git, entra com cd caoatrevido_os e corre git sparse-checkout set cao_atrevido_os.",
+      "body": "Descarrega só a pasta do sistema com o git: git clone --depth 1 --filter=blob:none --sparse https://github.com/JeronymusAnonymus/caoatrevido_os.git, entra com cd caoatrevido_os e corre git sparse-checkout set cao_atrevido_os. Se ainda não tens o git, instala-o primeiro (no Windows, com winget install --id Git.Git). O download traz só a pasta do sistema — o código do site não vem incluído. Depois entra na pasta do sistema com cd cao_atrevido_os. No Windows, corre o RUN_THIS_FIRST.bat: verifica o Python 3.9 ou superior, o pip e o Tkinter, atualiza o pip e instala o Pillow e o cryptography. Noutros sistemas, instala as dependências com python -m pip install -r requirements.txt. Depois arranca com python main.py, ou python main.py --terminal para o modo de terminal.",
+      "updated": "2026-12-11",
+      "tags": [
+        "instalar",
+        "download",
+        "python",
+        "pip"
+      ]
+    },
+    {
+      "id": "terminal",
+      "kind": "guia",
+      "title": "Terminal e comandos",
+      "summary": "Usa help [comando] para ver a sintaxe, history [1-100] para consultar comandos anteriores e clear (ou cls) para limpar o ecrã.",
+      "body": "Usa help [comando] para ver a sintaxe, history [1-100] para consultar comandos anteriores e clear (ou cls) para limpar o ecrã. browse aceita apenas endereços http:// e https://. winaccess executa comandos Windows com as permissões do utilizador atual e fica bloqueado no modo de segurança.",
+      "updated": "2026-12-11",
+      "tags": [
+        "terminal",
+        "comandos"
+      ]
+    },
+    {
+      "id": "modo-seguro",
+      "kind": "guia",
+      "title": "Modo de segurança",
+      "summary": "Ativa com osaccess safety-mode.",
+      "body": "Ativa com osaccess safety-mode. Este modo bloqueia comandos operacionais, incluindo execução de comandos, ficheiros, browser, jogos, sincronização, consultas de rede e atualizações. help, wiki, SOS, logout, off e osaccess continuam disponíveis. Usa osaccess para confirmar o estado e osaccess normal para desativar.",
+      "updated": "2026-12-11",
+      "tags": [
+        "segurança",
+        "modo de segurança"
+      ]
+    },
+    {
+      "id": "pixlet-go",
+      "kind": "guia",
+      "title": "Browser Pixlet-Go",
+      "summary": "O Pixlet-Go é instalado separadamente em data/apps/pixlet_go, com um ambiente Python isolado.",
+      "body": "O Pixlet-Go é instalado separadamente em data/apps/pixlet_go, com um ambiente Python isolado. O primeiro uso pode descarregar dependências grandes. Usa pixlet-go para abrir, pixlet-go update para atualizar apenas o browser, ou update_check para atualizar C_A OS e o Pixlet-Go. As atualizações da OS aparecem no Centro de notificações do desktop. Ao confirmar, o gestor separado aguarda o fecho da sessão e das apps C_A OS controladas, atualiza os ficheiros e inicia novamente o terminal com um resumo do processo. O browser continua a ser atualizado ao abri-lo ou com pixlet-go update. O código é obtido da branch main pública do MCAI14/Pixlet-Go e validado pelos hashes Git do GitHub.",
+      "updated": "2026-12-11",
+      "tags": [
+        "pixlet-go",
+        "browser"
+      ]
+    },
+    {
+      "id": "sincronizacao",
+      "kind": "guia",
+      "title": "Backups e sincronização",
+      "summary": "implode false cria um backup local.",
+      "body": "implode false cria um backup local. implode true envia o snapshot para Firestore. cloud.refresh restaura o snapshot remoto. A sincronização requer uma sessão Firebase e as regras Firestore configuradas; no modo offline, só os recursos locais funcionam.",
+      "updated": "2026-12-11",
+      "tags": [
+        "sincronização",
+        "backup",
+        "nuvem"
+      ]
+    },
+    {
+      "id": "CAO26x00002",
+      "kind": "erro",
+      "title": "Acesso Firestore recusado",
+      "summary": "As regras Firestore não permitem ao utilizador autenticado ler ou escrever os seus próprios dados.",
+      "body": "Causa: As regras Firestore não permitem ao utilizador autenticado ler ou escrever os seus próprios dados.\nComo resolver: Confirma no Console do Firebase que as regras permitem a cada utilizador autenticado ler e escrever apenas os seus próprios documentos em users/{uid} e publica as regras.",
+      "updated": "2026-12-11",
+      "tags": [
+        "erro",
+        "firestore",
+        "permissões"
+      ]
+    },
+    {
+      "id": "CAO26x00007",
+      "kind": "erro",
+      "title": "Configuração Firebase inválida",
+      "summary": "firebase_config.json está em falta, ilegível ou não contém apiKey e projectId.",
+      "body": "Causa: firebase_config.json está em falta, ilegível ou não contém apiKey e projectId.\nComo resolver: Confirma a configuração Firebase local e que o projectId corresponde ao projeto aberto no Console. Se quiseres usar apenas recursos locais, escolhe s para iniciar em modo offline; a sincronização fica indisponível.",
+      "updated": "2026-12-11",
+      "tags": [
+        "erro",
+        "firebase",
+        "configuração"
+      ]
+    },
+    {
+      "id": "CAO26x00008",
+      "kind": "erro",
+      "title": "Página wiki não encontrada",
+      "summary": "O ID ou nome pedido não corresponde a uma página registada.",
+      "body": "Causa: O ID ou nome pedido não corresponde a uma página registada.\nComo resolver: Escreve wiki para listar as páginas e IDs disponíveis e volta a tentar.",
+      "updated": "2026-12-11",
+      "tags": [
+        "erro",
+        "wiki"
+      ]
+    }
+  ]
+}

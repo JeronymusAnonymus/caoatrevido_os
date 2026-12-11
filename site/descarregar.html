@@ -17,6 +17,7 @@
       <nav class="site-nav" aria-label="Navegação principal">
         <a href="index.html">Início</a>
         <a href="aplicacoes.html">Aplicações</a>
+        <a href="wiki.html">Wiki</a>
         <a href="descarregar.html" aria-current="page">Descarregar</a>
         <a href="conta.html">Conta</a>
       </nav>
@@ -28,21 +29,37 @@
     <section class="section" aria-label="Descarregar o C_A OS">
       <h2>Descarregar o C_A OS</h2>
       <p class="section-lead">O C_A OS é gratuito e de código aberto.
-      Precisas de <strong>Python 3.9 ou superior</strong> e das
-      dependências <code>Pillow</code> e <code>cryptography</code>.</p>
+      Precisas de <strong>Python 3.9 ou superior</strong> com o
+      <strong>pip</strong> (o instalador do Python, incluído na
+      instalação oficial) e das dependências <code>Pillow</code> e
+      <code>cryptography</code>. O assistente de instalação atualiza
+      o pip antes de instalar as dependências.</p>
       <p>
-        <a id="download-button" class="button button-primary" href="https://codeload.github.com/JeronymusAnonymus/caoatrevido_os/zip/refs/heads/main">Descarregar o C_A OS</a>
+        <button id="download-button" class="button button-primary" type="button">Copiar comandos de instalação</button>
       </p>
-      <p>O botão descarrega o repositório em ZIP: uma pasta
-      <code>caoatrevido_os-main</code> com a pasta do sistema,
-      <code>cao_atrevido_os</code>, lá dentro. Não é preciso conta
-      GitHub nenhuma — o repositório é público.</p>
+      <p id="download-status" role="status"></p>
+      <p>O download traz <strong>só a pasta do sistema</strong>,
+      <code>cao_atrevido_os</code> — o código do site não vem
+      incluído. Não é preciso conta GitHub nenhuma: o repositório é
+      público. (O repositório continua a ser público, por isso o
+      código do site continua visível para quem o procurar no GitHub;
+      só deixa de vir dentro do download.)</p>
 
       <h3>Depois de descarregar</h3>
       <ol class="steps">
-        <li>Descompacta o ZIP.</li>
-        <li>Entra na pasta do sistema:
-        <code>cd cao_atrevido_os</code>.</li>
+        <li>Se ainda não tens o <code>git</code>, instala-o primeiro.
+        No Windows, no PowerShell:
+        <code>winget install --id Git.Git --exact --accept-package-agreements --accept-source-agreements</code>.</li>
+        <li>Copia os comandos com o botão acima e corre-os no
+        PowerShell (ou no terminal, noutros sistemas). O
+        <code>git clone</code> usa <code>--sparse</code> para
+        descarregar só a pasta do sistema:</li>
+      </ol>
+      <pre><code id="download-commands">git clone --depth 1 --filter=blob:none --sparse https://github.com/JeronymusAnonymus/caoatrevido_os.git
+cd caoatrevido_os
+git sparse-checkout set cao_atrevido_os
+cd cao_atrevido_os</code></pre>
+      <ol class="steps" start="3">
         <li>Instala as dependências. No Windows, basta correres o
         <code>RUN_THIS_FIRST.bat</code>; noutros sistemas, usa o
         <code>pip</code>:
@@ -52,11 +69,6 @@
         terminal, linha a linha.</li>
       </ol>
       <pre><code>cd cao_atrevido_os
-python -m pip install -r requirements.txt
-python main.py</code></pre>
-      <p>Também podes clonar o repositório em vez de descarregar o ZIP:</p>
-      <pre><code>git clone https://github.com/JeronymusAnonymus/caoatrevido_os
-cd caoatrevido_os/cao_atrevido_os
 python -m pip install -r requirements.txt
 python main.py</code></pre>
       <p>Todos os passos e detalhes estão no
