@@ -24,6 +24,12 @@ from .app_store import (
 )
 from .app_publisher import AppPublisherError, load_app_package, publish_app_package
 from .cli import TerminalApp
+from .languages import (
+    DEFAULT_LANGUAGE,
+    LANGUAGE_NAMES,
+    SUPPORTED_LANGUAGES,
+    translate,
+)
 from .file_formats import (
     CAOFIDENCIAL_EXTENSION,
     CAONOTE_EXTENSION,
@@ -79,6 +85,21 @@ APP_CATALOG = (
         "_open_app_publisher",
     ),
 )
+
+# Which built-in app names/labels translate, as (name key, label
+# key) into languages.py. None means the literal stays: a proper
+# name ("Pixlet-Go Browser", "App Store", "Terminal C_A OS") is
+# the same in both languages. Store apps keep their own names —
+# they are the installed app's data, not UI text.
+_BUILTIN_APP_STRINGS = {
+    "files": ("app_files_name", "app_files_label"),
+    "notes": ("app_notes_name", "app_notes_label"),
+    "pixlet": (None, None),
+    "terminal": ("app_terminal_name", None),
+    "settings": ("app_settings_name", "app_settings_label"),
+    "app_store": (None, "app_store_label"),
+    "app_publisher": ("app_publisher_name", "app_publisher_label"),
+}
 
 
 class DesktopShell:
@@ -139,6 +160,7 @@ class DesktopShell:
         self.explorer_icon: Optional[object] = None
         self.explorer_button: Optional[tk.Button] = None
         self.wallpaper_status: Optional[tk.StringVar] = None
+        self.language_status: Optional[tk.StringVar] = None
         self.taskbar: Optional[tk.Frame] = None
         self.start_search: Optional[tk.Entry] = None
         self.start_apps_frame: Optional[tk.Frame] = None
@@ -175,6 +197,17 @@ class DesktopShell:
         self._apply_taskbar_layout()
         self._apply_icon_size()
         self._update_clock()
+
+    def t(self, key: str, **values) -> str:
+        """One translated string for the desktop UI.
+
+        The language is the signed-in account's setting, read by
+        the backend at sign-in (see TerminalApp.language). A
+        backend without one (older test stubs) falls back to
+        Portuguese.
+        """
+        language = getattr(self.backend, "language", DEFAULT_LANGUAGE)
+        return translate(key, language, **values)
 
     def _load_desktop_settings(self) -> Dict[str, str]:
         try:
@@ -462,7 +495,9 @@ class DesktopShell:
                 self.desktop_settings["wallpaper"] = previous_value
             return
         if self.wallpaper_status is not None:
-            self.wallpaper_status.set("Wallpaper: " + Path(selected).name)
+            self.wallpaper_status.set(
+                self.t("settings_wallpaper", name=Path(selected).name)
+            )
         self.wallpaper_image = image
         if self.wallpaper_item is None:
             self.wallpaper_item = self.wallpaper_canvas.create_image(
@@ -496,7 +531,7 @@ class DesktopShell:
             self.wallpaper_item = None
         self.wallpaper_image = None
         if self.wallpaper_status is not None:
-            self.wallpaper_status.set("Wallpaper predefinido.")
+            self.wallpaper_status.set(self.t("settings_wallpaper_default"))
 
     def _choose_explorer_icon(self) -> None:
         selected = filedialog.askopenfilename(
@@ -670,7 +705,7 @@ class DesktopShell:
                 parent=self.root,
             )
             return
-        body = self._show_app("Publicar aplicação")
+        body = self._show_app(self.t("app_publisher_name"))
         body.pack(fill=tk.BOTH, expand=True)
         tk.Label(
             body,
@@ -1043,7 +1078,7 @@ class DesktopShell:
         ).pack()
         tk.Label(
             self.welcome,
-            text="Abre uma aplicação no ambiente de trabalho ou no menu Iniciar.",
+            text=self.t("desktop_welcome"),
             bg=self.BACKGROUND,
             fg=self.MUTED,
             font=("Mojangles v2", 11),
@@ -1057,7 +1092,7 @@ class DesktopShell:
         left.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
         tk.Button(
             left,
-            text="CA  Iniciar",
+            text=self.t("desktop_start"),
             command=self._toggle_start_menu,
             bg=self.ACCENT,
             fg=self.TEXT,
@@ -1078,15 +1113,15 @@ class DesktopShell:
             relief=tk.FLAT,
             font=("Mojangles v2", 10),
         )
-        self.taskbar_search.insert(0, "Pesquisar apps")
+        self.taskbar_search.insert(0, self.t("desktop_search_apps"))
         self.taskbar_search.bind("<FocusIn>", self._clear_taskbar_placeholder)
         self.taskbar_search.bind("<Return>", self._launch_taskbar_search)
         self.taskbar_search.pack(side=tk.LEFT, ipady=6, padx=(0, 8), pady=7)
 
         self.taskbar_pins = tk.Frame(self.taskbar, bg=self.TASKBAR)
         for app_id, text in (
-            ("files", "Ficheiros"),
-            ("notes", "Notas"),
+            ("files", self.t("app_files_name")),
+            ("notes", self.t("app_notes_name")),
             ("app_store", "App Store"),
             ("terminal", "Terminal"),
         ):
@@ -1111,7 +1146,7 @@ class DesktopShell:
         right.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 8))
         self.notification_button = tk.Button(
             right,
-            text="Notificações (0)",
+            text=self.t("desktop_notifications", count=0),
             command=self._open_notification_hub,
             bg=self.TASKBAR,
             fg=self.TEXT,
@@ -1124,7 +1159,7 @@ class DesktopShell:
         self.notification_button.pack(side=tk.LEFT, padx=2, pady=7)
         tk.Button(
             right,
-            text="Definições",
+            text=self.t("desktop_settings"),
             command=self._open_settings,
             bg=self.TASKBAR,
             fg=self.TEXT,
@@ -1137,9 +1172,11 @@ class DesktopShell:
 
         client = self.backend.firebase_client
         if client is not None and client.is_authenticated:
-            identity = self.backend.current_user_email or "Firebase ligado"
+            identity = self.backend.current_user_email or self.t(
+                "desktop_firebase_on"
+            )
         else:
-            identity = "Modo offline"
+            identity = self.t("desktop_offline")
         tk.Label(
             right,
             text=identity,
@@ -1169,14 +1206,14 @@ class DesktopShell:
                 pass
 
         window = tk.Toplevel(self.root)
-        window.title("Centro de notificações")
+        window.title(self.t("desktop_notification_centre"))
         window.geometry("440x230")
         window.configure(bg=self.PANEL)
         self.notification_window = window
         self.notification_status = tk.StringVar()
         tk.Label(
             window,
-            text="Centro de notificações",
+            text=self.t("desktop_notification_centre"),
             bg=self.PANEL,
             fg=self.TEXT,
             font=("Mojangles v2", 15, "bold"),
@@ -1194,7 +1231,7 @@ class DesktopShell:
         controls.pack(fill=tk.X, padx=18, pady=(10, 16))
         self.notification_update_button = tk.Button(
             controls,
-            text="Atualizar e reiniciar no terminal",
+            text=self.t("desktop_update_restart"),
             command=self._request_os_update,
             bg=self.ACCENT,
             fg=self.TEXT,
@@ -1205,7 +1242,7 @@ class DesktopShell:
         self.notification_update_button.pack(side=tk.LEFT)
         tk.Button(
             controls,
-            text="Fechar",
+            text=self.t("desktop_close"),
             command=self._close_notification_hub,
             bg=self.TASKBAR,
             fg=self.TEXT,
@@ -1231,34 +1268,29 @@ class DesktopShell:
         available = self.backend.os_update_available
         if self.notification_button is not None:
             self.notification_button.configure(
-                text="Notificações (" + ("1" if available else "0") + ")"
+                text=self.t(
+                    "desktop_notifications",
+                    count=1 if available else 0,
+                )
             )
         if self.notification_status is not None:
             if available and self.backend.os_update_commit:
+                commit = self.backend.os_update_commit[:7]
                 if self.backend.safe_mode:
-                    status = (
-                        "Está disponível uma atualização da C_A OS ("
-                        + self.backend.os_update_commit[:7]
-                        + "), mas o modo de segurança bloqueia atualizações. "
-                        "Desativa-o com osaccess normal para continuar."
+                    status = self.t(
+                        "update_available_safety", commit=commit
                     )
                 else:
-                    status = (
-                        "Está disponível uma atualização da C_A OS ("
-                        + self.backend.os_update_commit[:7]
-                        + "). Ao continuar, o gestor fecha a instância atual e as "
-                        "apps C_A OS controladas, atualiza os ficheiros e reinicia "
-                        "o terminal."
-                    )
+                    status = self.t("update_available", commit=commit)
             elif self.backend.os_update_error:
-                status = (
-                    "Não foi possível verificar atualizações: "
-                    + self.backend.os_update_error
+                status = self.t(
+                    "update_check_failed",
+                    error=self.backend.os_update_error,
                 )
             elif self.backend.os_update_check_completed:
-                status = "Não há atualizações da C_A OS pendentes."
+                status = self.t("update_none")
             else:
-                status = "A verificar atualizações da C_A OS..."
+                status = self.t("update_checking")
             self.notification_status.set(status)
         if self.notification_update_button is not None:
             self.notification_update_button.configure(
@@ -1274,23 +1306,22 @@ class DesktopShell:
             return
         if self.backend.safe_mode:
             messagebox.showwarning(
-                "Modo de segurança",
-                "Desativa o modo de segurança com osaccess normal antes de atualizar.",
+                self.t("update_safety_title"),
+                self.t("update_safety_text"),
                 parent=self.root,
             )
             return
         confirmed = messagebox.askyesno(
-            "Atualizar C_A OS",
-            "A atualização fecha esta sessão e as apps C_A OS controladas. "
-            "No final, será iniciado o terminal. Continuar?",
+            self.t("update_title"),
+            self.t("update_confirm"),
             parent=self.root,
         )
         if not confirmed:
             return
         if self.on_update is None:
             messagebox.showerror(
-                "Atualizar C_A OS",
-                "Não existe um gestor de atualização disponível.",
+                self.t("update_title"),
+                self.t("update_no_manager"),
                 parent=self.root,
             )
             return
@@ -1333,7 +1364,7 @@ class DesktopShell:
             insertbackground=self.TEXT,
             relief=tk.FLAT,
         )
-        self.start_search.insert(0, "Pesquisar aplicações...")
+        self.start_search.insert(0, self.t("desktop_search_apps_long"))
         self.start_search.bind("<FocusIn>", self._clear_start_placeholder)
         self.start_search.bind("<KeyRelease>", self._filter_start_apps)
         self.start_search.pack(fill=tk.X, padx=10, pady=7, ipady=5)
@@ -1366,7 +1397,7 @@ class DesktopShell:
         self._populate_start_apps()
         tk.Button(
             self.start_menu,
-            text="Executar programa...",
+            text=self.t("desktop_run_program"),
             command=self._run_external_program,
             bg=self.PANEL,
             fg=self.TEXT,
@@ -1379,7 +1410,7 @@ class DesktopShell:
         ).pack(fill=tk.X, padx=6, pady=2)
         tk.Button(
             self.start_menu,
-            text="Terminal C_A OS",
+            text=self.t("app_terminal_name"),
             command=self.on_terminal,
             bg=self.PANEL,
             fg=self.TEXT,
@@ -1392,7 +1423,7 @@ class DesktopShell:
         ).pack(fill=tk.X, padx=6, pady=2)
         tk.Button(
             self.start_menu,
-            text="Desligar",
+            text=self.t("desktop_shutdown"),
             command=self.on_shutdown,
             bg=self.PANEL,
             fg=self.TEXT,
@@ -1433,11 +1464,15 @@ class DesktopShell:
         self._populate_start_apps(self.start_search.get())
 
     def _clear_start_placeholder(self, _event: Optional[tk.Event] = None) -> None:
-        if self.start_search is not None and self.start_search.get() == "Pesquisar aplicações...":
+        if self.start_search is not None and self.start_search.get() == self.t(
+            "desktop_search_apps_long"
+        ):
             self.start_search.delete(0, tk.END)
 
     def _clear_taskbar_placeholder(self, _event: Optional[tk.Event] = None) -> None:
-        if self.taskbar_search is not None and self.taskbar_search.get() == "Pesquisar apps":
+        if self.taskbar_search is not None and self.taskbar_search.get() == self.t(
+            "desktop_search_apps"
+        ):
             self.taskbar_search.delete(0, tk.END)
 
     def _launch_taskbar_search(self, _event: Optional[tk.Event] = None) -> str:
@@ -1492,7 +1527,24 @@ class DesktopShell:
             if app_id in {entry[0] for entry in entries}:
                 continue
             entries.append((app_id, app.name, app.name, "_launch_store_app"))
-        return entries
+        # Built-in names and labels follow the account language;
+        # installed store apps keep their own names.
+        translated: List[Tuple[str, str, str, str]] = []
+        for app_id, name, label, method in entries:
+            keys = _BUILTIN_APP_STRINGS.get(app_id)
+            if keys is None:
+                translated.append((app_id, name, label, method))
+                continue
+            name_key, label_key = keys
+            translated.append(
+                (
+                    app_id,
+                    self.t(name_key) if name_key else name,
+                    self.t(label_key) if label_key else label,
+                    method,
+                )
+            )
+        return translated
 
     def _launch_store_app(self, app_id: str) -> None:
         try:
@@ -1653,7 +1705,7 @@ class DesktopShell:
 
     def _open_files(self) -> None:
         self._close_start_menu()
-        body = self._show_app("Explorador de ficheiros")
+        body = self._show_app(self.t("app_files_title"))
         body.pack(fill=tk.BOTH, expand=True)
         toolbar = tk.Frame(body, bg=self.PANEL)
         toolbar.pack(fill=tk.X)
@@ -1861,7 +1913,7 @@ class DesktopShell:
                 load_error = "Não foi possível abrir o ficheiro: " + str(error)
 
         self._close_start_menu()
-        body = self._show_app("Notas")
+        body = self._show_app(self.t("app_notes_name"))
         body.pack(fill=tk.BOTH, expand=True)
         self.note_status = tk.StringVar(
             value=load_error or "As alterações são guardadas localmente."
@@ -1985,17 +2037,22 @@ class DesktopShell:
 
     def _open_settings(self) -> None:
         self._close_start_menu()
-        body = self._show_app("Definições")
+        body = self._show_app(self.t("app_settings_name"))
         body.pack(fill=tk.BOTH, expand=True)
         client = self.backend.firebase_client
         connected = client is not None and client.is_authenticated
         account = self.backend.current_user_email or self.backend.current_user_id or "local"
         rows = (
-            ("Sistema", "Cão Atrevido OS"),
-            ("Utilizador", account),
-            ("Firebase", "Ligado" if connected else "Modo offline"),
-            ("Ficheiros", str(self.workspace)),
-            ("Sincronização", "Usa implode true no terminal para enviar um snapshot."),
+            (self.t("settings_system"), "Cão Atrevido OS"),
+            (self.t("settings_user"), account),
+            (
+                "Firebase",
+                self.t("settings_connected")
+                if connected
+                else self.t("desktop_offline"),
+            ),
+            (self.t("settings_files"), str(self.workspace)),
+            (self.t("settings_sync"), self.t("settings_sync_hint")),
         )
         for label, value in rows:
             row = tk.Frame(body, bg=self.PANEL)
@@ -2018,9 +2075,70 @@ class DesktopShell:
                 justify=tk.LEFT,
                 wraplength=520,
             ).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        # Language: a per-account setting, not a local visual
+        # preference — it is written to Firestore through the
+        # backend (see _change_account_language) and follows the
+        # account to the site and the terminal.
+        language_row = tk.Frame(body, bg=self.PANEL)
+        language_row.pack(fill=tk.X, pady=(10, 2))
+        tk.Label(
+            language_row,
+            text=self.t("settings_language"),
+            bg=self.PANEL,
+            fg=self.MUTED,
+            width=18,
+            anchor="w",
+        ).pack(side=tk.LEFT)
+        self.language_status = tk.StringVar(value="")
+        current_language = getattr(
+            self.backend, "language", DEFAULT_LANGUAGE
+        )
+        language_var = tk.StringVar(
+            value=LANGUAGE_NAMES.get(
+                current_language, LANGUAGE_NAMES[DEFAULT_LANGUAGE]
+            )
+        )
+        language_menu = tk.OptionMenu(
+            language_row,
+            language_var,
+            *(LANGUAGE_NAMES[code] for code in SUPPORTED_LANGUAGES),
+        )
+        language_menu.configure(
+            bg=self.TASKBAR,
+            fg=self.TEXT,
+            activebackground=self.ACCENT,
+            activeforeground=self.TEXT,
+            relief=tk.FLAT,
+            highlightthickness=0,
+            width=14,
+        )
+        language_menu["menu"].configure(bg=self.PANEL, fg=self.TEXT)
+        language_menu.pack(side=tk.LEFT)
+        language_menu["menu"].delete(0, tk.END)
+        for code in SUPPORTED_LANGUAGES:
+            language_menu["menu"].add_command(
+                label=LANGUAGE_NAMES[code],
+                command=lambda choice=code: self._change_account_language(choice),
+            )
         tk.Label(
             body,
-            text="Personalização avançada",
+            text=self.t("settings_language_hint"),
+            bg=self.PANEL,
+            fg=self.MUTED,
+            anchor="w",
+            wraplength=520,
+        ).pack(fill=tk.X, pady=(0, 2))
+        tk.Label(
+            body,
+            textvariable=self.language_status,
+            bg=self.PANEL,
+            fg=self.MUTED,
+            anchor="w",
+            wraplength=520,
+        ).pack(fill=tk.X, pady=(0, 4))
+        tk.Label(
+            body,
+            text=self.t("settings_advanced"),
             bg=self.PANEL,
             fg=self.TEXT,
             anchor="w",
@@ -2030,11 +2148,16 @@ class DesktopShell:
         explorer_path = self.desktop_settings.get("explorer_icon")
         current_customization: List[str] = []
         if wallpaper_path:
-            current_customization.append("Wallpaper: " + Path(wallpaper_path).name)
+            current_customization.append(
+                self.t("settings_wallpaper", name=Path(wallpaper_path).name)
+            )
         if explorer_path:
-            current_customization.append("Ícone do Explorador: " + Path(explorer_path).name)
+            current_customization.append(
+                self.t("settings_explorer_icon", name=Path(explorer_path).name)
+            )
         self.wallpaper_status = tk.StringVar(
-            value=" | ".join(current_customization) or "A usar o visual predefinido."
+            value=" | ".join(current_customization)
+            or self.t("settings_default_visual")
         )
         tk.Label(
             body,
@@ -2048,43 +2171,51 @@ class DesktopShell:
         controls.pack(fill=tk.X)
         self._add_preference_option(
             controls,
-            "Tema",
+            self.t("settings_theme"),
             "theme",
             ("dark", "light"),
-            {"dark": "Escuro", "light": "Claro"},
+            {"dark": self.t("theme_dark"), "light": self.t("theme_light")},
         )
         self._add_preference_option(
             controls,
-            "Barra",
+            self.t("settings_taskbar"),
             "taskbar_position",
             ("bottom", "top"),
-            {"bottom": "Em baixo", "top": "Em cima"},
+            {"bottom": self.t("taskbar_bottom"), "top": self.t("taskbar_top")},
         )
         self._add_preference_option(
             controls,
-            "Tamanho da barra",
+            self.t("settings_taskbar_size"),
             "taskbar_size",
             ("compact", "standard", "large"),
-            {"compact": "Compacta", "standard": "Normal", "large": "Grande"},
+            {
+                "compact": self.t("taskbar_compact"),
+                "standard": self.t("taskbar_standard"),
+                "large": self.t("taskbar_large"),
+            },
         )
         self._add_preference_option(
             controls,
-            "Atalhos da barra",
+            self.t("settings_taskbar_shortcuts"),
             "taskbar_alignment",
             ("left", "center"),
-            {"left": "À esquerda", "center": "Centrados"},
+            {"left": self.t("taskbar_left"), "center": self.t("taskbar_center")},
         )
         self._add_preference_option(
             controls,
-            "Ícones do ambiente",
+            self.t("settings_desktop_icons"),
             "desktop_icon_size",
             ("small", "medium", "large"),
-            {"small": "Pequenos", "medium": "Normais", "large": "Grandes"},
+            {
+                "small": self.t("icons_small"),
+                "medium": self.t("icons_medium"),
+                "large": self.t("icons_large"),
+            },
         )
         accent_row = tk.Frame(body, bg=self.PANEL)
         accent_row.pack(fill=tk.X, pady=(6, 2))
         tk.Label(
-            accent_row, text="Cor de destaque", bg=self.PANEL, fg=self.MUTED, width=18, anchor="w"
+            accent_row, text=self.t("settings_accent"), bg=self.PANEL, fg=self.MUTED, width=18, anchor="w"
         ).pack(side=tk.LEFT)
         tk.Button(
             accent_row,
@@ -2099,11 +2230,11 @@ class DesktopShell:
         customize = tk.Frame(body, bg=self.PANEL)
         customize.pack(fill=tk.X, pady=(8, 0))
         for label, command in (
-            ("Escolher wallpaper", self._choose_wallpaper),
-            ("Remover wallpaper", self._remove_wallpaper),
-            ("Mudar ícone Explorer", self._choose_explorer_icon),
-            ("Repor ícone", self._reset_explorer_icon),
-            ("Repor personalização", self._reset_visual_preferences),
+            (self.t("settings_choose_wallpaper"), self._choose_wallpaper),
+            (self.t("settings_remove_wallpaper"), self._remove_wallpaper),
+            (self.t("settings_change_explorer_icon"), self._choose_explorer_icon),
+            (self.t("settings_reset_icon"), self._reset_explorer_icon),
+            (self.t("settings_reset_customization"), self._reset_visual_preferences),
         ):
             tk.Button(
                 customize,
@@ -2117,6 +2248,23 @@ class DesktopShell:
                 padx=8,
                 pady=6,
             ).pack(side=tk.LEFT, padx=(0, 6), pady=2)
+
+    def _change_account_language(self, code: str) -> None:
+        """Change the account language from the Settings app.
+
+        Writes the per-account Firestore setting through the
+        backend; on success the settings window rebuilds in the
+        new language, so the whole desktop follows at once. On
+        failure (offline, or the rules are not published yet) the
+        window stays and shows the error instead of pretending
+        the change worked.
+        """
+        set_language = getattr(self.backend, "set_language", None)
+        if callable(set_language) and set_language(code):
+            self._open_settings()
+            return
+        if self.language_status is not None:
+            self.language_status.set(self.t("language_not_saved"))
 
     def _add_preference_option(
         self,

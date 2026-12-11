@@ -1,3 +1,5 @@
+import json
+import os
 import tempfile
 import unittest
 import subprocess
@@ -12,11 +14,101 @@ from caoatrevido_os.app_store import (
     StoreApp,
 )
 from caoatrevido_os.cli import TerminalApp
+from caoatrevido_os.commands import CommandEngine
 from caoatrevido_os.firebase_client import FirebaseError
 from caoatrevido_os.pixlet_go import PixletGoUpdate
 from caoatrevido_os.storage import LocalStore
 from caoatrevido_os.updater import UpdateError, UpdateInfo
 from caoatrevido_os.uscinfo import USCInfoStatus
+
+
+class FakeRealtimeDatabase:
+    """An in-memory Realtime Database for multiplayer/chat tests.
+
+    Paths are plain dicts keyed by their JSON path; ``post``
+    returns a deterministic push key. ``configured`` is False
+    when the test wants the "database not configured" path.
+    """
+
+    def __init__(self, configured: bool = True) -> None:
+        self._configured = configured
+        self.store: Dict[str, Any] = {}
+        self._push_count = 0
+
+    @property
+    def configured(self) -> bool:
+        return self._configured
+
+    def get(self, path: str, query: Optional[Dict[str, str]] = None) -> Any:
+        if not self._configured:
+            from caoatrevido_os.realtime import RTDBError
+
+            raise RTDBError("A Realtime Database ainda não está configurada.")
+        if path in self.store:
+            result = self.store[path]
+        else:
+            # The real database returns a whole subtree as a dict;
+            # rebuild it from the stored child paths.
+            prefix = path.rstrip("/") + "/"
+            children: Dict[str, Any] = {}
+            for key, value in self.store.items():
+                if key.startswith(prefix):
+                    rest = key[len(prefix):]
+                    if "/" not in rest:
+                        children[rest] = value
+            result = children or None
+        if query and isinstance(result, dict):
+            # orderBy="$key" + limitToLast=N returns the last N
+            # children by (chronological) push id, oldest first.
+            try:
+                limit = int(query.get("limitToLast", "0"))
+            except (TypeError, ValueError):
+                limit = 0
+            if limit > 0:
+                keys = sorted(result)[:]
+                result = {key: result[key] for key in keys[-limit:]}
+        return result
+
+    def put(self, path: str, value: Any) -> Any:
+        if not self._configured:
+            from caoatrevido_os.realtime import RTDBError
+
+            raise RTDBError("A Realtime Database ainda não está configurada.")
+        self.store[path] = value
+        return value
+
+    def patch(self, path: str, value: Any) -> Any:
+        if not self._configured:
+            from caoatrevido_os.realtime import RTDBError
+
+            raise RTDBError("A Realtime Database ainda não está configurada.")
+        current = self.store.get(path)
+        if isinstance(current, dict) and isinstance(value, dict):
+            merged = dict(current)
+            merged.update(value)
+            self.store[path] = merged
+            return merged
+        self.store[path] = value
+        return value
+
+    def post(self, path: str, value: Any) -> str:
+        if not self._configured:
+            from caoatrevido_os.realtime import RTDBError
+
+            raise RTDBError("A Realtime Database ainda não está configurada.")
+        self._push_count += 1
+        # Zero-padded so the keys sort chronologically, like real
+        # RTDB push ids do.
+        key = "-Npush" + str(self._push_count).zfill(4)
+        children = self.store.get(path)
+        if not isinstance(children, dict):
+            children = {}
+        children[key] = value
+        self.store[path] = children
+        return key
+
+    def delete(self, path: str) -> None:
+        self.store.pop(path, None)
 
 
 class FakeFirebaseClient:
@@ -25,6 +117,8 @@ class FakeFirebaseClient:
     local_id: str = "firebase-uid-1"
 
     def __init__(self) -> None:
+        self.realtime_database = FakeRealtimeDatabase()
+        self.realtime_configured = True
         self.uploaded_snapshot: Optional[Dict[str, Any]] = None
         self.snapshot_to_download: Optional[Dict[str, Any]] = None
         self.logged_out: bool = False
@@ -38,6 +132,11 @@ class FakeFirebaseClient:
         # returned by list_access_log.
         self.access_log_written: List[Dict[str, Any]] = []
         self.access_log_entries: List[Dict[str, Any]] = []
+        # Language: the per-account setting, the writes recorded,
+        # and an error that makes reads/writes fail.
+        self.language_setting: Optional[str] = None
+        self.language_written: List[Tuple[str, str]] = []
+        self.language_setting_error: Optional[Exception] = None
         # Login approval: the setting the OS reads, the decision
         # the site returns, and the requests it created/deleted.
         self.approval_setting: Optional[bool] = None
@@ -54,15 +153,40 @@ class FakeFirebaseClient:
         # to test the fail-open rule.
         self.punishments: Dict[str, Dict[str, Any]] = {}
         self.punishment_error: Optional[Exception] = None
+        # Friendships: one shared record per friendship, keyed by
+        # userA_userB. The fake's local_id is the requester in
+        # send/friendship_exists; list_friendships returns every
+        # record (the terminal filters by the signed-in user).
+        self.friendships: Dict[str, Dict[str, Any]] = {}
+        # Installed apps: one record per (app, device).
+        self.installed_app_records: Dict[str, Dict[str, Any]] = {}
         self.hack_warnings: List[Dict[str, Any]] = []
         self.devices: List[Dict[str, Any]] = []
         self.revoked_devices: List[str] = []
         self.premium_deleted: List[str] = []
 
+    def realtime(self) -> FakeRealtimeDatabase:
+        """The fake Realtime Database (configurable per test)."""
+        self.realtime_database._configured = self.realtime_configured
+        return self.realtime_database
+
     def get_login_approval_setting(self, uid: str) -> Optional[bool]:
         if self.approval_setting_error is not None:
             raise self.approval_setting_error
         return self.approval_setting
+
+    # Per-account language (users/{uid}/settings/preferences):
+    # the setting the OS reads at sign-in, the writes it records,
+    # and an error that makes reads/writes fail.
+    def get_language_setting(self, uid: str) -> Optional[str]:
+        if self.language_setting_error is not None:
+            raise self.language_setting_error
+        return self.language_setting
+
+    def set_language_setting(self, uid: str, language: str) -> None:
+        if self.language_setting_error is not None:
+            raise self.language_setting_error
+        self.language_written.append((uid, language))
 
     def create_login_approval(
         self, uid: str, device_id: str, device_name: str
@@ -125,6 +249,71 @@ class FakeFirebaseClient:
 
     def list_hack_warnings(self, limit: int = 20) -> List[Dict[str, Any]]:
         return self.hack_warnings[:limit]
+
+    def send_friend_request(self, target_uid: str) -> str:
+        friendship_id = self.local_id + "_" + target_uid
+        self.friendships[friendship_id] = {
+            "friendshipId": friendship_id,
+            "userA": self.local_id,
+            "userB": target_uid,
+            "emailA": self.email,
+            "emailB": "",
+            "status": "pending",
+            "createdAt": "2026-12-11T10:00:00+00:00",
+            "decidedAt": None,
+        }
+        return friendship_id
+
+    def friendship_exists(self, other_uid: str) -> bool:
+        return (
+            self.local_id + "_" + other_uid in self.friendships
+            or other_uid + "_" + self.local_id in self.friendships
+        )
+
+    def list_friendships(self, limit: int = 20) -> List[Dict[str, Any]]:
+        return sorted(
+            self.friendships.values(),
+            key=lambda item: item["createdAt"],
+            reverse=True,
+        )[:limit]
+
+    def accept_friend_request(self, friendship_id: str) -> None:
+        record = self.friendships[friendship_id]
+        record["status"] = "accepted"
+        record["emailB"] = self.email
+        record["decidedAt"] = "2026-12-11T11:00:00+00:00"
+
+    def delete_friendship(self, friendship_id: str) -> bool:
+        return self.friendships.pop(friendship_id, None) is not None
+
+    # Installed apps: one record per (app, device), keyed by
+    # appId_deviceId, as the real client writes them.
+    def record_installed_app(
+        self, uid: str, app_id: str, device_id: str, device_name: str
+    ) -> str:
+        record_id = app_id + "_" + device_id
+        self.installed_app_records[record_id] = {
+            "recordId": record_id,
+            "appId": app_id,
+            "deviceId": device_id,
+            "deviceName": device_name,
+            "installedAt": "2026-12-11T10:00:00+00:00",
+        }
+        return record_id
+
+    def remove_installed_app(
+        self, uid: str, app_id: str, device_id: str
+    ) -> bool:
+        return (
+            self.installed_app_records.pop(app_id + "_" + device_id, None)
+            is not None
+        )
+
+    def list_installed_apps(self, uid: str) -> List[Dict[str, Any]]:
+        return sorted(
+            self.installed_app_records.values(),
+            key=lambda item: item["appId"],
+        )
 
     def list_devices(self, uid: str) -> List[Dict[str, Any]]:
         return [device for device in self.devices if device.get("uid") == uid]
@@ -1357,6 +1546,75 @@ class PendingInstallProcessingTests(unittest.TestCase):
             self.assertEqual(firebase.deleted_requests, [])
             self.assertEqual(firebase.failed_requests, [])
 
+    def test_install_records_the_app_on_this_device(self):
+        with tempfile.TemporaryDirectory() as directory:
+            firebase = FakePendingInstallFirebaseClient()
+            firebase.pending_requests = [
+                {"appId": "calculator", "status": "pending", "error": ""}
+            ]
+            store = FakeAppStore()
+            app, _output = self._make_app(directory, firebase, store)
+
+            app.process_pending_installs()
+
+            self.assertEqual(store.installed, ["calculator"])
+            device_id = app.store.ensure_device_id()
+            self.assertIn(
+                "calculator_" + device_id, firebase.installed_app_records
+            )
+            record = firebase.installed_app_records[
+                "calculator_" + device_id
+            ]
+            self.assertEqual(record["appId"], "calculator")
+            self.assertEqual(record["deviceId"], device_id)
+
+    def test_targeted_request_for_another_device_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            firebase = FakePendingInstallFirebaseClient()
+            firebase.pending_requests = [
+                {
+                    "appId": "calculator",
+                    "status": "pending",
+                    "error": "",
+                    "targetDeviceId": "some-other-device",
+                }
+            ]
+            store = FakeAppStore()
+            app, _output = self._make_app(directory, firebase, store)
+
+            app.process_pending_installs()
+
+            # Not for this device: nothing installed, and the
+            # request stays queued for the target device.
+            self.assertEqual(store.installed, [])
+            self.assertEqual(firebase.deleted_requests, [])
+            self.assertEqual(firebase.failed_requests, [])
+            self.assertEqual(firebase.installed_app_records, {})
+
+    def test_targeted_request_for_this_device_is_installed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            firebase = FakePendingInstallFirebaseClient()
+            store = FakeAppStore()
+            app, _output = self._make_app(directory, firebase, store)
+            own_device_id = app.store.ensure_device_id()
+            firebase.pending_requests = [
+                {
+                    "appId": "calculator",
+                    "status": "pending",
+                    "error": "",
+                    "targetDeviceId": own_device_id,
+                }
+            ]
+
+            app.process_pending_installs()
+
+            self.assertEqual(store.installed, ["calculator"])
+            self.assertEqual(firebase.deleted_requests, ["calculator"])
+            self.assertIn(
+                "calculator_" + own_device_id,
+                firebase.installed_app_records,
+            )
+
     def test_no_firebase_client_and_broken_queue_are_silent_noops(self):
         with tempfile.TemporaryDirectory() as directory:
             app, output = self._make_app(directory, firebase=None)
@@ -1372,6 +1630,96 @@ class PendingInstallProcessingTests(unittest.TestCase):
             )
             app.process_pending_installs()
             self.assertEqual(output, [])
+
+
+class AppstoreUninstallTerminalTests(unittest.TestCase):
+    def _craft_installed_app(self, directory, app_id="calculator"):
+        """A complete installed app under data/apps/store."""
+        commit = "c" * 40
+        store_root = Path(directory) / "data" / "apps" / "store"
+        python_path = (
+            store_root / app_id / commit / "venv" / "Scripts" / "python.exe"
+            if os.name == "nt"
+            else store_root / app_id / commit / "venv" / "bin" / "python"
+        )
+        python_path.parent.mkdir(parents=True)
+        python_path.write_text("test python", encoding="utf-8")
+        source = store_root / app_id / commit / "source" / "main.py"
+        source.parent.mkdir(parents=True)
+        source.write_text("print('calculator')\n", encoding="utf-8")
+        (store_root / "installed.json").write_text(
+            json.dumps(
+                {
+                    app_id: {
+                        "name": "Calculadora",
+                        "version": "1.0",
+                        "commit": commit,
+                        "entrypoint": "main.py",
+                    }
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+    def _make_app(self, directory, firebase, output, answer="s"):
+        app = TerminalApp(
+            project_root=Path(directory),
+            output_fn=output.append,
+            firebase_client=firebase,
+            input_fn=lambda _prompt: answer,
+        )
+        return app
+
+    def _run(self, app, text):
+        result = app.engine.execute(text)
+        app.perform_action(result, "admin")
+        return result
+
+    def test_uninstall_removes_the_app_and_its_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakePendingInstallFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+            self._craft_installed_app(directory)
+            device_id = app.store.ensure_device_id()
+            firebase.record_installed_app(
+                "firebase-uid-1", "calculator", device_id, "PC (Linux)"
+            )
+            self.assertIn("calculator", app.app_store.installed_apps())
+
+            self._run(app, "appstore uninstall calculator")
+
+            self.assertNotIn("calculator", app.app_store.installed_apps())
+            self.assertFalse(
+                (Path(directory) / "data" / "apps" / "store" / "calculator").exists()
+            )
+            self.assertEqual(firebase.installed_app_records, {})
+            self.assertTrue(any("desinstalada" in line for line in output))
+
+    def test_uninstall_cancelled_keeps_the_app(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakePendingInstallFirebaseClient()
+            app = self._make_app(directory, firebase, output, answer="n")
+            self._craft_installed_app(directory)
+
+            self._run(app, "appstore uninstall calculator")
+
+            self.assertIn("calculator", app.app_store.installed_apps())
+            self.assertTrue(any("cancelada" in line for line in output))
+
+    def test_uninstall_when_not_installed_reports_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakePendingInstallFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+
+            self._run(app, "appstore uninstall calculator")
+
+            self.assertTrue(
+                any("ainda não está instalada" in line for line in output)
+            )
 
 
 class ImmediateRevocationTests(unittest.TestCase):
@@ -1926,6 +2274,223 @@ class LoginApprovalTests(unittest.TestCase):
             self.assertEqual(firebase.access_log_written, [])
 
 
+class LanguageTests(unittest.TestCase):
+    """Per-account language: the site, terminal and desktop follow it."""
+
+    def _make_app(self, directory, firebase, output):
+        inputs = iter(["1", "cloud@example.com"])
+        app = TerminalApp(
+            project_root=Path(directory),
+            input_fn=lambda _prompt: next(inputs),
+            password_fn=lambda _prompt: "correct-horse-123",
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.store.create_account("miguel", "correct-horse")
+        return app
+
+    def _signed_in_app(self, directory, firebase, output):
+        app = self._make_app(directory, firebase, output)
+        app.current_user_id = "firebase-uid-1"
+        app.current_user_email = "cloud@example.com"
+        return app
+
+    def test_signin_with_en_setting_applies_english_greeting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.language_setting = "en"
+            app = self._make_app(directory, firebase, output)
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertEqual(app.language, "en")
+            self.assertIn(
+                "Firebase session started for cloud@example.com.", output
+            )
+            self.assertNotIn("Sessão Firebase iniciada", "\n".join(output))
+
+    def test_signin_with_pt_setting_stays_portuguese(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.language_setting = "pt"
+            app = self._make_app(directory, firebase, output)
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertEqual(app.language, "pt")
+            self.assertIn(
+                "Sessão Firebase iniciada para cloud@example.com.", output
+            )
+
+    def test_signin_without_setting_stays_portuguese(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.language_setting = None
+            app = self._make_app(directory, firebase, output)
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertEqual(app.language, "pt")
+
+    def test_signin_with_unreadable_setting_falls_back_to_portuguese(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.language_setting_error = FirebaseError(
+                "HTTP 403: Firestore recusou o pedido."
+            )
+            app = self._make_app(directory, firebase, output)
+
+            # A language failure never blocks a sign-in that
+            # already succeeded: the session just stays in
+            # Portuguese (the rules are probably not published yet).
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertEqual(app.language, "pt")
+
+    def test_language_command_shows_current_language(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, output)
+
+            result = app.engine.execute("language")
+            self.assertEqual(result.action, "language")
+            app.perform_action(result, "firebase-uid-1")
+            self.assertIn("Idioma atual: Português.", output)
+
+            app.language = "en"
+            result = app.engine.execute("language")
+            app.perform_action(result, "firebase-uid-1")
+            self.assertIn("Current language: English.", output)
+
+    def test_language_en_writes_setting_and_switches(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, output)
+
+            result = app.engine.execute("language en")
+            self.assertEqual(result.action, "language:set:en")
+            app.perform_action(result, "firebase-uid-1")
+
+            self.assertEqual(
+                firebase.language_written, [("firebase-uid-1", "en")]
+            )
+            self.assertEqual(app.language, "en")
+            self.assertIn("Language changed to English.", output)
+
+    def test_language_pt_switches_back(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, output)
+            app.language = "en"
+
+            result = app.engine.execute("language pt")
+            app.perform_action(result, "firebase-uid-1")
+
+            self.assertEqual(
+                firebase.language_written, [("firebase-uid-1", "pt")]
+            )
+            self.assertEqual(app.language, "pt")
+            self.assertIn("Idioma alterado para Português.", output)
+
+    def test_language_invalid_code_is_rejected_without_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, output)
+
+            result = app.engine.execute("language fr")
+            self.assertIsNone(result.action)
+            self.assertIn("Idioma inválido", result.output)
+            self.assertEqual(firebase.language_written, [])
+            self.assertEqual(app.language, "pt")
+
+    def test_language_too_many_arguments_shows_usage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, output)
+
+            result = app.engine.execute("language pt en")
+            self.assertIsNone(result.action)
+            self.assertIn("Uso: language [pt|en]", result.output)
+            self.assertEqual(firebase.language_written, [])
+
+    def test_language_change_without_firebase_session_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.is_authenticated = False
+            app = self._make_app(directory, firebase, output)
+            app.current_user_id = ""
+
+            result = app.engine.execute("language en")
+            app.perform_action(result, "miguel")
+
+            self.assertEqual(firebase.language_written, [])
+            self.assertEqual(app.language, "pt")
+            self.assertIn(
+                "É preciso ter sessão iniciada no Firebase para mudar o idioma.",
+                output,
+            )
+
+    def test_language_write_failure_keeps_current_language(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.language_setting_error = FirebaseError(
+                "HTTP 403: Firestore recusou o pedido."
+            )
+            app = self._signed_in_app(directory, firebase, output)
+
+            result = app.engine.execute("language en")
+            app.perform_action(result, "firebase-uid-1")
+
+            self.assertEqual(app.language, "pt")
+            self.assertIn(
+                "Não foi possível guardar o idioma. Tenta novamente.", output
+            )
+
+    def test_language_is_allowed_in_safety_mode(self):
+        # A harmless user preference, like `lock timeout`: it only
+        # touches the signed-in user's own settings document.
+        engine = CommandEngine()
+        self.assertEqual(
+            engine.execute("language", safe_mode=True).action, "language"
+        )
+        self.assertEqual(
+            engine.execute("language en", safe_mode=True).action,
+            "language:set:en",
+        )
+
+    def test_engine_without_language_defaults_to_portuguese(self):
+        engine = CommandEngine()
+        result = engine.execute("language xx")
+        self.assertIn("Idioma inválido", result.output)
+
+    def test_language_change_on_site_is_picked_up_by_cloud_restore(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.language_setting = "en"
+            firebase.snapshot_to_download = {
+                "version": 2,
+                "history": [],
+                "files": [],
+            }
+            app = self._signed_in_app(directory, firebase, output)
+
+            app._cloud_restore("firebase-uid-1")
+
+            self.assertEqual(app.language, "en")
+
+
 class PunishmentTests(unittest.TestCase):
     """Phase 5: hack warnings and punishments (warn/suspend/ban)."""
 
@@ -2296,3 +2861,498 @@ class AdminModeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class MultiplayerTerminalTests(unittest.TestCase):
+    def _make_app(self, directory, firebase, output, uid="firebase-uid-1"):
+        app = TerminalApp(
+            project_root=Path(directory),
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.current_user_id = uid
+        app.current_user_email = firebase.email
+        return app
+
+    def _run(self, app, text, username="admin"):
+        result = app.engine.execute(text)
+        app.perform_action(result, username)
+        return result
+
+    def _host_code(self, app, output):
+        self._run(app, "multiplayer host")
+        joined = "\n".join(output)
+        code = joined.split("Código: ")[1].split(".")[0].strip()
+        self.assertTrue(code)
+        return code
+
+    def test_host_creates_a_waiting_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+            code = self._host_code(app, output)
+            session = firebase.realtime_database.store.get(
+                "games/tictactoe/" + code
+            )
+            self.assertIsNotNone(session)
+            self.assertEqual(session["host"], "firebase-uid-1")
+            self.assertEqual(session["status"], "waiting")
+            self.assertEqual(session["board"], " " * 9)
+
+    def test_open_lists_waiting_sessions_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+            self._run(app, "multiplayer open")
+            self.assertTrue(any("Não há sessões" in line for line in output))
+            code = self._host_code(app, output)
+            output.clear()
+            self._run(app, "multiplayer open")
+            self.assertTrue(any(code in line for line in output))
+
+    def test_join_and_a_full_game_to_an_x_win(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            host = self._make_app(directory, firebase, output)
+            code = self._host_code(host, output)
+            guest_output: List[str] = []
+            guest = self._make_app(directory, firebase, guest_output, uid="guest-uid-2")
+            self._run(guest, "multiplayer join " + code)
+            session = firebase.realtime_database.store["games/tictactoe/" + code]
+            self.assertEqual(session["status"], "playing")
+            self.assertEqual(session["guest"], "guest-uid-2")
+            # Guest tries to play first: X moves first.
+            self._run(guest, "multiplayer play " + code + " 5")
+            self.assertTrue(any("não é a tua vez" in line for line in guest_output))
+            # X: 1, O: 5, X: 2, O: 6, X: 3 -> X wins the top row.
+            for app, cell in (
+                (host, 1),
+                (guest, 5),
+                (host, 2),
+                (guest, 6),
+                (host, 3),
+            ):
+                self._run(app, "multiplayer play " + code + " " + str(cell))
+            session = firebase.realtime_database.store["games/tictactoe/" + code]
+            self.assertEqual(session["status"], "finished")
+            self.assertEqual(session["winner"], "X")
+            self.assertTrue(any("Ganhaste" in line for line in output))
+            # A finished session refuses further moves.
+            self._run(guest, "multiplayer play " + code + " 4")
+            self.assertTrue(
+                any("adversário ganhou" in line for line in guest_output)
+            )
+
+    def test_play_on_an_occupied_cell_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            host = self._make_app(directory, firebase, output)
+            code = self._host_code(host, output)
+            guest = self._make_app(directory, firebase, [], uid="guest-uid-2")
+            self._run(guest, "multiplayer join " + code)
+            self._run(host, "multiplayer play " + code + " 1")
+            self._run(guest, "multiplayer play " + code + " 2")
+            output.clear()
+            self._run(host, "multiplayer play " + code + " 1")
+            self.assertTrue(any("ocupada" in line for line in output))
+
+    def test_join_with_an_unknown_code_reports_not_found(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+            self._run(app, "multiplayer join nope-1234")
+            self.assertTrue(any("Não há nenhuma sessão" in line for line in output))
+
+    def test_leave_ends_the_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+            code = self._host_code(app, output)
+            self._run(app, "multiplayer leave " + code)
+            session = firebase.realtime_database.store["games/tictactoe/" + code]
+            self.assertEqual(session["status"], "finished")
+            self.assertTrue(any("Saíste" in line for line in output))
+
+    def test_unconfigured_database_reports_it_instead_of_crashing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.realtime_configured = False
+            app = self._make_app(directory, firebase, output)
+            self._run(app, "multiplayer host")
+            self.assertTrue(
+                any("não está configurada" in line for line in output)
+            )
+            self.assertEqual(firebase.realtime_database.store, {})
+
+    def test_multiplayer_needs_a_firebase_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+            app.current_user_id = ""
+            self._run(app, "multiplayer host")
+            self.assertTrue(
+                any("sessão iniciada" in line for line in output)
+            )
+
+    def test_multiplayer_is_blocked_in_safety_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, [])
+            result = app.engine.execute("multiplayer host", safe_mode=True)
+            self.assertIsNone(result.action)
+            self.assertIn("Modo de segurança ativo", result.output)
+
+    def test_multiplayer_parsing_rejects_bad_codes_and_cells(self):
+        with tempfile.TemporaryDirectory() as directory:
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, [])
+            for text in (
+                "multiplayer play",
+                "multiplayer play abc 0",
+                "multiplayer play abc 10",
+                "multiplayer join a b",
+                "multiplayer dance",
+            ):
+                result = app.engine.execute(text)
+                self.assertIsNone(result.action, text)
+                self.assertIn("Uso: multiplayer", result.output, text)
+
+
+class FriendsTerminalTests(unittest.TestCase):
+    def _make_app(self, directory, firebase, output, uid="firebase-uid-1"):
+        app = TerminalApp(
+            project_root=Path(directory),
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.current_user_id = uid
+        app.current_user_email = firebase.email
+        return app
+
+    def _run(self, app, text, username="admin"):
+        result = app.engine.execute(text)
+        app.perform_action(result, username)
+        return result
+
+    def test_empty_friends_list_says_so(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+            self._run(app, "friends")
+            self.assertTrue(any("Ainda não tens amigos" in line for line in output))
+
+    def test_add_then_list_shows_the_pending_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+            self._run(app, "friends add guest-uid-2")
+            self.assertTrue(
+                any("Pedido de amizade enviado" in line for line in output)
+            )
+            self.assertIn(
+                "firebase-uid-1_guest-uid-2", firebase.friendships
+            )
+            # A pending request is not a friend yet.
+            output.clear()
+            self._run(app, "friends")
+            self.assertTrue(any("Ainda não tens amigos" in line for line in output))
+
+    def test_add_twice_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+            self._run(app, "friends add guest-uid-2")
+            output.clear()
+            self._run(app, "friends add guest-uid-2")
+            self.assertTrue(any("Já existe" in line for line in output))
+            self.assertEqual(len(firebase.friendships), 1)
+
+    def test_add_self_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+            self._run(app, "friends add firebase-uid-1")
+            self.assertTrue(any("ti próprio" in line for line in output))
+            self.assertEqual(firebase.friendships, {})
+
+    def test_full_request_accept_flow_between_two_users(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            host = self._make_app(directory, firebase, output)
+            guest_output: List[str] = []
+            guest = self._make_app(
+                directory, firebase, guest_output, uid="guest-uid-2"
+            )
+            self._run(host, "friends add guest-uid-2")
+            # The guest sees the incoming request.
+            self._run(guest, "friends requests")
+            self.assertTrue(
+                any("cloud@example.com" in line for line in guest_output)
+            )
+            self.assertTrue(
+                any("pedido pendente" in line for line in guest_output)
+            )
+            # The guest accepts; both sides now see each other.
+            guest_output.clear()
+            self._run(guest, "friends accept firebase-uid-1")
+            self.assertTrue(any("São amigos agora" in line for line in guest_output))
+            record = firebase.friendships["firebase-uid-1_guest-uid-2"]
+            self.assertEqual(record["status"], "accepted")
+            self.assertEqual(record["emailB"], "cloud@example.com")
+            output.clear()
+            self._run(host, "friends")
+            self.assertTrue(any("guest-uid-2" in line for line in output))
+            guest_output.clear()
+            self._run(guest, "friends")
+            # The line truncates long UIDs, so only the start shows.
+            self.assertTrue(
+                any("firebase-uid" in line for line in guest_output)
+            )
+
+    def test_decline_removes_the_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            host = self._make_app(directory, firebase, output)
+            guest_output: List[str] = []
+            guest = self._make_app(
+                directory, firebase, guest_output, uid="guest-uid-2"
+            )
+            self._run(host, "friends add guest-uid-2")
+            self._run(guest, "friends decline firebase-uid-1")
+            self.assertTrue(any("Pedido recusado" in line for line in guest_output))
+            self.assertEqual(firebase.friendships, {})
+            # Declining again reports that there is no request.
+            guest_output.clear()
+            self._run(guest, "friends decline firebase-uid-1")
+            self.assertTrue(
+                any("nenhum pedido" in line for line in guest_output)
+            )
+
+    def test_remove_friend(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            host = self._make_app(directory, firebase, output)
+            guest = self._make_app(
+                directory, firebase, [], uid="guest-uid-2"
+            )
+            self._run(host, "friends add guest-uid-2")
+            self._run(guest, "friends accept firebase-uid-1")
+            output.clear()
+            self._run(host, "friends remove guest-uid-2")
+            self.assertTrue(any("Amigo removido" in line for line in output))
+            self.assertEqual(firebase.friendships, {})
+            # Removing again reports that there is no friend.
+            output.clear()
+            self._run(host, "friends remove guest-uid-2")
+            self.assertTrue(
+                any("não está na tua lista" in line for line in output)
+            )
+
+    def test_accept_without_a_request_reports_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+            self._run(app, "friends accept guest-uid-2")
+            self.assertTrue(any("nenhum pedido" in line for line in output))
+
+    def test_friends_needs_a_firebase_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+            app.current_user_id = ""
+            self._run(app, "friends")
+            self.assertTrue(
+                any("sessão iniciada" in line for line in output)
+            )
+
+    def test_friends_is_blocked_in_safety_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, [])
+            result = app.engine.execute("friends", safe_mode=True)
+            self.assertIsNone(result.action)
+            self.assertIn("Modo de segurança ativo", result.output)
+
+
+class ChatTerminalTests(unittest.TestCase):
+    def _make_app(self, directory, firebase, output, uid="firebase-uid-1"):
+        app = TerminalApp(
+            project_root=Path(directory),
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.current_user_id = uid
+        app.current_user_email = firebase.email
+        return app
+
+    def _run(self, app, text, username="admin"):
+        result = app.engine.execute(text)
+        app.perform_action(result, username)
+        return result
+
+    def _make_friends(self, directory, firebase, host_output, guest_output):
+        """Two apps (host + guest) with an accepted friendship."""
+        host = self._make_app(directory, firebase, host_output)
+        guest = self._make_app(
+            directory, firebase, guest_output, uid="guest-uid-2"
+        )
+        self._run(host, "friends add guest-uid-2")
+        self._run(guest, "friends accept firebase-uid-1")
+        return host, guest
+
+    def test_dm_send_and_read_between_friends(self):
+        with tempfile.TemporaryDirectory() as directory:
+            host_output: List[str] = []
+            guest_output: List[str] = []
+            firebase = FakeFirebaseClient()
+            host, guest = self._make_friends(
+                directory, firebase, host_output, guest_output
+            )
+            self._run(host, "chat guest-uid-2 Olá, tudo bem?")
+            self.assertTrue(any("Mensagem enviada" in line for line in host_output))
+            stored = firebase.realtime_database.store.get(
+                "chat/dm/firebase-uid-1_guest-uid-2/messages"
+            )
+            self.assertIsNotNone(stored)
+            self.assertEqual(len(stored), 1)
+            message = next(iter(stored.values()))
+            self.assertEqual(message["from"], "firebase-uid-1")
+            self.assertEqual(message["text"], "Olá, tudo bem?")
+            self.assertEqual(set(message), {"from", "text", "createdAt"})
+            # The guest reads it, shown with the host's email.
+            guest_output.clear()
+            self._run(guest, "chat firebase-uid-1")
+            self.assertTrue(
+                any("Conversa com cloud@example.com" in line for line in guest_output)
+            )
+            self.assertTrue(
+                any("cloud@example.com: Olá, tudo bem?" in line for line in guest_output)
+            )
+            # The host reads their own message back as "tu".
+            host_output.clear()
+            self._run(host, "chat guest-uid-2")
+            self.assertTrue(
+                any("tu: Olá, tudo bem?" in line for line in host_output)
+            )
+
+    def test_dm_messages_arrive_oldest_first(self):
+        with tempfile.TemporaryDirectory() as directory:
+            host_output: List[str] = []
+            guest_output: List[str] = []
+            firebase = FakeFirebaseClient()
+            host, guest = self._make_friends(
+                directory, firebase, host_output, guest_output
+            )
+            self._run(host, "chat guest-uid-2 primeira")
+            self._run(guest, "chat firebase-uid-1 segunda")
+            self._run(host, "chat guest-uid-2 terceira")
+            guest_output.clear()
+            self._run(guest, "chat firebase-uid-1")
+            joined = "\n".join(guest_output)
+            self.assertLess(joined.index("primeira"), joined.index("segunda"))
+            self.assertLess(joined.index("segunda"), joined.index("terceira"))
+
+    def test_dm_without_an_accepted_friendship_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+            self._run(app, "chat guest-uid-2 olá")
+            self.assertTrue(
+                any("Só podes conversar com amigos" in line for line in output)
+            )
+            self.assertEqual(firebase.realtime_database.store, {})
+            # A pending request is not enough either.
+            self._run(app, "friends add guest-uid-2")
+            output.clear()
+            self._run(app, "chat guest-uid-2 olá")
+            self.assertTrue(
+                any("Só podes conversar com amigos" in line for line in output)
+            )
+
+    def test_general_channel_is_open_to_any_signed_in_user(self):
+        with tempfile.TemporaryDirectory() as directory:
+            host_output: List[str] = []
+            guest_output: List[str] = []
+            firebase = FakeFirebaseClient()
+            host = self._make_app(directory, firebase, host_output)
+            guest = self._make_app(
+                directory, firebase, guest_output, uid="guest-uid-2"
+            )
+            self._run(host, "chat geral Olá a todos!")
+            self.assertTrue(any("Mensagem enviada" in line for line in host_output))
+            stored = firebase.realtime_database.store.get(
+                "chat/general/messages"
+            )
+            self.assertEqual(len(stored), 1)
+            # No friendship needed: the guest reads it.
+            self._run(guest, "chat geral")
+            self.assertTrue(any("Canal geral:" in line for line in guest_output))
+            self.assertTrue(
+                any("Olá a todos!" in line for line in guest_output)
+            )
+
+    def test_reading_an_empty_conversation_says_so(self):
+        with tempfile.TemporaryDirectory() as directory:
+            host_output: List[str] = []
+            guest_output: List[str] = []
+            firebase = FakeFirebaseClient()
+            host, _guest = self._make_friends(
+                directory, firebase, host_output, guest_output
+            )
+            self._run(host, "chat guest-uid-2")
+            self.assertTrue(
+                any("Ainda não há mensagens" in line for line in host_output)
+            )
+            host_output.clear()
+            self._run(host, "chat geral")
+            self.assertTrue(
+                any("Ainda não há mensagens" in line for line in host_output)
+            )
+
+    def test_chat_needs_a_firebase_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, output)
+            app.current_user_id = ""
+            self._run(app, "chat geral")
+            self.assertTrue(
+                any("sessão iniciada" in line for line in output)
+            )
+
+    def test_chat_unconfigured_database_reports_it_instead_of_crashing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.realtime_configured = False
+            app = self._make_app(directory, firebase, output)
+            self._run(app, "chat geral olá")
+            self.assertTrue(
+                any("não está configurada" in line for line in output)
+            )
+            self.assertEqual(firebase.realtime_database.store, {})
+
+    def test_chat_is_blocked_in_safety_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            firebase = FakeFirebaseClient()
+            app = self._make_app(directory, firebase, [])
+            result = app.engine.execute("chat geral", safe_mode=True)
+            self.assertIsNone(result.action)
+            self.assertIn("Modo de segurança ativo", result.output)

@@ -275,6 +275,11 @@ class SiteWikiMatchesBundledTests(unittest.TestCase):
                 "bloqueio-automatico",
                 "aprovacao-inicio-sessao",
                 "avisos-punicoes",
+                "multijogador",
+                "amigos",
+                "conversas",
+                "aplicacoes",
+                "idioma",
                 "CAO26x00002",
                 "CAO26x00007",
                 "CAO26x00008",
@@ -306,7 +311,7 @@ class LocalSiteServerWikiTests(unittest.TestCase):
                 )
                 ok, count, _message = sync.refresh(timeout=5)
                 self.assertTrue(ok)
-                self.assertEqual(count, 15)
+                self.assertEqual(count, 20)
                 site_payload = json.loads(
                     (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
                 )

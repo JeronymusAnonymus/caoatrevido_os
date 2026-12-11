@@ -15,14 +15,14 @@
         <span class="brand-text"><strong>C_A OS</strong><small>C_A Studios</small></span>
       </a>
       <nav class="site-nav" aria-label="Navegação principal">
-        <a href="index.html">Início</a>
-        <a href="aplicacoes.html" aria-current="page">Aplicações</a>
-        <a href="wiki.html">Wiki</a>
-        <a href="descarregar.html">Descarregar</a>
-        <a href="conta.html">Conta</a>
-        <a href="admin.html" id="nav-admin-terminal" hidden>Terminal admin</a>
+        <a href="index.html" data-i18n="nav_home">Início</a>
+        <a href="aplicacoes.html" aria-current="page" data-i18n="nav_apps">Aplicações</a>
+        <a href="wiki.html" data-i18n="nav_wiki">Wiki</a>
+        <a href="descarregar.html" data-i18n="nav_download">Descarregar</a>
+        <a href="conta.html" data-i18n="nav_account">Conta</a>
+        <a href="admin.html" id="nav-admin-terminal" hidden data-i18n="nav_admin">Terminal admin</a>
       </nav>
-      <a class="button button-primary" href="conta.html">Entrar</a>
+      <a class="button button-primary" href="conta.html" data-i18n="nav_signin">Entrar</a>
     </div>
   </header>
 
@@ -43,7 +43,10 @@
       computador — instala apenas aplicações em que confias. Sem
       sessão iniciada, os botões de instalação não aparecem. Um C_A OS
       novo não traz nenhuma aplicação da Loja instalada — só aparecem
-      depois de as instalares.</p>
+      depois de as instalares. Quando uma aplicação já está instalada,
+      o cartão diz «Já adicionada» e em que dispositivos; se tens
+      mais do que um dispositivo, podes escolher em qual instalar —
+      e se já estiver em todos, não há botão de instalação.</p>
       <div id="apps-list" class="apps-grid" data-repo="https://github.com/JeronymusAnonymus/ca-os-appstore/tree/main/apps"></div>
     </section>
 
@@ -54,7 +57,9 @@
         aqui e carrega em «Instalar no meu C_A OS» na aplicação. Ela
         aparece no C_A OS quando ele arrancar ou sincronizar — se a
         instalação falhar, a aplicação mostra o erro e podes tentar
-        novamente.</li>
+        novamente. Se tens mais do que um dispositivo, escolhe em
+        qual instalar; uma aplicação já instalada mostra
+        «Já adicionada» com os dispositivos que a têm.</li>
         <li>Ou instala dentro do C_A OS: abre o C_A OS e entra com a
         tua conta. No terminal, escreve
         <code>appstore install &lt;id&gt;</code>, com o identificador
@@ -79,7 +84,7 @@
       <a href="https://caoos.netlify.app">caoos.netlify.app</a>
       <a href="https://github.com/JeronymusAnonymus">C_A Studios</a>
     </nav>
-    <p class="footer-note">As palavras-passe nunca são mostradas neste site.
+    <p class="footer-note" data-i18n="footer_note">As palavras-passe nunca são mostradas neste site.
     Tudo fica atrás do início de sessão Firebase.</p>
   </footer>
   <script type="module" src="app.js"></script>

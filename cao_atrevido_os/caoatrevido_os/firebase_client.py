@@ -10,13 +10,22 @@ from typing import Any, Dict, List, Optional, cast
 
 from .admin import (
     MAX_ACCESS_LOG,
+    MAX_FRIENDS,
     MAX_PUNISHMENTS,
     MAX_REPORTS,
     MAX_WARNINGS,
     access_log_fields,
+    friendship_accept_fields,
+    friendship_fields,
+    installed_app_fields,
+    installed_app_record_id,
+    language_fields,
     login_approval_fields,
     parse_access_log_document,
+    parse_friendship_document,
     parse_hack_warning_document,
+    parse_installed_app_document,
+    parse_language_setting,
     parse_login_approval_document,
     parse_login_approval_setting,
     parse_premium_document,
@@ -25,6 +34,7 @@ from .admin import (
     premium_grant_fields,
     punishment_fields,
 )
+from .realtime import RealtimeDatabase
 from .wiki import (
     ERROR_FIREBASE_CONFIG,
     ERROR_FIRESTORE_PERMISSION_DENIED,
@@ -75,6 +85,30 @@ class FirebaseClient:
     @property
     def is_authenticated(self) -> bool:
         return bool(self.id_token and self.local_id)
+
+    @property
+    def database_url(self) -> Optional[str]:
+        """The Realtime Database URL from firebase_config.json.
+
+        None when the key was never written — the database was
+        never enabled in the Firebase Console, or its address was
+        never copied into the config. The OS never invents this
+        address: without it, chat and multiplayer report that the
+        database is not configured instead of guessing.
+        """
+        url = self.config.get("databaseURL")
+        return url if isinstance(url, str) and url.strip() else None
+
+    def realtime(self) -> RealtimeDatabase:
+        """The Realtime Database bound to this client's session.
+
+        The database reads the current ID token on every call, so
+        a fresh sign-in takes effect without rebuilding the
+        client. When the database is not configured, the returned
+        object still works — every call fails with a clear
+        "not configured" message instead of crashing.
+        """
+        return RealtimeDatabase(self.database_url, lambda: self.id_token)
 
     def register(self, email: str, password: str) -> None:
         self._authenticate("accounts:signUp", email, password)
@@ -283,10 +317,19 @@ class FirebaseClient:
             app_id = fields.get("appId", {}).get("stringValue") or doc_id
             status = fields.get("status", {}).get("stringValue") or "pending"
             error = fields.get("error", {}).get("stringValue") or ""
+            # targetDeviceId is optional: "" (or missing) means any
+            # device may pick the request up, as before; a device id
+            # means only that device installs it.
+            target = fields.get("targetDeviceId", {}).get("stringValue") or ""
             if not isinstance(app_id, str) or not app_id:
                 continue
             requests.append(
-                {"appId": app_id, "status": status, "error": error}
+                {
+                    "appId": app_id,
+                    "status": status,
+                    "error": error,
+                    "targetDeviceId": target if isinstance(target, str) else "",
+                }
             )
         return requests
 
@@ -327,6 +370,92 @@ class FirebaseClient:
             payload=payload,
             authenticated=True,
         )
+
+    def _installed_apps_url(self, uid: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + urllib.parse.quote(uid, safe="")
+            + "/installedApps"
+        )
+
+    def _installed_app_document_url(
+        self, uid: str, record_id: str
+    ) -> str:
+        return (
+            self._installed_apps_url(uid)
+            + "/"
+            + urllib.parse.quote(record_id, safe="")
+        )
+
+    def record_installed_app(
+        self, uid: str, app_id: str, device_id: str, device_name: str
+    ) -> str:
+        """Record that this device has a store app installed.
+
+        Writes users/{uid}/installedApps/{appId}_{deviceId} (one
+        record per app per device) so the site can show "Já
+        adicionada" with the device name. Best-effort by the
+        caller: a failed write never blocks the install itself.
+        Returns the record id.
+        """
+        record_id = installed_app_record_id(app_id, device_id)
+        self._request(
+            self._installed_app_document_url(uid, record_id),
+            method="PATCH",
+            payload={
+                "fields": installed_app_fields(
+                    app_id, device_id, device_name
+                )
+            },
+            authenticated=True,
+        )
+        return record_id
+
+    def remove_installed_app(
+        self, uid: str, app_id: str, device_id: str
+    ) -> bool:
+        """Remove one installed-app record (app uninstalled here).
+
+        Returns True when a record was deleted, False when there
+        was none (404).
+        """
+        record_id = installed_app_record_id(app_id, device_id)
+        try:
+            self._request(
+                self._installed_app_document_url(uid, record_id),
+                method="DELETE",
+                authenticated=True,
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return False
+            raise
+        return True
+
+    def list_installed_apps(self, uid: str) -> List[Dict[str, Any]]:
+        """List this user's installed-app records (all devices).
+
+        One dict per record ({recordId, appId, deviceId,
+        deviceName, installedAt}); an empty collection is an
+        empty list, never an error.
+        """
+        result = self._request(
+            self._installed_apps_url(uid), authenticated=True
+        )
+        documents = result.get("documents", [])
+        records: List[Dict[str, Any]] = []
+        if not isinstance(documents, list):
+            return records
+        for document in documents:
+            parsed = parse_installed_app_document(document)
+            if parsed is not None:
+                records.append(parsed)
+        return records
 
     def _premium_document_url(self, uid: str) -> str:
         if not self.is_authenticated:
@@ -492,6 +621,56 @@ class FirebaseClient:
             raise
         return parse_login_approval_setting(document)
 
+    def _preferences_url(self, uid: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + urllib.parse.quote(uid, safe="")
+            + "/settings/preferences"
+        )
+
+    def get_language_setting(self, uid: str) -> Optional[str]:
+        """Read the user's per-account language preference.
+
+        Returns 'pt' or 'en' when the setting was written, and
+        None when it was never written (404) or has no usable
+        language. Other Firebase errors are raised so the caller
+        can fall back to Portuguese.
+        """
+        try:
+            document = self._request(
+                self._preferences_url(uid), authenticated=True
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return None
+            raise
+        return parse_language_setting(document)
+
+    def set_language_setting(self, uid: str, language: str) -> None:
+        """Create or replace the language preference (own account).
+
+        Writes exactly the two fields the Firestore rules validate
+        (language, updatedAt). The rules refuse this from anyone
+        but the owner, so a call for another user's document fails
+        here with a permission error instead of writing anything.
+        """
+        base_url = self._preferences_url(uid)
+        update_mask = "&".join(
+            "updateMask.fieldPaths=" + field
+            for field in ("language", "updatedAt")
+        )
+        self._request(
+            base_url + "?" + update_mask,
+            method="PATCH",
+            payload={"fields": language_fields(language)},
+            authenticated=True,
+        )
+
     def create_login_approval(
         self, uid: str, device_id: str, device_name: str
     ) -> str:
@@ -644,6 +823,162 @@ class FirebaseClient:
                 punishments.append(parsed)
         punishments.sort(key=lambda item: item.get("issuedAt", ""), reverse=True)
         return punishments[: max(1, min(limit, 50))]
+
+    def _friendships_url(self) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/friendships"
+        )
+
+    def _friendship_document_url(self, friendship_id: str) -> str:
+        return (
+            self._friendships_url()
+            + "/"
+            + urllib.parse.quote(friendship_id, safe="")
+        )
+
+    def send_friend_request(self, target_uid: str) -> str:
+        """Send a friend request to another user.
+
+        Creates friendships/{ownUid_targetUid} with status
+        "pending". The caller checks first that no friendship
+        already exists in either direction (see
+        friendship_exists): creating over an existing record is
+        refused by the rules. Returns the friendship id.
+        """
+        if not self.is_authenticated or self.local_id is None:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        friendship_id = self.local_id + "_" + target_uid
+        self._request(
+            self._friendship_document_url(friendship_id),
+            method="PATCH",
+            payload={
+                "fields": friendship_fields(
+                    self.local_id, target_uid, self.email or ""
+                )
+            },
+            authenticated=True,
+        )
+        return friendship_id
+
+    def friendship_exists(self, other_uid: str) -> bool:
+        """True when a friendship (pending or accepted) already
+        exists with another user, in either direction."""
+        if not self.is_authenticated or self.local_id is None:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        for friendship_id in (
+            self.local_id + "_" + other_uid,
+            other_uid + "_" + self.local_id,
+        ):
+            try:
+                self._request(
+                    self._friendship_document_url(friendship_id),
+                    authenticated=True,
+                )
+                return True
+            except FirebaseError as error:
+                if str(error).startswith("HTTP 404:"):
+                    continue
+                raise
+        return False
+
+    def list_friendships(
+        self, limit: int = MAX_FRIENDS
+    ) -> List[Dict[str, Any]]:
+        """List my friendships (pending and accepted), newest first.
+
+        Two runQuery calls — one where I am userA, one where I
+        am userB — merged and de-duplicated by document id, so
+        both sides see the same record. The rules only let me
+        read friendships I am part of.
+        """
+        if not self.is_authenticated or self.local_id is None:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        url = (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents:runQuery"
+        )
+        seen: Dict[str, Dict[str, Any]] = {}
+        for field in ("userA", "userB"):
+            payload = {
+                "structuredQuery": {
+                    "from": [{"collectionId": "friendships"}],
+                    "where": {
+                        "fieldFilter": {
+                            "field": {"fieldPath": field},
+                            "op": "EQUAL",
+                            "value": {"stringValue": self.local_id},
+                        }
+                    },
+                    "orderBy": [
+                        {
+                            "field": {"fieldPath": "createdAt"},
+                            "direction": "DESCENDING",
+                        }
+                    ],
+                    "limit": limit,
+                }
+            }
+            result = self._request_json(
+                url, method="POST", payload=payload, authenticated=True
+            )
+            if not isinstance(result, list):
+                continue
+            for entry in result:
+                if not isinstance(entry, dict):
+                    continue
+                parsed = parse_friendship_document(entry.get("document"))
+                if parsed is not None:
+                    seen[parsed["friendshipId"]] = parsed
+        friendships = sorted(
+            seen.values(),
+            key=lambda item: item.get("createdAt", ""),
+            reverse=True,
+        )
+        return friendships[: max(1, min(limit, 50))]
+
+    def accept_friend_request(self, friendship_id: str) -> None:
+        """Accept an incoming friend request (target only).
+
+        Sets status "accepted" and fills in my email and the
+        decision time. The rules refuse this from anyone but
+        the target, and only from "pending".
+        """
+        base_url = self._friendship_document_url(friendship_id)
+        update_mask = "&".join(
+            "updateMask.fieldPaths=" + field
+            for field in ("status", "emailB", "decidedAt")
+        )
+        self._request(
+            base_url + "?" + update_mask,
+            method="PATCH",
+            payload={
+                "fields": friendship_accept_fields(self.email or "")
+            },
+            authenticated=True,
+        )
+
+    def delete_friendship(self, friendship_id: str) -> bool:
+        """Delete a friendship (decline a request, or remove a
+        friend). Either side may delete it. Returns True when a
+        record was deleted, False when there was none (404)."""
+        try:
+            self._request(
+                self._friendship_document_url(friendship_id),
+                method="DELETE",
+                authenticated=True,
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return False
+            raise
+        return True
 
     def list_hack_warnings(self, limit: int = MAX_WARNINGS) -> List[Dict[str, Any]]:
         """List hack warnings across all users, newest first.

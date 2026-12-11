@@ -15,50 +15,50 @@
         <span class="brand-text"><strong>C_A OS</strong><small>C_A Studios</small></span>
       </a>
       <nav class="site-nav" aria-label="Navegação principal">
-        <a href="index.html">Início</a>
-        <a href="aplicacoes.html">Aplicações</a>
-        <a href="wiki.html">Wiki</a>
-        <a href="descarregar.html">Descarregar</a>
-        <a href="conta.html" aria-current="page">Conta</a>
-        <a href="conta.html">Conta</a>
-        <a href="admin.html" id="nav-admin-terminal" hidden>Terminal admin</a>
+        <a href="index.html" data-i18n="nav_home">Início</a>
+        <a href="aplicacoes.html" data-i18n="nav_apps">Aplicações</a>
+        <a href="wiki.html" data-i18n="nav_wiki">Wiki</a>
+        <a href="descarregar.html" data-i18n="nav_download">Descarregar</a>
+        <a href="conta.html" aria-current="page" data-i18n="nav_account">Conta</a>
+        <a href="conta.html" data-i18n="nav_account">Conta</a>
+        <a href="admin.html" id="nav-admin-terminal" hidden data-i18n="nav_admin">Terminal admin</a>
       </nav>
-      <a class="button button-primary" href="conta.html">Entrar</a>
+      <a class="button button-primary" href="conta.html" data-i18n="nav_signin">Entrar</a>
     </div>
   </header>
 
   <main>
     <section id="auth-section" aria-label="Início de sessão">
-      <h2>Início de sessão</h2>
-      <p class="section-lead">Entra com a tua conta Firebase para gerires a
+      <h2 data-i18n="auth_title">Início de sessão</h2>
+      <p class="section-lead" data-i18n="auth_lead">Entra com a tua conta Firebase para gerires a
       conta, os dispositivos, o C_A Shield e as contas ligadas.</p>
       <form id="signin-form">
         <label>
-          Email
+          <span data-i18n="auth_email">Email</span>
           <input type="email" id="signin-email" required autocomplete="email" />
         </label>
         <label>
-          Palavra-passe
+          <span data-i18n="auth_password">Palavra-passe</span>
           <input type="password" id="signin-password" required autocomplete="current-password" />
         </label>
-        <button type="submit" class="button button-primary">Entrar</button>
+        <button type="submit" class="button button-primary" data-i18n="auth_signin">Entrar</button>
       </form>
       <details>
-        <summary>Criar conta (palavra-passe com pelo menos 12 caracteres)</summary>
+        <summary data-i18n="auth_create_summary">Criar conta (palavra-passe com pelo menos 12 caracteres)</summary>
         <form id="signup-form">
           <label>
-            Email
+            <span data-i18n="auth_email">Email</span>
             <input type="email" id="signup-email" required autocomplete="email" />
           </label>
           <label>
-            Palavra-passe (mínimo 12 caracteres)
+            <span data-i18n="auth_create_password">Palavra-passe (mínimo 12 caracteres)</span>
             <input type="password" id="signup-password" required minlength="12" autocomplete="new-password" />
           </label>
           <label>
-            Confirmar palavra-passe
+            <span data-i18n="auth_confirm_password">Confirmar palavra-passe</span>
             <input type="password" id="signup-password-confirm" required minlength="12" autocomplete="new-password" />
           </label>
-          <button type="submit" class="button button-primary">Criar conta</button>
+          <button type="submit" class="button button-primary" data-i18n="auth_create_button">Criar conta</button>
         </form>
       </details>
       <p id="auth-error" class="error" role="alert" hidden></p>
@@ -66,33 +66,33 @@
 
     <div id="app" hidden>
       <nav class="tabs" aria-label="Secções">
-        <button type="button" data-tab="account" class="tab-button active">Conta</button>
-        <button type="button" data-tab="devices" class="tab-button">Dispositivos</button>
-        <button type="button" data-tab="shield" class="tab-button">C_A Shield</button>
-        <button type="button" id="signout-button">Sair</button>
+        <button type="button" data-tab="account" class="tab-button active" data-i18n="tab_account">Conta</button>
+        <button type="button" data-tab="devices" class="tab-button" data-i18n="tab_devices">Dispositivos</button>
+        <button type="button" data-tab="shield" class="tab-button" data-i18n="tab_shield">C_A Shield</button>
+        <button type="button" id="signout-button" data-i18n="tab_signout">Sair</button>
       </nav>
 
       <section id="tab-account" class="tab" aria-label="Conta">
-        <h2>Conta</h2>
+        <h2 data-i18n="account_title">Conta</h2>
         <dl>
-          <dt>Email</dt>
+          <dt data-i18n="account_email">Email</dt>
           <dd id="account-email">—</dd>
-          <dt>UID</dt>
+          <dt data-i18n="account_uid">UID</dt>
           <dd id="account-uid">—</dd>
-          <dt>Conta criada</dt>
+          <dt data-i18n="account_created">Conta criada</dt>
           <dd id="account-created">—</dd>
-          <dt>Último início de sessão</dt>
+          <dt data-i18n="account_last_signin">Último início de sessão</dt>
           <dd id="account-last-signin">—</dd>
         </dl>
 
         <div id="premium-banner" class="premium-banner">
-          <h3>Premium</h3>
+          <h3 data-i18n="premium_title">Premium</h3>
           <p><span id="premium-level" class="badge badge-premium">Sem Premium</span></p>
-          <p id="premium-detail">Liga a tua conta USC ou Pixlet em baixo para ganhares premium.</p>
+          <p id="premium-detail" data-i18n="premium_detail_none">Liga a tua conta USC ou Pixlet em baixo para ganhares premium.</p>
         </div>
 
-        <h3>Contas ligadas</h3>
-        <p>Liga a tua conta USC (Uma Simples Casa) e a tua conta Pixlet.
+        <h3 data-i18n="linked_title">Contas ligadas</h3>
+        <p data-i18n="linked_text">Liga a tua conta USC (Uma Simples Casa) e a tua conta Pixlet.
         Cada conta ligada vale premium: uma conta dá Premium Starter,
         as duas dão Premium. A ligação é verificada — entras com a conta
         aqui dentro, o que prova que ela é tua. O teu nome Minecraft vem
@@ -100,8 +100,8 @@
         Minecraft é teu — isso só se prova dentro do jogo, no servidor USC.</p>
         <div id="linked-accounts" data-mojang-api="https://api.mojang.com/users/profiles/minecraft/" data-avatar-base="https://crafatar.com/avatars/">
           <article class="linked-account" id="link-usc">
-            <h4>USC — Uma Simples Casa</h4>
-            <p>Conta do servidor Minecraft USC, em
+            <h4 data-i18n="link_usc_title">USC — Uma Simples Casa</h4>
+            <p><span data-i18n="link_usc_text">Conta do servidor Minecraft USC, em</span>
             <a href="https://uscofficial.netlify.app">uscofficial.netlify.app</a>.</p>
             <p class="link-status" id="usc-status"><span class="badge">Não ligado</span></p>
             <div class="link-details" id="usc-details" hidden>
@@ -111,22 +111,22 @@
             </div>
             <form id="usc-link-form">
               <label>
-                Email USC
+                <span data-i18n="link_usc_email">Email USC</span>
                 <input type="email" id="usc-link-email" required autocomplete="email" />
               </label>
               <label>
-                Palavra-passe USC
+                <span data-i18n="link_usc_password">Palavra-passe USC</span>
                 <input type="password" id="usc-link-password" required autocomplete="current-password" />
               </label>
-              <button type="submit" class="button button-primary">Ligar conta USC</button>
+              <button type="submit" class="button button-primary" data-i18n="link_usc_button">Ligar conta USC</button>
             </form>
             <p id="usc-link-error" class="error" role="alert" hidden></p>
-            <button type="button" id="usc-unlink-button" class="button" hidden>Desligar conta USC</button>
+            <button type="button" id="usc-unlink-button" class="button" hidden data-i18n="link_usc_unlink">Desligar conta USC</button>
           </article>
 
           <article class="linked-account" id="link-pixlet">
-            <h4>Pixlet</h4>
-            <p>Conta Pixlet, em
+            <h4 data-i18n="link_pixlet_title">Pixlet</h4>
+            <p><span data-i18n="link_pixlet_text">Conta Pixlet, em</span>
             <a href="https://pixlet.netlify.app">pixlet.netlify.app</a>.</p>
             <p class="link-status" id="pixlet-status"><span class="badge">Não ligado</span></p>
             <div class="link-details" id="pixlet-details" hidden>
@@ -135,142 +135,175 @@
             </div>
             <form id="pixlet-link-form">
               <label>
-                Email Pixlet
+                <span data-i18n="link_pixlet_email">Email Pixlet</span>
                 <input type="email" id="pixlet-link-email" required autocomplete="email" />
               </label>
               <label>
-                Palavra-passe Pixlet
+                <span data-i18n="link_pixlet_password">Palavra-passe Pixlet</span>
                 <input type="password" id="pixlet-link-password" required autocomplete="current-password" />
               </label>
-              <button type="submit" class="button button-primary">Ligar conta Pixlet</button>
+              <button type="submit" class="button button-primary" data-i18n="link_pixlet_button">Ligar conta Pixlet</button>
             </form>
             <p id="pixlet-link-error" class="error" role="alert" hidden></p>
-            <button type="button" id="pixlet-unlink-button" class="button" hidden>Desligar conta Pixlet</button>
+            <button type="button" id="pixlet-unlink-button" class="button" hidden data-i18n="link_pixlet_unlink">Desligar conta Pixlet</button>
           </article>
         </div>
-        <p class="honest-note">As tuas palavras-passe USC e Pixlet são
+        <p class="honest-note" data-i18n="honest_passwords">As tuas palavras-passe USC e Pixlet são
         enviadas diretamente para os projetos Firebase da USC e da
         Pixlet, para o início de sessão — nunca são guardadas aqui nem
         enviadas para o projeto C_A. Depois da ligação, a sessão USC /
         Pixlet é fechada nesta página.</p>
 
-        <h3>Mudar palavra-passe</h3>
+        <h3 data-i18n="change_password_title">Mudar palavra-passe</h3>
         <form id="password-form">
           <label>
-            Palavra-passe atual
+            <span data-i18n="change_password_current">Palavra-passe atual</span>
             <input type="password" id="password-current" required autocomplete="current-password" />
           </label>
           <label>
-            Nova palavra-passe (mínimo 12 caracteres)
+            <span data-i18n="change_password_new">Nova palavra-passe (mínimo 12 caracteres)</span>
             <input type="password" id="password-new" required minlength="12" autocomplete="new-password" />
           </label>
           <label>
-            Confirmar nova palavra-passe
+            <span data-i18n="change_password_confirm">Confirmar nova palavra-passe</span>
             <input type="password" id="password-new-confirm" required minlength="12" autocomplete="new-password" />
           </label>
-          <button type="submit" class="button button-primary">Mudar palavra-passe</button>
+          <button type="submit" class="button button-primary" data-i18n="change_password_button">Mudar palavra-passe</button>
         </form>
         <p id="password-message" role="status"></p>
 
         <section id="punishment-notice" aria-label="Punição da conta" hidden>
-          <h3>Aviso da administração</h3>
+          <h3 data-i18n="punishment_title">Aviso da administração</h3>
           <p id="punishment-notice-text" role="status"></p>
-          <p>Se achas que a punição foi um engano, envia um aviso de
+          <p data-i18n="punishment_help">Se achas que a punição foi um engano, envia um aviso de
           hack no separador C_A Shield — é o canal para falar com o
           admin. Só o admin pode levantar uma punição.</p>
         </section>
 
         <section id="access-log" aria-label="Registo de acessos" hidden>
-          <h3>Registo de acessos</h3>
-          <p>Os teus inícios de sessão no C_A OS, os mais recentes
+          <h3 data-i18n="accesslog_title">Registo de acessos</h3>
+          <p data-i18n="accesslog_text">Os teus inícios de sessão no C_A OS, os mais recentes
           primeiro. Cada entrada mostra quando foi, de que dispositivo
           e com que método. As tentativas falhadas não aparecem aqui:
           ficam só no computador onde aconteceram, e só o admin as vê.</p>
-          <p id="access-log-status" role="status">A carregar…</p>
+          <p id="access-log-status" role="status" data-i18n="accesslog_loading">A carregar…</p>
           <ul id="access-log-list"></ul>
         </section>
 
         <section id="login-approvals" aria-label="Centro de notificações" hidden>
-          <h3>Centro de notificações — aprovação de início de sessão</h3>
-          <p>Quando ligas a aprovação, cada início de sessão no C_A OS
+          <h3 data-i18n="approvals_title">Centro de notificações — aprovação de início de sessão</h3>
+          <p data-i18n="approvals_text">Quando ligas a aprovação, cada início de sessão no C_A OS
           precisa da tua aprovação aqui antes de entrar. O pedido
           expira ao fim de 5 minutos sem resposta.</p>
           <label class="toggle-row">
             <input type="checkbox" id="login-approval-toggle" />
-            Exigir aprovação no site para cada início de sessão
+            <span data-i18n="approvals_toggle">Exigir aprovação no site para cada início de sessão</span>
           </label>
           <p id="login-approval-status" role="status"></p>
-          <h4>Pedidos pendentes</h4>
+          <h4 data-i18n="approvals_pending">Pedidos pendentes</h4>
           <p id="login-approvals-status" role="status">A carregar…</p>
           <ul id="login-approvals-list"></ul>
-          <h4>Decisões recentes</h4>
+          <h4 data-i18n="approvals_history">Decisões recentes</h4>
           <ul id="login-approvals-history"></ul>
-          <p class="honest-note">Só tu vês os teus pedidos — nem o admin
+          <p class="honest-note"><span data-i18n="approvals_honest">Só tu vês os teus pedidos — nem o admin
           os pode aprovar ou desligar por ti. Se perderes o acesso à
           tua sessão no site, desliga a aprovação a partir de outra
-          sessão com início de sessão, ou apaga o documento
-          <code>users/{uid}/settings/security</code> no Console do
-          Firebase. A aprovação só funciona com ligação ao site.</p>
+          sessão com início de sessão, ou apaga o documento</span>
+          <code>users/{uid}/settings/security</code><span data-i18n="approvals_honest_tail"> no Console do
+          Firebase. A aprovação só funciona com ligação ao site.</span></p>
+        </section>
+        <section id="language-section" class="card" aria-label="Idioma">
+          <h3 data-i18n="language_title">Idioma</h3>
+          <p data-i18n="language_text">O idioma segue a tua conta: muda aqui e o terminal e o ambiente de trabalho seguem. O idioma predefinido é o português.</p>
+          <label for="language-select" data-i18n="language_label">Idioma da conta</label>
+          <select id="language-select">
+            <option value="pt">Português</option>
+            <option value="en">English</option>
+          </select>
+          <p id="language-status" class="muted" role="status"></p>
+        </section>
+
+        <section id="friends-section" class="card" aria-label="Amigos">
+          <h3 data-i18n="friends_title">Amigos</h3>
+          <p data-i18n="friends_text">Os teus amigos do C_A OS. Envia um pedido com o UID Firebase
+          da outra conta (vês o teu UID em cima, na secção Conta) — a
+          pessoa aceita ou recusa, e só depois de aceitar é que
+          aparecem um ao outro. Os amigos podem conversar no terminal
+          e jogar juntos em multijogador.</p>
+          <form id="friend-request-form">
+            <label>
+              <span data-i18n="friends_add_label">UID do amigo</span>
+              <input type="text" id="friend-request-uid" required autocomplete="off" />
+            </label>
+            <button type="submit" class="button button-primary" data-i18n="friends_add_button">Enviar pedido de amizade</button>
+          </form>
+          <p id="friend-request-status" role="status"></p>
+          <h4 data-i18n="friends_requests">Pedidos recebidos</h4>
+          <p id="friends-requests-status" role="status">A carregar…</p>
+          <ul id="friends-requests-list"></ul>
+          <h4 data-i18n="friends_list">Os meus amigos</h4>
+          <p id="friends-list-status" role="status">A carregar…</p>
+          <ul id="friends-list"></ul>
         </section>
       </section>
 
       <section id="tab-devices" class="tab" aria-label="Dispositivos" hidden>
-        <h2>Dispositivos</h2>
-        <p>Dispositivos registados por esta conta no C_A OS. Um dispositivo
+        <h2 data-i18n="devices_title">Dispositivos</h2>
+        <p data-i18n="devices_text">Dispositivos registados por esta conta no C_A OS. Um dispositivo
         revogado não consegue iniciar sessão até ser des-revogado aqui.</p>
         <label class="filter-label">
-          Procurar dispositivo
-          <input type="search" id="devices-filter" placeholder="Escreve um nome ou identificador…" autocomplete="off" />
+          <span data-i18n="devices_search">Procurar dispositivo</span>
+          <input type="search" id="devices-filter" data-i18n-placeholder="devices_search_placeholder" placeholder="Escreve um nome ou identificador…" autocomplete="off" />
         </label>
         <div id="devices-empty" hidden>
-          <p><strong>Ainda não há dispositivos.</strong> Entra no C_A OS
-          com esta conta num computador e ele aparece aqui automaticamente.</p>
+          <p><strong data-i18n="devices_empty">Ainda não há dispositivos.</strong> <span data-i18n="devices_empty_text">Entra no C_A OS
+          com esta conta num computador e ele aparece aqui automaticamente.</span></p>
         </div>
-        <p id="devices-no-match" hidden>Nenhum dispositivo corresponde à procura.</p>
+        <p id="devices-no-match" hidden data-i18n="devices_no_match">Nenhum dispositivo corresponde à procura.</p>
         <ul id="devices-list"></ul>
         <p id="devices-error" class="error" role="alert" hidden></p>
       </section>
 
       <section id="tab-shield" class="tab" aria-label="C_A Shield" hidden>
-        <h2>C_A Shield — estado de segurança</h2>
+        <h2 data-i18n="shield_title">C_A Shield — estado de segurança</h2>
         <dl>
-          <dt>Dispositivo associado</dt>
+          <dt data-i18n="shield_bound">Dispositivo associado</dt>
           <dd id="shield-bound">—</dd>
-          <dt>Número de dispositivos</dt>
+          <dt data-i18n="shield_count">Número de dispositivos</dt>
           <dd id="shield-count">—</dd>
-          <dt>Dispositivos revogados</dt>
+          <dt data-i18n="shield_revoked">Dispositivos revogados</dt>
           <dd id="shield-revoked">—</dd>
         </dl>
-        <h3>Lista de verificação</h3>
+        <h3 data-i18n="shield_checklist">Lista de verificação</h3>
         <ul id="shield-checklist" class="checklist"></ul>
         <p id="shield-summary"></p>
         <ul id="shield-revoked-list"></ul>
-        <h3>Aviso de hack</h3>
-        <p>Se a tua conta foi atacada, ou se viste uma conta a
+        <h3 data-i18n="shield_warning_title">Aviso de hack</h3>
+        <p data-i18n="shield_warning_text">Se a tua conta foi atacada, ou se viste uma conta a
         comportar-se mal, envia um aviso ao admin. O aviso fica
         guardado na tua área e só o admin o vê.</p>
         <form id="hack-warning-form">
           <label>
-            O que aconteceu (10 a 1000 caracteres)
+            <span data-i18n="shield_warning_label">O que aconteceu (10 a 1000 caracteres)</span>
             <textarea id="hack-warning-message" required minlength="10" maxlength="1000" rows="3"></textarea>
           </label>
           <label>
-            Conta do aviso (UID, opcional — vazio significa a tua conta)
+            <span data-i18n="shield_warning_target">Conta do aviso (UID, opcional — vazio significa a tua conta)</span>
             <input type="text" id="hack-warning-target-uid" autocomplete="off" />
           </label>
-          <button type="submit" class="button button-primary">Enviar aviso de hack</button>
+          <button type="submit" class="button button-primary" data-i18n="shield_warning_button">Enviar aviso de hack</button>
         </form>
         <p id="hack-warning-status" role="status"></p>
-        <p class="honest-note">O C_A Shield protege o início de sessão por
+        <p class="honest-note"><span data-i18n="shield_honest">O C_A Shield protege o início de sessão por
         dispositivo, mas nenhum sistema é inviolável. O que está protegido
-        — e os limites — estão no
-        <a href="https://github.com/JeronymusAnonymus/caoatrevido_os/blob/main/cao_atrevido_os/SECURITY.md">SECURITY.md do repositório</a>.</p>
+        — e os limites — estão no</span>
+        <a href="https://github.com/JeronymusAnonymus/caoatrevido_os/blob/main/cao_atrevido_os/SECURITY.md">SECURITY.md</a><span data-i18n="shield_honest_tail"> do repositório.</span></p>
       </section>
     </div>
 
     <section id="admin-reports" class="admin-panel" aria-label="Reports da wiki" hidden>
-      <h2>Reports da wiki</h2>
-      <p>Só visível para o admin. Reports enviados por utilizadores com
+      <h2 data-i18n="admin_reports_title">Reports da wiki</h2>
+      <p data-i18n="admin_reports_text">Só visível para o admin. Reports enviados por utilizadores com
       sessão iniciada, a partir das páginas da wiki.</p>
       <p id="admin-reports-status" role="status">A carregar…</p>
       <ul id="admin-reports-list"></ul>
@@ -284,8 +317,8 @@
     </section>
 
     <section id="admin-warnings" class="admin-panel" aria-label="Avisos de hack" hidden>
-      <h2>Avisos de hack</h2>
-      <p>Só visível para o admin. Avisos enviados por utilizadores com
+      <h2 data-i18n="admin_warnings_title">Avisos de hack</h2>
+      <p data-i18n="admin_warnings_text">Só visível para o admin. Avisos enviados por utilizadores com
       sessão iniciada, a partir do separador C_A Shield.</p>
       <p id="admin-warnings-status" role="status">A carregar…</p>
       <ul id="admin-warnings-list"></ul>
@@ -308,7 +341,7 @@
       <a href="https://caoos.netlify.app">caoos.netlify.app</a>
       <a href="https://github.com/JeronymusAnonymus">C_A Studios</a>
     </nav>
-    <p class="footer-note">As palavras-passe nunca são mostradas neste site.
+    <p class="footer-note" data-i18n="footer_note">As palavras-passe nunca são mostradas neste site.
     Tudo fica atrás do início de sessão Firebase.</p>
   </footer>
   <script type="module" src="app.js"></script>

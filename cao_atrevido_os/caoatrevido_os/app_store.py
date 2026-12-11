@@ -546,6 +546,49 @@ class AppStoreManager:
             }
         return installed
 
+    def uninstall(self, app_id: str) -> InstalledApp:
+        """Remove an installed store app from this computer.
+
+        Deletes the app's folder (all installed versions, plus
+        its local data folder) and its entry in installed.json,
+        and returns the removed app's details. Raises
+        AppStoreError when the app is not installed, or when the
+        files cannot be removed (for example while the app is
+        still running). Removing the app does not touch the
+        cloud: the caller also removes the installed-app record
+        (see TerminalApp) so the site stops showing it as added.
+        """
+        if not is_valid_app_id(app_id):
+            raise AppStoreError("O ID da aplicação não é válido.")
+        installed = self.installed_apps().get(app_id)
+        if installed is None:
+            # A half-broken install (metadata without the files)
+            # can still be cleared: rebuild the details from the
+            # metadata instead of refusing.
+            metadata = self._read_metadata().get(app_id)
+            if metadata is None:
+                raise AppStoreError("A aplicação ainda não está instalada.")
+            installed = InstalledApp(
+                app_id,
+                metadata["name"],
+                metadata["version"],
+                metadata["commit"],
+                metadata["entrypoint"],
+            )
+        app_root = self.install_root / app_id
+        try:
+            if app_root.exists():
+                shutil.rmtree(app_root)
+            metadata = self._read_metadata()
+            metadata.pop(app_id, None)
+            self._write_metadata(metadata)
+        except OSError as error:
+            raise AppStoreError(
+                "Não foi possível desinstalar " + installed.name + ": "
+                + str(error)
+            ) from error
+        return installed
+
     def installed_apps(self) -> Dict[str, InstalledApp]:
         installed: Dict[str, InstalledApp] = {}
         for app_id, metadata in self._read_metadata().items():

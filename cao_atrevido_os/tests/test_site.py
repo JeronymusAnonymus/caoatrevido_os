@@ -44,6 +44,7 @@ class SiteTests(unittest.TestCase):
             "admin.html",
             "admin-terminal.js",
             "app.js",
+            "lang.js",
             "styles.css",
             "README.md",
             "firestore.rules",
@@ -301,7 +302,9 @@ class SiteTests(unittest.TestCase):
             "currentPremiumTier",
             "ADMIN_UID",
             "linkedAccounts",
-            "Ligado — verificado",
+            # The badge text itself lives in the language catalogue
+            # (site/lang.js); app.js renders it through tSite().
+            'tSite("link_status_linked"',
             "Premium Starter",
             "Premium Plus",
             "profiles",
@@ -415,7 +418,7 @@ class SiteTests(unittest.TestCase):
         text = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
         payload = json.loads(text)
         self.assertEqual(payload["version"], 1)
-        self.assertEqual(len(payload["pages"]), 15)
+        self.assertEqual(len(payload["pages"]), 20)
         self.assertEqual(
             [page["id"] for page in payload["pages"]],
             [
@@ -431,6 +434,11 @@ class SiteTests(unittest.TestCase):
                 "bloqueio-automatico",
                 "aprovacao-inicio-sessao",
                 "avisos-punicoes",
+                "multijogador",
+                "amigos",
+                "conversas",
+                "aplicacoes",
+                "idioma",
                 "CAO26x00002",
                 "CAO26x00007",
                 "CAO26x00008",
@@ -495,6 +503,12 @@ class SiteTests(unittest.TestCase):
         # Changelog: every entry is a real commit (hash + date from
         # git log, newest first) — no invented versions or dates.
         for short_hash in (
+            "1271c8e",
+            "9ade076",
+            "baae54f",
+            "e08d812",
+            "f7aeda6",
+            "ac6674b",
             "8494022",
             "a24fa72",
             "36c2220",
@@ -520,6 +534,12 @@ class SiteTests(unittest.TestCase):
             self.skipTest("git log unavailable for the changelog check")
         logged = set(result.stdout.split())
         for short_hash in (
+            "1271c8e",
+            "9ade076",
+            "baae54f",
+            "e08d812",
+            "f7aeda6",
+            "ac6674b",
             "8494022",
             "a24fa72",
             "36c2220",
@@ -530,8 +550,15 @@ class SiteTests(unittest.TestCase):
             "41b0313",
         ):
             self.assertIn(short_hash, logged, short_hash)
-        # Newest first: the admin-terminal entry comes before the
-        # wiki entry, which comes before the restructure entry.
+        # Newest first: chat, friends, statistics, multiplayer,
+        # then language, security hardening, the admin-terminal
+        # entry, the wiki entry and the restructure entry.
+        self.assertLess(html.index("1271c8e"), html.index("9ade076"))
+        self.assertLess(html.index("9ade076"), html.index("baae54f"))
+        self.assertLess(html.index("baae54f"), html.index("e08d812"))
+        self.assertLess(html.index("e08d812"), html.index("f7aeda6"))
+        self.assertLess(html.index("f7aeda6"), html.index("ac6674b"))
+        self.assertLess(html.index("ac6674b"), html.index("8494022"))
         self.assertLess(
             html.index("8494022"), html.index("a24fa72")
         )
@@ -576,6 +603,55 @@ class SiteTests(unittest.TestCase):
             "Só o Miguel",
         ):
             self.assertIn(marker, faq, marker)
+
+    def test_github_stats_block_reads_the_public_api_live(self):
+        html = (SITE_ROOT / "index.html").read_text(encoding="utf-8")
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+        # The API address lives in a data attribute on the page —
+        # never as a literal in app.js (Firebase CDN only there).
+        self.assertIn(
+            'data-github-api="https://api.github.com/repos/'
+            'JeronymusAnonymus/caoatrevido_os"',
+            html,
+        )
+        self.assertNotIn("api.github.com", app_js)
+        for marker in (
+            'id="github-stats"',
+            'id="stats-commits"',
+            'id="stats-latest"',
+            'id="stats-issues"',
+            'id="stats-forks"',
+            'id="stats-contributors"',
+            'id="stats-status"',
+        ):
+            self.assertIn(marker, html, marker)
+        for marker in (
+            "loadGithubStats",
+            "fetchGithubJson",
+            "lastPageFromLink",
+            "/commits?per_page=1",
+            "/contributors?per_page=1",
+        ):
+            self.assertIn(marker, app_js, marker)
+        for key in (
+            "stats_github_title",
+            "stats_github_text",
+            "stats_commits",
+            "stats_latest",
+            "stats_issues",
+            "stats_forks",
+            "stats_contributors",
+            "stats_loading",
+            "stats_failed",
+        ):
+            self.assertIn(key, lang_js, key)
+        # Only verifiable numbers: no download, user or uptime
+        # figures anywhere in the stats block.
+        stats = html.split('id="github-stats"')[1].split("</div>")[0].lower()
+        self.assertNotIn("downloads", stats)
+        self.assertNotIn("uptime", stats)
+        self.assertNotIn("utilizadores", stats)
 
     def test_admin_terminal_page_and_script(self):
         html = (SITE_ROOT / "admin.html").read_text(encoding="utf-8")
@@ -690,6 +766,124 @@ class SiteTests(unittest.TestCase):
             self.assertIn(marker, account_html, marker)
 
 
+    def test_friends_flow_in_app_js_rules_account_page_and_terminal(self):
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "watchFriendships",
+            'collection(db, "friendships")',
+            'where("userA", "==", user.uid)',
+            'where("userB", "==", user.uid)',
+            "submitFriendRequest",
+            "acceptFriendRequest",
+            "declineFriendRequest",
+            "removeFriend",
+            "friend-request-form",
+        ):
+            self.assertIn(marker, app_js, marker)
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        for marker in (
+            "match /friendships/{friendshipId}",
+            "function validFriendship()",
+            "function validFriendshipAccept()",
+            "data.status in ['pending', 'accepted']",
+        ):
+            self.assertIn(marker, rules, marker)
+        # Only the two users in the record may read it; the admin
+        # gets no read here, and only the target may accept.
+        friends = rules.split("match /friendships/{friendshipId}")[1]
+        friends = friends[: friends.index("\n    }\n  }")]
+        self.assertIn(
+            "request.auth.uid == resource.data.userA", friends
+        )
+        self.assertIn(
+            "request.auth.uid == resource.data.userB", friends
+        )
+        self.assertNotIn("isAdmin()", friends)
+        self.assertIn("validFriendshipAccept()", friends)
+        account_html = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="friends-section"',
+            'id="friend-request-form"',
+            'id="friend-request-uid"',
+            'id="friends-requests-list"',
+            'id="friends-list"',
+        ):
+            self.assertIn(marker, account_html, marker)
+        lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+        for marker in (
+            "friends_title",
+            "friends_add_button",
+            "friends_request_sent",
+            "friends_accepted",
+            "friends_removed",
+            "friends_no_requests",
+        ):
+            self.assertIn(marker, lang_js, marker)
+        # The terminal command exists with the same subcommands.
+        commands = (OS_ROOT / "caoatrevido_os" / "commands.py").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            '"friends [requests|add <uid>|accept <uid>|decline <uid>|remove <uid>]"',
+            '"friends:list"',
+            '"friends:requests"',
+        ):
+            self.assertIn(marker, commands, marker)
+
+    def test_installed_apps_flow_in_app_js_rules_and_apps_page(self):
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "watchInstalledApps",
+            'collection(db, "users", user.uid, "installedApps")',
+            "Já adicionada",
+            "Qualquer dispositivo",
+            "devicesWithoutApp",
+            "targetDeviceId",
+            "deviceDisplayName",
+        ):
+            self.assertIn(marker, app_js, marker)
+        # The apps page needs the devices list too, so the picker
+        # is watched on every page, not just the account page.
+        self.assertIn("watchDevices(user);", app_js)
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        for marker in (
+            "match /installedApps/{recordId}",
+            "function validInstalledApp()",
+            "data.appId in ['codepode'",
+            "targetDeviceId",
+        ):
+            self.assertIn(marker, rules, marker)
+        # Installed-app records are owner-only; the admin gets no
+        # read here, and the document id must be appId_deviceId.
+        installed = rules.split("match /installedApps/{recordId}")[1]
+        installed = installed[: installed.index("\n      }\n    }")]
+        self.assertIn("allow read: if isOwner(userId);", installed)
+        self.assertNotIn("isAdmin()", installed)
+        self.assertIn(
+            "recordId == request.resource.data.appId + '_' + request.resource.data.deviceId",
+            installed,
+        )
+        apps_html = (SITE_ROOT / "aplicacoes.html").read_text(
+            encoding="utf-8"
+        )
+        for marker in ("Já adicionada", "escolher em qual instalar"):
+            self.assertIn(marker, apps_html, marker)
+        # The terminal records installs and removes the record on
+        # uninstall; the store itself can uninstall.
+        cli = (OS_ROOT / "caoatrevido_os" / "cli.py").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "_record_installed_app",
+            "_remove_installed_app_record",
+            "appstore:uninstall:",
+        ):
+            self.assertIn(marker, cli, marker)
+        store = (OS_ROOT / "caoatrevido_os" / "app_store.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("def uninstall", store)
+
     def test_access_log_flow_in_app_js_rules_account_page_and_terminal(self):
         app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
         for marker in (
@@ -751,8 +945,10 @@ class SiteTests(unittest.TestCase):
             "login-approvals-history",
             '"loginApprovals"',
             '"settings", "security"',
-            "Aprovar",
-            "Recusar",
+            # The button labels live in the language catalogue
+            # (site/lang.js); app.js renders them through tSite().
+            'tSite("approvals_approve"',
+            'tSite("approvals_deny"',
         ):
             self.assertIn(marker, app_js, marker)
         # The toggle writes only the owner's own setting document.
@@ -884,6 +1080,159 @@ class SiteTests(unittest.TestCase):
             '"punishments"',
         ):
             self.assertIn(marker, terminal_js, marker)
+
+
+class LanguageSiteTests(unittest.TestCase):
+    """Per-account language on the site (site/lang.js + conta.html).
+
+    The catalogue must be complete in both languages, every
+    data-i18n key used in the pages must exist in both languages,
+    and the preference must be owner-only in the draft rules.
+    """
+
+    def _lang_js_keys(self):
+        lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+        # The catalogue is one STRINGS object with a pt block and an
+        # en block; keys are the 4-space-indented identifiers.
+        pt_block, _, en_block = lang_js.partition("  en: {")
+        self.assertIn("  pt: {", pt_block)
+        keys = {}
+        for name, block in (("pt", pt_block), ("en", en_block)):
+            found = re.findall(r"^    ([A-Za-z_][A-Za-z0-9_]*):", block, re.M)
+            self.assertTrue(found, f"no keys found in the {name} catalogue")
+            self.assertEqual(
+                len(found), len(set(found)), f"duplicate key in {name}"
+            )
+            keys[name] = set(found)
+        return lang_js, keys
+
+    def test_lang_js_catalogue_complete_in_both_languages(self):
+        lang_js, keys = self._lang_js_keys()
+        self.assertEqual(keys["pt"], keys["en"], "pt/en key sets differ")
+        self.assertIn("SUPPORTED_LANGUAGES", lang_js)
+        self.assertIn('"pt", "en"', lang_js)
+        self.assertIn("DEFAULT_LANGUAGE", lang_js)
+        # Every key has a non-empty value in both languages, and the
+        # {placeholder} sets match between pt and en.
+        # Values may be wrapped: the key on one line, the quoted
+        # string on the next — so match across the line break.
+        for language in ("pt", "en"):
+            block = lang_js.partition(f"  {language}: {{")[2]
+            for key in keys[language]:
+                match = re.search(
+                    rf"\b{key}:\s*\"((?:[^\"\\]|\\.)*)\"",
+                    block,
+                    re.S,
+                )
+                self.assertIsNotNone(match, f"{language}.{key} has no value")
+                self.assertTrue(match.group(1).strip(), f"{language}.{key} empty")
+        pt_block, _, en_block = lang_js.partition("  en: {")
+        for key in keys["pt"]:
+            pt_value = re.search(
+                rf"\b{key}:\s*\"((?:[^\"\\]|\\.)*)\"", pt_block, re.S
+            ).group(1)
+            en_value = re.search(
+                rf"\b{key}:\s*\"((?:[^\"\\]|\\.)*)\"", en_block, re.S
+            ).group(1)
+            self.assertEqual(
+                set(re.findall(r"\{(\w+)\}", pt_value)),
+                set(re.findall(r"\{(\w+)\}", en_value)),
+                f"placeholders differ for {key}",
+            )
+
+    def test_lang_js_has_no_urls_or_credentials(self):
+        lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+        self.assertNotIn("http://", lang_js)
+        self.assertNotIn("https://", lang_js)
+        self.assertNotIn("AIza", lang_js)
+        self.assertNotIn("pixelcloudarchive", lang_js)
+        self.assertNotIn("import ", lang_js)
+
+    def test_every_data_i18n_key_exists_in_both_languages(self):
+        _, keys = self._lang_js_keys()
+        used = set()
+        for name in (
+            "index.html",
+            "conta.html",
+            "aplicacoes.html",
+            "descarregar.html",
+            "wiki.html",
+            "admin.html",
+        ):
+            html = (SITE_ROOT / name).read_text(encoding="utf-8")
+            used.update(re.findall(r'data-i18n="([^"]+)"', html))
+            used.update(re.findall(r'data-i18n-placeholder="([^"]+)"', html))
+        self.assertTrue(used, "no data-i18n keys found in the pages")
+        for key in sorted(used):
+            self.assertIn(key, keys["pt"], f"pt missing key used in HTML: {key}")
+            self.assertIn(key, keys["en"], f"en missing key used in HTML: {key}")
+
+    def test_nav_translated_on_every_page(self):
+        for name in (
+            "index.html",
+            "conta.html",
+            "aplicacoes.html",
+            "descarregar.html",
+            "wiki.html",
+            "admin.html",
+        ):
+            html = (SITE_ROOT / name).read_text(encoding="utf-8")
+            for key in (
+                "nav_home",
+                "nav_apps",
+                "nav_wiki",
+                "nav_download",
+                "nav_account",
+                "nav_signin",
+                "nav_admin",
+                "footer_note",
+            ):
+                self.assertIn(f'data-i18n="{key}"', html, f"{name}: {key}")
+
+    def test_account_page_has_language_selector(self):
+        html = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="language-select"',
+            '<option value="pt">Português</option>',
+            '<option value="en">English</option>',
+            'id="language-status"',
+            'data-i18n="language_title"',
+            'data-i18n="language_text"',
+            'data-i18n="language_label"',
+        ):
+            self.assertIn(marker, html, marker)
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            'from "./lang.js"',
+            "loadLanguagePreference",
+            "setLanguagePreference",
+            '"settings"',
+            '"preferences"',
+            "applyLanguage",
+        ):
+            self.assertIn(marker, app_js, marker)
+
+    def test_firestore_rules_validate_language_preference(self):
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        self.assertIn("validPreferences", rules)
+        self.assertIn("match /settings/preferences", rules)
+        self.assertIn("language in ['pt', 'en']", rules)
+        self.assertIn(
+            "data.keys().hasOnly(['language', 'updatedAt'])",
+            rules,
+        )
+        self.assertIn("data.updatedAt is timestamp", rules)
+        # The preference is owner-only: not even the admin may read
+        # or change another user's language.
+        block = re.search(
+            r"match /settings/preferences \{(.*?)\n    \}",
+            rules,
+            re.S,
+        )
+        self.assertIsNotNone(block, "preferences rule block not found")
+        self.assertNotIn("isAdmin", block.group(1))
+        self.assertIn("isOwner(userId)", block.group(1))
+        self.assertIn("validPreferences()", block.group(1))
 
 
 if __name__ == "__main__":

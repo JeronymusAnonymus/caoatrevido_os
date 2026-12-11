@@ -1,0 +1,449 @@
+// Per-account language for the C_A OS site.
+//
+// Portuguese ("pt") is the default and the language everything was
+// written in; English ("en") is the second language. The setting
+// follows the account — it lives in Firestore at
+// users/{uid}/settings/preferences ("language" field) — so the same
+// user sees the same language on the site, in the terminal and on
+// the desktop.
+//
+// One string per key, in both languages. Static text is applied
+// with data-i18n attributes (and data-i18n-placeholder for input
+// placeholders); dynamic text in app.js uses t(). applyLanguage()
+// never throws: an unknown key keeps the element's current text,
+// and an unknown language code falls back to Portuguese. Tests
+// enforce that every key exists in both languages and that every
+// data-i18n key used in the pages exists here (see
+// cao_atrevido_os/tests/test_site.py), so a missing translation
+// fails the suite instead of breaking the page.
+//
+// To add a language later: add its code to SUPPORTED_LANGUAGES,
+// add a column to every entry in STRINGS, add the same code to
+// cao_atrevido_os/caoatrevido_os/languages.py and to the Firestore
+// rules (validPreferences). The OS catalogue and this one cover
+// different surfaces, so some keys are duplicated between them —
+// that is expected; each codebase keeps its own single source of
+// truth.
+//
+// This file has no web addresses and no Firebase imports: it is
+// pure strings and DOM application.
+
+export const SUPPORTED_LANGUAGES = ["pt", "en"];
+export const DEFAULT_LANGUAGE = "pt";
+
+// Display name of each language, in that language itself, so the
+// selector is understandable no matter which language is active.
+export const LANGUAGE_NAMES = {
+  pt: "Português",
+  en: "English",
+};
+
+export const STRINGS = {
+  pt: {
+    // Navigation (every page) and the sign-in button.
+    nav_home: "Início",
+    nav_apps: "Aplicações",
+    nav_wiki: "Wiki",
+    nav_download: "Descarregar",
+    nav_account: "Conta",
+    nav_signin: "Entrar",
+    nav_admin: "Terminal admin",
+    // Sign-in section (conta.html).
+    auth_title: "Início de sessão",
+    auth_lead:
+      "Entra com a tua conta Firebase para gerires a conta, os dispositivos, o C_A Shield e as contas ligadas.",
+    auth_email: "Email",
+    auth_password: "Palavra-passe",
+    auth_signin: "Entrar",
+    auth_create_summary: "Criar conta (palavra-passe com pelo menos 12 caracteres)",
+    auth_create_password: "Palavra-passe (mínimo 12 caracteres)",
+    auth_confirm_password: "Confirmar palavra-passe",
+    auth_create_button: "Criar conta",
+    // Account tabs (conta.html).
+    tab_account: "Conta",
+    tab_devices: "Dispositivos",
+    tab_shield: "C_A Shield",
+    tab_signout: "Sair",
+    // Account tab.
+    account_title: "Conta",
+    account_email: "Email",
+    account_uid: "UID",
+    account_created: "Conta criada",
+    account_last_signin: "Último início de sessão",
+    premium_title: "Premium",
+    premium_detail_none: "Liga a tua conta USC ou Pixlet em baixo para ganhares premium.",
+    linked_title: "Contas ligadas",
+    linked_text:
+      "Liga a tua conta USC (Uma Simples Casa) e a tua conta Pixlet. Cada conta ligada vale premium: uma conta dá Premium Starter, as duas dão Premium. A ligação é verificada — entras com a conta aqui dentro, o que prova que ela é tua. O teu nome Minecraft vem do perfil USC; uma conta ligada nunca prova, sozinha, que o nome Minecraft é teu — isso só se prova dentro do jogo, no servidor USC.",
+    link_usc_title: "USC — Uma Simples Casa",
+    link_usc_text: "Conta do servidor Minecraft USC, em",
+    link_pixlet_title: "Pixlet",
+    link_pixlet_text: "Conta Pixlet, em",
+    link_status_not_linked: "Não ligado",
+    link_status_linked: "Ligado — verificado",
+    link_usc_email: "Email USC",
+    link_usc_password: "Palavra-passe USC",
+    link_usc_button: "Ligar conta USC",
+    link_usc_unlink: "Desligar conta USC",
+    link_pixlet_email: "Email Pixlet",
+    link_pixlet_password: "Palavra-passe Pixlet",
+    link_pixlet_button: "Ligar conta Pixlet",
+    link_pixlet_unlink: "Desligar conta Pixlet",
+    honest_passwords:
+      "As tuas palavras-passe USC e Pixlet são enviadas diretamente para os projetos Firebase da USC e da Pixlet, para o início de sessão — nunca são guardadas aqui nem enviadas para o projeto C_A. Depois da ligação, a sessão USC / Pixlet é fechada nesta página.",
+    change_password_title: "Mudar palavra-passe",
+    change_password_current: "Palavra-passe atual",
+    change_password_new: "Nova palavra-passe (mínimo 12 caracteres)",
+    change_password_confirm: "Confirmar nova palavra-passe",
+    change_password_button: "Mudar palavra-passe",
+    // Punishment notice (account tab).
+    punishment_title: "Aviso da administração",
+    punishment_help:
+      "Se achas que a punição foi um engano, envia um aviso de hack no separador C_A Shield — é o canal para falar com o admin. Só o admin pode levantar uma punição.",
+    // Access log (account tab).
+    accesslog_title: "Registo de acessos",
+    accesslog_text:
+      "Os teus inícios de sessão no C_A OS, os mais recentes primeiro. Cada entrada mostra quando foi, de que dispositivo e com que método. As tentativas falhadas não aparecem aqui: ficam só no computador onde aconteceram, e só o admin as vê.",
+    accesslog_loading: "A carregar…",
+    accesslog_empty: "Ainda não há inícios de sessão registados.",
+    accesslog_count: "{count} início(s) de sessão registado(s).",
+    accesslog_error:
+      "Não foi possível carregar o registo de acessos. Se as regras Firestore ainda não foram publicadas, publica-as no Console do Firebase.",
+    // Notification centre — login approval (account tab).
+    approvals_title: "Centro de notificações — aprovação de início de sessão",
+    approvals_text:
+      "Quando ligas a aprovação, cada início de sessão no C_A OS precisa da tua aprovação aqui antes de entrar. O pedido expira ao fim de 5 minutos sem resposta.",
+    approvals_toggle: "Exigir aprovação no site para cada início de sessão",
+    approvals_pending: "Pedidos pendentes",
+    approvals_history: "Decisões recentes",
+    approvals_honest:
+      "Só tu vês os teus pedidos — nem o admin os pode aprovar ou desligar por ti. Se perderes o acesso à tua sessão no site, desliga a aprovação a partir de outra sessão com início de sessão, ou apaga o documento",
+    approvals_honest_tail: " no Console do Firebase. A aprovação só funciona com ligação ao site.",
+    approvals_none: "Nenhum pedido pendente.",
+    approvals_pending_count: "{count} pedido(s) pendente(s).",
+    approvals_on: "Aprovação ligada: cada início de sessão precisa da tua aprovação aqui.",
+    approvals_off: "Aprovação desligada: o início de sessão funciona como antes.",
+    approvals_approve: "Aprovar",
+    approvals_deny: "Recusar",
+    approvals_approved: "Aprovado",
+    approvals_denied: "Recusado",
+    approvals_load_error:
+      "Não foi possível ler a definição de aprovação. Se as regras Firestore ainda não foram publicadas, publica-as no Console do Firebase.",
+    approvals_save_error: "Não foi possível guardar a definição. Tenta novamente.",
+    approvals_requests_error:
+      "Não foi possível carregar os pedidos. Se as regras Firestore ainda não foram publicadas, publica-as no Console do Firebase.",
+    approvals_decision_error: "Não foi possível registar a decisão. Tenta novamente.",
+    // Language (account tab, next to the notification centre).
+    language_title: "Idioma",
+    language_text:
+      "O idioma segue a tua conta: muda aqui e o terminal e o ambiente de trabalho seguem. O idioma predefinido é o português.",
+    language_label: "Idioma da conta",
+    language_saved: "Idioma guardado.",
+    language_not_saved: "Não foi possível guardar o idioma. Tenta novamente.",
+    // Friends (account tab).
+    friends_title: "Amigos",
+    friends_text:
+      "Os teus amigos do C_A OS. Envia um pedido com o UID Firebase da outra conta (vês o teu UID em cima, na secção Conta) — a pessoa aceita ou recusa, e só depois de aceitar é que aparecem um ao outro. Os amigos podem conversar no terminal e jogar juntos em multijogador.",
+    friends_add_label: "UID do amigo",
+    friends_add_button: "Enviar pedido de amizade",
+    friends_requests: "Pedidos recebidos",
+    friends_list: "Os meus amigos",
+    friends_request_sent: "Pedido de amizade enviado.",
+    friends_request_exists: "Já existe um pedido ou uma amizade com essa conta.",
+    friends_request_self: "Não podes enviar um pedido de amizade a ti próprio.",
+    friends_invalid_uid: "UID inválido. Usa o UID Firebase da conta.",
+    friends_accepted: "Pedido aceite. São amigos agora.",
+    friends_declined: "Pedido recusado.",
+    friends_removed: "Amigo removido.",
+    friends_error: "Não foi possível guardar. Tenta novamente.",
+    friends_loading: "A carregar…",
+    friends_none: "Ainda não tens amigos.",
+    friends_no_requests: "Não há pedidos de amizade pendentes.",
+    friends_pending: "pedido pendente",
+    friends_accept: "Aceitar",
+    friends_decline: "Recusar",
+    friends_remove: "Remover",
+    // Devices tab.
+    devices_title: "Dispositivos",
+    devices_text:
+      "Dispositivos registados por esta conta no C_A OS. Um dispositivo revogado não consegue iniciar sessão até ser des-revogado aqui.",
+    devices_search: "Procurar dispositivo",
+    devices_search_placeholder: "Escreve um nome ou identificador…",
+    devices_empty: "Ainda não há dispositivos.",
+    devices_empty_text:
+      "Entra no C_A OS com esta conta num computador e ele aparece aqui automaticamente.",
+    devices_no_match: "Nenhum dispositivo corresponde à procura.",
+    // C_A Shield tab.
+    shield_title: "C_A Shield — estado de segurança",
+    shield_bound: "Dispositivo associado",
+    shield_count: "Número de dispositivos",
+    shield_revoked: "Dispositivos revogados",
+    shield_checklist: "Lista de verificação",
+    shield_warning_title: "Aviso de hack",
+    shield_warning_text:
+      "Se a tua conta foi atacada, ou se viste uma conta a comportar-se mal, envia um aviso ao admin. O aviso fica guardado na tua área e só o admin o vê.",
+    shield_warning_label: "O que aconteceu (10 a 1000 caracteres)",
+    shield_warning_target: "Conta do aviso (UID, opcional — vazio significa a tua conta)",
+    shield_warning_button: "Enviar aviso de hack",
+    shield_honest:
+      "O C_A Shield protege o início de sessão por dispositivo, mas nenhum sistema é inviolável. O que está protegido — e os limites — estão no",
+    shield_honest_tail: " do repositório.",
+    // Admin sections (account page).
+    admin_reports_title: "Reports da wiki",
+    admin_reports_text:
+      "Só visível para o admin. Reports enviados por utilizadores com sessão iniciada, a partir das páginas da wiki.",
+    admin_warnings_title: "Avisos de hack",
+    admin_warnings_text:
+      "Só visível para o admin. Avisos enviados por utilizadores com sessão iniciada, a partir do separador C_A Shield.",
+    // Footer (every page).
+    footer_note:
+      "As palavras-passe nunca são mostradas neste site. Tudo fica atrás do início de sessão Firebase.",
+    // Live GitHub statistics (index.html).
+    stats_github_title: "Do GitHub — ao vivo",
+    stats_github_text:
+      "Números lidos agora mesmo do repositório público no GitHub. Se a leitura falhar, ficam só os números em cima.",
+    stats_commits: "Publicações (commits)",
+    stats_latest: "Última publicação",
+    stats_issues: "Issues abertas",
+    stats_forks: "Forks",
+    stats_contributors: "Contribuidores",
+    // Dynamic status messages (app.js).
+    session_signed_in: "Sessão iniciada como {email}.",
+    stats_loading: "A ler os números do GitHub…",
+    stats_failed:
+      "Não foi possível ler os números do GitHub agora. Os números em cima continuam válidos.",
+  },
+  en: {
+    // Navigation (every page) and the sign-in button.
+    nav_home: "Home",
+    nav_apps: "Apps",
+    nav_wiki: "Wiki",
+    nav_download: "Download",
+    nav_account: "Account",
+    nav_signin: "Sign in",
+    nav_admin: "Admin terminal",
+    // Sign-in section (conta.html).
+    auth_title: "Sign in",
+    auth_lead:
+      "Sign in with your Firebase account to manage your account, devices, C_A Shield and linked accounts.",
+    auth_email: "Email",
+    auth_password: "Password",
+    auth_signin: "Sign in",
+    auth_create_summary: "Create account (password with at least 12 characters)",
+    auth_create_password: "Password (at least 12 characters)",
+    auth_confirm_password: "Confirm password",
+    auth_create_button: "Create account",
+    // Account tabs (conta.html).
+    tab_account: "Account",
+    tab_devices: "Devices",
+    tab_shield: "C_A Shield",
+    tab_signout: "Sign out",
+    // Account tab.
+    account_title: "Account",
+    account_email: "Email",
+    account_uid: "UID",
+    account_created: "Account created",
+    account_last_signin: "Last sign-in",
+    premium_title: "Premium",
+    premium_detail_none: "Link your USC or Pixlet account below to earn premium.",
+    linked_title: "Linked accounts",
+    linked_text:
+      "Link your USC (Uma Simples Casa) account and your Pixlet account. Each linked account earns premium: one account gives Premium Starter, both give Premium. The link is verified — you sign in with the account here, which proves it is yours. Your Minecraft name comes from the USC profile; a linked account alone never proves the Minecraft name is yours — that is only proven in-game, on the USC server.",
+    link_usc_title: "USC — Uma Simples Casa",
+    link_usc_text: "Minecraft server account for USC, at",
+    link_pixlet_title: "Pixlet",
+    link_pixlet_text: "Pixlet account, at",
+    link_status_not_linked: "Not linked",
+    link_status_linked: "Linked — verified",
+    link_usc_email: "USC email",
+    link_usc_password: "USC password",
+    link_usc_button: "Link USC account",
+    link_usc_unlink: "Unlink USC account",
+    link_pixlet_email: "Pixlet email",
+    link_pixlet_password: "Pixlet password",
+    link_pixlet_button: "Link Pixlet account",
+    link_pixlet_unlink: "Unlink Pixlet account",
+    honest_passwords:
+      "Your USC and Pixlet passwords are sent directly to the USC and Pixlet Firebase projects, to sign in — they are never stored here or sent to the C_A project. After the link, the USC / Pixlet session is closed on this page.",
+    change_password_title: "Change password",
+    change_password_current: "Current password",
+    change_password_new: "New password (at least 12 characters)",
+    change_password_confirm: "Confirm new password",
+    change_password_button: "Change password",
+    // Punishment notice (account tab).
+    punishment_title: "Administrator notice",
+    punishment_help:
+      "If you think the punishment was a mistake, send a hack warning in the C_A Shield tab — that is the channel to the admin. Only the admin can lift a punishment.",
+    // Access log (account tab).
+    accesslog_title: "Access log",
+    accesslog_text:
+      "Your C_A OS sign-ins, newest first. Each entry shows when, from which device and with which method. Failed attempts do not appear here: they stay on the computer where they happened, and only the admin sees them.",
+    accesslog_loading: "Loading…",
+    accesslog_empty: "There are no recorded sign-ins yet.",
+    accesslog_count: "{count} sign-in(s) recorded.",
+    accesslog_error:
+      "Could not load the access log. If the Firestore rules have not been published yet, publish them in the Firebase Console.",
+    // Notification centre — login approval (account tab).
+    approvals_title: "Notification centre — sign-in approval",
+    approvals_text:
+      "When you turn approval on, every C_A OS sign-in needs your approval here before it signs in. The request expires after 5 minutes without an answer.",
+    approvals_toggle: "Require approval on the site for every sign-in",
+    approvals_pending: "Pending requests",
+    approvals_history: "Recent decisions",
+    approvals_honest:
+      "Only you see your requests — not even the admin can approve or turn them off for you. If you lose access to your site session, turn approval off from another signed-in session, or delete the document",
+    approvals_honest_tail: " in the Firebase Console. Approval only works with a connection to the site.",
+    approvals_none: "No pending requests.",
+    approvals_pending_count: "{count} pending request(s).",
+    approvals_on: "Approval on: every sign-in needs your approval here.",
+    approvals_off: "Approval off: sign-in works as before.",
+    approvals_approve: "Approve",
+    approvals_deny: "Deny",
+    approvals_approved: "Approved",
+    approvals_denied: "Denied",
+    approvals_load_error:
+      "Could not read the approval setting. If the Firestore rules have not been published yet, publish them in the Firebase Console.",
+    approvals_save_error: "Could not save the setting. Try again.",
+    approvals_requests_error:
+      "Could not load the requests. If the Firestore rules have not been published yet, publish them in the Firebase Console.",
+    approvals_decision_error: "Could not record the decision. Try again.",
+    // Language (account tab, next to the notification centre).
+    language_title: "Language",
+    language_text:
+      "The language follows your account: change it here and the terminal and desktop follow. The default language is Portuguese.",
+    language_label: "Account language",
+    language_saved: "Language saved.",
+    language_not_saved: "Could not save the language. Try again.",
+    // Friends (account tab).
+    friends_title: "Friends",
+    friends_text:
+      "Your C_A OS friends. Send a request with the other account's Firebase UID (you see your own UID above, in the Account section) — the person accepts or declines, and only after they accept do you appear to each other. Friends can chat in the terminal and play multiplayer together.",
+    friends_add_label: "Friend's UID",
+    friends_add_button: "Send friend request",
+    friends_requests: "Incoming requests",
+    friends_list: "My friends",
+    friends_request_sent: "Friend request sent.",
+    friends_request_exists: "There is already a request or a friendship with that account.",
+    friends_request_self: "You cannot send a friend request to yourself.",
+    friends_invalid_uid: "Invalid UID. Use the account's Firebase UID.",
+    friends_accepted: "Request accepted. You are friends now.",
+    friends_declined: "Request declined.",
+    friends_removed: "Friend removed.",
+    friends_error: "Could not save. Try again.",
+    friends_loading: "Loading…",
+    friends_none: "You have no friends yet.",
+    friends_no_requests: "There are no pending friend requests.",
+    friends_pending: "pending request",
+    friends_accept: "Accept",
+    friends_decline: "Decline",
+    friends_remove: "Remove",
+    // Devices tab.
+    devices_title: "Devices",
+    devices_text:
+      "Devices registered for this account in C_A OS. A revoked device cannot sign in until it is un-revoked here.",
+    devices_search: "Search device",
+    devices_search_placeholder: "Type a name or identifier…",
+    devices_empty: "There are no devices yet.",
+    devices_empty_text:
+      "Sign in to C_A OS with this account on a computer and it appears here automatically.",
+    devices_no_match: "No device matches the search.",
+    // C_A Shield tab.
+    shield_title: "C_A Shield — security status",
+    shield_bound: "Bound device",
+    shield_count: "Number of devices",
+    shield_revoked: "Revoked devices",
+    shield_checklist: "Checklist",
+    shield_warning_title: "Hack warning",
+    shield_warning_text:
+      "If your account was attacked, or you saw an account misbehaving, send a warning to the admin. The warning stays in your area and only the admin sees it.",
+    shield_warning_label: "What happened (10 to 1000 characters)",
+    shield_warning_target: "Warning account (UID, optional — empty means your account)",
+    shield_warning_button: "Send hack warning",
+    shield_honest:
+      "C_A Shield protects sign-in per device, but no system is inviolable. What is protected — and the limits — are in the repository's",
+    shield_honest_tail: ".",
+    // Admin sections (account page).
+    admin_reports_title: "Wiki reports",
+    admin_reports_text:
+      "Only visible to the admin. Reports sent by signed-in users, from the wiki pages.",
+    admin_warnings_title: "Hack warnings",
+    admin_warnings_text:
+      "Only visible to the admin. Warnings sent by signed-in users, from the C_A Shield tab.",
+    // Footer (every page).
+    footer_note:
+      "Passwords are never shown on this site. Everything sits behind Firebase sign-in.",
+    // Live GitHub statistics (index.html).
+    stats_github_title: "From GitHub — live",
+    stats_github_text:
+      "Numbers read right now from the public repository on GitHub. If the read fails, only the numbers above stay.",
+    stats_commits: "Commits",
+    stats_latest: "Latest commit",
+    stats_issues: "Open issues",
+    stats_forks: "Forks",
+    stats_contributors: "Contributors",
+    // Dynamic status messages (app.js).
+    session_signed_in: "Signed in as {email}.",
+    stats_loading: "Reading the numbers from GitHub…",
+    stats_failed:
+      "Could not read the GitHub numbers right now. The numbers above are still valid.",
+  },
+};
+
+export function isSupportedLanguage(code) {
+  return typeof code === "string" && SUPPORTED_LANGUAGES.includes(code);
+}
+
+export function normalizeLanguage(code) {
+  return isSupportedLanguage(code) ? code : DEFAULT_LANGUAGE;
+}
+
+// One UI string in the given language. Falls back to Portuguese
+// for an unknown language code, and to the Portuguese text (then
+// to the key itself) for an unknown key. A bad placeholder never
+// throws: the unformatted text is returned instead.
+export function t(key, language, values) {
+  const code = normalizeLanguage(language);
+  const entry = STRINGS[code] || {};
+  let text = entry[key];
+  if (typeof text !== "string") {
+    text = STRINGS[DEFAULT_LANGUAGE][key];
+  }
+  if (typeof text !== "string") {
+    return key;
+  }
+  if (!values) {
+    return text;
+  }
+  try {
+    return text.replace(/\{(\w+)\}/g, (match, name) =>
+      values[name] !== undefined ? String(values[name]) : match
+    );
+  } catch (error) {
+    return text;
+  }
+}
+
+// Apply a language to the current page: the <html lang>
+// attribute, every [data-i18n] element's text, every
+// [data-i18n-placeholder] input's placeholder, and the language
+// selector (when present). Unknown keys keep the element's
+// current text — the page never blanks out.
+export function applyLanguage(code) {
+  const language = normalizeLanguage(code);
+  document.documentElement.lang = language;
+  for (const element of document.querySelectorAll("[data-i18n]")) {
+    const key = element.dataset.i18n;
+    if (!key) continue;
+    const text = t(key, language);
+    if (text !== key) element.textContent = text;
+  }
+  for (const element of document.querySelectorAll("[data-i18n-placeholder]")) {
+    const key = element.dataset.i18nPlaceholder;
+    if (!key) continue;
+    const text = t(key, language);
+    if (text !== key) element.setAttribute("placeholder", text);
+  }
+  const select = document.getElementById("language-select");
+  if (select) select.value = language;
+  return language;
+}

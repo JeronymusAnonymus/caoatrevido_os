@@ -30,12 +30,22 @@ from .admin import (
     PUNISHMENT_LABELS,
     PUNISHMENT_TYPES,
     format_access_log,
+    format_friendships,
     format_hack_warnings,
     format_punishments,
     format_reports,
+    friendship_other_email,
     is_admin_uid,
     is_valid_premium_uid,
     is_valid_punishment_reason,
+)
+from .chat import (
+    dm_path,
+    format_messages,
+    general_path,
+    message_fields,
+    parse_messages,
+    read_query,
 )
 from .app_store import (
     STORE_APP_BY_ID,
@@ -47,6 +57,25 @@ from .app_store import (
 from .commands import CommandEngine, CommandResult
 from .firebase_client import FirebaseClient, FirebaseError
 from .games import GAME_CATALOG, start_game, submit_game_answer
+from .multiplayer import (
+    apply_move,
+    describe_session,
+    mark_for,
+    new_session_code,
+    new_session_fields,
+    open_sessions_path,
+    parse_session,
+    session_path,
+    session_summary,
+    winner,
+)
+from .realtime import RTDBError, RealtimeDatabase
+from .languages import (
+    DEFAULT_LANGUAGE,
+    LANGUAGE_NAMES,
+    normalize_language,
+    translate,
+)
 from .pixlet_go import PixletGoError, PixletGoUpdater
 from .storage import LocalStore
 from .updater import GitHubUpdater, UpdateError
@@ -135,10 +164,16 @@ class TerminalApp:
         # pages the sync client currently holds.
         self.wiki_sync = WikiSync(self.data_path)
         self.wiki_auto_refresh = wiki_auto_refresh
+        # Per-account language (see languages.py): Portuguese until
+        # the signed-in account's setting is read at sign-in
+        # (_load_language_setting). The engine reads it through
+        # language_fn so its own messages switch with the session.
+        self.language = DEFAULT_LANGUAGE
         self.engine = CommandEngine(
             wiki_pages=self.wiki_sync.pages,
             wiki_refresh=self.wiki_sync.refresh,
             is_admin=self._is_admin_uid,
+            language_fn=lambda: self.language,
         )
         self.uscinfo_client = USCInfoClient()
         self.updater = GitHubUpdater(self.project_root)
@@ -230,8 +265,82 @@ class TerminalApp:
         except Exception:
             pass
 
+    def t(self, key: str, **values) -> str:
+        """One translated string for this session, in its language."""
+        return translate(key, self.language, **values)
+
+    def _load_language_setting(self, user_id: str) -> None:
+        """Read the account's language and apply it, best effort.
+
+        The setting lives in Firestore at
+        users/{uid}/settings/preferences (see firebase_client).
+        A missing setting, an unreadable one, or no network leaves
+        the session in Portuguese — a language failure never blocks
+        a sign-in that already succeeded.
+        """
+        client = self.firebase_client
+        if client is None:
+            return
+        get_setting = getattr(client, "get_language_setting", None)
+        if not callable(get_setting):
+            return
+        try:
+            code = get_setting(user_id)
+        except Exception:
+            return
+        if code is not None:
+            self.language = normalize_language(code)
+
+    def set_language(self, code: str) -> bool:
+        """Write the account's language and apply it at once.
+
+        Returns True when the write succeeded. The caller must
+        already know the code is supported. A Firebase session is
+        required: the setting follows the account, so there is
+        nothing to write for an offline session. On failure the
+        session language is left unchanged.
+        """
+        code = normalize_language(code)
+        if not self.firebase_session_active():
+            return False
+        client = self.firebase_client
+        if client is None:
+            return False
+        set_setting = getattr(client, "set_language_setting", None)
+        if not callable(set_setting):
+            return False
+        try:
+            set_setting(self.current_user_id, code)
+        except Exception:
+            return False
+        self.language = code
+        return True
+
+    def _show_language(self) -> None:
+        """Show the current language, re-reading it first.
+
+        A change made on the site is picked up here without
+        signing in again; a failed re-read shows the session
+        language instead of erroring.
+        """
+        if self.firebase_session_active():
+            self._load_language_setting(self.current_user_id)
+        label = LANGUAGE_NAMES.get(self.language, self.language)
+        self.output_fn(self.t("language_current", language=label))
+
+    def _set_language_action(self, code: str) -> None:
+        """Run the `language <pt|en>` action from the terminal."""
+        if not self.firebase_session_active():
+            self.output_fn(self.t("language_needs_signin"))
+            return
+        if self.set_language(code):
+            label = LANGUAGE_NAMES.get(self.language, self.language)
+            self.output_fn(self.t("language_changed", language=label))
+        else:
+            self.output_fn(self.t("language_not_saved"))
+
     def run(self) -> None:
-        self.output_fn("C_A OS 0.1 | terminal local | biblioteca padrão do Python")
+        self.output_fn(self.t("banner"))
         if self.wiki_auto_refresh:
             self._refresh_wiki_best_effort()
         self._show_update_summary()
@@ -250,7 +359,7 @@ class TerminalApp:
                     return
                 self.current_user_id = ""
         except (EOFError, KeyboardInterrupt):
-            self.output_fn("Sessão encerrada.")
+            self.output_fn(self.t("session_ended"))
 
     def open_desktop(self) -> bool:
         """Signal the window UI to show the desktop (boot splash first).
@@ -327,64 +436,59 @@ class TerminalApp:
             # A device revoked on the C_A Shield site refuses even offline:
             # the revoked flag seen on the server is cached locally.
             if self.store.is_device_revoked_cached():
-                self.output_fn(
-                    "Este dispositivo foi revogado no site C_A Shield. "
-                    "Desfaz a revogação no site para voltares a entrar."
-                )
+                self.output_fn(self.t("device_revoked"))
                 return None
             while True:
-                choice = self.input_fn(
-                    "Usar C_A OS offline? [s/N] (ou wiki): "
-                ).strip()
+                choice = self.input_fn(self.t("offline_prompt")).strip()
                 if choice.lower() == "wiki" or choice.lower().startswith("wiki "):
                     self.output_fn(self.engine.execute(choice).output)
                     continue
                 if choice.lower() in {"s", "sim", "y", "yes"}:
                     self.current_user_email = "offline"
                     self.current_user_id = "offline"
-                    self.output_fn(
-                        "Sessão offline iniciada. Firebase e sincronização estão indisponíveis."
-                    )
+                    self.output_fn(self.t("offline_started"))
                     return "offline"
                 if not choice or choice.lower() in {"n", "não", "nao", "off"}:
                     self.current_user_id = "offline-exit"
                     return None
-                self.output_fn("Responde s para usar offline ou n para sair.")
+                self.output_fn(self.t("offline_answer"))
         while True:
             # A lockout from this session also applies to a fresh _login()
             # call: after 5 failures the prompt is not offered again.
             if self._failed_firebase_logins >= MAX_FAILED_FIREBASE_LOGINS:
                 self.output_fn(
-                    "Demasiadas tentativas falhadas de início de sessão ("
-                    + str(MAX_FAILED_FIREBASE_LOGINS)
-                    + "). Aguarda um pouco e tenta novamente mais tarde."
+                    self.t(
+                        "too_many_attempts",
+                        max=MAX_FAILED_FIREBASE_LOGINS,
+                    )
                 )
                 return None
-            mode_input = self.input_fn(
-                "Firebase: [1] entrar  [2] criar conta  [wiki]: "
-            ).strip()
+            mode_input = self.input_fn(self.t("login_prompt")).strip()
             if mode_input.lower() == "wiki" or mode_input.lower().startswith("wiki "):
                 self.output_fn(self.engine.execute(mode_input).output)
                 continue
             mode = mode_input or "1"
             if mode not in {"1", "2"}:
-                self.output_fn("Escolhe 1 para entrar ou 2 para criar uma conta.")
+                self.output_fn(self.t("choose_1_or_2"))
                 continue
-            email = self.input_fn("Email: ").strip()
-            password = self.password_fn("Palavra-passe Firebase: ")
+            email = self.input_fn(self.t("email_prompt")).strip()
+            password = self.password_fn(self.t("password_prompt"))
             confirmation = ""
             if mode == "2":
-                confirmation = self.password_fn("Confirma a palavra-passe: ")
+                confirmation = self.password_fn(
+                    self.t("confirm_password_prompt")
+                )
                 if password != confirmation:
-                    self.output_fn("As palavras-passe não coincidem.")
+                    self.output_fn(self.t("passwords_do_not_match"))
                     password = ""
                     confirmation = ""
                     continue
                 if len(password) < MIN_FIREBASE_PASSWORD_LENGTH:
                     self.output_fn(
-                        "A palavra-passe Firebase precisa de ter pelo menos "
-                        + str(MIN_FIREBASE_PASSWORD_LENGTH)
-                        + " caracteres."
+                        self.t(
+                            "password_too_short",
+                            min=MIN_FIREBASE_PASSWORD_LENGTH,
+                        )
                     )
                     password = ""
                     confirmation = ""
@@ -412,9 +516,10 @@ class TerminalApp:
                 self.output_fn("Firebase: " + str(error))
                 if self._failed_firebase_logins >= MAX_FAILED_FIREBASE_LOGINS:
                     self.output_fn(
-                        "Demasiadas tentativas falhadas de início de sessão ("
-                        + str(MAX_FAILED_FIREBASE_LOGINS)
-                        + "). Aguarda um pouco e tenta novamente mais tarde."
+                        self.t(
+                            "too_many_attempts",
+                            max=MAX_FAILED_FIREBASE_LOGINS,
+                        )
                     )
                     return None
                 continue
@@ -425,10 +530,7 @@ class TerminalApp:
             self._session_revoked = False
             if not self._check_device_not_revoked(user_id):
                 self.firebase_logout()
-                self.output_fn(
-                    "Este dispositivo foi revogado no site C_A Shield. "
-                    "Desfaz a revogação no site para voltares a entrar."
-                )
+                self.output_fn(self.t("device_revoked"))
                 return None
             # Punishment (phase 5): a suspended or banned account
             # cannot sign in — the reason is always shown. A warning
@@ -439,11 +541,14 @@ class TerminalApp:
                 reason = (punishment.get("reason") or "").strip()
                 if ptype in {"suspend", "ban"}:
                     self.firebase_logout()
-                    word = "suspensa" if ptype == "suspend" else "banida"
+                    word = (
+                        self.t("word_suspended")
+                        if ptype == "suspend"
+                        else self.t("word_banned")
+                    )
+                    suffix = ": " + reason if reason else "."
                     self.output_fn(
-                        "Esta conta está " + word
-                        + (": " + reason if reason else ".")
-                        + " Fala com o administrador para resolver."
+                        self.t("account_blocked", word=word, suffix=suffix)
                     )
                     return None
                 if ptype == "warn":
@@ -458,9 +563,7 @@ class TerminalApp:
             # UID check the admin commands use (never the email).
             if self.admin_mode and not self._is_admin_uid():
                 self.firebase_logout()
-                self.output_fn(
-                    "Esta entrada é só para o administrador do C_A OS."
-                )
+                self.output_fn(self.t("admin_only_entry"))
                 return None
             try:
                 self._activate_if_needed(user_id)
@@ -469,6 +572,11 @@ class TerminalApp:
                 self.output_fn("Ativação: " + str(error))
                 continue
             self._register_device(user_id)
+            # Per-account language: read the account's setting now,
+            # before the approval wait, so the approval messages
+            # below are already in the account's language. A missing
+            # or unreadable setting leaves the session in Portuguese.
+            self._load_language_setting(user_id)
             # Login approval 2FA: when the user turned it on, the
             # sign-in waits for the site to approve it. A refusal
             # here returns None (already signed out).
@@ -490,10 +598,12 @@ class TerminalApp:
                     )
             except Exception:
                 pass
-            self.output_fn("Sessão Firebase iniciada para " + self.current_user_email + ".")
+            self.output_fn(
+                self.t("session_started", email=self.current_user_email)
+            )
             if self._login_warning:
                 self.output_fn(
-                    "Aviso do administrador: " + self._login_warning
+                    self.t("admin_warning", warning=self._login_warning)
                 )
                 self._last_warn_shown = (
                     self._session_punishment or {}
@@ -759,9 +869,7 @@ class TerminalApp:
         """
         if not self._local_username:
             self._locked = False
-            self.output_fn(
-                "Não há utilizador local para desbloquear a sessão."
-            )
+            self.output_fn(self.t("lock_no_local_user"))
             return
         self._locked = True
         if self.ui_action_fn is not None:
@@ -774,29 +882,23 @@ class TerminalApp:
                     self._unlock_prompt_active = False
             self._unlock_event.wait()
         else:
-            self.output_fn(
-                "Sessão bloqueada. Escreve a palavra-passe local para continuar."
-            )
+            self.output_fn(self.t("lock_locked"))
             while True:
-                password = self.password_fn(
-                    "Palavra-passe local para desbloquear: "
-                )
+                password = self.password_fn(self.t("lock_password_prompt"))
                 if self.store.verify_account(self._local_username, password):
                     break
-                self.output_fn("Palavra-passe incorreta. Tenta novamente.")
+                self.output_fn(self.t("lock_wrong_password"))
         self._locked = False
         self._unlock_prompt_active = False
         self.note_activity()
-        self.output_fn("Sessão desbloqueada.")
+        self.output_fn(self.t("lock_unlocked"))
 
     def lock_now(self) -> None:
         """Lock immediately (the `lock` command)."""
         if not self._local_username:
-            self.output_fn(
-                "Não há utilizador local para desbloquear a sessão."
-            )
+            self.output_fn(self.t("lock_no_local_user"))
             return
-        self.output_fn("A bloquear a sessão...")
+        self.output_fn(self.t("lock_starting"))
         self.request_lock()
         self._lock_session()
 
@@ -861,10 +963,7 @@ class TerminalApp:
         try:
             setting = get_setting(user_id)
         except FirebaseError:
-            self.output_fn(
-                "Aviso: não foi possível ler a definição de aprovação de "
-                "início de sessão; a entrar sem aprovação."
-            )
+            self.output_fn(self.t("approval_unreadable"))
             return "password"
         if setting is not True:
             return "password"
@@ -876,14 +975,10 @@ class TerminalApp:
         except FirebaseError as error:
             self.firebase_logout()
             self.output_fn(
-                "Não foi possível pedir a aprovação de início de sessão: "
-                + str(error)
+                self.t("approval_request_failed", error=str(error))
             )
             return None
-        self.output_fn(
-            "À espera de aprovação no site... Aprova ou recusa o início "
-            "de sessão no Centro de notificações da tua conta (Ctrl+C cancela)."
-        )
+        self.output_fn(self.t("approval_waiting"))
         started = self._monotonic()
         try:
             while True:
@@ -903,10 +998,7 @@ class TerminalApp:
                     except Exception:
                         pass
                     self.firebase_logout()
-                    self.output_fn(
-                        "A aprovação expirou (5 minutos sem resposta). "
-                        "O início de sessão foi recusado."
-                    )
+                    self.output_fn(self.t("approval_expired"))
                     return None
                 try:
                     decision = client.get_login_approval(user_id, request_id)
@@ -928,10 +1020,7 @@ class TerminalApp:
                         except Exception:
                             pass
                         self.firebase_logout()
-                        self.output_fn(
-                            "O início de sessão foi recusado no site. "
-                            "A sessão foi encerrada."
-                        )
+                        self.output_fn(self.t("approval_denied"))
                         return None
                 time.sleep(self._approval_poll_seconds)
         except KeyboardInterrupt:
@@ -940,9 +1029,7 @@ class TerminalApp:
             except Exception:
                 pass
             self.firebase_logout()
-            self.output_fn(
-                "Aprovação cancelada. O início de sessão foi recusado."
-            )
+            self.output_fn(self.t("approval_cancelled"))
             return None
 
     def _register_device(self, user_id: str) -> None:
@@ -1317,7 +1404,11 @@ class TerminalApp:
             self._cloud_authenticate(action)
         elif action == "cloud_logout":
             self.firebase_logout()
-            self.output_fn("Sessão Firebase encerrada.")
+            self.output_fn(self.t("firebase_session_ended"))
+        elif action == "language":
+            self._show_language()
+        elif action.startswith("language:set:"):
+            self._set_language_action(action.rsplit(":", 1)[1])
         elif action == "cloud_backup":
             self._cloud_backup(username)
         elif action == "cloud_restore":
@@ -1341,6 +1432,8 @@ class TerminalApp:
             self._show_installed_apps()
         elif action.startswith("appstore:install:"):
             self._install_store_app(action.rsplit(":", 1)[1])
+        elif action.startswith("appstore:uninstall:"):
+            self._uninstall_store_app(action.rsplit(":", 1)[1])
         elif action == "clear_terminal":
             if self.ui_action_fn is not None:
                 self.ui_action_fn("clear_terminal")
@@ -1378,6 +1471,12 @@ class TerminalApp:
             self.output_fn("Use load <nome> para iniciar um jogo.")
         elif action.startswith("load_game:"):
             self._play_text_game(action.split(":", 1)[1])
+        elif action.startswith("multiplayer:"):
+            self._handle_multiplayer_action(action)
+        elif action.startswith("friends:"):
+            self._handle_friends_action(action)
+        elif action.startswith("chat:"):
+            self._handle_chat_action(action)
         elif action == "toggle_ui":
             self.color_enabled = not self.color_enabled
             state = "ativadas" if self.color_enabled else "desativadas"
@@ -2379,6 +2478,10 @@ class TerminalApp:
         self.maybe_check_punishment(force=True)
         # The normal sync also picks up installs queued on the site.
         self.process_pending_installs()
+        # And a language change made on the site: the next
+        # terminal messages use it without signing in again.
+        if self.firebase_session_active():
+            self._load_language_setting(self.current_user_id)
 
     def _list_files(self, folder: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
@@ -2478,6 +2581,18 @@ class TerminalApp:
             )
             return
         name = STORE_APP_BY_ID[app_id].name
+        # A request may name one device (targetDeviceId): only that
+        # device installs it. An empty target means any device may
+        # pick it up, as before — the request stays queued for the
+        # other devices until one of them installs it.
+        target_device_id = request.get("targetDeviceId", "") or ""
+        if target_device_id:
+            try:
+                own_device_id = self.store.ensure_device_id()
+            except Exception:
+                own_device_id = ""
+            if own_device_id and target_device_id != own_device_id:
+                return
         try:
             installed = self.app_store.install(app_id, self.output_fn)
         except AppStoreError as error:
@@ -2491,6 +2606,7 @@ class TerminalApp:
             )
             return
         self._clear_pending_install(client, user_id, app_id)
+        self._record_installed_app(client, user_id, app_id)
         self.output_fn(
             installed.name + " " + installed.version + " instalada (pedido do site)."
         )
@@ -2503,6 +2619,49 @@ class TerminalApp:
             return
         try:
             delete_pending(user_id, app_id)
+        except Exception:
+            pass
+
+    def _record_installed_app(
+        self, client: Any, user_id: str, app_id: str
+    ) -> None:
+        """Record that this device has a store app installed.
+
+        Writes users/{userId}/installedApps/{appId}_{deviceId} so
+        the site can show "Já adicionada" with this device's
+        name. Best-effort and never raising: a failed write
+        never blocks the install, and an unsigned-in session
+        simply records nothing.
+        """
+        record = getattr(client, "record_installed_app", None)
+        if not callable(record):
+            return
+        try:
+            device_id = self.store.ensure_device_id()
+            device_name = self._device_name()
+        except Exception:
+            return
+        try:
+            record(user_id, app_id, device_id, device_name)
+        except Exception:
+            pass
+
+    def _remove_installed_app_record(
+        self, client: Any, user_id: str, app_id: str
+    ) -> None:
+        """Remove this device's installed-app record (uninstalled).
+
+        Best-effort and never raising, like the record itself.
+        """
+        remove = getattr(client, "remove_installed_app", None)
+        if not callable(remove):
+            return
+        try:
+            device_id = self.store.ensure_device_id()
+        except Exception:
+            return
+        try:
+            remove(user_id, app_id, device_id)
         except Exception:
             pass
 
@@ -2532,7 +2691,44 @@ class TerminalApp:
         except AppStoreError as error:
             self.output_fn("Falha ao instalar " + app_name + ": " + str(error))
             return
+        client = self.firebase_client
+        user_id = getattr(client, "local_id", None) if client is not None else None
+        if client is not None and client.is_authenticated and user_id:
+            self._record_installed_app(client, user_id, app_id)
         self.output_fn(installed.name + " " + installed.version + " instalada.")
+
+    @_marks_busy
+    def _uninstall_store_app(self, app_id: str) -> None:
+        app = STORE_APP_BY_ID.get(app_id)
+        app_name = app.name if app is not None else app_id
+        installed = self.app_store.installed_apps().get(app_id)
+        if installed is None:
+            self.output_fn(app_name + " ainda não está instalada.")
+            return
+        self.output_fn(
+            "Desinstalar " + app_name + " " + installed.version
+            + "? A pasta da aplicação e os dados locais dela são apagados. [s/N]"
+        )
+        if self.input_fn("Confirmar: ").strip().casefold() not in {
+            "s",
+            "sim",
+            "y",
+            "yes",
+        }:
+            self.output_fn("Desinstalação cancelada.")
+            return
+        try:
+            removed = self.app_store.uninstall(app_id)
+        except AppStoreError as error:
+            self.output_fn(
+                "Falha ao desinstalar " + app_name + ": " + str(error)
+            )
+            return
+        client = self.firebase_client
+        user_id = getattr(client, "local_id", None) if client is not None else None
+        if client is not None and client.is_authenticated and user_id:
+            self._remove_installed_app_record(client, user_id, app_id)
+        self.output_fn(removed.name + " " + removed.version + " desinstalada.")
 
     def _list_app_files(self, area: str) -> None:
         folder = self.data_path / "apps" / area
@@ -2590,3 +2786,408 @@ class TerminalApp:
             self.output_fn(message)
             if finished:
                 return
+    # --- Multiplayer (jogo do galo, Realtime Database) ---
+
+    def _realtime(self, context: str = "multiplayer") -> Optional[RealtimeDatabase]:
+        """The Realtime Database for this session, or None.
+
+        Returns None (after printing why) when there is no
+        Firebase session, or when the database was never
+        configured — a missing database never crashes the
+        session, it just means chat and multiplayer are off
+        until the database is enabled and its address is in
+        firebase_config.json. ``context`` picks the message
+        flavour ("multiplayer" or "chat").
+        """
+        if not self.firebase_session_active():
+            self.output_fn(self.t(context + "_needs_signin"))
+            return None
+        client = self.firebase_client
+        if client is None:
+            return None
+        realtime = getattr(client, "realtime", None)
+        if not callable(realtime):
+            return None
+        database = realtime()
+        if not database.configured:
+            self.output_fn(self.t(context + "_not_configured"))
+            return None
+        return database
+
+    def _handle_multiplayer_action(self, action: str) -> None:
+        """Run one multiplayer action from the terminal.
+
+        Every action reads the session fresh from the database,
+        so two players taking turns never play on a stale board.
+        A database error is reported and never crashes the
+        session.
+        """
+        parts = action.split(":")
+        kind = parts[1] if len(parts) > 1 else ""
+        if kind == "help":
+            return
+        database = self._realtime()
+        if database is None:
+            return
+        try:
+            if kind == "host":
+                self._multiplayer_host(database)
+            elif kind == "open":
+                self._multiplayer_open(database)
+            elif kind == "join":
+                self._multiplayer_join(database, parts[2])
+            elif kind == "board":
+                self._multiplayer_board(database, parts[2])
+            elif kind == "play":
+                self._multiplayer_play(database, parts[2], int(parts[3]))
+            elif kind == "leave":
+                self._multiplayer_leave(database, parts[2])
+        except (RTDBError, ValueError) as error:
+            self.output_fn(
+                self.t("multiplayer_error", error=str(error))
+            )
+
+    def _read_session(self, database: RealtimeDatabase, code: str):
+        """One session from the database, parsed, or None."""
+        return parse_session(database.get(session_path(code)), code)
+
+    def _multiplayer_host(self, database: RealtimeDatabase) -> None:
+        code = new_session_code()
+        database.put(
+            session_path(code),
+            new_session_fields(
+                self.current_user_id, self.firebase_client.email or "", code
+            ),
+        )
+        self.output_fn(self.t("multiplayer_hosted", session_code=code))
+
+    def _multiplayer_open(self, database: RealtimeDatabase) -> None:
+        data = database.get(open_sessions_path())
+        sessions = []
+        if isinstance(data, dict):
+            for code, raw in data.items():
+                parsed = parse_session(raw, str(code))
+                if parsed is not None and parsed.get("status") == "waiting":
+                    sessions.append(parsed)
+        if not sessions:
+            self.output_fn(self.t("multiplayer_no_open"))
+            return
+        self.output_fn(self.t("multiplayer_open_list"))
+        for session in sessions:
+            self.output_fn("  " + describe_session(session))
+
+    def _multiplayer_join(self, database: RealtimeDatabase, code: str) -> None:
+        session = self._read_session(database, code)
+        if session is None:
+            self.output_fn(self.t("multiplayer_not_found", session_code=code))
+            return
+        uid = self.current_user_id
+        if uid in (session.get("host"), session.get("guest")):
+            self.output_fn(self.t("multiplayer_already_in"))
+            return
+        if session.get("status") != "waiting" or session.get("guest"):
+            self.output_fn(self.t("multiplayer_full"))
+            return
+        database.patch(
+            session_path(code),
+            {
+                "guest": uid,
+                "guestEmail": self.firebase_client.email or "",
+                "status": "playing",
+                "updatedAt": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+        self.output_fn(self.t("multiplayer_joined", session_code=code))
+        self._multiplayer_board(database, code)
+
+    def _multiplayer_board(self, database: RealtimeDatabase, code: str) -> None:
+        session = self._read_session(database, code)
+        if session is None:
+            self.output_fn(self.t("multiplayer_not_found", session_code=code))
+            return
+        for line in session_summary(session, self.current_user_id):
+            self.output_fn(line)
+
+    def _multiplayer_play(
+        self, database: RealtimeDatabase, code: str, cell: int
+    ) -> None:
+        session = self._read_session(database, code)
+        if session is None:
+            self.output_fn(self.t("multiplayer_not_found", session_code=code))
+            return
+        uid = self.current_user_id
+        mark = mark_for(session, uid)
+        if mark is None:
+            self.output_fn(self.t("multiplayer_not_in"))
+            return
+        if session.get("status") == "waiting":
+            self.output_fn(self.t("multiplayer_waiting"))
+            return
+        if session.get("status") != "playing":
+            for line in session_summary(session, uid):
+                self.output_fn(line)
+            return
+        if session.get("turn") != mark:
+            self.output_fn(self.t("multiplayer_not_your_turn"))
+            return
+        try:
+            board = apply_move(session.get("board", ""), cell, mark)
+        except ValueError as error:
+            self.output_fn(str(error))
+            return
+        result = winner(board)
+        update: Dict[str, Any] = {
+            "board": board,
+            "turn": "O" if mark == "X" else "X",
+            "updatedAt": datetime.now(timezone.utc).isoformat(),
+        }
+        if result is not None:
+            update["status"] = "finished"
+            update["winner"] = result
+        database.patch(session_path(code), update)
+        self.output_fn(self.t("multiplayer_moved", cell=cell))
+        self._multiplayer_board(database, code)
+
+    def _multiplayer_leave(self, database: RealtimeDatabase, code: str) -> None:
+        session = self._read_session(database, code)
+        if session is None:
+            self.output_fn(self.t("multiplayer_not_found", session_code=code))
+            return
+        uid = self.current_user_id
+        if uid not in (session.get("host"), session.get("guest")):
+            self.output_fn(self.t("multiplayer_not_in"))
+            return
+        if session.get("status") == "finished":
+            self.output_fn(self.t("multiplayer_left", session_code=code))
+            return
+        database.patch(
+            session_path(code),
+            {
+                "status": "finished",
+                "winner": "",
+                "updatedAt": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+        self.output_fn(self.t("multiplayer_left", session_code=code))
+
+    # --- Friends (Firestore friendships) ---
+
+    def _friends_client(self):
+        """The Firebase client for friends, or None after a message.
+
+        Friends live in Firestore, so there is nothing to do
+        without a signed-in Firebase session.
+        """
+        if not self.firebase_session_active():
+            self.output_fn(self.t("friends_needs_signin"))
+            return None
+        return self.firebase_client
+
+    def _handle_friends_action(self, action: str) -> None:
+        """Run one friends action from the terminal.
+
+        A Firebase error is reported and never crashes the
+        session; until the draft rules are published, reads and
+        writes are refused by the old live rules and the user
+        sees the permission message instead of a silent failure.
+        """
+        parts = action.split(":")
+        kind = parts[1] if len(parts) > 1 else ""
+        client = self._friends_client()
+        if client is None:
+            return
+        try:
+            if kind == "list":
+                self._show_friends(client)
+            elif kind == "requests":
+                self._show_friend_requests(client)
+            elif kind == "add":
+                self._friends_add(client, parts[2])
+            elif kind == "accept":
+                self._friends_accept(client, parts[2])
+            elif kind == "decline":
+                self._friends_decline(client, parts[2])
+            elif kind == "remove":
+                self._friends_remove(client, parts[2])
+        except (FirebaseError, ValueError) as error:
+            self.output_fn(self.t("friends_error", error=str(error)))
+
+    def _show_friends(self, client) -> None:
+        friendships = client.list_friendships()
+        accepted = [
+            item for item in friendships if item.get("status") == "accepted"
+        ]
+        if not accepted:
+            self.output_fn(self.t("friends_none"))
+            return
+        self.output_fn(self.t("friends_list_title"))
+        self.output_fn(format_friendships(accepted, self.current_user_id))
+
+    def _show_friend_requests(self, client) -> None:
+        friendships = client.list_friendships()
+        incoming = [
+            item
+            for item in friendships
+            if item.get("status") == "pending"
+            and item.get("userB") == self.current_user_id
+        ]
+        if not incoming:
+            self.output_fn(self.t("friends_no_requests"))
+            return
+        self.output_fn(self.t("friends_requests_title"))
+        self.output_fn(format_friendships(incoming, self.current_user_id))
+
+    def _friends_add(self, client, target_uid: str) -> None:
+        if target_uid == self.current_user_id:
+            self.output_fn(self.t("friends_cannot_add_self"))
+            return
+        if client.friendship_exists(target_uid):
+            self.output_fn(self.t("friends_request_exists"))
+            return
+        client.send_friend_request(target_uid)
+        self.output_fn(self.t("friends_request_sent"))
+
+    def _friends_accept(self, client, requester_uid: str) -> None:
+        friendship_id = requester_uid + "_" + self.current_user_id
+        friendships = client.list_friendships()
+        pending = next(
+            (
+                item
+                for item in friendships
+                if item.get("friendshipId") == friendship_id
+                and item.get("status") == "pending"
+            ),
+            None,
+        )
+        if pending is None:
+            self.output_fn(self.t("friends_no_such_request"))
+            return
+        client.accept_friend_request(friendship_id)
+        self.output_fn(self.t("friends_accepted"))
+
+    def _friends_decline(self, client, requester_uid: str) -> None:
+        friendship_id = requester_uid + "_" + self.current_user_id
+        if not client.delete_friendship(friendship_id):
+            self.output_fn(self.t("friends_no_such_request"))
+            return
+        self.output_fn(self.t("friends_declined"))
+
+    def _friends_remove(self, client, friend_uid: str) -> None:
+        for friendship_id in (
+            self.current_user_id + "_" + friend_uid,
+            friend_uid + "_" + self.current_user_id,
+        ):
+            if client.delete_friendship(friendship_id):
+                self.output_fn(self.t("friends_removed"))
+                return
+        self.output_fn(self.t("friends_no_such_friend"))
+
+    # --- Chat (Realtime Database) ---
+
+    def _handle_chat_action(self, action: str) -> None:
+        """Run one chat action from the terminal.
+
+        The action is split with maxsplit, so colons inside a
+        message survive: ``chat:send:dm:<uid>:<message>`` and
+        ``chat:send:general:<message>``. A database error is
+        reported and never crashes the session; until the
+        database is enabled and configured, the user sees the
+        "not configured" message instead.
+        """
+        parts = action.split(":", 4)
+        kind = parts[1] if len(parts) > 1 else ""
+        target = parts[2] if len(parts) > 2 else ""
+        database = self._realtime("chat")
+        if database is None:
+            return
+        try:
+            if kind == "read" and target == "general":
+                self._chat_read_general(database)
+            elif kind == "read" and target == "dm":
+                self._chat_read_dm(database, parts[3])
+            elif kind == "send" and target == "general":
+                self._chat_send_general(database, parts[3])
+            elif kind == "send" and target == "dm":
+                self._chat_send_dm(database, parts[3], parts[4])
+        except (RTDBError, FirebaseError, ValueError) as error:
+            self.output_fn(self.t("chat_error", error=str(error)))
+
+    def _chat_friendship(self, client, friend_uid: str):
+        """My accepted friendship with another user, or None.
+
+        Direct messages are friends-only: without an accepted
+        friendship there is no conversation to read or write.
+        """
+        for item in client.list_friendships():
+            if item.get("status") != "accepted":
+                continue
+            if friend_uid in (item.get("userA"), item.get("userB")):
+                return item
+        return None
+
+    def _chat_read_general(self, database) -> None:
+        messages = parse_messages(
+            database.get(general_path(), query=read_query())
+        )
+        self.output_fn(self.t("chat_general_title"))
+        if not messages:
+            self.output_fn(self.t("chat_empty"))
+            return
+        self.output_fn(format_messages(messages, self.current_user_id))
+
+    def _chat_read_dm(self, database, friend_uid: str) -> None:
+        client = self.firebase_client
+        if client is None:
+            return
+        friendship = self._chat_friendship(client, friend_uid)
+        if friendship is None:
+            self.output_fn(self.t("chat_friends_only"))
+            return
+        name = (
+            friendship_other_email(friendship, self.current_user_id)
+            or friend_uid
+        )
+        messages = parse_messages(
+            database.get(
+                dm_path(self.current_user_id, friend_uid),
+                query=read_query(),
+            )
+        )
+        self.output_fn(self.t("chat_dm_title", name=name))
+        if not messages:
+            self.output_fn(self.t("chat_empty"))
+            return
+        self.output_fn(
+            format_messages(
+                messages,
+                self.current_user_id,
+                {friend_uid: name},
+            )
+        )
+
+    def _chat_send_general(self, database, text: str) -> None:
+        try:
+            fields = message_fields(self.current_user_id, text)
+        except ValueError:
+            self.output_fn(self.t("chat_invalid_message"))
+            return
+        database.post(general_path(), fields)
+        self.output_fn(self.t("chat_sent"))
+
+    def _chat_send_dm(self, database, friend_uid: str, text: str) -> None:
+        client = self.firebase_client
+        if client is None:
+            return
+        if self._chat_friendship(client, friend_uid) is None:
+            self.output_fn(self.t("chat_friends_only"))
+            return
+        try:
+            fields = message_fields(self.current_user_id, text)
+        except ValueError:
+            self.output_fn(self.t("chat_invalid_message"))
+            return
+        database.post(
+            dm_path(self.current_user_id, friend_uid),
+            fields,
+        )
+        self.output_fn(self.t("chat_sent"))

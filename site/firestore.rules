@@ -3,12 +3,15 @@
 // Miguel published these rules in the Firebase Console on 11 Dec
 // 2026 (the version covering devices, sync, linked accounts,
 // premium, reports and pending installs). The entries added after
-// that date — the access log below, and later the login approvals
-// and punishments — are DRAFT until he publishes them again
-// (Firestore Database > Rules). Until then, those new entries are
-// NOT enforced: reading another user's access log fails, and
-// writing an access-log entry is refused, with an honest message
-// in the OS and on the site.
+// that date — the access log below, and later the login approvals,
+// punishments and the language preference — are DRAFT until he
+// publishes them again (Firestore Database > Rules). Until then,
+// those new entries are NOT enforced: reading another user's
+// access log fails, and writing an access-log entry is refused,
+// with an honest message in the OS and on the site. The language
+// preference fails the same way: until the rules are published,
+// the site and the OS cannot read or write it and stay in
+// Portuguese.
 //
 // What lives here:
 // - Each user's own data (devices, sync, linked accounts): only that
@@ -61,6 +64,17 @@
 //   user's requests. A request that times out or is cancelled is
 //   deleted by the OS; a denied request stays as history.
 //   (No TOTP, no authenticator app, no 6-digit codes anywhere.)
+// - Language preference (users/{uid}/settings/preferences): the
+//   per-account default language ('pt' or 'en', validated
+//   below). The owner reads or writes it on the account page,
+//   with the `language` terminal command, or in the desktop
+//   Settings app; the OS reads it at every sign-in and every
+//   cloud sync, and the site reads it when the session starts.
+//   Only the owner reads or writes their own preference — not
+//   even the admin. Portuguese is the default when the setting
+//   was never written, and when it cannot be read (offline, or
+//   the rules not published yet) every surface stays in
+//   Portuguese and nothing blocks.
 // - Remote installs (users/{uid}/pendingInstalls/{appId}): a
 //   signed-in user queues an app install on the site; the OS reads
 //   the queue after login and during sync, installs the app through
@@ -69,18 +83,40 @@
 //   their queue — there is no admin view for install queues, so the
 //   admin gets no read here. The app id must be one of the 15
 //   published store apps; anything else is rejected by the rules
-//   and ignored by the OS.
+//   and ignored by the OS. A request may name one device
+//   (targetDeviceId): only that device installs it; without it,
+//   any device may pick the request up, as before.
+// - Installed apps (users/{uid}/installedApps/{appId}_{deviceId}):
+//   one record per app per device, written by the OS when it
+//   installs a store app and removed when the app is uninstalled
+//   on that device. The site reads them to show "Já adicionada"
+//   with the device names, and to offer installing on the other
+//   devices. Only the owner reads or writes their own records —
+//   not even the admin may read them.
+// - Friendships (friendships/{userA_userB}): one document per
+//   friendship, shared by both sides. userA is the requester,
+//   userB the target; status is "pending" until the target
+//   accepts it, then "accepted". The document id is always
+//   userA + "_" + userB, so a request can never be duplicated.
+//   Only the two users in the record may read it; only the
+//   requester may create it (pending, with their own email);
+//   only the target may accept it (pending -> accepted, filling
+//   in their own email and the decision time); either side may
+//   delete it (decline, or remove a friend). Nobody else —
+//   not even the admin — may read or write a friendship.
+//
+// IMPORTANT: the access-log, login-approval, settings and
+// language entries below (validAccessLog, validLoginApproval,
+// validLoginApprovalDecision, validSecuritySettings,
+// validPreferences and their matches) are DRAFT — they were added
+// after the 11 Dec 2026 publish, so they are not enforced until
+// Miguel publishes the rules again in the Firebase Console
+// (Firestore Database > Rules). The same applies to every entry
+// added after that date, including the friendships, the installed
+// apps and the pending-install targetDeviceId below.
 //
 // There is no activation-token document any more: the 12-token system
 // was removed, and activation is per-device under users/{uid}/devices.
-//
-// IMPORTANT: the access-log, login-approval and settings entries
-// below (validAccessLog, validLoginApproval,
-// validLoginApprovalDecision, validSecuritySettings and their
-// matches) are DRAFT — they were added after the 11 Dec 2026
-// publish, so they are not enforced until Miguel publishes the
-// rules again in the Firebase Console (Firestore Database >
-// Rules). The same applies to every entry added after that date.
 rules_version = '2';
 
 service cloud.firestore {
@@ -187,6 +223,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // The per-account language preference: only the validated
+    // fields. language is 'pt' or 'en', updatedAt is a timestamp.
+    // Portuguese is the default when the document does not exist.
+    function validPreferences() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['language', 'updatedAt'])
+        && data.keys().hasAll(['language', 'updatedAt'])
+        && data.language in ['pt', 'en']
+        && data.updatedAt is timestamp;
+    }
+
     // A pending login-approval request, as the OS creates it:
     // device id + name, timestamp, status "pending".
     function validLoginApproval() {
@@ -263,20 +310,81 @@ service cloud.firestore {
         && data.issuedAt == resource.data.issuedAt;
     }
 
+    // A friendship: only the validated fields, with the right
+    // types. userA is the requester, userB the target; status is
+    // 'pending' until the target accepts it; emailB starts empty
+    // and is filled in by the target on accept; decidedAt only
+    // exists after the target accepts. The document id is
+    // userA + '_' + userB (checked in the match below).
+    function validFriendship() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['userA', 'userB', 'emailA', 'emailB', 'status', 'createdAt', 'decidedAt'])
+        && data.keys().hasAll(['userA', 'userB', 'emailA', 'emailB', 'status', 'createdAt'])
+        && data.userA is string
+        && data.userA.size() >= 1 && data.userA.size() <= 128
+        && data.userB is string
+        && data.userB.size() >= 1 && data.userB.size() <= 128
+        && data.userA != data.userB
+        && data.emailA is string
+        && data.emailA.size() <= 254
+        && data.emailB is string
+        && data.emailB.size() <= 254
+        && data.status in ['pending', 'accepted']
+        && data.createdAt is timestamp
+        && (!('decidedAt' in data) || data.decidedAt is timestamp);
+    }
+
+    // Accepting a friendship: the target changes only the status
+    // (pending -> accepted), their own email and the decision
+    // time. userA, userB, emailA and createdAt must stay exactly
+    // as they were — the requester can never be swapped.
+    function validFriendshipAccept() {
+      let data = request.resource.data;
+      return validFriendship()
+        && data.status == 'accepted'
+        && data.userA == resource.data.userA
+        && data.userB == resource.data.userB
+        && data.emailA == resource.data.emailA
+        && data.createdAt == resource.data.createdAt
+        && data.decidedAt is timestamp;
+    }
+
     // A remote install request: only the validated fields, with the
     // right types. The app id must be one of the 15 published store
     // apps; 'status' is 'pending' when queued and 'failed' when the
     // OS could not install it (the site shows the failure, the OS
-    // never re-attempts a failed request).
+    // never re-attempts a failed request). 'targetDeviceId' is
+    // optional: when it is missing, any device may pick the
+    // request up; when present, only that device installs it.
     function validPendingInstall() {
       let data = request.resource.data;
-      return data.keys().hasOnly(['appId', 'requestedAt', 'status', 'error', 'failedAt'])
+      return data.keys().hasOnly(['appId', 'requestedAt', 'status', 'error', 'failedAt', 'targetDeviceId'])
         && data.keys().hasAll(['appId', 'requestedAt', 'status'])
         && data.appId in ['codepode', 'calculator', 'games', 'calendar', 'tasks', 'timer', 'stopwatch', 'converter', 'colors', 'text_stats', 'random', 'system', 'images', 'pomodoro', 'paixel']
         && data.requestedAt is timestamp
         && data.status in ['pending', 'failed']
         && (!('error' in data) || (data.error is string && data.error.size() <= 500))
-        && (!('failedAt' in data) || data.failedAt is timestamp);
+        && (!('failedAt' in data) || data.failedAt is timestamp)
+        && (!('targetDeviceId' in data) || (data.targetDeviceId is string && data.targetDeviceId.size() >= 1 && data.targetDeviceId.size() <= 128));
+    }
+
+    // An installed-app record: only the validated fields, with the
+    // right types. One record per (app, device); the document id
+    // is appId + '_' + deviceId (checked in the match below), so
+    // the same app on two devices is two records and the site can
+    // show which devices have it. deviceName is stored with the
+    // record so the site can name the device without a second
+    // read; installedAt is when that device installed the app.
+    function validInstalledApp() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['appId', 'deviceId', 'deviceName', 'installedAt'])
+        && data.keys().hasAll(['appId', 'deviceId', 'deviceName', 'installedAt'])
+        && data.appId in ['codepode', 'calculator', 'games', 'calendar', 'tasks', 'timer', 'stopwatch', 'converter', 'colors', 'text_stats', 'random', 'system', 'images', 'pomodoro', 'paixel']
+        && data.deviceId is string
+        && data.deviceId.size() >= 1 && data.deviceId.size() <= 128
+        && data.deviceName is string
+        && data.deviceName.size() <= 100
+        && data.installedAt is timestamp;
     }
 
     // Each user may only read/write their own data, including their
@@ -344,6 +452,16 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
+      // Per-account language preference. Only the owner reads or
+      // writes it; the OS reads it at sign-in and sync, the site
+      // reads it when the session starts. Not even the admin may
+      // read or change another user's language.
+      match /settings/preferences {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && validPreferences();
+        allow delete: if isOwner(userId);
+      }
+
       // Login-approval requests. The OS creates a pending request
       // after the password sign-in; the owner approves or denies
       // it in the notification centre. Only the owner reads,
@@ -365,6 +483,19 @@ service cloud.firestore {
       match /pendingInstalls/{appId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && validPendingInstall();
+        allow delete: if isOwner(userId);
+      }
+
+      // Installed apps: one record per (app, device), written by
+      // the OS when it installs a store app and removed when the
+      // app is uninstalled on that device. Only the owner reads,
+      // writes or deletes their own records — the site reads them
+      // to show "Já adicionada" with the device names, and nobody
+      // else, not even the admin, may read them.
+      match /installedApps/{recordId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && validInstalledApp()
+          && recordId == request.resource.data.appId + '_' + request.resource.data.deviceId;
         allow delete: if isOwner(userId);
       }
     }
@@ -391,6 +522,31 @@ service cloud.firestore {
       allow create: if isAdmin() && validPunishment();
       allow update: if isAdmin() && validPunishmentUpdate();
       allow delete: if isAdmin();
+    }
+
+    // Friendships: one document per friendship, shared by both
+    // sides. Only the two users in the record may read it. Only
+    // the requester (userA) may create it, pending, with the
+    // document id userA + '_' + userB; only the target (userB)
+    // may accept it, pending -> accepted; either side may delete
+    // it. Nobody else — not even the admin — may read or write
+    // a friendship.
+    match /friendships/{friendshipId} {
+      allow read: if isSignedIn()
+        && (request.auth.uid == resource.data.userA
+            || request.auth.uid == resource.data.userB);
+      allow create: if isSignedIn()
+        && request.auth.uid == request.resource.data.userA
+        && friendshipId == request.resource.data.userA + '_' + request.resource.data.userB
+        && request.resource.data.status == 'pending'
+        && validFriendship();
+      allow update: if isSignedIn()
+        && request.auth.uid == resource.data.userB
+        && resource.data.status == 'pending'
+        && validFriendshipAccept();
+      allow delete: if isSignedIn()
+        && (request.auth.uid == resource.data.userA
+            || request.auth.uid == resource.data.userB);
     }
   }
 }

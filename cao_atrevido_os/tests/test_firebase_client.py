@@ -155,11 +155,17 @@ class PendingInstallClientTests(unittest.TestCase):
             self.assertEqual(
                 requests,
                 [
-                    {"appId": "calculator", "status": "pending", "error": ""},
+                    {
+                        "appId": "calculator",
+                        "status": "pending",
+                        "error": "",
+                        "targetDeviceId": "",
+                    },
                     {
                         "appId": "pomodoro",
                         "status": "failed",
                         "error": "falha simulada",
+                        "targetDeviceId": "",
                     },
                 ],
             )
@@ -425,6 +431,72 @@ class LoginApprovalClientTests(unittest.TestCase):
             )
             # Deleting a request that is already gone is not an error.
             client.delete_login_approval("user-1", "abc123")
+
+
+class LanguageClientTests(unittest.TestCase):
+    """Per-account language: users/{uid}/settings/preferences."""
+
+    def make_client(self, directory):
+        config_path = Path(directory) / "firebase_config.json"
+        config_path.write_text(
+            json.dumps({"apiKey": "public-key", "projectId": "test-project"}),
+            encoding="utf-8",
+        )
+        return FirebaseClient(config_path)
+
+    def _language_client(self, directory):
+        client = self.make_client(directory)
+        client.id_token = "id-token"
+        client.local_id = "user-1"
+        return client
+
+    @patch("urllib.request.urlopen")
+    def test_get_language_returns_pt_en_and_none_on_404(self, urlopen):
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._language_client(directory)
+            urlopen.return_value = FakeResponse(
+                b'{"fields": {"language": {"stringValue": "en"}}}'
+            )
+            self.assertEqual(client.get_language_setting("user-1"), "en")
+            request = urlopen.call_args.args[0]
+            self.assertIn("/users/user-1/settings/preferences", request.full_url)
+            urlopen.return_value = FakeResponse(
+                b'{"fields": {"language": {"stringValue": "pt"}}}'
+            )
+            self.assertEqual(client.get_language_setting("user-1"), "pt")
+            # An unsupported code is never returned: the caller
+            # falls back to Portuguese.
+            urlopen.return_value = FakeResponse(
+                b'{"fields": {"language": {"stringValue": "fr"}}}'
+            )
+            self.assertIsNone(client.get_language_setting("user-1"))
+            urlopen.side_effect = urllib.error.HTTPError(
+                "https://example.invalid/x",
+                404,
+                "Not Found",
+                None,
+                BytesIO(b'{"error":{"message":"not found"}}'),
+            )
+            self.assertIsNone(client.get_language_setting("user-1"))
+
+    @patch("urllib.request.urlopen")
+    def test_set_language_patches_exactly_two_fields(self, urlopen):
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._language_client(directory)
+            urlopen.return_value = FakeResponse(b"{}")
+            client.set_language_setting("user-1", "en")
+
+            request = urlopen.call_args.args[0]
+            self.assertEqual(request.get_method(), "PATCH")
+            self.assertIn("/users/user-1/settings/preferences", request.full_url)
+            self.assertIn("updateMask.fieldPaths=language", request.full_url)
+            self.assertIn("updateMask.fieldPaths=updatedAt", request.full_url)
+            payload = json.loads(request.data.decode("utf-8"))
+            self.assertEqual(set(payload["fields"]), {"language", "updatedAt"})
+            self.assertEqual(
+                payload["fields"]["language"], {"stringValue": "en"}
+            )
+            self.assertIn("timestampValue", payload["fields"]["updatedAt"])
 
 
 class PunishmentClientTests(unittest.TestCase):

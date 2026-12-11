@@ -94,6 +94,72 @@ class DesktopCatalogTests(unittest.TestCase):
         showwarning.assert_called_once()
         desktop.on_update.assert_not_called()
 
+    def test_notification_hub_uses_account_language(self):
+        desktop = DesktopShell.__new__(DesktopShell)
+        desktop.backend = SimpleNamespace(
+            language="en",
+            os_update_available=True,
+            os_update_commit="a" * 40,
+            os_update_error="",
+            os_update_check_completed=True,
+            safe_mode=False,
+        )
+        desktop.notification_button = Mock()
+        desktop.notification_status = Mock()
+        desktop.notification_update_button = Mock()
+
+        desktop._refresh_notification_hub()
+
+        desktop.notification_button.configure.assert_called_once_with(
+            text="Notifications (1)"
+        )
+
+    def test_desktop_t_falls_back_to_portuguese_without_language(self):
+        desktop = DesktopShell.__new__(DesktopShell)
+        desktop.backend = SimpleNamespace()
+        self.assertEqual(desktop.t("desktop_settings"), "Definições")
+        self.assertEqual(desktop.t("desktop_shutdown"), "Desligar")
+
+    def test_visible_app_entries_translate_builtin_names(self):
+        desktop = DesktopShell.__new__(DesktopShell)
+        desktop.backend = SimpleNamespace(
+            language="en",
+            app_store=Mock(installed_apps=lambda: {}),
+        )
+        desktop.is_admin_account = True
+
+        entries = dict(
+            (app_id, (name, label))
+            for app_id, name, label, _method in desktop._visible_app_entries()
+        )
+
+        self.assertEqual(entries["files"], ("Files", "Files\nExplorer"))
+        self.assertEqual(entries["notes"], ("Notes", "Notes\nbbEditor"))
+        self.assertEqual(
+            entries["settings"], ("Settings", "Settings\nSystem")
+        )
+        self.assertEqual(
+            entries["app_publisher"], ("Publish app", "Publish\napp")
+        )
+        # Proper names do not translate.
+        self.assertEqual(entries["app_store"][0], "App Store")
+        self.assertEqual(entries["pixlet"][0], "Pixlet-Go Browser")
+
+    def test_visible_app_entries_stay_portuguese_without_language(self):
+        desktop = DesktopShell.__new__(DesktopShell)
+        desktop.backend = SimpleNamespace(
+            app_store=Mock(installed_apps=lambda: {}),
+        )
+        desktop.is_admin_account = True
+
+        entries = dict(
+            (app_id, (name, label))
+            for app_id, name, label, _method in desktop._visible_app_entries()
+        )
+
+        self.assertEqual(entries["files"], ("Ficheiros", "Ficheiros\nExplorador"))
+        self.assertEqual(entries["settings"], ("Definições", "Definições\nSistema"))
+
     def test_desktop_catalog_lists_only_builtins_and_store_apps_come_from_installs(self):
         # The desktop catalog is built-ins only now: a store app is
         # not listed (and not launchable) until it is actually

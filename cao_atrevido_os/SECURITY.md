@@ -154,6 +154,19 @@ what to do if you are hacked again.
   token itself is not invalidated server-side, and a session that
   never talks to the server again (offline) keeps running until
   its token expires.
+- **The Realtime Database, until it is enabled and its rules are
+  published.** Multiplayer and terminal chat use the Firebase
+  Realtime Database, which is a different database from Firestore
+  and is NOT enabled in this project yet — the database does not
+  exist, so both features report that it is not configured and
+  nothing else happens. When you enable it (Firebase Console >
+  Realtime Database), publish the draft rules in
+  `site/realtime-database.rules.json` before anyone plays: until
+  then, the default rules would let any signed-in user read and
+  write the whole database. Even with the draft rules, anyone
+  signed in who knows a game session code can read that session
+  and join it — the code is the invitation, not a password — and
+  the general chat channel is readable by every signed-in user.
 
 ## Verify it yourself
 

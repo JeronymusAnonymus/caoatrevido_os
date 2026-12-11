@@ -202,6 +202,121 @@ GUIDE_PAGES = {
         "Firestore ainda não foram publicadas, o SO não consegue ler "
         "a punição e a entrada não é bloqueada.",
     ),
+    "multijogador": (
+        "Multijogador — jogo do galo",
+        "Joga ao galo com um amigo, cada um no seu computador: no "
+        "terminal, escreve multiplayer host para criar uma sessão e "
+        "vê o código; partilha o código com o amigo, que entra com "
+        "multiplayer join <código>. O anfitrião joga com X e começa; "
+        "o convidado joga com O. Vê o tabuleiro com multiplayer "
+        "board <código> e joga com multiplayer play <código> <1-9>, "
+        "onde 1 a 9 são as casas, da esquerda para a direita e de "
+        "cima para baixo. multiplayer open lista as sessões à espera "
+        "de adversário, e multiplayer leave <código> sai da sessão. "
+        "O jogo usa a Realtime Database do Firebase — uma base de "
+        "dados diferente do Firestore — para guardar o tabuleiro e "
+        "as jogadas. O código é o convite: quem souber o código "
+        "pode entrar na sessão, por isso partilha-o só com quem "
+        "queres jogar. Limite honesto: a base de dados tem de estar "
+        "ativa no Console do Firebase, com o endereço (databaseURL) "
+        "em firebase_config.json e as regras de "
+        "site/realtime-database.rules.json publicadas — sem isso, "
+        "o multijogador diz que a base de dados não está configurada "
+        "e nada bloqueia; e o terminal não atualiza o tabuleiro "
+        "sozinho: cada jogador vê a jogada do outro quando corre "
+        "multiplayer board ou joga.",
+    ),
+    "amigos": (
+        "Amigos — pedidos e lista",
+        "Os amigos do C_A OS são pedidos por UID Firebase: o teu UID "
+        "está na secção Conta do site (e o da outra pessoa também "
+        "está na conta dela). No site, no separador Conta, escreve o "
+        "UID do amigo e carrega em «Enviar pedido de amizade»; no "
+        "terminal, escreve friends add <uid>. A outra pessoa vê o "
+        "pedido — no site, na mesma secção, com Aceitar e Recusar, "
+        "ou no terminal com friends requests e friends accept <uid> "
+        "ou friends decline <uid>. Só depois de aceitar é que os "
+        "dois aparecem um ao outro: friends mostra a tua lista, e "
+        "friends remove <uid> apaga a amizade. Os amigos podem "
+        "conversar no terminal (chat) e jogar juntos em multijogador. "
+        "A amizade vive no Firestore, na coleção friendships, num "
+        "só documento partilhado pelos dois (userA_userB): o pedido "
+        "é pending até ser aceite e depois fica accepted; só os dois "
+        "utilizadores do registo o leem ou escrevem — nem o admin "
+        "lê as tuas amizades. Limite honesto: as regras Firestore "
+        "das amizades ainda são um rascunho e precisam de ser "
+        "publicadas no Console do Firebase — até lá, os pedidos são "
+        "recusados com erro de permissões e nada bloqueia.",
+    ),
+    "conversas": (
+        "Conversas no terminal",
+        "Conversa com os teus amigos no terminal, pela Realtime "
+        "Database do Firebase — não é o Firestore. chat geral "
+        "mostra as últimas 20 mensagens do canal geral, e chat "
+        "geral <mensagem> escreve lá; chat <uid> mostra a "
+        "conversa direta com esse amigo, e chat <uid> <mensagem> "
+        "envia-lhe uma mensagem. As mensagens diretas são só "
+        "para amigos: sem uma amizade aceite não há conversa — "
+        "envia primeiro um pedido com friends add <uid>. Cada "
+        "mensagem tem 1 a 500 caracteres e guarda só quem a "
+        "escreveu, o texto e a hora — nenhum email fica guardado "
+        "na base de dados; o nome que vês vem da tua lista de "
+        "amigos (na conversa direta) ou do UID (no canal geral). "
+        "O terminal não atualiza sozinho: corre chat outra vez "
+        "para veres as mensagens novas. Limite honesto: a base "
+        "de dados tem de estar ativa no Console do Firebase, com "
+        "o endereço (databaseURL) em firebase_config.json e as "
+        "regras de site/realtime-database.rules.json publicadas "
+        "— sem isso, o chat diz que a base de dados não está "
+        "configurada e nada bloqueia.",
+    ),
+    "aplicacoes": (
+        "Aplicações da Loja — instalar e já adicionada",
+        "As 15 aplicações da Loja instalam-se dentro do C_A OS "
+        "com appstore install <id>, ou a partir do site, na "
+        "página Aplicações, com o botão «Instalar no meu C_A OS». "
+        "A instalação remota põe um pedido na tua conta e a "
+        "aplicação aparece no C_A OS quando ele arrancar ou "
+        "sincronizar. Quando uma aplicação já está instalada, o "
+        "cartão dela diz «Já adicionada» e em que dispositivos — "
+        "o C_A OS regista cada instalação na tua conta, uma por "
+        "aplicação e por dispositivo. Se tens mais do que um "
+        "dispositivo, podes escolher em qual instalar (ou "
+        "«Qualquer dispositivo», e o primeiro a sincronizar "
+        "instala-a); se já estiver em todos os teus dispositivos, "
+        "não há botão de instalação. Com um só dispositivo, o "
+        "botão instala nele como antes. Para desinstalar, escreve "
+        "appstore uninstall <id> no terminal — o registo dessa "
+        "aplicação nesse dispositivo é apagado e o site volta a "
+        "mostrar o botão. Limite honesto: os registos de "
+        "instalação e a escolha de dispositivo precisam das "
+        "regras Firestore publicadas no Console do Firebase — "
+        "até lá, o site mostra sempre o botão de instalação como "
+        "antes e nunca bloqueia; e um pedido dirigido a um "
+        "dispositivo fica à espera até esse dispositivo "
+        "sincronizar.",
+    ),
+    "idioma": (
+        "Idioma por conta",
+        "Muda o idioma da tua conta entre português e inglês: no site, "
+        "no separador Conta, junto ao Centro de notificações; no terminal, "
+        "com language (mostra o atual) ou language pt / language en; no "
+        "ambiente de trabalho, em Definições, na opção Idioma. O idioma é "
+        "português quando nunca mudaste nada, e segue a tua conta — mudas "
+        "num sítio e os outros seguem: o SO lê a definição em cada início "
+        "de sessão e em cada sincronização na nuvem, e o comando language "
+        "lê-a de novo sem precisares de sair. A definição vive em "
+        "users/{uid}/settings/preferences e só tu a lês e escreves. Se o "
+        "SO ou o site não a conseguirem ler — sem ligação, ou as regras "
+        "Firestore ainda não foram publicadas — continuam em português e "
+        "nada bloqueia. As perguntas do início de sessão, antes de "
+        "entrares, continuam em português, porque a conta ainda não é "
+        "conhecida nessa altura; depois de entrares, tudo o que está "
+        "traduzido muda para o teu idioma. O que está traduzido: a "
+        "navegação e a página Conta no site, o início de sessão e os "
+        "comandos do terminal, e o ambiente de trabalho com as Definições. "
+        "O resto continua em português por agora.",
+    ),
 }
 
 PAGE_TAGS = {
@@ -217,6 +332,11 @@ PAGE_TAGS = {
     "bloqueio-automatico": ["segurança", "bloqueio", "inatividade"],
     "aprovacao-inicio-sessao": ["segurança", "aprovação", "2FA", "início de sessão"],
     "avisos-punicoes": ["segurança", "hack", "punições", "aviso"],
+    "idioma": ["idioma", "língua", "inglês", "português", "conta"],
+    "multijogador": ["multijogador", "jogos", "galo", "amigos", "realtime"],
+    "amigos": ["amigos", "pedidos", "amizade", "uid", "firestore"],
+    "conversas": ["conversas", "chat", "mensagens", "amigos", "realtime"],
+    "aplicacoes": ["aplicações", "loja", "instalar", "desinstalar", "dispositivo"],
     ERROR_FIRESTORE_PERMISSION_DENIED: ["erro", "firestore", "permissões"],
     ERROR_FIREBASE_CONFIG: ["erro", "firebase", "configuração"],
     ERROR_WIKI_PAGE_NOT_FOUND: ["erro", "wiki"],

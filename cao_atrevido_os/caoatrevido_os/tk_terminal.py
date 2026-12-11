@@ -321,7 +321,7 @@ class TkTerminal:
             return
         username = self.backend.current_local_username
         overlay = tk.Toplevel(self.root)
-        overlay.title("C_A OS — Sessão bloqueada")
+        overlay.title(self.backend.t("lock_overlay_title"))
         overlay.attributes("-fullscreen", True)
         overlay.configure(bg="black")
         overlay.protocol("WM_DELETE_WINDOW", lambda: None)
@@ -329,14 +329,14 @@ class TkTerminal:
         frame.place(relx=0.5, rely=0.45, anchor=tk.CENTER)
         tk.Label(
             frame,
-            text="Sessão bloqueada",
+            text=self.backend.t("lock_overlay_heading"),
             bg="black",
             fg="white",
             font=("Mojangles v2", 20),
         ).pack(pady=(0, 8))
         tk.Label(
             frame,
-            text="Escreve a palavra-passe local de " + username + " para continuar.",
+            text=self.backend.t("lock_overlay_text", username=username),
             bg="black",
             fg="#d7e3ff",
             font=("Mojangles v2", 12),
@@ -355,7 +355,7 @@ class TkTerminal:
             except Exception:
                 ok = False
             if not ok:
-                error.config(text="Palavra-passe incorreta. Tenta novamente.")
+                error.config(text=self.backend.t("lock_wrong_password"))
                 entry.focus_set()
                 return
             self.lock_overlay = None
@@ -367,7 +367,7 @@ class TkTerminal:
 
         tk.Button(
             frame,
-            text="Desbloquear",
+            text=self.backend.t("lock_unlock_button"),
             command=unlock,
             font=("Mojangles v2", 12),
         ).pack()

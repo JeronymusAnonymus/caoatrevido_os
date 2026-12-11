@@ -277,5 +277,98 @@ class AppStoreManagerTests(unittest.TestCase):
                 with self.assertRaisesRegex(AppStoreError, "hash Git falhou"):
                     manager.install("calculator")
 
+    def _craft_installed_app(self, root, app_id="calculator"):
+        """A complete installed app, as install() would leave it."""
+        commit = "c" * 40
+        python_path = (
+            Path(root) / app_id / commit / "venv" / "Scripts" / "python.exe"
+            if os.name == "nt"
+            else Path(root) / app_id / commit / "venv" / "bin" / "python"
+        )
+        python_path.parent.mkdir(parents=True)
+        python_path.write_text("test python", encoding="utf-8")
+        source = Path(root) / app_id / commit / "source" / "main.py"
+        source.parent.mkdir(parents=True)
+        source.write_text("print('calculator')\n", encoding="utf-8")
+        metadata_path = Path(root) / "installed.json"
+        metadata_path.write_text(
+            json.dumps(
+                {
+                    app_id: {
+                        "name": "Calculadora",
+                        "version": "1.0",
+                        "commit": commit,
+                        "entrypoint": "main.py",
+                    }
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        return commit
+
+    def test_uninstall_removes_the_folder_and_metadata(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            manager = AppStoreManager(Path(temporary_directory))
+            self._craft_installed_app(temporary_directory)
+            self.assertIn("calculator", manager.installed_apps())
+
+            removed = manager.uninstall("calculator")
+
+            self.assertEqual(removed.name, "Calculadora")
+            self.assertEqual(removed.version, "1.0")
+            self.assertNotIn("calculator", manager.installed_apps())
+            self.assertFalse(
+                (Path(temporary_directory) / "calculator").exists()
+            )
+            self.assertEqual(
+                json.loads(
+                    (Path(temporary_directory) / "installed.json").read_text(
+                        encoding="utf-8"
+                    )
+                ),
+                {},
+            )
+
+    def test_uninstall_refuses_an_app_that_is_not_installed(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            manager = AppStoreManager(Path(temporary_directory))
+            with self.assertRaisesRegex(
+                AppStoreError, "ainda não está instalada"
+            ):
+                manager.uninstall("calculator")
+            with self.assertRaises(AppStoreError):
+                manager.uninstall("notanapp")
+
+    def test_uninstall_clears_a_half_broken_install(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            manager = AppStoreManager(Path(temporary_directory))
+            # Metadata without the files: installed_apps() sees
+            # nothing, but uninstall still clears the leftovers.
+            (Path(temporary_directory) / "installed.json").write_text(
+                json.dumps(
+                    {
+                        "calculator": {
+                            "name": "Calculadora",
+                            "version": "1.0",
+                            "commit": "c" * 40,
+                            "entrypoint": "main.py",
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.assertNotIn("calculator", manager.installed_apps())
+            removed = manager.uninstall("calculator")
+            self.assertEqual(removed.name, "Calculadora")
+            self.assertEqual(
+                json.loads(
+                    (Path(temporary_directory) / "installed.json").read_text(
+                        encoding="utf-8"
+                    )
+                ),
+                {},
+            )
+
 if __name__ == "__main__":
     unittest.main()

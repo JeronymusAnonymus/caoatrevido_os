@@ -15,14 +15,14 @@
         <span class="brand-text"><strong>C_A OS</strong><small>C_A Studios</small></span>
       </a>
       <nav class="site-nav" aria-label="Navegação principal">
-        <a href="index.html" aria-current="page">Início</a>
-        <a href="aplicacoes.html">Aplicações</a>
-        <a href="wiki.html">Wiki</a>
-        <a href="descarregar.html">Descarregar</a>
-        <a href="conta.html">Conta</a>
-        <a href="admin.html" id="nav-admin-terminal" hidden>Terminal admin</a>
+        <a href="index.html" aria-current="page" data-i18n="nav_home">Início</a>
+        <a href="aplicacoes.html" data-i18n="nav_apps">Aplicações</a>
+        <a href="wiki.html" data-i18n="nav_wiki">Wiki</a>
+        <a href="descarregar.html" data-i18n="nav_download">Descarregar</a>
+        <a href="conta.html" data-i18n="nav_account">Conta</a>
+        <a href="admin.html" id="nav-admin-terminal" hidden data-i18n="nav_admin">Terminal admin</a>
       </nav>
-      <a class="button button-primary" href="conta.html">Entrar</a>
+      <a class="button button-primary" href="conta.html" data-i18n="nav_signin">Entrar</a>
     </div>
   </header>
 
@@ -147,6 +147,49 @@
       no ramo principal.</p>
       <ol class="news-list">
         <li>
+          <p><code>1271c8e</code> · 11 dez 2026 — Conversas no terminal</p>
+          <ul>
+            <li>Comando <code>chat</code>: mensagens diretas só para amigos e canal geral, pela Realtime Database.</li>
+            <li>Cada mensagem guarda só quem a escreveu, o texto e a hora; o terminal mostra as últimas 20.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>9ade076</code> · 11 dez 2026 — Amigos</p>
+          <ul>
+            <li>Pedidos de amizade e lista de amigos no terminal (<code>friends</code>) e na página da conta.</li>
+            <li>Uma amizade é um só documento partilhado pelos dois, que só os dois leem.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>baae54f</code> · 11 dez 2026 — Estatísticas no site</p>
+          <ul>
+            <li>A página inicial mostra números ao vivo do GitHub: commits, última publicação, issues, forks e contribuidores.</li>
+            <li>Só números verificáveis — sem descargas, utilizadores ou disponibilidade inventados.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>e08d812</code> · 11 dez 2026 — Multijogador: jogo do galo</p>
+          <ul>
+            <li>Comando <code>multiplayer</code>: jogo do galo com um amigo, pela Realtime Database.</li>
+            <li>O anfitrião cria a sessão e partilha o código; o convidado entra com ele.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>f7aeda6</code> · 11 dez 2026 — Idioma por conta</p>
+          <ul>
+            <li>Cada conta escolhe português ou inglês, e o idioma segue a conta no site, no terminal e no ambiente de trabalho.</li>
+            <li>Comando <code>language</code> no terminal e opção Idioma nas Definições.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>ac6674b</code> · 11 dez 2026 — Mais segurança</p>
+          <ul>
+            <li>Revogação imediata: revogar um dispositivo termina a sessão dele logo.</li>
+            <li>Registo de acessos, bloqueio automático e aprovação de início de sessão no site.</li>
+            <li>Avisos de hack e castigos no terminal de admin, e <code>python main.py --admin</code>.</li>
+          </ul>
+        </li>
+        <li>
           <p><code>8494022</code> · 11 dez 2026 — Terminal de administração</p>
           <ul>
             <li>Comando <code>admin</code> no terminal do OS: estado, premium e reports.</li>
@@ -223,12 +266,29 @@
         <dt>Aplicações na Loja</dt>
         <dd>15</dd>
         <dt>Páginas da wiki</dt>
-        <dd>15</dd>
+        <dd>20</dd>
         <dt>Testes</dt>
-        <dd>288 testes a passar, 0 falhas</dd>
+        <dd>433 testes a passar, 0 falhas</dd>
         <dt>Site</dt>
         <dd>Publicado a partir do repositório (Netlify), a cada publicação no ramo principal</dd>
       </dl>
+      <div id="github-stats" class="github-stats" data-github-api="https://api.github.com/repos/JeronymusAnonymus/caoatrevido_os">
+        <h3 data-i18n="stats_github_title">Do GitHub — ao vivo</h3>
+        <p data-i18n="stats_github_text">Números lidos agora mesmo do repositório público no GitHub. Se a leitura falhar, ficam só os números em cima.</p>
+        <dl class="status-list">
+          <dt data-i18n="stats_commits">Publicações (commits)</dt>
+          <dd id="stats-commits">—</dd>
+          <dt data-i18n="stats_latest">Última publicação</dt>
+          <dd id="stats-latest">—</dd>
+          <dt data-i18n="stats_issues">Issues abertas</dt>
+          <dd id="stats-issues">—</dd>
+          <dt data-i18n="stats_forks">Forks</dt>
+          <dd id="stats-forks">—</dd>
+          <dt data-i18n="stats_contributors">Contribuidores</dt>
+          <dd id="stats-contributors">—</dd>
+        </dl>
+        <p id="stats-status" class="muted" role="status"></p>
+      </div>
     </section>
 
     <section id="faq" class="section" aria-label="Perguntas frequentes">
@@ -288,7 +348,7 @@
       <a href="https://caoos.netlify.app">caoos.netlify.app</a>
       <a href="https://github.com/JeronymusAnonymus">C_A Studios</a>
     </nav>
-    <p class="footer-note">As palavras-passe nunca são mostradas neste site.
+    <p class="footer-note" data-i18n="footer_note">As palavras-passe nunca são mostradas neste site.
     Tudo fica atrás do início de sessão Firebase.</p>
   </footer>
   <script type="module" src="app.js"></script>

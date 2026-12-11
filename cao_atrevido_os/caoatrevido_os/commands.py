@@ -14,6 +14,15 @@ from .admin import (
 )
 from .app_store import is_valid_app_id
 from .games import GAME_BY_SLUG
+from .admin import is_valid_premium_uid
+from .chat import GENERAL_CHANNEL, MAX_MESSAGE_LENGTH
+from .multiplayer import is_valid_session_code
+from .languages import (
+    DEFAULT_LANGUAGE,
+    SUPPORTED_LANGUAGES,
+    normalize_language,
+    translate,
+)
 from .wiki import (
     ERROR_WIKI_PAGE_NOT_FOUND,
     bundled_pages,
@@ -35,6 +44,7 @@ class CommandEngine:
         wiki_pages: Optional[Callable[[], List[dict]]] = None,
         wiki_refresh: Optional[Callable[[], Tuple[bool, int, str]]] = None,
         is_admin: Optional[Callable[[], bool]] = None,
+        language_fn: Optional[Callable[[], str]] = None,
     ) -> None:
         # Pages to show: the synced site wiki when the caller provides
         # one, else the bundled pages from wiki.py (always offline).
@@ -46,6 +56,11 @@ class CommandEngine:
         # user is the admin (by UID). It is called on every use, so
         # the admin commands appear and disappear with the session.
         self._is_admin = is_admin
+        # language_fn, when given, says which language the session
+        # is in (the account's setting, see languages.py). It is
+        # called on every use, so the engine's own messages switch
+        # with the session. Without it, Portuguese is used.
+        self._language_fn = language_fn
 
     def _admin(self) -> bool:
         if self._is_admin is None:
@@ -54,6 +69,18 @@ class CommandEngine:
             return bool(self._is_admin())
         except Exception:
             return False
+
+    def _language(self) -> str:
+        if self._language_fn is None:
+            return DEFAULT_LANGUAGE
+        try:
+            return normalize_language(self._language_fn())
+        except Exception:
+            return DEFAULT_LANGUAGE
+
+    def _t(self, key: str, **values) -> str:
+        """One translated string for this engine's own messages."""
+        return translate(key, self._language(), **values)
 
     def _active_wiki_pages(self) -> List[dict]:
         if self._wiki_pages is None:
@@ -73,16 +100,20 @@ class CommandEngine:
         "off": "Fecha C_A OS.",
         "lock": "Bloqueia a sessão (pede a palavra-passe local para continuar).",
         "lock timeout <minutos>": "Mostra ou muda o tempo de bloqueio automático (0 a 480 minutos; 0 desativa).",
+        "language [pt|en]": "Mostra ou muda o idioma da conta (pt ou en). O idioma segue a conta no site, no terminal e no ambiente de trabalho.",
         "osaccess [normal|safety-mode]": "Consulta ou altera o modo de segurança.",
         "browse <URL>": "Abre um endereço HTTP ou HTTPS no browser predefinido.",
-        "appstore [list|installed|install <id>]": (
-            "Lista, instala ou consulta aplicações opcionais."
+        "appstore [list|installed|install <id>|uninstall <id>]": (
+            "Lista, instala, desinstala ou consulta aplicações opcionais."
         ),
         "pixlet-go [update]": "Abre ou atualiza o browser Pixlet-Go.",
         "files": "Lista os ficheiros do espaço de trabalho local.",
         "search <texto>": "Procura texto nos ficheiros da workspace.",
         "bbEditor": "Abre o editor de notas local.",
         "load [guess|math]": "Abre os jogos ou inicia um jogo disponível.",
+        "multiplayer [host|open|join <código>|board <código>|play <código> <1-9>|leave <código>]": "Jogo do galo em multijogador com um amigo, pela Realtime Database.",
+        "friends [requests|add <uid>|accept <uid>|decline <uid>|remove <uid>]": "Lista os amigos e gere os pedidos de amizade (por UID Firebase).",
+        "chat [geral|<uid> [mensagem]]": "Conversa no terminal com os amigos (canal geral ou mensagem direta), pela Realtime Database.",
         "winaccess <comando Windows>": "Executa um comando Windows; bloqueado no modo de segurança.",
         "PAixel [pergunta]": "Abre o chat web oficial da PAixel.",
         "USCinfo [estado|jogadores|motd]": "Consulta a API pública da Uma Simples Casa.",
@@ -99,7 +130,13 @@ class CommandEngine:
         "cloud.refresh": "Restaura o snapshot do Firestore.",
     }
     COMMANDS = tuple(COMMAND_DESCRIPTIONS)
-    SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "sos", "wiki", "lock"}
+    # "language" is safe: it only reads or writes the signed-in
+    # user's own language preference (users/{uid}/settings/
+    # preferences), never runs anything, never touches another
+    # account and never gates anything admin-only — like
+    # "lock timeout", a harmless user preference. It stays
+    # available in safety mode.
+    SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "sos", "wiki", "lock", "language"}
 
     # Admin-only commands. They are NOT in COMMAND_DESCRIPTIONS on
     # purpose: a non-admin never sees them in help, in completions or
@@ -308,6 +345,24 @@ class CommandEngine:
                 "A guardar o tempo de bloqueio...",
                 action="lock:timeout:" + str(minutes),
             )
+        if command_key == "language":
+            if len(arguments) > 1:
+                return CommandResult(self._t("language_usage"))
+            if not arguments:
+                return CommandResult(
+                    self._t("language_loading"), action="language"
+                )
+            code = arguments[0].casefold()
+            if code not in SUPPORTED_LANGUAGES:
+                return CommandResult(
+                    self._t("language_invalid")
+                    + " "
+                    + self._t("language_usage")
+                )
+            return CommandResult(
+                self._t("language_saving"),
+                action="language:set:" + code,
+            )
         if command_key == "off":
             return CommandResult("C_A OS foi desligado.", action="shutdown")
         if command_key == "osaccess":
@@ -351,8 +406,17 @@ class CommandEngine:
                     "A preparar a instalação...",
                     action="appstore:install:" + arguments[1].casefold(),
                 )
+            if (
+                len(arguments) == 2
+                and arguments[0].casefold() == "uninstall"
+                and is_valid_app_id(arguments[1].casefold())
+            ):
+                return CommandResult(
+                    "A preparar a desinstalação...",
+                    action="appstore:uninstall:" + arguments[1].casefold(),
+                )
             return CommandResult(
-                "Uso: appstore [list|installed|install <id>]. "
+                "Uso: appstore [list|installed|install <id>|uninstall <id>]. "
                 "Use appstore list para ver os IDs disponíveis."
             )
         if command_key == "pixlet-go":
@@ -388,6 +452,117 @@ class CommandEngine:
                     "Jogo desconhecido. Disponíveis: " + ", ".join(GAME_BY_SLUG)
                 )
             return CommandResult("A carregar " + game.title + "...", action="load_game:" + slug)
+        if command_key == "multiplayer":
+            # Multiplayer is a network game (Realtime Database), so
+            # it stays blocked in safety mode like every other
+            # network query and like the local games.
+            if not arguments:
+                return CommandResult(
+                    self._t("multiplayer_help"), action="multiplayer:help"
+                )
+            subcommand = arguments[0].casefold()
+            if subcommand == "host":
+                if len(arguments) != 1:
+                    return CommandResult(self._t("multiplayer_usage"))
+                return CommandResult(
+                    "A criar a sessão multijogador...",
+                    action="multiplayer:host",
+                )
+            if subcommand == "open":
+                if len(arguments) != 1:
+                    return CommandResult(self._t("multiplayer_usage"))
+                return CommandResult(
+                    "A listar as sessões abertas...",
+                    action="multiplayer:open",
+                )
+            if subcommand in {"join", "board", "leave"}:
+                if len(arguments) != 2:
+                    return CommandResult(self._t("multiplayer_usage"))
+                code = arguments[1]
+                if not is_valid_session_code(code):
+                    return CommandResult(self._t("multiplayer_usage"))
+                return CommandResult(
+                    "A abrir a sessão multijogador...",
+                    action="multiplayer:" + subcommand + ":" + code,
+                )
+            if subcommand == "play":
+                if len(arguments) != 3:
+                    return CommandResult(self._t("multiplayer_usage"))
+                code = arguments[1]
+                try:
+                    cell = int(arguments[2])
+                except ValueError:
+                    return CommandResult(self._t("multiplayer_usage"))
+                if not is_valid_session_code(code) or not 1 <= cell <= 9:
+                    return CommandResult(self._t("multiplayer_usage"))
+                return CommandResult(
+                    "A jogar...",
+                    action="multiplayer:play:" + code + ":" + str(cell),
+                )
+            return CommandResult(self._t("multiplayer_usage"))
+        if command_key == "friends":
+            # Friends are network writes/reads (Firestore), so the
+            # whole command stays blocked in safety mode like every
+            # other cloud command.
+            if not arguments:
+                return CommandResult(
+                    "A carregar os amigos...", action="friends:list"
+                )
+            subcommand = arguments[0].casefold()
+            if subcommand == "requests":
+                if len(arguments) != 1:
+                    return CommandResult(self._t("friends_usage"))
+                return CommandResult(
+                    "A carregar os pedidos de amizade...",
+                    action="friends:requests",
+                )
+            if subcommand in {"add", "accept", "decline", "remove"}:
+                if len(arguments) != 2:
+                    return CommandResult(self._t("friends_usage"))
+                uid = arguments[1]
+                if not is_valid_premium_uid(uid):
+                    return CommandResult(self._t("friends_invalid_uid"))
+                return CommandResult(
+                    "A gerir o pedido de amizade...",
+                    action="friends:" + subcommand + ":" + uid,
+                )
+            return CommandResult(self._t("friends_usage"))
+        if command_key == "chat":
+            # Chat is network reads/writes (Realtime Database), so
+            # the whole command stays blocked in safety mode like
+            # every other cloud command. The action carries the
+            # message after the last colon (split with maxsplit in
+            # cli.py), so colons inside a message are safe.
+            if not arguments:
+                return CommandResult(self._t("chat_usage"))
+            if arguments[0].casefold() == GENERAL_CHANNEL:
+                if len(arguments) == 1:
+                    return CommandResult(
+                        "A carregar o canal geral...",
+                        action="chat:read:general",
+                    )
+                text = " ".join(arguments[1:]).strip()
+                if not text or len(text) > MAX_MESSAGE_LENGTH:
+                    return CommandResult(self._t("chat_invalid_message"))
+                return CommandResult(
+                    "A enviar a mensagem...",
+                    action="chat:send:general:" + text,
+                )
+            uid = arguments[0]
+            if not is_valid_premium_uid(uid):
+                return CommandResult(self._t("friends_invalid_uid"))
+            if len(arguments) == 1:
+                return CommandResult(
+                    "A carregar a conversa...",
+                    action="chat:read:dm:" + uid,
+                )
+            text = " ".join(arguments[1:]).strip()
+            if not text or len(text) > MAX_MESSAGE_LENGTH:
+                return CommandResult(self._t("chat_invalid_message"))
+            return CommandResult(
+                "A enviar a mensagem...",
+                action="chat:send:dm:" + uid + ":" + text,
+            )
         if command_key == "paixel":
             question = " ".join(arguments).strip()
             if len(question) > 2000:

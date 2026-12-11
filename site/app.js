@@ -51,6 +51,7 @@ import {
 import firebaseConfig from "./firebase-config.js";
 import uscConfig from "./usc-config.js";
 import pixletConfig from "./pixlet-config.js";
+import { applyLanguage, normalizeLanguage, t as tSite } from "./lang.js";
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -125,6 +126,9 @@ let deviceFilter = "";
 let unsubscribeDevices = null;
 let unsubscribeLoginApprovals = null;
 let unsubscribeLinked = null;
+let friendships = [];
+let unsubscribeFriendshipsA = null;
+let unsubscribeFriendshipsB = null;
 let linkedAccounts = { usc: null, pixlet: null };
 let premiumGrant = null;
 
@@ -209,8 +213,17 @@ function renderAccount(user) {
 // the request when it succeeds (or marks it failed). The buttons only
 // exist while signed in — without a session the page just explains
 // how to install from inside the OS.
+//
+// The OS also records every installed app under
+// users/{uid}/installedApps/{appId}_{deviceId} (one record per app
+// per device), so the cards below can say "Já adicionada" with the
+// device names — and still offer installing on the devices that do
+// not have the app yet. Until the draft rules are published, the
+// reads fail and the page degrades to the install button, as today.
 let pendingInstalls = {};
 let unsubscribePendingInstalls = null;
+let installedApps = {};
+let unsubscribeInstalledApps = null;
 
 function renderAllAppGrids() {
   for (const grid of document.querySelectorAll(".apps-grid")) {
@@ -242,15 +255,61 @@ function watchPendingInstalls(user) {
   );
 }
 
-async function requestRemoteInstall(appId, button) {
+function watchInstalledApps(user) {
+  if (unsubscribeInstalledApps) unsubscribeInstalledApps();
+  unsubscribeInstalledApps = null;
+  installedApps = {};
+  if (!user) {
+    renderAllAppGrids();
+    return;
+  }
+  unsubscribeInstalledApps = onSnapshot(
+    collection(db, "users", user.uid, "installedApps"),
+    (snapshot) => {
+      installedApps = {};
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() || {};
+        const appId = data.appId || docSnap.id.split("_")[0];
+        if (!installedApps[appId]) installedApps[appId] = [];
+        installedApps[appId].push({
+          deviceId: data.deviceId || "",
+          deviceName: data.deviceName || "",
+        });
+      });
+      renderAllAppGrids();
+    },
+    () => {
+      // The draft rules are not published yet (or the read was
+      // refused): show the install button as today, never crash.
+      installedApps = {};
+      renderAllAppGrids();
+    }
+  );
+}
+
+function deviceDisplayName(deviceId, fallbackName) {
+  const known = devices.find((device) => device.id === deviceId);
+  if (known) return known.name || known.id;
+  return fallbackName || deviceId;
+}
+
+async function requestRemoteInstall(appId, button, targetDeviceId) {
   if (!currentUser) return;
   if (button) button.disabled = true;
   try {
-    await setDoc(doc(db, "users", currentUser.uid, "pendingInstalls", appId), {
+    const fields = {
       appId,
       requestedAt: serverTimestamp(),
       status: "pending",
-    });
+    };
+    // Only a chosen device is written: an empty target means any
+    // device may pick the request up, as before, so the field is
+    // simply left out.
+    if (targetDeviceId) fields.targetDeviceId = targetDeviceId;
+    await setDoc(
+      doc(db, "users", currentUser.uid, "pendingInstalls", appId),
+      fields
+    );
   } catch (error) {
     if (button) button.disabled = false;
     const statusEl = document.querySelector(
@@ -329,7 +388,11 @@ function renderApps(container) {
         retry.type = "button";
         retry.textContent = "Tentar novamente";
         retry.addEventListener("click", () =>
-          void requestRemoteInstall(appInfo.id, retry)
+          void requestRemoteInstall(
+            appInfo.id,
+            retry,
+            pending.targetDeviceId || ""
+          )
         );
         card.appendChild(retry);
         const dismiss = document.createElement("button");
@@ -341,14 +404,62 @@ function renderApps(container) {
         );
         card.appendChild(dismiss);
       } else {
-        const installButton = document.createElement("button");
-        installButton.className = "button button-primary";
-        installButton.type = "button";
-        installButton.textContent = "Instalar no meu C_A OS";
-        installButton.addEventListener("click", () =>
-          void requestRemoteInstall(appInfo.id, installButton)
+        const installed = installedApps[appInfo.id] || [];
+        const installedIds = new Set(
+          installed.map((record) => record.deviceId)
         );
-        card.appendChild(installButton);
+        const devicesWithoutApp = devices.filter(
+          (device) => !installedIds.has(device.id)
+        );
+        if (installed.length > 0) {
+          const names = installed.map((record) =>
+            deviceDisplayName(record.deviceId, record.deviceName)
+          );
+          const status = document.createElement("p");
+          status.className = "app-remote-status";
+          status.dataset.remoteStatus = appInfo.id;
+          status.textContent =
+            names.length === 1
+              ? `Já adicionada em: ${names[0]}.`
+              : `Já adicionada em: ${names.join(", ")}.`;
+          card.appendChild(status);
+        }
+        // Installed on every known device: no install option.
+        // With no devices known yet (never opened the OS), or
+        // with devices still missing the app, offer installing.
+        if (devices.length === 0 || devicesWithoutApp.length > 0) {
+          let targetSelect = null;
+          if (devices.length > 1) {
+            const label = document.createElement("label");
+            label.className = "app-device-picker";
+            label.textContent = "Instalar em: ";
+            targetSelect = document.createElement("select");
+            for (const device of devicesWithoutApp) {
+              const option = document.createElement("option");
+              option.value = device.id;
+              option.textContent = device.name || device.id;
+              targetSelect.appendChild(option);
+            }
+            const anyOption = document.createElement("option");
+            anyOption.value = "";
+            anyOption.textContent = "Qualquer dispositivo";
+            targetSelect.appendChild(anyOption);
+            label.appendChild(targetSelect);
+            card.appendChild(label);
+          }
+          const installButton = document.createElement("button");
+          installButton.className = "button button-primary";
+          installButton.type = "button";
+          installButton.textContent = "Instalar no meu C_A OS";
+          installButton.addEventListener("click", () =>
+            void requestRemoteInstall(
+              appInfo.id,
+              installButton,
+              targetSelect ? targetSelect.value : ""
+            )
+          );
+          card.appendChild(installButton);
+        }
         const status = document.createElement("p");
         status.className = "app-remote-status";
         status.dataset.remoteStatus = appInfo.id;
@@ -526,7 +637,9 @@ function setLinkBadge(statusEl, linked) {
   statusEl.innerHTML = "";
   const badge = document.createElement("span");
   badge.className = "badge" + (linked ? " badge-verified" : "");
-  badge.textContent = linked ? "Ligado — verificado" : "Não ligado";
+  badge.textContent = linked
+    ? tSite("link_status_linked", currentLanguage)
+    : tSite("link_status_not_linked", currentLanguage);
   statusEl.appendChild(badge);
 }
 
@@ -885,28 +998,100 @@ onAuthStateChanged(auth, (user) => {
     unsubscribeLoginApprovals = null;
     const loginApprovalsSection = $("login-approvals");
     if (loginApprovalsSection) loginApprovalsSection.hidden = true;
+    if (unsubscribeFriendshipsA) unsubscribeFriendshipsA();
+    unsubscribeFriendshipsA = null;
+    if (unsubscribeFriendshipsB) unsubscribeFriendshipsB();
+    unsubscribeFriendshipsB = null;
+    friendships = [];
+    renderFriendships();
     updateWikiReportForm();
     watchPendingInstalls(null);
+    watchInstalledApps(null);
     renderLinkedAccounts();
     renderPremium();
+    setSiteLanguage("pt");
     return;
   }
   if (appSection) {
     renderAccount(user);
-    watchDevices(user);
     watchLinkedAccounts(user);
     void refreshPremiumGrant();
-    if (statusEl) statusEl.textContent = `Sessão iniciada como ${user.email}.`;
+    if (statusEl) statusEl.textContent = tSite("session_signed_in", currentLanguage, { email: user.email });
   }
+  // Devices are watched on every page, not just the account
+  // page: the apps page needs them for the "Já adicionada" state
+  // and the device picker. renderDevices guards the missing list.
+  watchDevices(user);
   updateWikiReportForm();
   void loadAdminReports();
   void loadAdminWarnings();
   void loadAccessLog();
+  void loadLanguagePreference();
   void loadLoginApprovalSetting();
   void loadPunishmentNotice();
   watchLoginApprovals(user);
   watchPendingInstalls(user);
+  watchInstalledApps(user);
+  watchFriendships(user);
 });
+
+// ---------- Language ----------
+// The account's language (Portuguese by default) follows the user
+// between the site, the terminal and the desktop. It lives in
+// Firestore at users/{uid}/settings/preferences ("language"), and
+// the site reads it when the session starts and writes it from the
+// selector on the account page. Until the draft rules are published
+// the read/write fails and the site stays in Portuguese — nothing
+// blocks, nothing crashes.
+let currentLanguage = "pt";
+
+function setSiteLanguage(code) {
+  currentLanguage = applyLanguage(code);
+}
+
+async function loadLanguagePreference() {
+  if (!currentUser) return;
+  try {
+    const snapshot = await getDoc(
+      doc(db, "users", currentUser.uid, "settings", "preferences")
+    );
+    if (snapshot.exists() && typeof snapshot.data().language === "string") {
+      setSiteLanguage(snapshot.data().language);
+    }
+  } catch (error) {
+    // Unpublished rules / offline: stay in Portuguese, silently.
+  }
+}
+
+async function setLanguagePreference(code) {
+  const statusEl = $("language-status");
+  const language = normalizeLanguage(code);
+  if (!currentUser) return;
+  try {
+    await setDoc(
+      doc(db, "users", currentUser.uid, "settings", "preferences"),
+      { language, updatedAt: serverTimestamp() }
+    );
+    setSiteLanguage(language);
+    if (statusEl) {
+      statusEl.textContent = tSite("language_saved", currentLanguage);
+    }
+  } catch (error) {
+    if (statusEl) {
+      statusEl.textContent = tSite("language_not_saved", currentLanguage);
+    }
+    const select = $("language-select");
+    if (select) select.value = currentLanguage;
+  }
+}
+
+on("language-select", "change", (event) => {
+  void setLanguagePreference(event.target.value);
+});
+
+// The page starts in Portuguese; a signed-in session switches to
+// the account's language as soon as the preference is read.
+setSiteLanguage("pt");
 
 // ---------- Wiki ----------
 // The wiki is shared with the C_A OS app: this page fetches the same
@@ -1026,6 +1211,79 @@ async function loadWiki() {
   }
 }
 
+// Live GitHub statistics (index.html): numbers read right now
+// from the public repository API — total commits, latest commit,
+// open issues, forks and contributors. The API address lives in
+// a data attribute on #github-stats in index.html, never in this
+// file, so the audit's Firebase-CDN-only rule still holds. The
+// public API needs no sign-in (60 requests per hour per address,
+// shared by the three reads below); a failed read leaves the
+// static numbers in place and says so. No user, download or
+// uptime figures exist here — only what the public API returns.
+function lastPageFromLink(header) {
+  if (typeof header !== "string") return null;
+  const match = header.match(/<[^>]*[?&]page=(\d+)[^>]*>;\s*rel="last"/);
+  if (!match) return null;
+  const page = Number.parseInt(match[1], 10);
+  return Number.isFinite(page) && page > 0 ? page : null;
+}
+
+async function fetchGithubJson(url) {
+  const response = await fetch(url, {
+    headers: { Accept: "application/vnd.github+json" },
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return {
+    data: await response.json(),
+    link: response.headers.get("Link"),
+  };
+}
+
+async function loadGithubStats() {
+  const block = $("github-stats");
+  if (!block) return;
+  const api = block.dataset.githubApi;
+  const statusEl = $("stats-status");
+  if (!api) return;
+  const set = (id, value) => {
+    const el = $(id);
+    if (el) el.textContent = value;
+  };
+  if (statusEl) statusEl.textContent = tSite("stats_loading", currentLanguage);
+  try {
+    const [repo, commits, contributors] = await Promise.all([
+      fetchGithubJson(api),
+      fetchGithubJson(`${api}/commits?per_page=1`),
+      fetchGithubJson(`${api}/contributors?per_page=1`),
+    ]);
+    const totalCommits = lastPageFromLink(commits.link);
+    if (totalCommits !== null) set("stats-commits", String(totalCommits));
+    const latest = Array.isArray(commits.data) ? commits.data[0] : null;
+    if (latest && typeof latest.sha === "string") {
+      const date = latest.commit && latest.commit.author
+        ? formatDate(latest.commit.author.date)
+        : "";
+      set(
+        "stats-latest",
+        `${latest.sha.slice(0, 7)}${date && date !== "—" ? ` · ${date}` : ""}`
+      );
+    }
+    if (repo.data && typeof repo.data.open_issues_count === "number") {
+      set("stats-issues", String(repo.data.open_issues_count));
+    }
+    if (repo.data && typeof repo.data.forks_count === "number") {
+      set("stats-forks", String(repo.data.forks_count));
+    }
+    const totalContributors = lastPageFromLink(contributors.link);
+    if (totalContributors !== null) {
+      set("stats-contributors", String(totalContributors));
+    }
+    if (statusEl) statusEl.textContent = "";
+  } catch (error) {
+    if (statusEl) statusEl.textContent = tSite("stats_failed", currentLanguage);
+  }
+}
+
 // Reports: a signed-in user reports a problem on the wiki page they
 // are reading. The report is written under their own document area
 // (users/{uid}/reports/{reportId}), so it fits the current own-document
@@ -1121,7 +1379,7 @@ async function loadAccessLog() {
   const listEl = $("access-log-list");
   const statusEl = $("access-log-status");
   if (!listEl || !statusEl) return;
-  statusEl.textContent = "A carregar…";
+  statusEl.textContent = tSite("accesslog_loading", currentLanguage);
   try {
     const snapshot = await getDocs(
       query(
@@ -1132,7 +1390,7 @@ async function loadAccessLog() {
     );
     listEl.innerHTML = "";
     if (snapshot.empty) {
-      statusEl.textContent = "Ainda não há inícios de sessão registados.";
+      statusEl.textContent = tSite("accesslog_empty", currentLanguage);
       return;
     }
     for (const entryDoc of snapshot.docs) {
@@ -1142,10 +1400,9 @@ async function loadAccessLog() {
       item.textContent = `${formatDate(toDate(entry.createdAt))} · ${device} · ${entry.method || "—"} · ${entry.result || "—"}`;
       listEl.append(item);
     }
-    statusEl.textContent = `${snapshot.size} início(s) de sessão registado(s).`;
+    statusEl.textContent = tSite("accesslog_count", currentLanguage, { count: snapshot.size });
   } catch (error) {
-    statusEl.textContent =
-      "Não foi possível carregar o registo de acessos. Se as regras Firestore ainda não foram publicadas, publica-as no Console do Firebase.";
+    statusEl.textContent = tSite("accesslog_error", currentLanguage);
   }
 }
 
@@ -1170,11 +1427,10 @@ async function loadLoginApprovalSetting() {
       snapshot.exists() && snapshot.data().loginApproval === true
     );
     statusEl.textContent = toggle.checked
-      ? "Aprovação ligada: cada início de sessão precisa da tua aprovação aqui."
-      : "Aprovação desligada: o início de sessão funciona como antes.";
+      ? tSite("approvals_on", currentLanguage)
+      : tSite("approvals_off", currentLanguage);
   } catch (error) {
-    statusEl.textContent =
-      "Não foi possível ler a definição de aprovação. Se as regras Firestore ainda não foram publicadas, publica-as no Console do Firebase.";
+    statusEl.textContent = tSite("approvals_load_error", currentLanguage);
   }
 }
 
@@ -1188,13 +1444,12 @@ async function setLoginApprovalSetting(enabled) {
     });
     if (statusEl) {
       statusEl.textContent = enabled
-        ? "Aprovação ligada: cada início de sessão precisa da tua aprovação aqui."
-        : "Aprovação desligada: o início de sessão funciona como antes.";
+        ? tSite("approvals_on", currentLanguage)
+        : tSite("approvals_off", currentLanguage);
     }
   } catch (error) {
     if (statusEl) {
-      statusEl.textContent =
-        "Não foi possível guardar a definição. Tenta novamente.";
+      statusEl.textContent = tSite("approvals_save_error", currentLanguage);
     }
     const toggle = $("login-approval-toggle");
     if (toggle) toggle.checked = !enabled;
@@ -1227,9 +1482,9 @@ function watchLoginApprovals(user) {
         else decided.push(entry);
       }
       if (pending.length === 0) {
-        statusEl.textContent = "Nenhum pedido pendente.";
+        statusEl.textContent = tSite("approvals_none", currentLanguage);
       } else {
-        statusEl.textContent = `${pending.length} pedido(s) pendente(s).`;
+        statusEl.textContent = tSite("approvals_pending_count", currentLanguage, { count: pending.length });
       }
       for (const entry of pending) {
         const item = document.createElement("li");
@@ -1238,26 +1493,27 @@ function watchLoginApprovals(user) {
         const approve = document.createElement("button");
         approve.type = "button";
         approve.className = "button button-primary";
-        approve.textContent = "Aprovar";
+        approve.textContent = tSite("approvals_approve", currentLanguage);
         approve.addEventListener("click", () => decideLoginApproval(entry.id, "approved"));
         const deny = document.createElement("button");
         deny.type = "button";
         deny.className = "button";
-        deny.textContent = "Recusar";
+        deny.textContent = tSite("approvals_deny", currentLanguage);
         deny.addEventListener("click", () => decideLoginApproval(entry.id, "denied"));
         item.append(text, approve, deny);
         listEl.append(item);
       }
       for (const entry of decided) {
         const item = document.createElement("li");
-        const label = entry.status === "approved" ? "Aprovado" : "Recusado";
+        const label = entry.status === "approved"
+          ? tSite("approvals_approved", currentLanguage)
+          : tSite("approvals_denied", currentLanguage);
         item.textContent = `${label} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(toDate(entry.decidedAt || entry.createdAt))}`;
         historyEl.append(item);
       }
     },
     (error) => {
-      statusEl.textContent =
-        "Não foi possível carregar os pedidos. Se as regras Firestore ainda não foram publicadas, publica-as no Console do Firebase.";
+      statusEl.textContent = tSite("approvals_requests_error", currentLanguage);
     }
   );
 }
@@ -1272,8 +1528,7 @@ async function decideLoginApproval(requestId, status) {
     );
   } catch (error) {
     if (statusEl) {
-      statusEl.textContent =
-        "Não foi possível registar a decisão. Tenta novamente.";
+      statusEl.textContent = tSite("approvals_decision_error", currentLanguage);
     }
   }
 }
@@ -1408,6 +1663,192 @@ async function loadPunishmentNotice() {
   }
 }
 
+// Friends (conta.html): one document per friendship in the
+// top-level "friendships" collection, shared by both sides.
+// userA is the requester, userB the target; the document id is
+// userA + "_" + userB, so a request can never be duplicated.
+// Two live queries (userA == me, userB == me) merge into one
+// list; the draft rules only let the two users in a record read
+// or write it, and only the target may accept a request.
+function friendshipOther(friendship, uid) {
+  if (uid === friendship.userA) return friendship.userB || "";
+  if (uid === friendship.userB) return friendship.userA || "";
+  return "";
+}
+
+function friendshipOtherEmail(friendship, uid) {
+  if (uid === friendship.userA) return friendship.emailB || "";
+  if (uid === friendship.userB) return friendship.emailA || "";
+  return "";
+}
+
+function renderFriendships() {
+  const requestsList = $("friends-requests-list");
+  const requestsStatus = $("friends-requests-status");
+  const friendsList = $("friends-list");
+  const friendsStatus = $("friends-list-status");
+  if (!requestsList || !friendsList) return;
+  requestsList.innerHTML = "";
+  friendsList.innerHTML = "";
+  if (!currentUser) {
+    if (requestsStatus) requestsStatus.textContent = "";
+    if (friendsStatus) friendsStatus.textContent = "";
+    return;
+  }
+  const me = currentUser.uid;
+  const incoming = friendships.filter(
+    (item) => item.status === "pending" && item.userB === me
+  );
+  const accepted = friendships.filter((item) => item.status === "accepted");
+  if (requestsStatus) {
+    requestsStatus.textContent = incoming.length === 0
+      ? tSite("friends_no_requests", currentLanguage)
+      : "";
+  }
+  for (const item of incoming) {
+    const li = document.createElement("li");
+    const who = document.createElement("p");
+    who.textContent = `${friendshipOtherEmail(item, me) || friendshipOther(item, me)} · ${tSite("friends_pending", currentLanguage)}`;
+    const accept = document.createElement("button");
+    accept.type = "button";
+    accept.className = "button";
+    accept.textContent = tSite("friends_accept", currentLanguage);
+    accept.addEventListener("click", () => void acceptFriendRequest(item.id));
+    const decline = document.createElement("button");
+    decline.type = "button";
+    decline.className = "button";
+    decline.textContent = tSite("friends_decline", currentLanguage);
+    decline.addEventListener("click", () => void declineFriendRequest(item.id));
+    li.append(who, accept, decline);
+    requestsList.append(li);
+  }
+  if (friendsStatus) {
+    friendsStatus.textContent = accepted.length === 0
+      ? tSite("friends_none", currentLanguage)
+      : "";
+  }
+  for (const item of accepted) {
+    const li = document.createElement("li");
+    const who = document.createElement("p");
+    who.textContent = friendshipOtherEmail(item, me) || friendshipOther(item, me);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "button";
+    remove.textContent = tSite("friends_remove", currentLanguage);
+    remove.addEventListener("click", () => void removeFriend(item.id));
+    li.append(who, remove);
+    friendsList.append(li);
+  }
+}
+
+function mergeFriendships(docs) {
+  const byId = new Map(friendships.map((item) => [item.id, item]));
+  for (const docSnapshot of docs) {
+    byId.set(docSnapshot.id, {
+      id: docSnapshot.id,
+      ...docSnapshot.data(),
+    });
+  }
+  friendships = [...byId.values()].sort((a, b) => {
+    const dateA = toDate(a.createdAt);
+    const dateB = toDate(b.createdAt);
+    return (dateB ? dateB.getTime() : 0) - (dateA ? dateA.getTime() : 0);
+  });
+  renderFriendships();
+}
+
+function watchFriendships(user) {
+  if (unsubscribeFriendshipsA) unsubscribeFriendshipsA();
+  if (unsubscribeFriendshipsB) unsubscribeFriendshipsB();
+  friendships = [];
+  renderFriendships();
+  unsubscribeFriendshipsA = onSnapshot(
+    query(collection(db, "friendships"), where("userA", "==", user.uid)),
+    (snapshot) => mergeFriendships(snapshot.docs),
+    () => {},
+  );
+  unsubscribeFriendshipsB = onSnapshot(
+    query(collection(db, "friendships"), where("userB", "==", user.uid)),
+    (snapshot) => mergeFriendships(snapshot.docs),
+    () => {},
+  );
+}
+
+async function submitFriendRequest(event) {
+  event.preventDefault();
+  const uidEl = $("friend-request-uid");
+  const statusEl = $("friend-request-status");
+  if (!uidEl || !statusEl || !currentUser) return;
+  const targetUid = uidEl.value.trim();
+  if (!isValidUid(targetUid)) {
+    statusEl.textContent = tSite("friends_invalid_uid", currentLanguage);
+    return;
+  }
+  if (targetUid === currentUser.uid) {
+    statusEl.textContent = tSite("friends_request_self", currentLanguage);
+    return;
+  }
+  statusEl.textContent = tSite("friends_loading", currentLanguage);
+  try {
+    for (const id of [`${currentUser.uid}_${targetUid}`, `${targetUid}_${currentUser.uid}`]) {
+      const existing = await getDoc(doc(db, "friendships", id));
+      if (existing.exists()) {
+        statusEl.textContent = tSite("friends_request_exists", currentLanguage);
+        return;
+      }
+    }
+    await setDoc(doc(db, "friendships", `${currentUser.uid}_${targetUid}`), {
+      userA: currentUser.uid,
+      userB: targetUid,
+      emailA: currentUser.email || "",
+      emailB: "",
+      status: "pending",
+      createdAt: serverTimestamp(),
+    });
+    uidEl.value = "";
+    statusEl.textContent = tSite("friends_request_sent", currentLanguage);
+  } catch (error) {
+    statusEl.textContent = tSite("friends_error", currentLanguage);
+  }
+}
+
+async function acceptFriendRequest(friendshipId) {
+  if (!currentUser) return;
+  const statusEl = $("friend-request-status");
+  try {
+    await updateDoc(doc(db, "friendships", friendshipId), {
+      status: "accepted",
+      emailB: currentUser.email || "",
+      decidedAt: serverTimestamp(),
+    });
+    if (statusEl) statusEl.textContent = tSite("friends_accepted", currentLanguage);
+  } catch (error) {
+    if (statusEl) statusEl.textContent = tSite("friends_error", currentLanguage);
+  }
+}
+
+async function declineFriendRequest(friendshipId) {
+  const statusEl = $("friend-request-status");
+  try {
+    await deleteDoc(doc(db, "friendships", friendshipId));
+    if (statusEl) statusEl.textContent = tSite("friends_declined", currentLanguage);
+  } catch (error) {
+    if (statusEl) statusEl.textContent = tSite("friends_error", currentLanguage);
+  }
+}
+
+async function removeFriend(friendshipId) {
+  const statusEl = $("friend-request-status");
+  try {
+    await deleteDoc(doc(db, "friendships", friendshipId));
+    if (statusEl) statusEl.textContent = tSite("friends_removed", currentLanguage);
+  } catch (error) {
+    if (statusEl) statusEl.textContent = tSite("friends_error", currentLanguage);
+  }
+}
+
+on("friend-request-form", "submit", submitFriendRequest);
+
 on("hack-warning-form", "submit", submitHackWarning);
 
 on("wiki-search", "input", (event) => renderWikiList(event.target.value));
@@ -1435,4 +1876,5 @@ on("download-button", "click", async () => {
 // The public pages show the same App Store catalogue without sign-in.
 renderAllAppGrids();
 renderLinkedAccounts();
+loadGithubStats();
 renderPremium();

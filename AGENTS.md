@@ -444,6 +444,130 @@
   pasta do sistema), como instalar uma app (no OS ou pelo site),
   onde está a wiki, e que só o Miguel pode adicionar à wiki.
 
+## Idioma por conta (2026-12-11, branch `per-account-language`)
+
+- Cada conta tem um idioma predefinido, português (`pt`, predefinido)
+  ou inglês (`en`), em `users/{uid}/settings/preferences`
+  (`language`, `updatedAt`). Só o dono lê/escreve — nem o admin.
+  Regras: `validPreferences()` + `match /settings/preferences`
+  em `site/firestore.rules` (rascunho, NÃO deployado; até publicar,
+  tudo fica em português e nada bloqueia).
+- OS: os textos vivem em `caoatrevido_os/caoatrevido_os/languages.py`
+  (`STRINGS`, `translate()`, `normalize_language()`; um teste impõe
+  que cada chave existe nas duas línguas e que os placeholders
+  coincidem). O `TerminalApp` guarda `self.language` (pt até ao
+  início de sessão), lê a definição depois do registo do dispositivo
+  e antes da aprovação (`_load_language_setting`, best-effort) e
+  volta a lê-la em cada `cloud.refresh` e em cada `language` sem
+  argumentos. O `CommandEngine` recebe `language_fn` e traduz as
+  suas mensagens do comando `language`. `set_language()` escreve
+  via `FirebaseClient.set_language_setting()` (PATCH com os 2
+  campos validados) e só com sessão Firebase ativa.
+- Comando `language`: sem argumentos mostra o atual (re-lê do
+  servidor); `language pt|en` muda e escreve; código inválido ou
+  argumentos a mais mostram o uso sem escrever. Está em
+  `SAFE_COMMANDS` (como `lock timeout`): só toca na definição do
+  próprio utilizador, por isso é permitido no modo de segurança.
+- Desktop (`desktop.py`): `DesktopShell.t()` lê
+  `backend.language`; o cromo traduzido é o menu Iniciar, a barra,
+  o centro de notificações, as Definições (incluindo a opção Idioma,
+  que escreve no Firestore via `backend.set_language()` e reabre as
+  Definições) e o ecrã de bloqueio (`tk_terminal.py`). Os nomes das
+  apps embutidas traduzem-se em `_visible_app_entries()` via
+  `_BUILTIN_APP_STRINGS`; apps da Loja mantêm o nome delas.
+  As perguntas do início de sessão antes da conta ser conhecida
+  continuam em português; o resto por traduzir também.
+- Site: os textos vivem em `site/lang.js` (`STRINGS` pt/en,
+  `applyLanguage()` com atributos `data-i18n` /
+  `data-i18n-placeholder`, `document.documentElement.lang`).
+  O `app.js` importa-o e aplica o idioma ao entrar (lê a
+  preferência) e ao mudar no seletor da página Conta. Traduzidos:
+  navegação em todas as páginas, secção de início de sessão,
+  separadores, Conta, Centro de notificações, registo de acessos,
+  Dispositivos, C_A Shield e secções de admin; o resto fica em
+  português por agora.
+- Wiki: página `idioma` em `wiki.py` (16 páginas), `site/wiki.json`
+  regenerado a partir dela; o teste da contagem foi atualizado.
+- Verificação: 320 testes OK (1 saltado, imagens Tk sem ecrã),
+  `compileall`, audit 17 pass 0 fail 1 skip (rede), `git diff --check`,
+  site servido localmente (todas as páginas HTTP 200) e `node --check`
+  no `lang.js`/`app.js`/`admin-terminal.js`. NÃO testado com sessão
+  real no browser nem contra o Firestore ao vivo.
+
+## Funcionalidades sociais (2026-12-11, branch `social-features`)
+
+- Cinco commits, um por funcionalidade, sem push nem deploy das
+  regras (tudo abaixo é rascunho até o Miguel publicar as regras
+  Firestore e, para o multijogador e o chat, ativar a Realtime
+  Database): `e08d812` multijogador, `baae54f` estatísticas,
+  `9ade076` amigos, `1271c8e` conversas no terminal, e o commit das
+  apps já adicionadas + escolha de dispositivo. O trabalho partiu
+  de `f7aeda6` (idioma por conta).
+- Multijogador: `caoatrevido_os/caoatrevido_os/multiplayer.py`
+  (jogo do galo puro) + `realtime.py` (cliente REST da Realtime
+  Database, só urllib, `databaseURL` vem de `firebase_config.json`
+  e nunca é inventado) + comando `multiplayer` (host/open/join/
+  board/play/leave). Sessões em `games/tictactoe/{código}`; o
+  código é o convite. Regras de rascunho em
+  `site/realtime-database.rules.json` (ainda NÃO publicadas; a
+  base de dados nem sequer existe no projeto — os dois endereços
+  devolvem 404 — por isso tudo falha com «não configurada» e nada
+  bloqueia). A app `games` da Loja vive no repositório
+  ca-os-appstore, não aqui.
+- Estatísticas: bloco `#github-stats` em `site/index.html`, lido
+  ao vivo da API pública do GitHub (`data-github-api`, nunca um
+  literal no `app.js`); totais pelo `Link: rel="last"`. Sem
+  downloads/utilizadores/uptime — o teste da página inicial
+  recusa essas palavras. Se a API falhar (quota), ficam os números
+  estáticos. Novidades no `#news`: só hashes reais do `git log`,
+  da mais recente para a mais antiga.
+- Amigos: uma amizade é um só documento em `friendships/`
+  (`{userA_userB}`, pending até o alvo aceitar); só os dois o
+  leem/escrevem — nem o admin. `admin.py` tem os campos/parse/
+  formato; `firebase_client.py` tem send/list/accept/delete;
+  comando `friends` no terminal; secção Amigos em `conta.html`
+  com duas consultas ao vivo (userA==eu, userB==eu). Regras
+  `validFriendship`/`validFriendshipAccept` em `site/firestore.rules`
+  (rascunho, NÃO deployado).
+- Conversas: `caoatrevido_os/caoatrevido_os/chat.py` — DMs entre
+  amigos (`chat/dm/{conv}/messages`) + canal geral
+  (`chat/general/messages`), comando `chat geral|<uid> [mensagem]`.
+  Cada mensagem é só `{from, text, createdAt}` (1–500 caracteres,
+  como as regras validam) — nenhum email fica guardado; o nome
+  vem da amizade (DM) ou do UID (geral). Leitura com
+  `orderBy="$key"` + `limitToLast=20` (`RealtimeDatabase.get()`
+  aceita `query=`); sem polling — corre `chat` outra vez para
+  veres as novas. DMs exigem amizade aceite. Bloqueado no modo
+  de segurança.
+- Apps já adicionadas + escolha de dispositivo: o SO regista cada
+  instalação em `users/{uid}/installedApps/{appId}_{deviceId}`
+  (`appId`, `deviceId`, `deviceName`, `installedAt`; só o dono
+  lê/escreve) e apaga o registo ao desinstalar
+  (`appstore uninstall <id>`, novo em `app_store.py` +
+  comando + confirmação; apaga a pasta e os dados locais da app).
+  `pendingInstalls` ganhou `targetDeviceId` opcional (ausente =
+  qualquer dispositivo, como antes); o SO ignora em silêncio um
+  pedido dirigido a outro dispositivo e deixa-o na fila. No site
+  (`aplicacoes.html`, `app.js`): «Já adicionada em: …» com os
+  nomes dos dispositivos; sem dispositivos que a tenham em falta,
+  não há botão; com mais de um dispositivo, um seletor escolhe o
+  dispositivo (ou «Qualquer dispositivo»). `watchDevices` passou
+  a correr em todas as páginas (a página de aplicações precisa
+  dos dispositivos); sem regras publicadas, a leitura falha e a
+  página mostra o botão como antes. Regras `validInstalledApp`
+  (+ `targetDeviceId` em `validPendingInstall`) em
+  `site/firestore.rules` (rascunho, NÃO deployado).
+- Wiki: páginas `multijogador`, `amigos`, `conversas`,
+  `aplicacoes` em `wiki.py` (20 páginas; `site/wiki.json`
+  regenerado a partir dele — o teste da correspondência falha se
+  divergirem). `index.html` `#status` tem os números finais
+  (20 páginas da wiki, contagem de testes da verificação final).
+- Verificação de cada commit: suíte completa, audit, `compileall`,
+  `git diff --check`, `node --check` nos JS do site, site servido
+  localmente (todas as páginas HTTP 200). Testes com clientes
+  simulados (sem ecrã, sem credenciais); nada disto foi testado
+  contra o Firestore/RTDB ao vivo nem com sessão real no browser.
+
 ## Limites obrigatórios
 
 - O utilizador não quer gastar dinheiro. Não atives o plano Firebase Blaze, não cries serviços pagos e não faças deploy de Firebase Functions.

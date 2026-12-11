@@ -469,12 +469,19 @@ class PendingInstallRulesTests(unittest.TestCase):
         # app id is one of the 15 published store apps, the status is
         # pending or failed, and the request carries a timestamp.
         self.assertIn(
-            "hasOnly(['appId', 'requestedAt', 'status', 'error', 'failedAt'])",
+            "hasOnly(['appId', 'requestedAt', 'status', 'error', 'failedAt', 'targetDeviceId'])",
             rules,
         )
         self.assertIn("data.status in ['pending', 'failed']", rules)
         self.assertIn("data.requestedAt is timestamp", rules)
         self.assertIn("'codepode', 'calculator', 'games'", rules)
+        # targetDeviceId is optional: missing means any device,
+        # present means only that device (1-128 characters).
+        self.assertIn("targetDeviceId", rules)
+        self.assertIn(
+            "(!('targetDeviceId' in data) || (data.targetDeviceId is string",
+            rules,
+        )
         pending = rules.split("match /pendingInstalls/{appId}")[1].split(
             "match /premium/"
         )[0]

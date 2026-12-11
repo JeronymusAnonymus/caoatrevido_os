@@ -16,6 +16,8 @@ from anyone but the admin, even when the API is called directly.
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from .app_store import STORE_APP_BY_ID, is_valid_app_id
+
 # Miguel's C_A Firebase UID (the admin). Keep in sync with
 # site/firestore.rules adminUid() and site/app.js ADMIN_UID — the
 # security audit fails if the three disagree.
@@ -210,6 +212,55 @@ def parse_login_approval_setting(document: Any) -> Optional[bool]:
     return bool(value.get("booleanValue"))
 
 
+# Per-account language (see languages.py): the setting lives in
+# users/{uid}/settings/preferences, next to the security setting
+# above. It follows the account — the site, the terminal and the
+# desktop all read the same document — and defaults to Portuguese
+# when it was never written.
+def language_fields(language: str) -> Dict[str, Any]:
+    """The Firestore REST fields for the language preference.
+
+    Exactly the two fields the draft rules validate
+    (``validPreferences``): language ('pt' or 'en') and
+    updatedAt. The code is normalized first, so an unsupported
+    code is never written.
+    """
+    from .languages import normalize_language
+
+    return {
+        "language": {"stringValue": normalize_language(language)},
+        "updatedAt": {
+            "timestampValue": datetime.now(timezone.utc).isoformat()
+        },
+    }
+
+
+def parse_language_setting(document: Any) -> Optional[str]:
+    """Parse the users/{uid}/settings/preferences document.
+
+    Returns the normalized language code ('pt' or 'en'), or None
+    when the document has no usable setting (never written, or an
+    unreadable shape). An unsupported code is never returned: it
+    becomes None, and the caller falls back to Portuguese.
+    """
+    from .languages import normalize_language
+
+    if not isinstance(document, dict):
+        return None
+    fields = document.get("fields", {})
+    if not isinstance(fields, dict):
+        return None
+    value = fields.get("language", {})
+    if not isinstance(value, dict) or "stringValue" not in value:
+        return None
+    code = value.get("stringValue")
+    if not isinstance(code, str):
+        return None
+    if code not in ("pt", "en"):
+        return None
+    return normalize_language(code)
+
+
 # Punishments (phase 5): one record per punished user in the
 # top-level punishments/{uid} collection. The punished user always
 # sees the reason; a punishment is never secret from them.
@@ -368,6 +419,270 @@ def format_hack_warning(warning: Dict[str, Any]) -> str:
 def format_hack_warnings(warnings: List[Dict[str, Any]]) -> str:
     """Hack warnings newest first, one blank line between entries."""
     return "\n\n".join(format_hack_warning(item) for item in warnings)
+
+
+# Friendships (social features): one document per friendship in
+# the top-level friendships/{userA_userB} collection. userA is the
+# requester, userB the target; status is "pending" until the
+# target accepts it, then "accepted". The document id is always
+# userA + "_" + userB, so a request can never be duplicated, and
+# both sides read the same record — no handshake, no polling.
+FRIENDSHIP_STATUSES = ("pending", "accepted")
+MAX_FRIENDS = 20
+
+
+def friendship_fields(
+    user_a: str, user_b: str, email_a: str, email_b: str = ""
+) -> Dict[str, Any]:
+    """The Firestore REST fields for a new friend request.
+
+    Exactly the fields the draft rules validate
+    (``validFriendship``): the two UIDs, the requester's email,
+    an empty emailB (the target fills it in when accepting),
+    status "pending" and createdAt. decidedAt only exists after
+    the target accepts. Raises ValueError for a bad shape
+    instead of writing it.
+    """
+    if not is_valid_premium_uid(user_a) or not is_valid_premium_uid(user_b):
+        raise ValueError("friendship user ids must be valid Firebase UIDs")
+    if user_a == user_b:
+        raise ValueError("cannot send a friend request to yourself")
+    if not isinstance(email_a, str) or len(email_a) > 254:
+        raise ValueError("friendship email must be a string up to 254 chars")
+    if not isinstance(email_b, str) or len(email_b) > 254:
+        raise ValueError("friendship email must be a string up to 254 chars")
+    return {
+        "userA": {"stringValue": user_a},
+        "userB": {"stringValue": user_b},
+        "emailA": {"stringValue": email_a},
+        "emailB": {"stringValue": email_b},
+        "status": {"stringValue": "pending"},
+        "createdAt": {
+            "timestampValue": datetime.now(timezone.utc).isoformat()
+        },
+    }
+
+
+def friendship_accept_fields(email_b: str) -> Dict[str, Any]:
+    """The fields changed when the target accepts a request.
+
+    Only the status, the target's email and the decision time
+    change — userA, userB, emailA and createdAt must stay the
+    same, and the draft rules enforce that (validFriendshipAccept).
+    Raises ValueError for a bad email instead of writing it.
+    """
+    if not isinstance(email_b, str) or len(email_b) > 254:
+        raise ValueError("friendship email must be a string up to 254 chars")
+    return {
+        "status": {"stringValue": "accepted"},
+        "emailB": {"stringValue": email_b},
+        "decidedAt": {
+            "timestampValue": datetime.now(timezone.utc).isoformat()
+        },
+    }
+
+
+def parse_friendship_document(document: Any) -> Optional[Dict[str, Any]]:
+    """Parse a friendships/{userA_userB} document into plain values.
+
+    The document name is ``.../documents/friendships/{id}``; the
+    friendship id comes from that path, never from a field.
+    Returns None for documents without a usable record.
+    """
+    if not isinstance(document, dict):
+        return None
+    name = document.get("name", "")
+    if not isinstance(name, str) or "/friendships/" not in name:
+        return None
+    parts = name.split("/")
+    try:
+        friendships_index = parts.index("friendships")
+        friendship_id = parts[friendships_index + 1]
+    except (ValueError, IndexError):
+        return None
+    if not friendship_id:
+        return None
+    fields = document.get("fields", {})
+    if not isinstance(fields, dict):
+        return None
+    if set(fields) - {
+        "userA",
+        "userB",
+        "emailA",
+        "emailB",
+        "status",
+        "createdAt",
+        "decidedAt",
+    }:
+        return None
+    status = _firestore_string(fields, "status")
+    if status not in FRIENDSHIP_STATUSES:
+        return None
+    user_a = _firestore_string(fields, "userA")
+    user_b = _firestore_string(fields, "userB")
+    if not is_valid_premium_uid(user_a) or not is_valid_premium_uid(user_b):
+        return None
+    if user_a == user_b:
+        return None
+    email_a = _firestore_string(fields, "emailA")
+    email_b = _firestore_string(fields, "emailB")
+    if len(email_a) > 254 or len(email_b) > 254:
+        return None
+    created_at = fields.get("createdAt")
+    if not isinstance(created_at, dict) or "timestampValue" not in created_at:
+        return None
+    decided_at = fields.get("decidedAt")
+    if decided_at is not None and (
+        not isinstance(decided_at, dict) or "timestampValue" not in decided_at
+    ):
+        return None
+    return {
+        "friendshipId": friendship_id,
+        "userA": user_a,
+        "userB": user_b,
+        "emailA": email_a,
+        "emailB": email_b,
+        "status": status,
+        "createdAt": created_at["timestampValue"],
+        "decidedAt": (
+            decided_at["timestampValue"] if decided_at is not None else None
+        ),
+    }
+
+
+def friendship_other_side(friendship: Dict[str, Any], own_uid: str) -> str:
+    """The other user's UID in a friendship, or "" when unknown."""
+    if own_uid == friendship.get("userA"):
+        return friendship.get("userB") or ""
+    if own_uid == friendship.get("userB"):
+        return friendship.get("userA") or ""
+    return ""
+
+
+def friendship_other_email(friendship: Dict[str, Any], own_uid: str) -> str:
+    """The other user's email in a friendship, or "" when unknown."""
+    if own_uid == friendship.get("userA"):
+        return friendship.get("emailB") or ""
+    if own_uid == friendship.get("userB"):
+        return friendship.get("emailA") or ""
+    return ""
+
+
+def format_friendship(friendship: Dict[str, Any], own_uid: str) -> str:
+    """One friendship as a single terminal line."""
+    other = friendship_other_side(friendship, own_uid)
+    email = friendship_other_email(friendship, own_uid) or "—"
+    state = (
+        "amigo"
+        if friendship.get("status") == "accepted"
+        else "pedido pendente"
+    )
+    if len(other) > 12:
+        other = other[:12] + "…"
+    return (
+        other
+        + " · "
+        + email
+        + " · "
+        + state
+        + " · "
+        + _short_date(friendship.get("createdAt", ""))
+    )
+
+
+def format_friendships(
+    friendships: List[Dict[str, Any]], own_uid: str
+) -> str:
+    """Friendships newest first, one per line."""
+    return "\n".join(
+        format_friendship(item, own_uid) for item in friendships
+    )
+
+
+def installed_app_record_id(app_id: str, device_id: str) -> str:
+    """The document id of one installed-app record.
+
+    One record per (app, device): ``{appId}_{deviceId}``, so the
+    same app installed on two devices is two records and the
+    site can show which devices have it. Mirrors the
+    friendships/{userA_userB} shape.
+    """
+    return app_id + "_" + device_id
+
+
+def installed_app_fields(
+    app_id: str, device_id: str, device_name: str
+) -> Dict[str, Dict[str, Any]]:
+    """The Firestore REST fields of one installed-app record.
+
+    Exactly the fields the draft rules validate
+    (``validInstalledApp``): the app id, the device id and name
+    (so the site can show which devices have the app without a
+    second read), and the install time. Raises ValueError for a
+    bad shape instead of writing it.
+    """
+    if app_id not in STORE_APP_BY_ID:
+        raise ValueError("installed app id must be a published store app")
+    if not is_valid_premium_uid(device_id):
+        raise ValueError("installed app device id must be a valid id")
+    if not isinstance(device_name, str) or len(device_name) > 100:
+        raise ValueError("device name must be a string up to 100 chars")
+    return {
+        "appId": {"stringValue": app_id},
+        "deviceId": {"stringValue": device_id},
+        "deviceName": {"stringValue": device_name},
+        "installedAt": {
+            "timestampValue": datetime.now(timezone.utc).isoformat()
+        },
+    }
+
+
+def parse_installed_app_document(document: Any) -> Optional[Dict[str, Any]]:
+    """Parse an installedApps/{appId_deviceId} document, or None.
+
+    The document name is
+    ``.../documents/users/{uid}/installedApps/{id}``; the record
+    id comes from that path, never from a field.
+    """
+    if not isinstance(document, dict):
+        return None
+    name = document.get("name", "")
+    if not isinstance(name, str) or "/installedApps/" not in name:
+        return None
+    parts = name.split("/")
+    try:
+        apps_index = parts.index("installedApps")
+        record_id = parts[apps_index + 1]
+    except (ValueError, IndexError):
+        return None
+    if not record_id:
+        return None
+    fields = document.get("fields", {})
+    if not isinstance(fields, dict):
+        return None
+    if set(fields) - {"appId", "deviceId", "deviceName", "installedAt"}:
+        return None
+    app_id = _firestore_string(fields, "appId")
+    device_id = _firestore_string(fields, "deviceId")
+    device_name = _firestore_string(fields, "deviceName")
+    if app_id not in STORE_APP_BY_ID:
+        return None
+    if not is_valid_premium_uid(device_id):
+        return None
+    if len(device_name) > 100:
+        return None
+    if record_id != installed_app_record_id(app_id, device_id):
+        return None
+    installed_at = fields.get("installedAt")
+    if not isinstance(installed_at, dict) or "timestampValue" not in installed_at:
+        return None
+    return {
+        "recordId": record_id,
+        "appId": app_id,
+        "deviceId": device_id,
+        "deviceName": device_name,
+        "installedAt": installed_at["timestampValue"],
+    }
 
 
 def is_admin_uid(uid: Optional[str]) -> bool:

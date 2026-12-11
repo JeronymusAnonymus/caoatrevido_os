@@ -833,6 +833,7 @@ def _check_site_files_and_rules() -> Check:
         "wiki.html",
         "wiki.json",
         "app.js",
+        "lang.js",
         "styles.css",
         "README.md",
         "firestore.rules",
@@ -1020,10 +1021,54 @@ def _check_site_files_and_rules() -> Check:
                 "FAIL",
                 f"app.js lacks the remote-install wiring: {marker}",
             )
+    # Per-account language: the catalogue (lang.js) must be pure
+    # strings — no URLs, no credentials — and the preference must be
+    # owner-only in the rules; the app must read/write it through
+    # the signed-in user's own document.
+    lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+    if "http://" in lang_js or "https://" in lang_js:
+        return (
+            "site files and rules",
+            "FAIL",
+            "site/lang.js contains a URL (it must be pure strings)",
+        )
+    for marker in ('"pt", "en"', "applyLanguage"):
+        if marker not in lang_js:
+            return (
+                "site files and rules",
+                "FAIL",
+                f"site/lang.js lacks the language catalogue: {marker}",
+            )
+    conta_html = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+    if 'id="language-select"' not in conta_html:
+        return (
+            "site files and rules",
+            "FAIL",
+            "site/conta.html lacks the language selector",
+        )
+    for marker in ("validPreferences", "match /settings/preferences"):
+        if marker not in rules:
+            return (
+                "site files and rules",
+                "FAIL",
+                f"firestore.rules lacks the language-preference check: {marker}",
+            )
+    for marker in (
+        'from "./lang.js"',
+        "loadLanguagePreference",
+        "setLanguagePreference",
+        '"preferences"',
+    ):
+        if marker not in app_js:
+            return (
+                "site files and rules",
+                "FAIL",
+                f"app.js lacks the language-preference wiring: {marker}",
+            )
     return (
         "site files and rules",
         "PASS",
-        "site files exist, CDN is HTTPS-only, configs match their projects, rules require the owner UID and keep premium admin-only, wiki JSON is valid and reports are wired, remote installs are queued owner-only",
+        "site files exist, CDN is HTTPS-only, configs match their projects, rules require the owner UID and keep premium admin-only, wiki JSON is valid and reports are wired, remote installs are queued owner-only, language preference is owner-only",
     )
 
 
@@ -1159,6 +1204,365 @@ def _check_admin_terminal() -> Check:
     )
 
 
+def _check_realtime_database() -> Check:
+    """The Realtime Database client and its draft rules.
+
+    The database URL must come from firebase_config.json, never
+    from a hardcoded address in the code (the audit would catch a
+    guessed URL); the draft rules file must parse and gate chat,
+    games and presence on the signed-in user; and the multiplayer
+    wiki page must exist. The database itself is not live-checked:
+    it may not be enabled yet, and the OS must fail gracefully
+    without it.
+    """
+    import json
+
+    package = OS_ROOT / "caoatrevido_os"
+    for path in sorted(package.rglob("*.py")):
+        if path.name == "security_audit.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "firebasedatabase.app" in text or "firebaseio.com" in text:
+            return (
+                "realtime database",
+                "FAIL",
+                f"{path.name} hardcodes a Realtime Database URL "
+                "(it must come from firebase_config.json)",
+            )
+    rules_path = SITE_ROOT / "realtime-database.rules.json"
+    if not rules_path.is_file():
+        return (
+            "realtime database",
+            "FAIL",
+            "missing site/realtime-database.rules.json",
+        )
+    try:
+        rules = json.loads(rules_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as error:
+        return (
+            "realtime database",
+            "FAIL",
+            f"site/realtime-database.rules.json is not valid JSON: {error}",
+        )
+    text = rules_path.read_text(encoding="utf-8")
+    for marker in ('"chat"', '"games"', '"presence"', "auth.uid"):
+        if marker not in text:
+            return (
+                "realtime database",
+                "FAIL",
+                f"realtime-database.rules.json lacks: {marker}",
+            )
+    if not isinstance(rules.get("rules"), dict):
+        return (
+            "realtime database",
+            "FAIL",
+            "realtime-database.rules.json has no rules object",
+        )
+    wiki_text = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
+    if '"multijogador"' not in wiki_text:
+        return (
+            "realtime database",
+            "FAIL",
+            "site/wiki.json lacks the multiplayer wiki page",
+        )
+    return (
+        "realtime database",
+        "PASS",
+        "no hardcoded database URL, draft RTDB rules gate chat/games/"
+        "presence on the signed-in user, multiplayer wiki page exists",
+    )
+
+
+def _check_site_stats() -> Check:
+    """The live GitHub statistics on the landing page.
+
+    The numbers must come from the public GitHub API, read live
+    in the browser — never invented, never a download/user/uptime
+    figure. The API address must live in a data attribute on the
+    page (like the Mojang/avatar addresses), never as a literal
+    in app.js, so the Firebase-CDN-only rule still holds. The
+    changelog must list the two newest publications (language,
+    then security hardening) before the admin-terminal one.
+    """
+    index = (SITE_ROOT / "index.html").read_text(encoding="utf-8")
+    for marker in (
+        'id="github-stats"',
+        'data-github-api="https://api.github.com/repos/'
+        "JeronymusAnonymus/caoatrevido_os\"",
+        'id="stats-commits"',
+        'id="stats-latest"',
+        'id="stats-issues"',
+        'id="stats-forks"',
+        'id="stats-contributors"',
+        "<code>f7aeda6</code>",
+        "<code>ac6674b</code>",
+    ):
+        if marker not in index:
+            return ("site statistics", "FAIL", f"index.html lacks: {marker}")
+    if not (
+        index.index("<code>f7aeda6</code>")
+        < index.index("<code>ac6674b</code>")
+        < index.index("<code>8494022</code>")
+    ):
+        return (
+            "site statistics",
+            "FAIL",
+            "index.html news are not newest first (language, security, admin)",
+        )
+    app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+    if "api.github.com" in app_js:
+        return (
+            "site statistics",
+            "FAIL",
+            "app.js contains a GitHub API address "
+            "(it must live in a data attribute on the page)",
+        )
+    for marker in ("loadGithubStats", "github-stats", "stats-commits"):
+        if marker not in app_js:
+            return ("site statistics", "FAIL", f"app.js lacks: {marker}")
+    lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+    for marker in (
+        "stats_github_title",
+        "stats_commits",
+        "stats_latest",
+        "stats_loading",
+        "stats_failed",
+    ):
+        if marker not in lang_js:
+            return ("site statistics", "FAIL", f"lang.js lacks: {marker}")
+    return (
+        "site statistics",
+        "PASS",
+        "live GitHub numbers from a data-attribute API address, "
+        "no invented figures, changelog newest first",
+    )
+
+
+def _check_friends() -> Check:
+    """Friends: one shared friendship document, owner-only.
+
+    A friendship is a single document in the top-level
+    "friendships" collection, id userA + "_" + userB, read only
+    by the two users in it (not even the admin). The OS command
+    must exist, the site section must exist with the two live
+    queries, the draft rules must gate create/update/delete as
+    designed, and the wiki page must exist.
+    """
+    package = OS_ROOT / "caoatrevido_os"
+    commands = (package / "commands.py").read_text(encoding="utf-8")
+    for marker in ('"friends', "friends:list", "friends:requests"):
+        if marker not in commands:
+            return ("friends", "FAIL", f"commands.py lacks: {marker}")
+    cli = (package / "cli.py").read_text(encoding="utf-8")
+    for marker in (
+        "_handle_friends_action",
+        "send_friend_request",
+        "accept_friend_request",
+        "delete_friendship",
+    ):
+        if marker not in cli:
+            return ("friends", "FAIL", f"cli.py lacks: {marker}")
+    account = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+    for marker in (
+        'id="friends-section"',
+        'id="friend-request-form"',
+        'id="friends-requests-list"',
+        'id="friends-list"',
+    ):
+        if marker not in account:
+            return ("friends", "FAIL", f"conta.html lacks: {marker}")
+    app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+    for marker in (
+        "watchFriendships",
+        'collection(db, "friendships")',
+        "acceptFriendRequest",
+        "removeFriend",
+    ):
+        if marker not in app_js:
+            return ("friends", "FAIL", f"app.js lacks: {marker}")
+    rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+    for marker in (
+        "validFriendship()",
+        "validFriendshipAccept()",
+        "match /friendships/{friendshipId}",
+        'request.resource.data.status == \'pending\'',
+    ):
+        if marker not in rules:
+            return ("friends", "FAIL", f"firestore.rules lacks: {marker}")
+    lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+    for marker in (
+        "friends_title",
+        "friends_request_sent",
+        "friends_accepted",
+        "friends_removed",
+    ):
+        if marker not in lang_js:
+            return ("friends", "FAIL", f"lang.js lacks: {marker}")
+    wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
+    if '"id": "amigos"' not in wiki:
+        return ("friends", "FAIL", "wiki.json lacks the amigos page")
+    return (
+        "friends",
+        "PASS",
+        "one shared friendship document, owner-only, site + terminal, "
+        "draft rules gate create/accept/delete",
+    )
+
+
+def _check_chat() -> Check:
+    """Terminal chat over the Realtime Database, friends-only.
+
+    Direct messages live under chat/dm/{conv}/messages and the
+    general channel under chat/general/messages, with exactly
+    the three rule-validated fields (from, text, createdAt) —
+    no email is ever written to the shared database. The
+    terminal command must exist, the client must read the last
+    messages with an orderBy/limitToLast query, the draft RTDB
+    rules must gate both paths on the signed-in user, and the
+    wiki page must exist.
+    """
+    chat = (OS_ROOT / "caoatrevido_os" / "chat.py").read_text(
+        encoding="utf-8"
+    )
+    for marker in (
+        "MAX_MESSAGE_LENGTH = 500",
+        "MAX_MESSAGES_SHOWN = 20",
+        "def dm_path",
+        "def general_path",
+        "def read_query",
+        "def message_fields",
+        "def parse_messages",
+        "def format_messages",
+    ):
+        if marker not in chat:
+            return ("chat", "FAIL", f"chat.py lacks: {marker}")
+    if '"fromEmail"' in chat or "'fromEmail'" in chat:
+        return (
+            "chat",
+            "FAIL",
+            "chat.py writes an email into messages "
+            "(the rules validate only from/text/createdAt)",
+        )
+    commands = (OS_ROOT / "caoatrevido_os" / "commands.py").read_text(
+        encoding="utf-8"
+    )
+    for marker in ('"chat', "chat:read:dm:", "chat:send:general:"):
+        if marker not in commands:
+            return ("chat", "FAIL", f"commands.py lacks: {marker}")
+    cli = (OS_ROOT / "caoatrevido_os" / "cli.py").read_text(
+        encoding="utf-8"
+    )
+    for marker in (
+        "_handle_chat_action",
+        "_chat_friendship",
+        "chat_friends_only",
+    ):
+        if marker not in cli:
+            return ("chat", "FAIL", f"cli.py lacks: {marker}")
+    realtime = (OS_ROOT / "caoatrevido_os" / "realtime.py").read_text(
+        encoding="utf-8"
+    )
+    if "def get(self, path: str, query" not in realtime:
+        return (
+            "chat",
+            "FAIL",
+            "realtime.py get() takes no query "
+            "(chat needs orderBy/limitToLast)",
+        )
+    rules = (SITE_ROOT / "realtime-database.rules.json").read_text(
+        encoding="utf-8"
+    )
+    for marker in (
+        '"chat"',
+        '"dm"',
+        '"general"',
+        "newData.hasChildren(['from', 'text', 'createdAt'])",
+        "length <= 500",
+    ):
+        if marker not in rules:
+            return ("chat", "FAIL", f"realtime-database.rules.json lacks: {marker}")
+    wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
+    if '"id": "conversas"' not in wiki:
+        return ("chat", "FAIL", "wiki.json lacks the conversas page")
+    return (
+        "chat",
+        "PASS",
+        "friends-only direct messages + general channel, last 20 "
+        "by push id, only the three rule-validated fields",
+    )
+
+
+def _check_installed_apps() -> Check:
+    """Installed apps: one owner-only record per (app, device).
+
+    The OS records an install under
+    users/{uid}/installedApps/{appId}_{deviceId} and removes the
+    record on uninstall, so the site can say "Já adicionada"
+    with the device names and still offer installing on the
+    other devices. A pending install may name one device
+    (targetDeviceId); without it, any device may pick it up.
+    The draft rules must gate both shapes owner-only.
+    """
+    package = OS_ROOT / "caoatrevido_os"
+    admin = (package / "admin.py").read_text(encoding="utf-8")
+    for marker in (
+        "def installed_app_fields",
+        "def installed_app_record_id",
+        "def parse_installed_app_document",
+    ):
+        if marker not in admin:
+            return ("installed apps", "FAIL", f"admin.py lacks: {marker}")
+    client = (package / "firebase_client.py").read_text(encoding="utf-8")
+    for marker in (
+        "def record_installed_app",
+        "def remove_installed_app",
+        "def list_installed_apps",
+        '"targetDeviceId"',
+    ):
+        if marker not in client:
+            return ("installed apps", "FAIL", f"firebase_client.py lacks: {marker}")
+    cli = (package / "cli.py").read_text(encoding="utf-8")
+    for marker in (
+        "_record_installed_app",
+        "_remove_installed_app_record",
+        "_uninstall_store_app",
+        "targetDeviceId",
+    ):
+        if marker not in cli:
+            return ("installed apps", "FAIL", f"cli.py lacks: {marker}")
+    store = (package / "app_store.py").read_text(encoding="utf-8")
+    if "def uninstall" not in store:
+        return ("installed apps", "FAIL", "app_store.py lacks: def uninstall")
+    app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+    for marker in (
+        "watchInstalledApps",
+        "Já adicionada",
+        "Qualquer dispositivo",
+        "targetDeviceId",
+        "devicesWithoutApp",
+    ):
+        if marker not in app_js:
+            return ("installed apps", "FAIL", f"app.js lacks: {marker}")
+    rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+    for marker in (
+        "function validInstalledApp()",
+        "match /installedApps/{recordId}",
+        "recordId == request.resource.data.appId + '_' + request.resource.data.deviceId",
+        "targetDeviceId",
+    ):
+        if marker not in rules:
+            return ("installed apps", "FAIL", f"firestore.rules lacks: {marker}")
+    wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
+    if '"id": "aplicacoes"' not in wiki:
+        return ("installed apps", "FAIL", "wiki.json lacks the aplicacoes page")
+    return (
+        "installed apps",
+        "PASS",
+        "one owner-only record per (app, device), site shows "
+        "Já adicionada + device picker, targeted installs",
+    )
+
+
 def _check_network() -> Check:
     return (
         "Firebase Auth reachable (network)",
@@ -1186,6 +1590,11 @@ CHECKS: List[Callable[[], Check]] = [
     _check_device_id_persists,
     _check_site_files_and_rules,
     _check_admin_terminal,
+    _check_realtime_database,
+    _check_site_stats,
+    _check_friends,
+    _check_chat,
+    _check_installed_apps,
     _check_network,
 ]
 
