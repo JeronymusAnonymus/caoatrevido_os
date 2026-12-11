@@ -2,3 +2,4 @@
 # Created when the OS runs; never committed.
 data/*
 !data/.gitkeep
+data
