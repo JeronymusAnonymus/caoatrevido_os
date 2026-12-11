@@ -215,7 +215,7 @@ class CursesTerminal:
             self.should_exit = True
 
     def _handle_ui_action(self, action: str) -> None:
-        if action == "start_os":
+        if action == "open_desktop":
             self.view = "desktop"
             self.selected_index = 0
         elif action == "clear_terminal":

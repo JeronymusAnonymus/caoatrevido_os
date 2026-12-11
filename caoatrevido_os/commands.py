@@ -30,7 +30,6 @@ class CommandEngine:
         "clear | cls": "Limpa o ecrã do terminal.",
         "logout": "Termina a sessão atual.",
         "off": "Fecha C_A OS.",
-        "start os": "Abre o ambiente de trabalho Cão Atrevido.",
         "osaccess [normal|safety-mode]": "Consulta ou altera o modo de segurança.",
         "browse <URL>": "Abre um endereço HTTP ou HTTPS no browser predefinido.",
         "appstore [list|installed|install <id>]": (
@@ -161,12 +160,6 @@ class CommandEngine:
             return CommandResult("Sessão encerrada.", action="logout")
         if command_key == "off":
             return CommandResult("C_A OS foi desligado.", action="shutdown")
-        if command_key == "start":
-            if len(arguments) != 1 or arguments[0].lower() != "os":
-                return CommandResult("Uso: start os")
-            return CommandResult(
-                "A iniciar Cão Atrevido OS...", action="start_os"
-            )
         if command_key == "osaccess":
             if not arguments:
                 label = "ativo" if safe_mode else "desativado"

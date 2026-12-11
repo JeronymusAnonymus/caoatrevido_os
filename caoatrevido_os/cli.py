@@ -4,6 +4,7 @@ import getpass
 import html
 import json
 import os
+import platform
 import secrets
 import subprocess
 import sys
@@ -44,6 +45,14 @@ PAIXEL_URL = (
     "paixel/html-ai-project/"
 )
 
+# Security: Firebase accounts are created with a stronger password than the
+# local account minimum (LocalStore requires 8). Five failed Firebase logins
+# in one app session lock the login prompt until the user tries again later.
+MIN_FIREBASE_PASSWORD_LENGTH = 12
+MAX_FAILED_FIREBASE_LOGINS = 5
+# Version reported to C_A Shield for this device (see _register_device).
+OS_VERSION = "0.1"
+
 
 class TerminalApp:
     def __init__(
@@ -57,6 +66,7 @@ class TerminalApp:
         firebase_client: Optional[FirebaseClient] = None,
         ui_action_fn: Optional[Callable[[str], None]] = None,
         access_keys_file_fn: Optional[Callable[[], Optional[Path]]] = None,
+        desktop_on_login: bool = False,
     ) -> None:
         self.project_root = (
             Path(project_root).resolve()
@@ -86,6 +96,11 @@ class TerminalApp:
         self.browser_open = browser_open or webbrowser.open_new_tab
         self.ui_action_fn = ui_action_fn
         self.access_keys_file_fn = access_keys_file_fn
+        # Window-first startup: when True (Tkinter mode), the desktop is
+        # opened automatically after a successful login. In --terminal mode
+        # this stays False and the session stays in the terminal.
+        self.desktop_on_login = desktop_on_login
+        self._failed_firebase_logins = 0
         self.firebase_client = firebase_client
         self.firebase_error: Optional[str] = None
         self.current_user_email = ""
@@ -112,15 +127,90 @@ class TerminalApp:
                 username = self._login()
                 if username is None:
                     return
+                if self.desktop_on_login:
+                    self.open_desktop()
                 if not self._session(username):
                     return
                 self.current_user_id = ""
         except (EOFError, KeyboardInterrupt):
             self.output_fn("Sessão encerrada.")
 
+    def open_desktop(self) -> bool:
+        """Signal the window UI to show the desktop (boot splash first).
+
+        This is an internal UI action, not a terminal command: there is no
+        `start os` command any more. Returns False in --terminal mode, where
+        there is no window UI to signal.
+        """
+        if self.ui_action_fn is None:
+            return False
+        self.ui_action_fn("open_desktop")
+        return True
+
+    def _setup_first_local_account(self) -> None:
+        """Guide a brand-new install through creating its first local user.
+
+        Only runs when LocalStore has no local accounts at all; otherwise it
+        returns immediately. The local account is stored only on this
+        computer (PBKDF2-hashed in the local SQLite database, never
+        uploaded) and is created before the Firebase login step. Passwords
+        are read masked and never printed.
+        """
+        if self.store.has_accounts():
+            return
+        self.output_fn(
+            "Bem-vindo ao C_A OS. Esta parece ser uma instalação nova, por isso "
+            "vamos primeiro criar um utilizador local neste computador."
+        )
+        self.output_fn(
+            "O utilizador local fica guardado apenas aqui; a palavra-passe "
+            "nunca é mostrada nem enviada para lado nenhum."
+        )
+        password = ""
+        confirmation = ""
+        try:
+            while True:
+                username = self.input_fn(
+                    "Nome de utilizador local "
+                    "(3 a 32 caracteres, letras, números, hífen ou sublinhado): "
+                ).strip()
+                password = self.password_fn(
+                    "Palavra-passe local (mínimo 8 caracteres): "
+                )
+                confirmation = self.password_fn(
+                    "Confirma a palavra-passe local: "
+                )
+                if password != confirmation:
+                    self.output_fn("As palavras-passe não coincidem. Tenta novamente.")
+                    continue
+                try:
+                    self.store.create_account(username, password)
+                except ValueError as error:
+                    self.output_fn(str(error) + " Tenta novamente.")
+                    continue
+                self.output_fn(
+                    "Utilizador local '" + username + "' criado neste computador."
+                )
+                return
+        finally:
+            # Clear the secrets from local variables as soon as they are
+            # no longer needed (strings are immutable, so this drops the
+            # references rather than wiping memory byte by byte).
+            password = ""
+            confirmation = ""
+
     def _login(self) -> Optional[str]:
+        self._setup_first_local_account()
         if self.firebase_client is None:
             self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
+            # A device revoked on the C_A Shield site refuses even offline:
+            # the revoked flag seen on the server is cached locally.
+            if self.store.is_device_revoked_cached():
+                self.output_fn(
+                    "Este dispositivo foi revogado no site C_A Shield. "
+                    "Desfaz a revogação no site para voltares a entrar."
+                )
+                return None
             while True:
                 choice = self.input_fn(
                     "Usar C_A OS offline? [s/N] (ou wiki): "
@@ -140,6 +230,15 @@ class TerminalApp:
                     return None
                 self.output_fn("Responde s para usar offline ou n para sair.")
         while True:
+            # A lockout from this session also applies to a fresh _login()
+            # call: after 5 failures the prompt is not offered again.
+            if self._failed_firebase_logins >= MAX_FAILED_FIREBASE_LOGINS:
+                self.output_fn(
+                    "Demasiadas tentativas falhadas de início de sessão ("
+                    + str(MAX_FAILED_FIREBASE_LOGINS)
+                    + "). Aguarda um pouco e tenta novamente mais tarde."
+                )
+                return None
             mode_input = self.input_fn(
                 "Firebase: [1] entrar  [2] criar conta  [wiki]: "
             ).strip()
@@ -152,25 +251,57 @@ class TerminalApp:
                 continue
             email = self.input_fn("Email: ").strip()
             password = self.password_fn("Palavra-passe Firebase: ")
+            confirmation = ""
             if mode == "2":
                 confirmation = self.password_fn("Confirma a palavra-passe: ")
                 if password != confirmation:
                     self.output_fn("As palavras-passe não coincidem.")
+                    password = ""
+                    confirmation = ""
+                    continue
+                if len(password) < MIN_FIREBASE_PASSWORD_LENGTH:
+                    self.output_fn(
+                        "A palavra-passe Firebase precisa de ter pelo menos "
+                        + str(MIN_FIREBASE_PASSWORD_LENGTH)
+                        + " caracteres."
+                    )
+                    password = ""
+                    confirmation = ""
                     continue
             try:
                 user_id = self.authenticate_firebase(
                     email, password, register=mode == "2"
                 )
             except FirebaseError as error:
+                self._failed_firebase_logins += 1
                 self.firebase_logout()
                 self.output_fn("Firebase: " + str(error))
+                if self._failed_firebase_logins >= MAX_FAILED_FIREBASE_LOGINS:
+                    self.output_fn(
+                        "Demasiadas tentativas falhadas de início de sessão ("
+                        + str(MAX_FAILED_FIREBASE_LOGINS)
+                        + "). Aguarda um pouco e tenta novamente mais tarde."
+                    )
+                    return None
                 continue
+            finally:
+                password = ""
+                confirmation = ""
+            self._failed_firebase_logins = 0
+            if not self._check_device_not_revoked(user_id):
+                self.firebase_logout()
+                self.output_fn(
+                    "Este dispositivo foi revogado no site C_A Shield. "
+                    "Desfaz a revogação no site para voltares a entrar."
+                )
+                return None
             try:
-                self._activate_if_needed()
+                self._activate_if_needed(user_id)
             except (FirebaseError, ValueError) as error:
                 self.firebase_logout()
                 self.output_fn("Ativação: " + str(error))
                 continue
+            self._register_device(user_id)
             self.current_user_id = user_id
             self.output_fn("Sessão Firebase iniciada para " + self.current_user_email + ".")
             return user_id
@@ -226,9 +357,107 @@ class TerminalApp:
                 )
             )
 
-    def _activate_if_needed(self) -> None:
-        if self.store.is_activated():
+    def _check_device_not_revoked(self, user_id: str) -> bool:
+        """Return True when this device may sign in, False when revoked.
+
+        Reads the device record from Firestore when online. A revoked flag
+        seen on the server is cached locally, so a device that was revoked
+        once also refuses offline. When the record cannot be read (offline
+        or no record yet), the cached flag is the fallback: a device never
+        seen revoked is allowed, which is a known offline gap — see
+        SECURITY.md.
+        """
+        if self.firebase_client is None:
+            return not self.store.is_device_revoked_cached()
+        get_device = getattr(self.firebase_client, "get_device", None)
+        record = None
+        if callable(get_device):
+            try:
+                record = get_device(user_id, self.store.ensure_device_id())
+            except FirebaseError:
+                record = None
+        if record is not None:
+            self.store.set_device_revoked_cached(bool(record.get("revoked")))
+            return not bool(record.get("revoked"))
+        return not self.store.is_device_revoked_cached()
+
+    def _register_device(self, user_id: str) -> None:
+        """Register or update this device in Firestore, best effort.
+
+        Never blocks login: any failure is reported in one short line and
+        the session continues. The device record is written under
+        users/{uid}/devices/{deviceId} so the C_A Shield website can list
+        it, rename it, revoke it or remove it.
+        """
+        if self.firebase_client is None:
             return
+        upsert_device = getattr(self.firebase_client, "upsert_device", None)
+        if not callable(upsert_device):
+            return
+        try:
+            name = platform.node() or "dispositivo"
+            system_name = platform.system()
+            if system_name:
+                name = name + " (" + system_name + ")"
+            upsert_device(
+                user_id,
+                self.store.ensure_device_id(),
+                name,
+                datetime.now(timezone.utc).isoformat(),
+                self.store.is_activated(),
+                OS_VERSION,
+            )
+        except Exception:
+            self.output_fn(
+                "Não foi possível registar este dispositivo no C_A Shield; "
+                "a sessão continua."
+            )
+
+    def _activate_if_needed(self, user_id: Optional[str] = None) -> None:
+        """Activate this device, trusting the server, not the local DB.
+
+        C_A Shield is server-authoritative: activation is decided by the
+        device record in Firestore (users/{uid}/devices/{deviceId}), not
+        by the local ``activated`` flag in SQLite. Editing the local
+        database to set activated=1 does not bypass anything:
+
+        - a server record that says revoked raises, before anything else;
+        - a server record that says activated returns without tokens;
+        - no server record, or a record that says not activated, must go
+          through the 12-token gate below;
+        - when the server cannot be read at all, the token gate also
+          runs (fail closed) — the local flag alone is never trusted.
+
+        The admin account keeps its operator bypass (no tokens), but a
+        revoked device record still refuses it.
+        """
+        uid = user_id or self.current_user_id or (
+            self.firebase_client.local_id
+            if self.firebase_client is not None
+            and self.firebase_client.is_authenticated
+            else None
+        )
+        device_record: Optional[Dict[str, Any]] = None
+        if uid and self.firebase_client is not None:
+            get_device = getattr(self.firebase_client, "get_device", None)
+            if callable(get_device):
+                try:
+                    device_record = get_device(
+                        uid, self.store.ensure_device_id()
+                    )
+                except FirebaseError:
+                    device_record = None
+        if device_record is not None:
+            if device_record.get("revoked"):
+                raise FirebaseError(
+                    "Este dispositivo foi revogado no site C_A Shield. "
+                    "Desfaz a revogação no site para voltares a entrar."
+                )
+            if device_record.get("activated"):
+                # The server says this device was activated; the local flag
+                # is only a copy of that fact.
+                self.store.activate()
+                return
         if self._is_admin_account():
             self.output_fn(
                 "Admin Firebase confirmado; tokens dispensados. "
@@ -243,16 +472,22 @@ class TerminalApp:
             if self.access_keys_file_fn is not None
             else None
         )
-        if selected_file is None:
-            if self.access_keys_file_fn is not None:
-                self.output_fn(
-                    "Nenhum ficheiro selecionado; introduz os tokens manualmente."
-                )
-            access_tokens = self.collect_access_keys()
-        else:
-            access_tokens = load_access_keys_file(selected_file)
-            self.output_fn("Ficheiro lido; a validar os tokens de ativação.")
-        self.verify_access_keys(access_tokens)
+        access_tokens: List[str] = []
+        try:
+            if selected_file is None:
+                if self.access_keys_file_fn is not None:
+                    self.output_fn(
+                        "Nenhum ficheiro selecionado; introduz os tokens manualmente."
+                    )
+                access_tokens = self.collect_access_keys()
+            else:
+                access_tokens = load_access_keys_file(selected_file)
+                self.output_fn("Ficheiro lido; a validar os tokens de ativação.")
+            self.verify_access_keys(access_tokens)
+        finally:
+            # Tokens are never printed and are cleared as soon as they have
+            # been verified; only the activation flag is stored locally.
+            access_tokens.clear()
         self.store.activate()
         self.output_fn("C_A OS ativado neste dispositivo.")
 
@@ -325,10 +560,14 @@ class TerminalApp:
     def authenticate_firebase(self, email: str, password: str, register: bool = False) -> str:
         if self.firebase_client is None:
             raise FirebaseError(self.firebase_error or "Configuração Firebase indisponível.")
-        if register:
-            self.firebase_client.register(email, password)
-        else:
-            self.firebase_client.login(email, password)
+        try:
+            if register:
+                self.firebase_client.register(email, password)
+            else:
+                self.firebase_client.login(email, password)
+        finally:
+            # Drop the caller's password reference once it has been sent.
+            password = ""
         if not self.firebase_client.local_id:
             self.firebase_client.logout()
             raise FirebaseError("Firebase Authentication não devolveu o UID da conta.")
@@ -430,7 +669,6 @@ class TerminalApp:
                     "load": ["guess", "math"],
                     "osaccess": ["normal", "safety-mode"],
                     "uscinfo": ["estado", "jogadores", "motd"],
-                    "start": ["os"],
                     "pixlet-go": ["update"],
                     "implode": ["true", "false"],
                     "wiki": [
@@ -547,13 +785,6 @@ class TerminalApp:
             self.color_enabled = not self.color_enabled
             state = "ativadas" if self.color_enabled else "desativadas"
             self.output_fn("Cores ANSI " + state + ".")
-        elif action == "start_os":
-            if self.ui_action_fn is None:
-                self.output_fn(
-                    "Cão Atrevido OS requer a interface Tkinter fullscreen."
-                )
-            else:
-                self.ui_action_fn(action)
         return True
 
     def open_paixel(self, question: str = "") -> None:
@@ -980,11 +1211,24 @@ class TerminalApp:
             self.output_fn(self.firebase_error or "Configuração Firebase indisponível.")
             return
         operation, email = action.split(":", 1)
+        password = ""
         try:
             password = self.password_fn("Palavra-passe Firebase para " + email + ": ")
             if not password:
                 self.output_fn("Autenticação Firebase cancelada.")
                 return
+            if operation == "cloud_register":
+                confirmation = self.password_fn("Confirma a palavra-passe: ")
+                if password != confirmation:
+                    self.output_fn("As palavras-passe não coincidem.")
+                    return
+                if len(password) < MIN_FIREBASE_PASSWORD_LENGTH:
+                    self.output_fn(
+                        "A palavra-passe Firebase precisa de ter pelo menos "
+                        + str(MIN_FIREBASE_PASSWORD_LENGTH)
+                        + " caracteres."
+                    )
+                    return
             authenticated_user_id = self.authenticate_firebase(
                 email, password, register=operation == "cloud_register"
             )
@@ -993,11 +1237,14 @@ class TerminalApp:
                 raise FirebaseError(
                     "Esta sessão local pertence a outra conta Firebase; termina-a antes de trocar de conta."
                 )
-            self._activate_if_needed()
+            self._activate_if_needed(authenticated_user_id)
+            self._register_device(authenticated_user_id)
         except (FirebaseError, ValueError) as error:
             self.firebase_logout()
             self.output_fn("Firebase: " + str(error))
             return
+        finally:
+            password = ""
         self.output_fn("Firebase ligado como " + (self.firebase_client.email or email) + ".")
 
     def _cloud_backup(self, username: str) -> None:

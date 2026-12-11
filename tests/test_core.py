@@ -75,8 +75,8 @@ class CommandEngineTests(unittest.TestCase):
         self.assertIn("bloqueado", blocked.output)
 
     def test_command_help_history_and_clear_are_available_case_insensitively(self):
-        help_result = self.engine.execute("HELP start os")
-        self.assertIn("start os", help_result.output)
+        help_result = self.engine.execute("HELP history")
+        self.assertIn("history", help_result.output)
         self.assertEqual(
             self.engine.execute("PAIXEL olá").action,
             "paixel:olá",
@@ -142,11 +142,18 @@ class CommandEngineTests(unittest.TestCase):
         self.assertIsNone(unknown.action)
         self.assertIn("Jogo desconhecido", unknown.output)
 
-    def test_start_os_only_accepts_the_os_target(self):
-        self.assertEqual(self.engine.execute("start os").action, "start_os")
+    def test_start_os_is_unknown_now(self):
+        # The `start os` command was removed: the desktop opens
+        # automatically after login in window mode. In the terminal it is
+        # an unknown command that points the user at help.
+        result = self.engine.execute("start os")
+        self.assertIsNone(result.action)
+        self.assertIn("Comando desconhecido", result.output)
+        self.assertIn("help", result.output)
         invalid = self.engine.execute("start cmd")
         self.assertIsNone(invalid.action)
-        self.assertEqual(invalid.output, "Uso: start os")
+        self.assertIn("Comando desconhecido", invalid.output)
+        self.assertNotIn("start os", self.engine.execute("help").output)
 
     def test_wiki_lists_error_ids_and_shows_resolution(self):
         index = self.engine.execute("wiki").output

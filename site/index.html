@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>C_A Shield — Conta e dispositivos</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main>
+    <header>
+      <h1>C_A Shield</h1>
+      <p>Conta e dispositivos do C_A OS. Tudo aqui fica atrás do início de
+      sessão Firebase; os tokens de ativação nunca são mostrados neste site.</p>
+    </header>
+
+    <section id="auth-section" aria-label="Início de sessão">
+      <h2>Início de sessão</h2>
+      <form id="signin-form">
+        <label>
+          Email
+          <input type="email" id="signin-email" required autocomplete="email" />
+        </label>
+        <label>
+          Palavra-passe
+          <input type="password" id="signin-password" required autocomplete="current-password" />
+        </label>
+        <button type="submit">Entrar</button>
+      </form>
+      <details>
+        <summary>Criar conta (palavra-passe com pelo menos 12 caracteres)</summary>
+        <form id="signup-form">
+          <label>
+            Email
+            <input type="email" id="signup-email" required autocomplete="email" />
+          </label>
+          <label>
+            Palavra-passe (mínimo 12 caracteres)
+            <input type="password" id="signup-password" required minlength="12" autocomplete="new-password" />
+          </label>
+          <label>
+            Confirmar palavra-passe
+            <input type="password" id="signup-password-confirm" required minlength="12" autocomplete="new-password" />
+          </label>
+          <button type="submit">Criar conta</button>
+        </form>
+      </details>
+      <p id="auth-error" class="error" role="alert" hidden></p>
+    </section>
+
+    <div id="app" hidden>
+      <nav aria-label="Secções">
+        <button type="button" data-tab="account" class="tab-button active">Conta</button>
+        <button type="button" data-tab="devices" class="tab-button">Dispositivos</button>
+        <button type="button" data-tab="shield" class="tab-button">C_A Shield</button>
+        <button type="button" id="signout-button">Sair</button>
+      </nav>
+
+      <section id="tab-account" class="tab" aria-label="Conta">
+        <h2>Conta</h2>
+        <dl>
+          <dt>Email</dt>
+          <dd id="account-email">—</dd>
+          <dt>UID</dt>
+          <dd id="account-uid">—</dd>
+          <dt>Conta criada</dt>
+          <dd id="account-created">—</dd>
+          <dt>Último início de sessão</dt>
+          <dd id="account-last-signin">—</dd>
+        </dl>
+        <h3>Mudar palavra-passe</h3>
+        <form id="password-form">
+          <label>
+            Palavra-passe atual
+            <input type="password" id="password-current" required autocomplete="current-password" />
+          </label>
+          <label>
+            Nova palavra-passe (mínimo 12 caracteres)
+            <input type="password" id="password-new" required minlength="12" autocomplete="new-password" />
+          </label>
+          <label>
+            Confirmar nova palavra-passe
+            <input type="password" id="password-new-confirm" required minlength="12" autocomplete="new-password" />
+          </label>
+          <button type="submit">Mudar palavra-passe</button>
+        </form>
+        <p id="password-message" role="status"></p>
+      </section>
+
+      <section id="tab-devices" class="tab" aria-label="Dispositivos" hidden>
+        <h2>Dispositivos</h2>
+        <p>Dispositivos registados por esta conta no C_A OS. Um dispositivo
+        revogado não consegue iniciar sessão até ser des-revogado aqui.</p>
+        <div id="devices-empty" hidden>
+          <p><strong>Ainda não há dispositivos.</strong> Entra no C_A OS
+          com esta conta num computador e ele aparece aqui automaticamente.</p>
+        </div>
+        <ul id="devices-list"></ul>
+        <p id="devices-error" class="error" role="alert" hidden></p>
+      </section>
+
+      <section id="tab-shield" class="tab" aria-label="C_A Shield" hidden>
+        <h2>C_A Shield — estado de segurança</h2>
+        <dl>
+          <dt>Dispositivo associado</dt>
+          <dd id="shield-bound">—</dd>
+          <dt>Número de dispositivos</dt>
+          <dd id="shield-count">—</dd>
+          <dt>Dispositivos revogados</dt>
+          <dd id="shield-revoked">—</dd>
+        </dl>
+        <p id="shield-summary"></p>
+        <ul id="shield-revoked-list"></ul>
+      </section>
+    </div>
+
+    <p id="app-status" role="status"></p>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,11 +1,101 @@
 # Handoff para as próximas IAs
 
+## Novo fluxo de arranque — janela primeiro (2026-12-11, branch `feature/window-first-setup`)
+
+- Depois de um início de sessão com sucesso, a janela abre o ambiente de
+  trabalho automaticamente: splash (`bootlogo.png`) e depois `DesktopShell`.
+  Não há comando `start os` — foi removido de `commands.py`
+  (`COMMAND_DESCRIPTIONS` e `execute()`), de `cli.py` (`perform_action()` e
+  `_completion_candidates()`), de `tk_terminal.py` e de `terminal_ui.py`
+  (`_handle_ui_action()`), da ajuda e do wiki. A ação interna da interface
+  chama-se agora `open_desktop` e é disparada por `TerminalApp.open_desktop()`
+  quando `desktop_on_login=True` (modo Tkinter). No modo `--terminal` o
+  desktop não abre e `start os` é um comando desconhecido.
+- Primeira execução: se `LocalStore.has_accounts()` for falso, `_login()`
+  chama `_setup_first_local_account()` antes do início de sessão Firebase e
+  cria um utilizador local com `LocalStore.create_account()` (nome 3–32
+  caracteres, palavra-passe local mínima de 8, com confirmação). A
+  palavra-passe local fica apenas neste computador (PBKDF2 no SQLite) e
+  nunca é mostrada nem enviada. Se já existir uma conta local, este passo
+  é ignorado por completo.
+- Segurança (apenas alterações de baixo risco): a criação de conta Firebase
+  exige palavra-passe com pelo menos 12 caracteres e confirmação, em
+  `_login()` (modo `2`) e em `_cloud_authenticate()` (`cloud.register`).
+  Depois de 5 inícios de sessão Firebase falhados numa sessão, `_login()`
+  para de oferecer novas tentativas imediatas e diz ao utilizador para
+  aguardar e tentar mais tarde (`MAX_FAILED_FIREBASE_LOGINS = 5`,
+  contador `TerminalApp._failed_firebase_logins`, reposto a zero após um
+  início de sessão com sucesso). Palavras-passe e tokens de ativação nunca
+  são impressos e são limpos das variáveis locais após o uso, sempre que
+  prático.
+- Tokens de ativação: o formato Firestore NÃO foi alterado nesta tarefa.
+  Os 12 tokens continuam guardados em texto simples em
+  `systemConfig/accessKeys` e qualquer utilizador autenticado pode lê-los.
+  A migração para tokens com hash/validação no servidor é um trabalho
+  futuro separado, porque invalidaria os 12 tokens existentes.
+
+## C_A Shield — registo de dispositivos e site (2026-12-11, mesma branch)
+
+- Site em `site/`: `index.html`, `app.js`, `styles.css`, `README.md`,
+  `firestore.rules` (rascunho, NÃO deployado) e
+  `firebase-config.example.js`. Sem build, sem npm; Firebase Web SDK
+  v10+ por CDN (Auth + Firestore), mesmo projeto do
+  `firebase_config.json`. A config real vive em
+  `site/firebase-config.js`, gitignored (`.gitignore` tem a entrada);
+  nunca hardcodar a apiKey no site. O site mostra conta (email, UID,
+  data de criação e último início de sessão dos metadados Auth),
+  mudança de palavra-passe com re-autenticação, e dispositivos em
+  `users/{uid}/devices/{deviceId}` com renomear, revogar
+  (`revoked=true`) e remover, mais a página de estado C_A Shield.
+  Nunca mostra tokens nem palavras-passe.
+- Registo no SO: `LocalStore.ensure_device_id()` / `get_device_id()`
+  guardam um ID persistente por dispositivo em `app_state`
+  (`secrets.token_urlsafe(24)`, gerado uma vez, nunca regenerado).
+  `FirebaseClient.get_device()` / `upsert_device()` usam o helper
+  REST existente; `upsert_device` escreve só name, lastSeen,
+  activated e osVersion com update mask — nunca escreve `revoked`,
+  para um dispositivo não se des-revogar a si próprio.
+- Fluxo no `_login()`: depois de autenticar, `_check_device_not_revoked()`
+  lê o registo do dispositivo; se `revoked=true`, faz logout do
+  Firebase, guarda a flag em cache local (`device_revoked` em
+  `app_state`) e recusa a sessão. Se o registo não puder ser lido,
+  usa a flag em cache (um dispositivo nunca visto revogado entra —
+  limitação offline conhecida, ver `SECURITY.md`). Depois,
+  `_activate_if_needed(user_id)` e `_register_device(user_id)`
+  (best-effort: falha de Firestore não bloqueia o login).
+- Ativação server-authoritative: `_activate_if_needed()` já não
+  confia no `activated=1` local. Confia no registo do dispositivo no
+  Firestore: revoked recusa, activated dispensa tokens, sem registo
+  ou não ativado exige os 12 tokens, e se o servidor não puder ser
+  lido também exige tokens (fail closed). A conta admin mantém o
+  bypass de tokens, mas um registo revogado também a recusa.
+  Testes que dependiam do flag local foram atualizados para definir
+  `firebase.device_record = {"activated": True, "revoked": False}` no
+  fake (ver `tests/test_cli.py`).
+- `firestore.rules` (rascunho): cada utilizador só lê/escreve os
+  seus próprios `users/{userId}/devices` (`request.auth.uid ==
+  userId`); `systemConfig/accessKeys` só para o UID do operador
+  (`OPERATOR_FIREBASE_UID`). NÃO deployar como está: quebraria a
+  ativação atual, porque o SO ainda lê os 12 tokens como qualquer
+  utilizador autenticado. Pertence à migração de tokens (hash /
+  validação no servidor).
+- Verificação: `python -m caoatrevido_os.security_audit` corre 9
+  verificações locais (PASS/FAIL) + 1 SKIP de rede; os testes
+  adversariais estão em `tests/test_security.py` e os estáticos do
+  site em `tests/test_site.py`. O modelo de ameaças e os limites
+  honestos estão em `SECURITY.md` — nunca dizer que o SO é
+  inviolável/inquebrável. Limitações conhecidas: sem revogação de
+  sessão via Admin SDK (revogar só bloqueia o próximo início de
+  sessão), bypass offline de um dispositivo nunca visto revogado,
+  e tokens ainda em texto simples no Firestore.
+
 ## Prioridade imediata
 
 1. Validar o publicador direto da App Store e a interface desktop:
    - Já passaram 17 testes direcionados de App Store, publicador e Firebase.
    - `compileall` e `git diff --check` passaram.
-   - Os testes do desktop ainda não foram executados: o ambiente atual não tem `cryptography`, necessário ao importar a interface.
+   - Os testes do desktop já foram executados com `cryptography` instalado:
+     10 passaram, 1 saltado (imagens Tk precisam de um ecrã).
    - Segue a gestão de dependências já usada pelo projeto; não instales pacotes Python globalmente.
 2. Executar a suíte completa e os testes do desktop num ambiente com as dependências do projeto. Corrige apenas regressões relacionadas com esta tarefa.
 3. Se a interface passar, orientar o utilizador a fazer uma publicação manual de teste no seu próprio computador. Não recolhas nem peças que envie o token GitHub.

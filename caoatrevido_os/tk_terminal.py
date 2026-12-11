@@ -38,6 +38,9 @@ class TkTerminal:
             output_fn=self._write_output,
             ui_action_fn=self._handle_ui_action,
             access_keys_file_fn=self._choose_access_keys_file,
+            # Window-first startup: the desktop opens automatically after
+            # login + activation, with no `start os` step.
+            desktop_on_login=True,
         )
         self.backend.color_enabled = False
 
@@ -257,7 +260,7 @@ class TkTerminal:
         self._schedule_on_ui(self._append_output, text)
 
     def _handle_ui_action(self, action: str) -> None:
-        if action == "start_os":
+        if action == "open_desktop":
             self._schedule_on_ui(self._show_boot_splash)
         elif action == "clear_terminal":
             self._schedule_on_ui(self._clear_terminal)

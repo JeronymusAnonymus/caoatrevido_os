@@ -199,6 +199,95 @@ class FirebaseClient:
             + "/databases/(default)/documents/systemConfig/accessKeys"
         )
 
+    def _device_document_url(self, uid: str, device_id: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + urllib.parse.quote(uid, safe="")
+            + "/devices/"
+            + urllib.parse.quote(device_id, safe="")
+        )
+
+    def get_device(self, uid: str, device_id: str) -> Optional[Dict[str, Any]]:
+        """Fetch one device record from users/{uid}/devices/{deviceId}.
+
+        Returns a dict with ``name``, ``revoked``, ``activated``,
+        ``osVersion`` and ``lastSeen`` keys, or None when the device has no
+        record on the server (404). Other Firebase errors are raised so the
+        caller can decide whether to fail closed or fall back.
+        """
+        try:
+            document = self._request(
+                self._device_document_url(uid, device_id), authenticated=True
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return None
+            raise
+        fields = document.get("fields", {})
+        if not isinstance(fields, dict):
+            return None
+
+        def _string_value(name: str) -> Optional[str]:
+            value = fields.get(name, {})
+            if not isinstance(value, dict):
+                return None
+            return value.get("stringValue") or value.get("timestampValue")
+
+        def _bool_value(name: str) -> bool:
+            value = fields.get(name, {})
+            if not isinstance(value, dict):
+                return False
+            return bool(value.get("booleanValue"))
+
+        return {
+            "name": _string_value("name"),
+            "revoked": _bool_value("revoked"),
+            "activated": _bool_value("activated"),
+            "osVersion": _string_value("osVersion"),
+            "lastSeen": _string_value("lastSeen"),
+        }
+
+    def upsert_device(
+        self,
+        uid: str,
+        device_id: str,
+        name: str,
+        last_seen: str,
+        activated: bool,
+        os_version: str = "0.1",
+    ) -> None:
+        """Create or update a device record under users/{uid}/devices.
+
+        Only the name, lastSeen, activated and osVersion fields are written
+        (via an update mask). The ``revoked`` flag is deliberately never
+        written here: only the website can set it, so a device cannot
+        un-revoke itself by logging in.
+        """
+        base_url = self._device_document_url(uid, device_id)
+        update_mask = "&".join(
+            "updateMask.fieldPaths=" + field
+            for field in ("name", "lastSeen", "activated", "osVersion")
+        )
+        payload = {
+            "fields": {
+                "name": {"stringValue": name},
+                "lastSeen": {"timestampValue": last_seen},
+                "activated": {"booleanValue": activated},
+                "osVersion": {"stringValue": os_version},
+            }
+        }
+        self._request(
+            base_url + "?" + update_mask,
+            method="PATCH",
+            payload=payload,
+            authenticated=True,
+        )
+
     def _request(
         self,
         url: str,

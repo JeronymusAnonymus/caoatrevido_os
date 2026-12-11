@@ -1,0 +1,104 @@
+# C_A Shield — threat model
+
+C_A OS is a desktop app written in Python, not a real operating system.
+Its protections are made as hard as we can make them in a desktop app —
+they are **not inviolable or unbreakable**, and nothing in this file
+claims they are. This page says what is protected, what is not, and
+what to do if you are hacked again.
+
+## What C_A Shield protects against
+
+- **Stolen account password.** Signing in also needs the device: on
+  Firebase login the OS checks the device record in Firestore
+  (`users/{uid}/devices/{deviceId}`). If that device was revoked on
+  the website, the session is refused and the Firebase session is
+  logged out. A password alone is not enough.
+- **Revoked device.** Revoke a device on the site and it cannot sign
+  in again until it is un-revoked there. A device that was revoked
+  once also refuses offline, because the revoked flag is cached
+  locally after the server has seen it.
+- **Tampering with the local database.** Activation is
+  server-authoritative: the local SQLite `activated=1` flag is only a
+  copy of the server's device record. Editing the local database to
+  flip that flag does **not** skip the 12-token gate — a device with
+  no server record, or a record that says it was never activated,
+  must still enter the tokens. Deleting or changing the stored device
+  ID registers a *new* device, visible on the site, that does not
+  inherit the old device's activation.
+- **Wrong activation tokens.** The 12 tokens are compared in order
+  against the Firestore document; wrong tokens are rejected and the
+  device is not activated. A tampered token file (wrong count, wrong
+  order, short tokens) is rejected too.
+- **Brute-force Firebase login.** After 5 failed Firebase sign-ins in
+  one app session, the login prompt stops offering immediate retries
+  and tells the user to wait and try again later. The lockout also
+  applies to a fresh login attempt in the same session.
+- **Weak passwords.** Firebase accounts can only be created with a
+  password of at least 12 characters, confirmed. Local accounts still
+  need at least 8 characters.
+- **Another user reading your devices.** The draft Firestore rules in
+  `site/firestore.rules` only allow a user to read and write their
+  own `users/{userId}/devices` — nobody can list or revoke another
+  user's devices, even if they know the other user's UID.
+
+## What it does NOT protect against
+
+- **Someone with full admin or physical access to the computer.**
+  They can read the local database, copy the device ID, read the
+  source code, or replace the app itself. No desktop app can stop
+  its own administrator; the protections above assume the attacker
+  does not control the computer the OS runs on.
+- **The Firebase project owner, or a compromised Firebase project.**
+  The project owner (and anyone with the Firebase Console) can read
+  the tokens, change the rules, and revoke or un-revoke devices.
+  If the Firebase project itself is compromised, revoke from there
+  first (see below).
+- **A device that was never seen revoked, while offline.** If a
+  device was revoked on the site but has never been online since, and
+  its local cache does not know about the revocation, an offline
+  session can still start. This is a known limitation: the OS cannot
+  ask the server while it is offline.
+- **The 12 shared tokens, as stored today.** The tokens are stored in
+  plaintext in Firestore at `systemConfig/accessKeys` and, under the
+  currently published rules, any authenticated user can read them.
+  That is why activation is per-device on top of the tokens — but the
+  tokens themselves are still shared. The follow-up migration is to
+  hash the tokens (or validate them server-side) and deploy the
+  operator-only rules in `site/firestore.rules`, which would break
+  the current activation flow unless the migration is done together.
+- **Session revocation via the Admin SDK.** The site and the OS do
+  not revoke Firebase ID tokens themselves: a device that is already
+  signed in keeps its Firebase session until it expires or the user
+  signs out. Revocation blocks the *next* sign-in, it does not kick
+  out an already-running session. (There is no Admin SDK in this
+  project, and adding one would need a server or a paid Firebase
+  plan.)
+
+## Verify it yourself
+
+```sh
+python3 -m caoatrevido_os.security_audit
+python3 -m unittest discover -s tests -v
+```
+
+The self-check runs the attacks above against the local code and
+prints PASS/FAIL per check. The adversarial tests live in
+`tests/test_security.py` and the static site checks in
+`tests/test_site.py`.
+
+## If you are hacked again
+
+1. **Revoke the device on the site** (`site/` — Devices tab). That
+   blocks its next sign-in.
+2. **Change the Firebase password** — on the site (Account tab, with
+   re-authentication) or in the Firebase Console.
+3. **Rotate the 12 tokens**: generate a new set, replace the `tokens`
+   string in `systemConfig/accessKeys`, and update the token file on
+   your devices. The old tokens stop working immediately.
+4. **Check the Devices tab** for devices you do not recognise — a
+   changed device ID shows up as a new device, which is how you spot
+   it.
+5. If the Firebase project itself looks compromised, change the
+   project owner's password and review the Firebase Console (Auth
+   users, Firestore rules, and the `systemConfig/accessKeys`
+   document) before trusting the OS again.

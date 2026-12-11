@@ -16,8 +16,9 @@ GUIDE_PAGES = {
     "inicio": (
         "Primeiros passos",
         "Inicia sessão com Firebase ou escolhe o modo offline quando a configuração "
-        "Firebase não estiver disponível. Escreve help para consultar os comandos, "
-        "start os para abrir o ambiente de trabalho e off para fechar C_A OS.",
+        "Firebase não estiver disponível. Escreve help para consultar os comandos. "
+        "Depois do início de sessão, o ambiente de trabalho abre automaticamente "
+        "e off fecha C_A OS.",
     ),
     "terminal": (
         "Terminal e comandos",

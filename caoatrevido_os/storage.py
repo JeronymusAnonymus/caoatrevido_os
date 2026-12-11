@@ -7,7 +7,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator, List, Tuple
+from typing import Iterator, List, Optional, Tuple
 
 
 class LocalStore:
@@ -65,6 +65,55 @@ class LocalStore:
                 "INSERT INTO app_state (key, value) VALUES ('activated', '1') "
                 "ON CONFLICT(key) DO UPDATE SET value = '1'"
             )
+
+    def _app_state_value(self, key: str) -> Optional[str]:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT value FROM app_state WHERE key = ?", (key,)
+            ).fetchone()
+        return row["value"] if row is not None else None
+
+    def _set_app_state_value(self, key: str, value: str) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO app_state (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
+
+    def get_device_id(self) -> Optional[str]:
+        """Return this device's persistent ID, or None if it has none yet."""
+        return self._app_state_value("device_id")
+
+    def ensure_device_id(self) -> str:
+        """Return this device's persistent ID, generating it once if needed.
+
+        The ID is generated once with secrets.token_urlsafe and stored in
+        app_state; a device that already has one never gets a new one from
+        this method. Deleting or changing the stored ID makes the device
+        register as a *new* device on the C_A Shield site — it does not
+        inherit the old device's activation.
+        """
+        existing = self.get_device_id()
+        if existing:
+            return existing
+        new_id = secrets.token_urlsafe(24)
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO app_state (key, value) VALUES ('device_id', ?) "
+                "ON CONFLICT(key) DO NOTHING",
+                (new_id,),
+            )
+        stored = self.get_device_id()
+        return stored if stored is not None else new_id
+
+    def is_device_revoked_cached(self) -> bool:
+        """Whether this device was previously seen revoked on the server."""
+        return self._app_state_value("device_revoked") == "1"
+
+    def set_device_revoked_cached(self, revoked: bool) -> None:
+        """Cache the server's revoked flag for this device locally."""
+        self._set_app_state_value("device_revoked", "1" if revoked else "0")
 
     @staticmethod
     def _derive_password(password: str, salt: bytes) -> bytes:

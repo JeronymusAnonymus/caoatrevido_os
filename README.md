@@ -26,7 +26,7 @@ On Windows:
 
 The assistant verifies Python and its bundled components, installs Pillow for wallpaper support, and can start the app when setup finishes. Tkinter is included with the official Python installer; it is not installed with `pip`.
 
-Choose `1` to sign in or `2` to create a Firebase Authentication account, then enter its email/password. The Firebase account configured in `admin_email.txt` skips token entry, including on first use; the file contains only the admin email. This does not mark the device activated, so other accounts still need to pass the token check. On first activation of a device by other accounts in fullscreen Tkinter mode, choose the provided `TOKENS_OS_CA.txt` in the file picker, or cancel to enter all 12 shared activation tokens manually. The line-by-line `--terminal` mode continues to use manual entry. The file must contain one token per line in order; numbered lines such as `01: token` are accepted. Tokens are hidden during manual entry, must have at least 12 characters, and are compared in order with the Firebase `tokens` string. The file is read locally and is not uploaded; only the activation flag is saved locally. The tokens are requested again only if the local app data is removed. The token file is excluded from Git to avoid committing shared credentials. If Firebase configuration is missing or invalid, choose `s` at the offline prompt to use local features without Firebase or token activation; cloud sign-in and sync are unavailable in that session. Firebase password input is masked and sent over HTTPS; neither it nor raw tokens are saved locally. These tokens are an application gate, not a replacement for Firebase MFA. Email/Password sign-in must be enabled in the Firebase Console. Use `off` to close C_A OS or `logout` to return to Firebase sign-in. The fullscreen Tkinter terminal uses a single black-and-white `Text` console with the `>>` prompt; F11 and Alt+F4 are ignored. Enter `start os` after login to show the Minecraft-face `bootlogo.png` splash, then open the Cão Atrevido desktop in the same window; its Start menu and taskbar provide local files, notes, settings, and a return to the terminal. The desktop's `Desligar` option closes the app. These window protections do not block Windows security shortcuts and are not a locked-down device mode.
+On a brand-new install with no local accounts yet, C_A OS first guides you through creating a local user for this computer (username 3–32 characters, local password at least 8 characters, confirmed; the password is hashed locally with PBKDF2 and never uploaded). Then choose `1` to sign in or `2` to create a Firebase Authentication account, then enter its email/password. Creating a Firebase account now requires a password of at least 12 characters, confirmed; after 5 failed Firebase sign-ins in one session, the login prompt stops offering immediate retries and asks you to wait and try again later. The Firebase account configured in `admin_email.txt` skips token entry, including on first use; the file contains only the admin email. This does not mark the device activated, so other accounts still need to pass the token check. On first activation of a device by other accounts in fullscreen Tkinter mode, choose the provided `TOKENS_OS_CA.txt` in the file picker, or cancel to enter all 12 shared activation tokens manually. The line-by-line `--terminal` mode continues to use manual entry. The file must contain one token per line in order; numbered lines such as `01: token` are accepted. Tokens are hidden during manual entry, must have at least 12 characters, and are compared in order with the Firebase `tokens` string. The file is read locally and is not uploaded; only the activation flag is saved locally. The tokens are requested again only if the local app data is removed. The token file is excluded from Git to avoid committing shared credentials. On every Firebase login the device also registers itself in C_A Shield (see Website below): if the device was revoked on the site, login is refused — even if the local database was edited to say the device is activated. If Firebase configuration is missing or invalid, choose `s` at the offline prompt to use local features without Firebase or token activation; cloud sign-in and sync are unavailable in that session. Firebase password input is masked and sent over HTTPS; neither it nor raw tokens are saved locally. These tokens are an application gate, not a replacement for Firebase MFA. Email/Password sign-in must be enabled in the Firebase Console. Use `off` to close C_A OS or `logout` to return to Firebase sign-in. The fullscreen Tkinter terminal uses a single black-and-white `Text` console with the `>>` prompt; F11 and Alt+F4 are ignored. After a successful login, the window opens straight to the desktop: it shows the Minecraft-face `bootlogo.png` splash, then the Cão Atrevido desktop in the same window, with no `start os` step — that command no longer exists. Its Start menu and taskbar provide local files, notes, settings, and a return to the terminal. The desktop's `Desligar` option closes the app. These window protections do not block Windows security shortcuts and are not a locked-down device mode.
 
 If you prefer the simpler line-by-line REPL:
 
@@ -34,13 +34,13 @@ If you prefer the simpler line-by-line REPL:
 python main.py --terminal
 ```
 
-The line-by-line mode uses the same first-activation token and Firebase sign-in flow. On terminals with Python `readline`, it supports persistent up/down command history, Ctrl+R history search, and Tab completion for commands and common options; other terminals retain ordinary line input. Unknown commands offer a likely correction. `search <texto>` searches UTF-8 text files in the C_A workspace (up to 2,000 files, 1 MiB per file, and 100 displayed matches). SQLite stores command history keyed by Firebase UID, plus the local activation flag. Existing local account rows from earlier versions are retained but are no longer used to authenticate; they are never uploaded.
+The line-by-line mode uses the same first-run local-user setup, first-activation token and Firebase sign-in flow, but the desktop does not open there: after login you stay in the terminal, and `start os` is an unknown command (use `help` to see the available commands). On terminals with Python `readline`, it supports persistent up/down command history, Ctrl+R history search, and Tab completion for commands and common options; other terminals retain ordinary line input. Unknown commands offer a likely correction. `search <texto>` searches UTF-8 text files in the C_A workspace (up to 2,000 files, 1 MiB per file, and 100 displayed matches). SQLite stores command history keyed by Firebase UID, plus the local activation flag. Existing local account rows from earlier versions are retained but are no longer used to authenticate; they are never uploaded.
 
 ## Commands
 
 - `help [comando]`, `history [1-100]`, `search <texto>`, `clear`/`cls`, `logout`, `off`
 - `appstore list`, `appstore installed`, `appstore install <id>` consultam, listam ou instalam aplicações opcionais; a instalação pede confirmação e explica que as aplicações executam com as permissões do utilizador
-- `start os` opens the Cão Atrevido desktop from the Tkinter terminal. The desktop has 21 standard apps, including the App Store; the admin account also sees the app publisher. Its catalog covers CodePode, calculator, offline games, calendar, tasks, timer, stopwatch, unit converter, color palette, text statistics, random numbers, system information, image viewer, Pomodoro, and PAixel AI; those optional apps can be replaced by packages from the public App Store repository. The redesigned taskbar includes app search, pinned shortcuts, Firebase/local status, clock and direct access to settings; the searchable Start menu and desktop shortcuts expose the full app catalog. Definições can change the light/dark theme, accent color, taskbar position/size/alignment, desktop icon size, wallpaper, and Explorer icon. These preferences and the task list are stored locally. The Start menu can launch a Windows `.exe` selected by the user. CodePode edits text files in the C_A workspace but does not execute code. The calculator evaluates a restricted arithmetic syntax rather than Python code. The MIROBOTS multiplayer entry was only a placeholder, so online multiplayer is not included.
+- After login, the Cão Atrevido desktop opens automatically in the window (there is no `start os` command any more). The desktop has 21 standard apps, including the App Store; the admin account also sees the app publisher. Its catalog covers CodePode, calculator, offline games, calendar, tasks, timer, stopwatch, unit converter, color palette, text statistics, random numbers, system information, image viewer, Pomodoro, and PAixel AI; those optional apps can be replaced by packages from the public App Store repository. The redesigned taskbar includes app search, pinned shortcuts, Firebase/local status, clock and direct access to settings; the searchable Start menu and desktop shortcuts expose the full app catalog. Definições can change the light/dark theme, accent color, taskbar position/size/alignment, desktop icon size, wallpaper, and Explorer icon. These preferences and the task list are stored locally. The Start menu can launch a Windows `.exe` selected by the user. CodePode edits text files in the C_A workspace but does not execute code. The calculator evaluates a restricted arithmetic syntax rather than Python code. The MIROBOTS multiplayer entry was only a placeholder, so online multiplayer is not included.
 - `pixlet-go` opens Pixlet-Go Browser; `pixlet-go update` updates it without opening.
 - `osaccess` shows the safety-mode state; `osaccess normal` or `osaccess safety-mode` disables or enables it.
 - `winaccess <comando do Windows>`; por exemplo, `winaccess dir`, `winaccess ipconfig` ou `winaccess notepad`
@@ -166,6 +166,59 @@ That command signs the operator into Firebase, creates exactly 12 tokens, upload
 Firebase passwords are managed by Firebase Authentication and never saved in the local SQLite database. Raw activation tokens are not saved locally, but are stored in plaintext in Firestore and readable by authenticated clients under these rules. The Firebase ID token stays in memory until logout or session end.
 
 The sync document is `users/{Firebase UID}/sync/state`; shared tokens live at `systemConfig/accessKeys`. The sync snapshot contains up to 200 UTF-8 `.txt` files from `data/workspace/` (including nested folders) and up to 500 command/output history entries; no local account records or password hashes are uploaded. Saving a note in `bbEditor` uploads the text snapshot when online; `implode true` uploads it manually. `cloud.refresh` overwrites matching remote `.txt` paths and restores history, but leaves extra local files untouched. Uploads larger than 700 KiB are rejected. Firebase API keys identify the client app and are not secret; access control is enforced by Authentication and Firestore Security Rules.
+
+## Website
+
+The `site/` folder is the C_A Shield website: a static page (no build
+step, no npm) where you sign in with the same Firebase account and see
+your account (email, UID, account created date, last sign-in), change
+your password, and manage your devices. The site never shows tokens or
+passwords. Full instructions are in `site/README.md`; the short version:
+
+```sh
+cp site/firebase-config.example.js site/firebase-config.js
+# fill in the values from firebase_config.json, then:
+cd site
+python3 -m http.server 8000
+# open http://localhost:8000
+```
+
+`site/firebase-config.js` is gitignored and must never be committed.
+`site/firestore.rules` is a draft only — it is **not deployed**, and
+deploying it as-is would break the current token activation, because
+the OS still reads the 12 tokens as any authenticated user (see
+`SECURITY.md`).
+
+**C_A Shield, end to end:** on Firebase login the OS generates a
+per-device ID once (stored locally, never regenerated) and registers
+the device in Firestore under `users/{uid}/devices/{deviceId}` with
+its name, last seen time, activation state and OS version. The site
+lists those devices; from there you can rename, revoke or remove one.
+A revoked device cannot sign in again until it is un-revoked on the
+site, even if its local database says it is activated. Activation is
+per-device, not just the shared 12 tokens: a stolen account password
+alone does not help if the device is revoked. Registration is
+best-effort — if Firestore is unreachable, login still continues and a
+short message is shown.
+
+## How to check the security yourself
+
+Don't take the protections on trust — run the checks:
+
+```sh
+# the self-check: 9 local checks, PASS/FAIL each, no network needed
+python3 -m caoatrevido_os.security_audit
+
+# the full test suite, including the attacker tests in tests/test_security.py
+python3 -m unittest discover -s tests -v
+```
+
+The self-check attacks the real code: it tries a revoked device, a
+local database with the activated flag flipped to 1, a changed device
+ID, 5 wrong passwords in a row, a weak registration password, and the
+site files and Firestore rules. `SECURITY.md` explains what is
+protected, what is not (for example, someone with full admin access to
+the computer), and what to do if you are hacked again.
 
 ## Tests
 

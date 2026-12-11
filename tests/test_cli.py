@@ -31,6 +31,33 @@ class FakeFirebaseClient:
         self.registered: List[Tuple[str, str]] = []
         self.signed_in: List[Tuple[str, str]] = []
         self.access_keys: Optional[List[str]] = None
+        # C_A Shield device record returned by get_device (None = no
+        # record on the server yet) and the devices upserted by the app.
+        self.device_record: Optional[Dict[str, Any]] = None
+        self.upserted_devices: List[Dict[str, Any]] = []
+
+    def get_device(self, uid: str, device_id: str) -> Optional[Dict[str, Any]]:
+        return self.device_record
+
+    def upsert_device(
+        self,
+        uid: str,
+        device_id: str,
+        name: str,
+        last_seen: str,
+        activated: bool,
+        os_version: str = "0.1",
+    ) -> None:
+        self.upserted_devices.append(
+            {
+                "uid": uid,
+                "device_id": device_id,
+                "name": name,
+                "last_seen": last_seen,
+                "activated": activated,
+                "os_version": os_version,
+            }
+        )
 
     def register(self, email: str, password: str) -> None:
         self.email = email
@@ -56,6 +83,16 @@ class FakeFirebaseClient:
 
     def upload_access_keys(self, access_keys: List[str]) -> None:
         self.access_keys = list(access_keys)
+
+
+class FakeFailingFirebaseClient(FakeFirebaseClient):
+    """A Firebase client whose sign-in / registration always fails."""
+
+    def login(self, email: str, password: str) -> None:
+        raise FirebaseError("Firebase: palavra-passe inválida.")
+
+    def register(self, email: str, password: str) -> None:
+        raise FirebaseError("Firebase: registo recusado.")
 
 
 class TerminalAppTests(unittest.TestCase):
@@ -483,8 +520,14 @@ class TerminalAppTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             store = LocalStore(root / "data" / "caoatrevido.db")
-            inputs = iter(["2", "admin@example.com", "help", "off"])
-            passwords = iter(["correct-horse", "correct-horse"] + TOKENS)
+            # First run: local user first, then Firebase registration.
+            # Passwords in order: local, local confirm, Firebase, Firebase
+            # confirm, then the 12 activation tokens.
+            inputs = iter(["miguel", "2", "admin@example.com", "help", "off"])
+            passwords = iter(
+                ["correct-horse", "correct-horse", "correct-horse", "correct-horse"]
+                + TOKENS
+            )
             output = []
             firebase = FakeFirebaseClient()
             firebase.access_keys = list(TOKENS)
@@ -509,7 +552,9 @@ class TerminalAppTests(unittest.TestCase):
             app.run()
 
             self.assertEqual(firebase.registered, [("admin@example.com", "correct-horse")])
-            self.assertFalse(store.has_accounts())
+            self.assertTrue(store.has_accounts())
+            self.assertTrue(store.verify_account("miguel", "correct-horse"))
+            self.assertNotIn("correct-horse", "\n".join(output))
             self.assertEqual(firebase.access_keys, TOKENS)
             self.assertTrue(store.is_activated())
             self.assertTrue(
@@ -618,6 +663,8 @@ class TerminalAppTests(unittest.TestCase):
                 input_fn=lambda _prompt: next(inputs),
                 output_fn=output.append,
             )
+            # A local account already exists, so first-run setup is skipped.
+            app.store.create_account("admin", "correct-horse")
 
             app.run()
 
@@ -632,7 +679,7 @@ class TerminalAppTests(unittest.TestCase):
             )
             self.assertFalse(app.store.is_activated())
 
-    def test_start_os_dispatches_to_the_tkinter_ui_handler(self):
+    def test_start_os_is_unknown_and_open_desktop_dispatches_to_the_ui_handler(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             actions = []
             app = TerminalApp(
@@ -641,8 +688,231 @@ class TerminalAppTests(unittest.TestCase):
             )
             result = app.engine.execute("start os")
 
+            self.assertIsNone(result.action)
+            self.assertIn("Comando desconhecido", result.output)
             self.assertTrue(app.perform_action(result, "offline"))
-            self.assertEqual(actions, ["start_os"])
+            self.assertEqual(actions, [])
+
+            self.assertTrue(app.open_desktop())
+            self.assertEqual(actions, ["open_desktop"])
+            self.assertFalse(
+                TerminalApp(
+                    project_root=Path(temporary_directory),
+                ).open_desktop()
+            )
+
+    def test_first_run_creates_a_local_user_before_firebase_login(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            inputs = iter(["miguel", "1", "cloud@example.com"])
+            passwords = iter(["correct-horse", "correct-horse", "cloud-password"])
+            output = []
+            firebase = FakeFirebaseClient()
+            # The server record says this device was activated;
+            # the local flag alone no longer skips the token gate.
+            firebase.device_record = {"activated": True, "revoked": False}
+            app = TerminalApp(
+                project_root=root,
+                input_fn=lambda _prompt: next(inputs),
+                password_fn=lambda _prompt: next(passwords),
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+            app.store.activate()
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertTrue(app.store.has_accounts())
+            self.assertTrue(app.store.verify_account("miguel", "correct-horse"))
+            self.assertTrue(
+                any("Utilizador local 'miguel' criado" in line for line in output)
+            )
+            self.assertNotIn("correct-horse", "\n".join(output))
+
+    def test_first_run_is_skipped_when_a_local_account_already_exists(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            inputs = iter(["1", "cloud@example.com"])
+            output = []
+            firebase = FakeFirebaseClient()
+            # The server record says this device was activated;
+            # the local flag alone no longer skips the token gate.
+            firebase.device_record = {"activated": True, "revoked": False}
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: next(inputs),
+                password_fn=lambda _prompt: "cloud-password",
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+            app.store.create_account("admin", "correct-horse")
+            app.store.activate()
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertFalse(
+                any("instalação nova" in line for line in output)
+            )
+
+    def test_first_run_rejects_mismatched_and_short_local_passwords(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            # One username prompt per setup attempt (mismatch, short, valid),
+            # then the Firebase mode and email.
+            inputs = iter(["miguel", "miguel", "miguel", "1", "cloud@example.com"])
+            # First attempt: mismatched confirmation; second: short
+            # password; third: a valid one.
+            passwords = iter(
+                [
+                    "correct-horse",
+                    "different-horse",
+                    "short",
+                    "short",
+                    "correct-horse",
+                    "correct-horse",
+                    "cloud-password",
+                ]
+            )
+            output = []
+            firebase = FakeFirebaseClient()
+            # The server record says this device was activated;
+            # the local flag alone no longer skips the token gate.
+            firebase.device_record = {"activated": True, "revoked": False}
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: next(inputs),
+                password_fn=lambda _prompt: next(passwords),
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+            app.store.activate()
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertTrue(app.store.verify_account("miguel", "correct-horse"))
+            self.assertTrue(
+                any("não coincidem" in line for line in output)
+            )
+
+    def test_firebase_registration_rejects_a_short_password(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            inputs = iter(
+                ["2", "new@example.com", "2", "new@example.com"]
+            )
+            passwords = iter(
+                ["short", "short", "correct-horse-123", "correct-horse-123"]
+            )
+            output = []
+            firebase = FakeFirebaseClient()
+            # The server record says this device was activated;
+            # the local flag alone no longer skips the token gate.
+            firebase.device_record = {"activated": True, "revoked": False}
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: next(inputs),
+                password_fn=lambda _prompt: next(passwords),
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+            app.store.create_account("admin", "correct-horse")
+            app.store.activate()
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertEqual(
+                firebase.registered, [("new@example.com", "correct-horse-123")]
+            )
+            self.assertTrue(
+                any("pelo menos 12 caracteres" in line for line in output)
+            )
+            self.assertNotIn("correct-horse-123", "\n".join(output))
+
+    def test_cloud_register_rejects_a_short_password(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            passwords = iter(["short", "short"])
+            output = []
+            firebase = FakeFirebaseClient()
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                password_fn=lambda _prompt: next(passwords),
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+
+            app._cloud_authenticate("cloud_register:new@example.com")
+
+            self.assertEqual(firebase.registered, [])
+            self.assertTrue(
+                any("pelo menos 12 caracteres" in line for line in output)
+            )
+
+    def test_failed_firebase_logins_lock_out_after_five_attempts(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            inputs = iter(
+                ["1", "user@example.com"] * 5
+            )
+            output = []
+            firebase = FakeFailingFirebaseClient()
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: next(inputs),
+                password_fn=lambda _prompt: "wrong-password",
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+            app.store.create_account("admin", "correct-horse")
+
+            self.assertIsNone(app._login())
+            self.assertEqual(app._failed_firebase_logins, 5)
+            self.assertTrue(
+                any("Demasiadas tentativas falhadas" in line for line in output)
+            )
+            self.assertTrue(
+                any("tenta novamente mais tarde" in line for line in output)
+            )
+
+    def test_desktop_opens_automatically_after_login_when_enabled(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            actions = []
+            inputs = iter(["1", "cloud@example.com", "off"])
+            output = []
+            firebase = FakeFirebaseClient()
+            # The server record says this device was activated;
+            # the local flag alone no longer skips the token gate.
+            firebase.device_record = {"activated": True, "revoked": False}
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: next(inputs),
+                password_fn=lambda _prompt: "cloud-password",
+                output_fn=output.append,
+                firebase_client=firebase,
+                ui_action_fn=actions.append,
+                desktop_on_login=True,
+            )
+            app.store.create_account("admin", "correct-horse")
+            app.store.activate()
+
+            app.run()
+
+            self.assertEqual(actions, ["open_desktop"])
+
+    def test_desktop_does_not_open_automatically_in_terminal_mode(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            actions = []
+            inputs = iter(["1", "cloud@example.com", "off"])
+            output = []
+            firebase = FakeFirebaseClient()
+            # The server record says this device was activated;
+            # the local flag alone no longer skips the token gate.
+            firebase.device_record = {"activated": True, "revoked": False}
+            app = TerminalApp(
+                project_root=Path(temporary_directory),
+                input_fn=lambda _prompt: next(inputs),
+                password_fn=lambda _prompt: "cloud-password",
+                output_fn=output.append,
+                firebase_client=firebase,
+                ui_action_fn=actions.append,
+            )
+            app.store.create_account("admin", "correct-horse")
+            app.store.activate()
+
+            app.run()
+
+            self.assertEqual(actions, [])
 
     def test_cloud_snapshot_contains_text_files_and_history_but_not_local_account_data(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -800,7 +1070,12 @@ class TerminalAppTests(unittest.TestCase):
                 output_fn=output.append,
                 firebase_client=firebase,
             )
+            # A local account already exists, so first-run setup is skipped.
+            app.store.create_account("admin", "correct-horse")
             app.store.activate()
+            # The server record says this device was activated, so no
+            # tokens are collected (the local flag alone is not trusted).
+            firebase.device_record = {"activated": True, "revoked": False}
 
             self.assertEqual(app._login(), "firebase-uid-1")
             self.assertTrue(any("CAO26x00001" in line for line in output))
@@ -854,6 +1129,10 @@ class TerminalAppTests(unittest.TestCase):
             )
 
             app.store.activate()
+            # Activation is server-authoritative: the local flag is only
+            # honoured when the server record also says this device was
+            # activated. A local flag alone must not skip the token gate.
+            firebase.device_record = {"activated": True, "revoked": False}
             app._activate_if_needed()
 
             reopened_store = LocalStore(Path(temporary_directory) / "data" / "caoatrevido.db")

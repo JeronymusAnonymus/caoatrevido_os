@@ -8,3 +8,6 @@ functions/.env*
 TOKENS_OS_CA.txt
 data/*
 !data/.gitkeep
+# Local Firebase web config for the C_A Shield site (never commit the
+# real values; copy site/firebase-config.example.js to this path).
+site/firebase-config.js

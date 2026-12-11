@@ -1,0 +1,43 @@
+// C_A Shield Firestore rules — DRAFT ONLY. Not deployed, do not deploy
+// without reading the warning below.
+//
+// Warning: these rules tighten systemConfig/accessKeys to the operator
+// account only. The OS currently activates devices by reading the 12
+// shared tokens from that document as any authenticated user, so
+// deploying this file as-is would break activation for normal users.
+// It belongs with the token-storage migration (hash the tokens / validate
+// them server-side) — see SECURITY.md. The users/{userId} rules below
+// are the part that already matches how the OS and the site work today:
+// each user can only read and write their own data.
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Each user may only read/write their own data, including their
+    // devices subcollection. Nobody can read or write another user's
+    // devices, even if they know the other user's UID.
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+
+      match /devices/{deviceId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      match /sync/{documentId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    // Activation tokens: operator only. Replace OPERATOR_FIREBASE_UID
+    // with the Firebase UID of the operator account (the account whose
+    // email is in admin_email.txt). No other authenticated user may
+    // read or write the tokens — this is what stops any authenticated
+    // user from reading the raw 12 tokens, once the OS no longer needs
+    // to read them directly (see the migration note above).
+    match /systemConfig/accessKeys {
+      allow read, write: if request.auth != null
+        && request.auth.uid == "OPERATOR_FIREBASE_UID";
+    }
+  }
+}
