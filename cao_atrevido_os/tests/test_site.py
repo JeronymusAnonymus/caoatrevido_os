@@ -834,6 +834,48 @@ class SiteTests(unittest.TestCase):
         ):
             self.assertIn(marker, commands, marker)
 
+    def test_site_js_firestore_imports_cover_usage(self):
+        # Regression: watchFriendships used where() without importing
+        # it, so the Friends section crashed on the live site
+        # (ReferenceError: where is not defined) while every test
+        # stayed green — the friends test only checked the query
+        # text exists, not that where was imported. Every Firestore
+        # function a site script calls must be in its import list.
+        firestore_fns = (
+            "addDoc",
+            "collection",
+            "collectionGroup",
+            "deleteDoc",
+            "doc",
+            "getDoc",
+            "getDocs",
+            "getFirestore",
+            "limit",
+            "onSnapshot",
+            "orderBy",
+            "query",
+            "serverTimestamp",
+            "setDoc",
+            "updateDoc",
+            "where",
+        )
+        for js_name in ("app.js", "admin-terminal.js"):
+            js = (SITE_ROOT / js_name).read_text(encoding="utf-8")
+            imports = re.search(
+                r"import\s*\{([^}]*)\}\s*from\s*\"https://www\.gstatic\.com/firebasejs/[^/]+/firebase-firestore\.js\"",
+                js,
+            )
+            self.assertIsNotNone(imports, js_name)
+            imported = {
+                name.strip()
+                for name in imports.group(1).split(",")
+                if name.strip()
+            }
+            body = js[: imports.start()] + js[imports.end():]
+            for fn in firestore_fns:
+                if re.search(rf"\b{fn}\s*\(", body):
+                    self.assertIn(fn, imported, f"{js_name}: {fn}")
+
     def test_installed_apps_flow_in_app_js_rules_and_apps_page(self):
         app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
         for marker in (
