@@ -1,0 +1,14 @@
+{
+  "games": {
+    "name": "Jogos offline",
+    "version": "1.0.0",
+    "commit": "499ca31fe14794c324f3e789f91eba35e7ef49d0",
+    "entrypoint": "main.py"
+  },
+  "pomodoro": {
+    "name": "Pomodoro",
+    "version": "1.0.0",
+    "commit": "499ca31fe14794c324f3e789f91eba35e7ef49d0",
+    "entrypoint": "main.py"
+  }
+}
