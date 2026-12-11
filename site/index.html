@@ -3,19 +3,141 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>C_A Shield — Conta e dispositivos</title>
+  <meta name="description" content="C_A OS — ambiente de trabalho em Python da C_A Studios. Conta, dispositivos e C_A Shield, com loja de 15 aplicações." />
+  <title>C_A OS — Conta, dispositivos e C_A Shield</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <main>
-    <header>
-      <h1>C_A Shield</h1>
-      <p>Conta e dispositivos do C_A OS. Tudo aqui fica atrás do início de
-      sessão Firebase; as palavras-passe nunca são mostradas neste site.</p>
-    </header>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#top">
+        <span class="brand-mark" aria-hidden="true">C_A</span>
+        <span class="brand-text"><strong>C_A OS</strong><small>C_A Studios</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Navegação principal">
+        <a href="#features">Funcionalidades</a>
+        <a href="#apps">Aplicações</a>
+        <a href="#download">Descarregar</a>
+        <a href="#shield-info">C_A Shield</a>
+      </nav>
+      <button type="button" id="enter-button" class="button button-primary">Entrar</button>
+    </div>
+  </header>
+
+  <main id="top">
+    <div id="landing">
+      <section class="hero" aria-label="Apresentação do C_A OS">
+        <p class="hero-eyebrow">C_A Studios · Código aberto · Grátis</p>
+        <h1>C_A OS</h1>
+        <p class="hero-tagline">O teu computador, à maneira da C_A Studios.</p>
+        <p class="hero-text">O C_A OS é uma simulação de ambiente de trabalho
+        em Python (Tkinter) — uma janela com ambiente de trabalho, menu
+        Iniciar, aplicações e terminal, que se liga à tua conta Firebase
+        para sincronizar os teus ficheiros e proteger os teus dispositivos
+        com o C_A Shield.</p>
+        <div class="hero-actions">
+          <button type="button" id="hero-enter-button" class="button button-primary">Entrar na minha conta</button>
+          <a class="button button-ghost" href="https://github.com/JeronymusAnonymus/caoatrevido_os">Ver no GitHub</a>
+          <a class="button button-ghost" href="#download">Descarregar</a>
+        </div>
+        <ul class="hero-stats" aria-label="Em números">
+          <li><strong>15</strong> aplicações na Loja</li>
+          <li><strong>Python 3.9+</strong> chega para correr</li>
+          <li><strong>0 €</strong> — sem serviços pagos</li>
+        </ul>
+      </section>
+
+      <section id="features" class="section" aria-label="Funcionalidades">
+        <h2>O que o C_A OS faz</h2>
+        <div class="cards-grid">
+          <article class="card">
+            <h3>Ambiente em janela</h3>
+            <p>Depois do início de sessão, o ambiente de trabalho abre logo
+            na janela — com ecrã de arranque, menu Iniciar e barra de
+            tarefas. Não há nenhum comando para arrancar o sistema.</p>
+          </article>
+          <article class="card">
+            <h3>Primeira execução</h3>
+            <p>Num computador novo, o C_A OS ajuda-te a criar um utilizador
+            local antes de entrares com a conta Firebase. A palavra-passe
+            local fica só nesse computador.</p>
+          </article>
+          <article class="card">
+            <h3>C_A Shield</h3>
+            <p>Cada dispositivo regista-se na tua conta. Se perderes um
+            computador ou vires um acesso estranho, revoga o dispositivo
+            aqui e ele deixa de conseguir iniciar sessão.</p>
+          </article>
+          <article class="card">
+            <h3>Loja de aplicações</h3>
+            <p>15 aplicações prontas a instalar dentro do C_A OS — da
+            calculadora ao CodePode e ao PAixel — sem saíres do
+            ambiente de trabalho.</p>
+          </article>
+          <article class="card">
+            <h3>Sincronização na nuvem</h3>
+            <p>Os teus ficheiros de texto do espaço de trabalho sincronizam
+            com a tua conta Firebase e acompanham-te entre computadores.</p>
+          </article>
+          <article class="card">
+            <h3>Terminal e comandos</h3>
+            <p>Um terminal com comandos, histórico, pesquisa de ficheiros,
+            jogos e o navegador Pixlet-Go — tudo dentro da mesma janela.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="apps" class="section" aria-label="Loja de aplicações">
+        <h2>Loja de aplicações</h2>
+        <p>Estas são as 15 aplicações publicadas no
+        <a href="https://github.com/JeronymusAnonymus/ca-os-appstore">repositório da Loja</a>.
+        Instalam-se dentro do C_A OS com
+        <code>appstore install &lt;id&gt;</code> — por exemplo,
+        <code>appstore install calculator</code>.</p>
+        <div id="landing-apps-grid" class="apps-grid" data-repo="https://github.com/JeronymusAnonymus/ca-os-appstore/tree/main/apps"></div>
+      </section>
+
+      <section id="download" class="section" aria-label="Descarregar o C_A OS">
+        <h2>Descarregar o C_A OS</h2>
+        <p>Precisas de <strong>Python 3.9 ou superior</strong> e das
+        dependências <code>Pillow</code> e <code>cryptography</code>.
+        O código é aberto e está no GitHub.</p>
+        <ol class="steps">
+          <li>Instala o Python 3.9 ou superior, se ainda não o tens.</li>
+          <li>Clona o repositório (ou descarrega o ZIP no GitHub).</li>
+          <li>Instala as dependências. No Windows, basta correres o
+          <code>RUN_THIS_FIRST.bat</code>; noutros sistemas, usa o
+          <code>pip</code>.</li>
+          <li>Arranca com <code>python main.py</code> — ou
+          <code>python main.py --terminal</code> para o modo de
+          terminal, linha a linha.</li>
+        </ol>
+        <pre><code>git clone https://github.com/JeronymusAnonymus/caoatrevido_os
+cd caoatrevido_os
+python -m pip install -r requirements.txt
+python main.py</code></pre>
+        <p>Todos os passos e detalhes estão no
+        <a href="https://github.com/JeronymusAnonymus/caoatrevido_os#readme">README do repositório</a>.</p>
+      </section>
+
+      <section id="shield-info" class="section" aria-label="C_A Shield">
+        <h2>C_A Shield — segurança por dispositivo</h2>
+        <p>Quando entras no C_A OS com a tua conta, o dispositivo
+        regista-se aqui com um identificador próprio. Um dispositivo
+        revogado não consegue iniciar sessão — mesmo que alguém altere
+        ficheiros locais nesse computador. Gere os teus dispositivos
+        depois de entrares, no separador Dispositivos.</p>
+        <p class="honest-note">O C_A Shield torna o início de sessão mais
+        seguro, mas nenhum sistema é inviolável. Lê o
+        <a href="https://github.com/JeronymusAnonymus/caoatrevido_os/blob/main/SECURITY.md">modelo de segurança (SECURITY.md)</a>
+        para saberes o que está protegido — e o que não está.</p>
+      </section>
+    </div>
 
     <section id="auth-section" aria-label="Início de sessão">
       <h2>Início de sessão</h2>
+      <p class="section-lead">Entra com a tua conta Firebase para gerires a
+      conta, os dispositivos e o C_A Shield.</p>
       <form id="signin-form">
         <label>
           Email
@@ -25,7 +147,7 @@
           Palavra-passe
           <input type="password" id="signin-password" required autocomplete="current-password" />
         </label>
-        <button type="submit">Entrar</button>
+        <button type="submit" class="button button-primary">Entrar</button>
       </form>
       <details>
         <summary>Criar conta (palavra-passe com pelo menos 12 caracteres)</summary>
@@ -42,16 +164,17 @@
             Confirmar palavra-passe
             <input type="password" id="signup-password-confirm" required minlength="12" autocomplete="new-password" />
           </label>
-          <button type="submit">Criar conta</button>
+          <button type="submit" class="button button-primary">Criar conta</button>
         </form>
       </details>
       <p id="auth-error" class="error" role="alert" hidden></p>
     </section>
 
     <div id="app" hidden>
-      <nav aria-label="Secções">
+      <nav class="tabs" aria-label="Secções">
         <button type="button" data-tab="account" class="tab-button active">Conta</button>
         <button type="button" data-tab="devices" class="tab-button">Dispositivos</button>
+        <button type="button" data-tab="apps" class="tab-button">Aplicações</button>
         <button type="button" data-tab="shield" class="tab-button">C_A Shield</button>
         <button type="button" id="signout-button">Sair</button>
       </nav>
@@ -82,7 +205,7 @@
             Confirmar nova palavra-passe
             <input type="password" id="password-new-confirm" required minlength="12" autocomplete="new-password" />
           </label>
-          <button type="submit">Mudar palavra-passe</button>
+          <button type="submit" class="button button-primary">Mudar palavra-passe</button>
         </form>
         <p id="password-message" role="status"></p>
       </section>
@@ -91,12 +214,25 @@
         <h2>Dispositivos</h2>
         <p>Dispositivos registados por esta conta no C_A OS. Um dispositivo
         revogado não consegue iniciar sessão até ser des-revogado aqui.</p>
+        <label class="filter-label">
+          Procurar dispositivo
+          <input type="search" id="devices-filter" placeholder="Escreve um nome ou identificador…" autocomplete="off" />
+        </label>
         <div id="devices-empty" hidden>
           <p><strong>Ainda não há dispositivos.</strong> Entra no C_A OS
           com esta conta num computador e ele aparece aqui automaticamente.</p>
         </div>
+        <p id="devices-no-match" hidden>Nenhum dispositivo corresponde à procura.</p>
         <ul id="devices-list"></ul>
         <p id="devices-error" class="error" role="alert" hidden></p>
+      </section>
+
+      <section id="tab-apps" class="tab" aria-label="Aplicações" hidden>
+        <h2>Aplicações</h2>
+        <p>As 15 aplicações da Loja do C_A OS. Instalam-se dentro do
+        sistema com <code>appstore install &lt;id&gt;</code> e vêm do
+        <a href="https://github.com/JeronymusAnonymus/ca-os-appstore">repositório da Loja</a>.</p>
+        <div id="apps-list" class="apps-grid" data-repo="https://github.com/JeronymusAnonymus/ca-os-appstore/tree/main/apps"></div>
       </section>
 
       <section id="tab-shield" class="tab" aria-label="C_A Shield" hidden>
@@ -109,13 +245,30 @@
           <dt>Dispositivos revogados</dt>
           <dd id="shield-revoked">—</dd>
         </dl>
+        <h3>Lista de verificação</h3>
+        <ul id="shield-checklist" class="checklist"></ul>
         <p id="shield-summary"></p>
         <ul id="shield-revoked-list"></ul>
+        <p class="honest-note">O C_A Shield protege o início de sessão por
+        dispositivo, mas nenhum sistema é inviolável. O que está protegido
+        — e os limites — estão no
+        <a href="https://github.com/JeronymusAnonymus/caoatrevido_os/blob/main/SECURITY.md">SECURITY.md do repositório</a>.</p>
       </section>
     </div>
 
     <p id="app-status" role="status"></p>
   </main>
+
+  <footer class="site-footer">
+    <p><strong>C_A OS</strong> · feito pela C_A Studios</p>
+    <nav aria-label="Ligações do rodapé">
+      <a href="https://github.com/JeronymusAnonymus/caoatrevido_os">GitHub — C_A OS</a>
+      <a href="https://caoos.netlify.app">caoos.netlify.app</a>
+      <a href="https://github.com/JeronymusAnonymus">C_A Studios</a>
+    </nav>
+    <p class="footer-note">As palavras-passe nunca são mostradas neste site.
+    Tudo fica atrás do início de sessão Firebase.</p>
+  </footer>
   <script type="module" src="app.js"></script>
 </body>
 </html>

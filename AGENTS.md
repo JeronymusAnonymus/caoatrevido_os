@@ -105,6 +105,34 @@
   sessão via Admin SDK (revogar só bloqueia o próximo início de
   sessão) e bypass offline de um dispositivo nunca visto revogado.
 
+## Site melhorado — página pública e Loja (2026-12-11, branch `improve-site`)
+
+- O site em `site/` ganhou uma página pública antes do início de sessão:
+  hero do C_A OS, cartões de funcionalidades, Loja com as 15 aplicações,
+  secção de download (Python 3.9+, Pillow, cryptography, `python main.py`)
+  e rodapé com GitHub / caoos.netlify.app / C_A Studios. O início de
+  sessão continua no mesmo formulário (`auth-section`) e os botões
+  "Entrar" rolam até ele.
+- Depois do início de sessão há um separador novo, Aplicações, com o
+  mesmo catálogo da Loja. A lista das 15 aplicações vive em `app.js`
+  (`STORE_APPS`); os endereços do repositório vivem no atributo
+  `data-repo` das grelhas em `index.html` — o `app.js` não pode conter
+  endereços web fora do CDN do Firebase, porque o `security_audit` e
+  `tests/test_site.py` exigem que todos os URLs em `app.js` comecem por
+  `https://www.gstatic.com/firebasejs/`.
+- Dispositivos: tempo relativo ("há 2 horas"), caixa de procura por nome
+  ou identificador e selo "Revogado" bem visível. O separador C_A Shield
+  ganhou uma lista de verificação (palavra-passe ≥ 12 caracteres,
+  dispositivos associados, revogados) e a nota honesta de que nenhum
+  sistema é inviolável, com ligação ao `SECURITY.md`.
+- Os fluxos Firebase não mudaram: mesmos caminhos Firestore, mesma regra
+  de 12 caracteres, re-autenticação para mudar a palavra-passe,
+  revogar/des-revogar/remover/renomear. Os ficheiros `index.html`,
+  `app.js` e `styles.css` não podem conter a palavra "token" nem os
+  valores públicos da config Firebase — os testes estáticos verificam
+  isso. Tema novo em `styles.css`: escuro primeiro, claro por
+  `prefers-color-scheme`, sem dependências.
+
 ## Prioridade imediata
 
 1. Validar o publicador direto da App Store e a interface desktop:

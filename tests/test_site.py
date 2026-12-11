@@ -91,6 +91,85 @@ class SiteTests(unittest.TestCase):
         self.assertNotIn("systemConfig", rules)
         self.assertNotIn("accessKeys", rules)
 
+    def test_landing_view_exists_with_hero_apps_and_download(self):
+        html = (SITE_ROOT / "index.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="landing"',
+            'class="hero"',
+            'id="features"',
+            'id="apps"',
+            'id="download"',
+            'id="landing-apps-grid"',
+            'id="auth-section"',
+            'id="enter-button"',
+            'class="site-footer"',
+        ):
+            self.assertIn(marker, html, marker)
+        # The landing links out to the source repo and the README, and
+        # states the real system requirements.
+        self.assertIn("github.com/JeronymusAnonymus/caoatrevido_os", html)
+        self.assertIn("Python 3.9", html)
+        self.assertIn("python main.py", html)
+        self.assertIn("caoos.netlify.app", html)
+        # Sign-in stays reachable from the landing.
+        self.assertIn('id="signin-form"', html)
+        self.assertIn('id="signup-form"', html)
+
+    def test_store_apps_catalog_lists_all_15_apps(self):
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for app_id in (
+            "codepode",
+            "calculator",
+            "games",
+            "calendar",
+            "tasks",
+            "timer",
+            "stopwatch",
+            "converter",
+            "colors",
+            "text_stats",
+            "random",
+            "system",
+            "images",
+            "pomodoro",
+            "paixel",
+        ):
+            self.assertIn(f'"{app_id}"', app_js, app_id)
+        html = (SITE_ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="apps-list"', html)
+        self.assertIn("ca-os-appstore", html)
+        # The install command shown for every app is the real one.
+        self.assertIn("appstore install", app_js)
+
+    def test_device_filter_relative_time_and_revoked_badge(self):
+        html = (SITE_ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="devices-filter"', html)
+        self.assertIn('id="devices-no-match"', html)
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn("formatRelativeTime", app_js)
+        self.assertIn("há 1 hora", app_js)
+        self.assertIn("agora mesmo", app_js)
+        self.assertIn("badge-revoked", app_js)
+        self.assertIn("Revogado", app_js)
+
+    def test_shield_checklist_and_honest_security_wording(self):
+        html = (SITE_ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="shield-checklist"', html)
+        self.assertIn("SECURITY.md", html)
+        self.assertIn("nenhum sistema é inviolável", html)
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn("renderShieldChecklist", app_js)
+        self.assertIn("12 caracteres", app_js)
+
+    def test_styles_theme_cards_and_responsive_layout(self):
+        css = (SITE_ROOT / "styles.css").read_text(encoding="utf-8")
+        self.assertIn("prefers-color-scheme", css)
+        self.assertIn("--accent", css)
+        self.assertIn(".cards-grid", css)
+        self.assertIn(".apps-grid", css)
+        self.assertIn("@media (max-width:", css)
+        self.assertIn(".badge-revoked", css)
+
 
 if __name__ == "__main__":
     unittest.main()
