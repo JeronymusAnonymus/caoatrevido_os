@@ -390,9 +390,14 @@ class PremiumAndLinkedAccountsRulesTests(unittest.TestCase):
         self.assertIn("allow delete: if isAdmin();", rules)
         # No rule lets a user write premium for themselves.
         self.assertNotIn("allow write: if isOwner(userId);", rules.split("match /premium/")[1])
-        # The admin holds the highest elevation: Premium Plus.
-        self.assertIn("function isPremiumPlus(userId)", rules)
-        self.assertIn("userId == adminUid()", rules)
+        # The admin holds the highest elevation: Premium Plus,
+        # expressed by computedTier() (the old isPremiumPlus helper
+        # was dead code once computedTier landed; the console
+        # flagged it as an unused function on 12 Dec 2026, so it
+        # was removed and must not come back).
+        self.assertIn("function computedTier()", rules)
+        self.assertIn("request.auth.uid == adminUid()", rules)
+        self.assertNotIn("function isPremiumPlus", rules)
         # Grants are field-validated: only the fixed levels, a boolean
         # flag and a timestamp.
         self.assertIn("data.level in ['starter', 'premium', 'plus']", rules)

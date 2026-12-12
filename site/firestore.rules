@@ -154,16 +154,6 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == adminUid();
     }
 
-    // Premium Plus: the admin, or a user with an active 'plus' grant.
-    // get() is only called after exists(), so a missing grant does
-    // not error the rule.
-    function isPremiumPlus(userId) {
-      return userId == adminUid() ||
-        (exists(/databases/$(database)/documents/premium/$(userId)) &&
-         get(/databases/$(database)/documents/premium/$(userId)).data.active == true &&
-         get(/databases/$(database)/documents/premium/$(userId)).data.level == 'plus');
-    }
-
     // One verified linked account (USC or Pixlet), checked from the
     // writer's own links. get() is only called after exists(), so a
     // missing link does not error the rule.

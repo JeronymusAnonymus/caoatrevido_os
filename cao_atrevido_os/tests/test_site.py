@@ -348,7 +348,7 @@ class SiteTests(unittest.TestCase):
         for marker in (
             "match /premium/{userId}",
             "function isAdmin()",
-            "function isPremiumPlus(userId)",
+            "function computedTier()",
             "match /linkedAccounts/{provider}",
             "data.verified is bool",
             "request.auth.uid == userId",
