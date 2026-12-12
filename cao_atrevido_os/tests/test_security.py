@@ -500,7 +500,7 @@ class PendingInstallRulesTests(unittest.TestCase):
         self.assertIn("match /pendingInstalls/{appId}", rules)
         self.assertIn("function validPendingInstall()", rules)
         # Only the validated shape may be written: fixed keys, the
-        # app id is one of the 15 published store apps, the status is
+        # app id is one of the 19 published store apps, the status is
         # pending or failed, and the request carries a timestamp.
         self.assertIn(
             "hasOnly(['appId', 'requestedAt', 'status', 'error', 'failedAt', 'targetDeviceId'])",

@@ -429,7 +429,7 @@ service cloud.firestore {
       let data = request.resource.data;
       return data.keys().hasOnly(['appId', 'requestedAt', 'status', 'error', 'failedAt', 'targetDeviceId'])
         && data.keys().hasAll(['appId', 'requestedAt', 'status'])
-        && data.appId in ['codepode', 'calculator', 'games', 'calendar', 'tasks', 'timer', 'stopwatch', 'converter', 'colors', 'text_stats', 'random', 'system', 'images', 'pomodoro', 'paixel']
+        && data.appId in ['codepode', 'calculator', 'games', 'calendar', 'tasks', 'timer', 'stopwatch', 'converter', 'colors', 'text_stats', 'random', 'system', 'images', 'pomodoro', 'paixel', 'memory', 'passwords', 'morse', 'snake']
         && data.requestedAt is timestamp
         && data.status in ['pending', 'failed']
         && (!('error' in data) || (data.error is string && data.error.size() <= 500))
@@ -448,7 +448,7 @@ service cloud.firestore {
       let data = request.resource.data;
       return data.keys().hasOnly(['appId', 'deviceId', 'deviceName', 'installedAt'])
         && data.keys().hasAll(['appId', 'deviceId', 'deviceName', 'installedAt'])
-        && data.appId in ['codepode', 'calculator', 'games', 'calendar', 'tasks', 'timer', 'stopwatch', 'converter', 'colors', 'text_stats', 'random', 'system', 'images', 'pomodoro', 'paixel']
+        && data.appId in ['codepode', 'calculator', 'games', 'calendar', 'tasks', 'timer', 'stopwatch', 'converter', 'colors', 'text_stats', 'random', 'system', 'images', 'pomodoro', 'paixel', 'memory', 'passwords', 'morse', 'snake']
         && data.deviceId is string
         && data.deviceId.size() >= 1 && data.deviceId.size() <= 128
         && data.deviceName is string

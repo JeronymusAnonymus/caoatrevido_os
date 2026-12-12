@@ -72,6 +72,14 @@ STORE_CATALOG = (
     StoreApp("images", "Visualizador de imagens", "Visualização de imagens locais."),
     StoreApp("pomodoro", "Pomodoro", "Temporizador de foco."),
     StoreApp("paixel", "PAixel AI", "Atalho para o chat web oficial da PAixel."),
+    StoreApp("memory", "Jogo da memória", "Jogo de pares de cartas."),
+    StoreApp(
+        "passwords",
+        "Gerador de palavras-passe",
+        "Geração local de palavras-passe fortes.",
+    ),
+    StoreApp("morse", "Código Morse", "Tradução entre texto e código Morse."),
+    StoreApp("snake", "Cobra", "Jogo da cobra offline."),
 )
 STORE_APP_BY_ID = {app.app_id: app for app in STORE_CATALOG}
 

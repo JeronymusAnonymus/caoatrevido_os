@@ -83,13 +83,13 @@ const TIER_LABEL = {
   plus: "Premium Plus",
 };
 const TIER_DETAIL = {
-  free: "Liga a tua conta USC ou Pixlet em baixo para ganhares premium: cor de destaque à tua escolha, nome colorido com selo Premium e o jogo pedra-papel-tesoura no terminal.",
-  starter: "Premium Starter: perfil com nome e bio, e acesso antecipado às novas aplicações da Loja.",
+  free: "Liga as tuas contas USC e Pixlet em baixo: uma conta ligada dá Premium Starter (perfil com nome e bio), as duas dão Premium (cor de destaque à tua escolha, nome colorido com selo Premium e o jogo pedra-papel-tesoura no terminal).",
+  starter: "Premium Starter: perfil com nome e bio. Liga também a outra conta para Premium: cor de destaque, nome colorido com selo Premium e o jogo pedra-papel-tesoura.",
   premium: "Premium: tudo do Starter, mais cor de destaque à tua escolha, nome colorido com selo Premium e o jogo pedra-papel-tesoura no terminal.",
-  plus: "Premium Plus: tudo do Premium, mais acesso em primeiro lugar às novidades do C_A OS.",
+  plus: "Premium Plus: tudo do Premium — cor de destaque à tua escolha, nome colorido com selo Premium e o jogo pedra-papel-tesoura no terminal.",
 };
 
-// The 15 apps published in the C_A OS App Store. The descriptions match
+// The 19 apps published in the C_A OS App Store. The descriptions match
 // the catalog in the repository README.
 const STORE_APPS = [
   { id: "codepode", name: "CodePode", description: "Editor de texto e código do espaço de trabalho C_A. Edita ficheiros, não executa código." },
@@ -107,6 +107,10 @@ const STORE_APPS = [
   { id: "images", name: "Imagens", description: "Visualizador de imagens." },
   { id: "pomodoro", name: "Pomodoro", description: "Temporizador Pomodoro para sessões de foco." },
   { id: "paixel", name: "PAixel", description: "Assistente de chat PAixel AI, aberto no navegador." },
+  { id: "memory", name: "Jogo da memória", description: "Encontra os pares de cartas iguais." },
+  { id: "passwords", name: "Palavras-passe", description: "Gera palavras-passe fortes e mede a força delas." },
+  { id: "morse", name: "Código Morse", description: "Traduz texto para código Morse e vice-versa." },
+  { id: "snake", name: "Cobra", description: "O clássico jogo da cobra no ambiente de trabalho." },
 ];
 
 const app = initializeApp(firebaseConfig);
@@ -728,11 +732,14 @@ function renderLinkedAccounts() {
   }
 }
 
-// Premium display only: the tier shown here is a badge. Enforced
-// premium lives in the admin-only premium/{uid} records (see
-// firestore.rules) — never in a field the user can write. The tier
-// itself is computed by computeTier (./premium.js), the same function
-// the OS uses, from the admin UID, the grant and the verified links.
+// The tier drives the real perks (profile, accent color, badge;
+// the OS adds the ppt game). Grants live in the admin-only
+// premium/{uid} records (see firestore.rules) — never in a field
+// the user can write as a grant. The tier itself is computed by
+// computeTier (./premium.js), the same function the OS uses, from
+// the admin UID, the grant and the verified links; the Firestore
+// rules recompute it the same way (computedTier()) and refuse a
+// profile whose tier does not match.
 function currentPremiumTier() {
   return computeTier({
     isAdmin: Boolean(currentUser && currentUser.uid === ADMIN_UID),

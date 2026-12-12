@@ -275,7 +275,7 @@ GUIDE_PAGES = {
     ),
     "aplicacoes": (
         "Aplicações da Loja — instalar e já adicionada",
-        "As 15 aplicações da Loja instalam-se dentro do C_A OS "
+        "As 19 aplicações da Loja instalam-se dentro do C_A OS "
         "com appstore install <id>, ou a partir do site, na "
         "página Aplicações, com o botão «Instalar no meu C_A OS». "
         "A instalação remota põe um pedido na tua conta e a "

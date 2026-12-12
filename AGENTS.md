@@ -194,7 +194,9 @@
   CDN Firebase). Uma ligação verificada prova a conta USC/Pixlet,
   NÃO a posse do nome Minecraft (a USC nunca verifica o Mojang) —
   o site diz isto explicitamente.
-- Premium (só apresentação no site, por agora): 1 ligação verificada
+- Premium (só apresentação no site, na altura — as vantagens reais
+  chegaram depois, ver a secção «Premium: perfil, cores e jogo
+  exclusivo»): 1 ligação verificada
   dá Premium Starter, 2 dão Premium; o Premium Plus vem de um
   registo de admin ou de ser o admin. O Miguel é admin e Premium
   Plus: o UID dele está nas regras e no `app.js` só para
@@ -648,6 +650,56 @@
 - Site: `site/premium.js` é um módulo novo só com lógica pura (sem DOM nem Firebase), por isso a suíte o corre com node e compara com o SO. O `app.js` importa `computeTier`, `PALETTE`, `DEFAULT_ACCENT_KEY` e `isValidAccentKey` dele. O detalhe do nível (`TIER_DETAIL`) e a secção «Contas ligadas e Premium» da página inicial listam as vantagens reais; o texto antigo «temas extra quando existirem» desapareceu, e o Starter já não diz «selo Premium».
 - Wiki: página `premium` em `wiki.py` (21 páginas; `site/wiki.json` regenerado a partir de `bundled_wiki_payload()` — o teste da correspondência falha se divergirem). `index.html` `#status` tem os números finais (21 páginas da wiki, contagem de testes da verificação final).
 - Verificação de cada commit: suíte completa, audit, `compileall`, `git diff --check`, `node --check` nos JS do site, site servido localmente (páginas HTTP 200). Testes com clientes simulados (sem ecrã, sem credenciais); nada disto foi testado contra o Firestore ao vivo nem com sessão real no browser. Para publicar, o Miguel tem de republicar o `site/firestore.rules` no Console — as regras do perfil são novas e, até lá, ler/escrever perfis é recusado e tudo fica na cor predefinida.
+
+- Publicado (2026-12-12): o branch foi publicado como commit
+  `33723dd` no `main` (snapshot push) e o site atualizou no Netlify.
+  Continua a faltar republicar o `site/firestore.rules` (e o
+  `site/realtime-database.rules.json`) no Console do Firebase —
+  sem isso, perfis e as vistas de reports/avisos continuam
+  recusados pelas regras antigas. A entrada de Novidades do
+  premium na página inicial foi preparada depois, no branch
+  local `repo-improvements` (ainda não publicada).
+
+## Quatro apps novas na Loja (2026-12-12, branch `repo-improvements`)
+
+- Porquê: o Miguel pediu mais apps na App Store («Podes adicionar
+  apps à app store»). Quatro novas, 15 → 19 no total: `memory`
+  (jogo da memória, pares de cartas), `passwords` (gerador de
+  palavras-passe com medidor de força, módulo `secrets`, nunca
+  guarda nem envia), `morse` (texto ↔ código Morse, acentos
+  simplificados) e `snake` (jogo da cobra, setas/WASD, espaço
+  pausa). Só biblioteca padrão, sem dependências, sem rede.
+- Formato (importante para a próxima app): cada app da Loja é um
+  `apps/<id>/main.py` fino que chama `run_app("<id>")` do runtime
+  partilhado `runtime/caos_app_runtime.py` no repo
+  `ca-os-appstore` — a janela é construída por um método builder
+  no runtime e o nome da janela vive em `APP_NAMES` lá. Adicionar
+  uma app exige: pasta + `manifest.json` no repo da Loja, builder
+  + `APP_NAMES` no runtime, linha no catálogo do README da Loja, e
+  neste repo `STORE_APPS` (site), `STORE_CATALOG` (SO) e as duas
+  listas de `appId` em `site/firestore.rules`
+  (`validPendingInstall`/`validInstalledApp`) — sem as regras, a
+  instalação remota e o registo de instalada são recusados. O
+  teste `test_store_apps_catalog_lists_all_19_apps` falha se as
+  três listas divergirem.
+- Os manifestos novos trazem `name`/`description` (campos
+  opcionais que o instalador já suportava): assim o
+  `appstore list` mostra nome e descrição certos mesmo num SO
+  antigo sem as entradas novas no `STORE_CATALOG`. Os 15
+  manifestos antigos não têm estes campos e usam o fallback.
+- Lógica pura no runtime, testável sem ecrã (`MemoryGame`,
+  `SnakeGame`, `generate_password`/`password_strength`,
+  `text_to_morse`/`morse_to_text`); verificada com testes
+  headless e com as 19 janelas construídas sob Xvfb (interações
+  simuladas nas 4 novas). Não testado num Windows real nem com
+  instalação real a partir do GitHub.
+- Estado: commit no branch `repo-improvements` do repo da Loja
+  (`f5c5640`) e commit neste branch com catálogo/contagens/regras.
+  NADA publicado. Publicar a Loja não custa deploy Netlify (o SO
+  consome via API do GitHub); as alterações do site neste repo
+  vão no próximo deploy do caoos; as regras Firestore novas têm
+  de ser republicadas pelo Miguel no Console (sem custo de
+  créditos) para a instalação remota das apps novas funcionar.
 
 ## Limites obrigatórios
 

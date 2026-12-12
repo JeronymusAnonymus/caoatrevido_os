@@ -22,7 +22,7 @@ dispositivo, no C_A Shield (ver abaixo).
   verificados no repositório) e Perguntas frequentes.
 - **`conta.html` — Conta.** Início de sessão e, depois de entrares,
   os separadores Conta, Dispositivos e C_A Shield.
-- **`aplicacoes.html` — Aplicações.** A Loja de 15 aplicações, com o
+- **`aplicacoes.html` — Aplicações.** A Loja de 19 aplicações, com o
   comando para instalar cada uma dentro do C_A OS.
 - **`wiki.html` — Wiki.** Guias de utilização e erros do C_A OS, a
   mesma wiki que o sistema mostra no terminal, com procura e um
@@ -49,11 +49,11 @@ tem guardas, porque a maior parte deles só existe em `conta.html`.
   trabalho em Python (Tkinter) da C_A Studios — com cartões de
   funcionalidades (ambiente em janela, primeira execução, C_A Shield,
   Loja de aplicações, sincronização na nuvem, terminal e comandos).
-- **Loja de aplicações:** as 15 aplicações publicadas no repositório
+- **Loja de aplicações:** as 19 aplicações publicadas no repositório
   `JeronymusAnonymus/ca-os-appstore` — `codepode`, `calculator`,
   `games`, `calendar`, `tasks`, `timer`, `stopwatch`, `converter`,
-  `colors`, `text_stats`, `random`, `system`, `images`, `pomodoro` e
-  `paixel` — cada uma com descrição e o comando para instalar dentro
+  `colors`, `text_stats`, `random`, `system`, `images`, `pomodoro`,
+  `paixel`, `memory`, `passwords`, `morse` e `snake` — cada uma com descrição e o comando para instalar dentro
   do C_A OS (`appstore install <id>`), mais a ligação à pasta da
   aplicação no repositório. A lista está em `app.js` (`STORE_APPS`);
   os endereços do repositório vivem no atributo `data-repo` das
@@ -235,7 +235,7 @@ só podem ser escritos pelo dono, com os campos validados
 (`pageId`, `message` de 10 a 1000 caracteres, `email`, `createdAt`),
 e lidos pelo dono ou pelo admin. Os pedidos de instalação remota
 (`users/{uid}/pendingInstalls/{appId}`) só podem ser lidos e escritos
-pelo dono, com o `appId` limitado às 15 aplicações publicadas e o
+pelo dono, com o `appId` limitado às 19 aplicações publicadas e o
 `status` a `pending` ou `failed` — sem leitura do admin, porque não
 há nenhuma vista de admin para filas de instalação. Não há nenhuma
 regra para tokens de ativação: esse sistema foi removido e o documento

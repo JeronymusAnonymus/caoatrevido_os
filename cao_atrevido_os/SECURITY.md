@@ -110,11 +110,16 @@ what to do if you are hacked again.
   `premium/{uid}` records, which the draft rules let only the admin
   (Miguel's C_A account, the highest elevation, Premium Plus) write.
   A premium flag written in your own `users/{uid}` document is never
-  treated as premium. Linked USC / Pixlet accounts are verified by
-  signing in to those accounts inside the site — but the rules can
-  only check the shape of a link, not prove the second sign-in
-  happened, so a link is a displayed claim and never the thing that
-  enforces premium.
+  treated as premium. The tier itself (Starter / Premium / Plus)
+  is computed the same way in the OS, on the site and in the rules
+  (`computedTier()`): an admin grant, or 1 / 2 verified linked
+  accounts (USC / Pixlet). Linked accounts are verified by signing
+  in to those accounts inside the site — but the rules can only
+  check the shape of a link record, not prove the second sign-in
+  happened, so the link-based part of the tier rests on the site's
+  sign-in flow, while grants stay admin-only. The perks are
+  cosmetic (profile, accent color, badge) plus a terminal game;
+  no security decision depends on the tier.
 
 ## What it does NOT protect against
 

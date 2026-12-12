@@ -179,7 +179,7 @@ class DesktopCatalogTests(unittest.TestCase):
         self.assertEqual(len({app_id for app_id, *_rest in APP_CATALOG}), len(APP_CATALOG))
         for _app_id, _name, _label, launcher in APP_CATALOG:
             self.assertTrue(callable(getattr(DesktopShell, launcher)))
-        self.assertEqual(len(STORE_CATALOG), 15)
+        self.assertEqual(len(STORE_CATALOG), 19)
         self.assertTrue(
             {entry[0] for entry in APP_CATALOG}.isdisjoint(
                 {app.app_id for app in STORE_CATALOG}

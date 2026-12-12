@@ -1,6 +1,6 @@
 # caoatrevido_os
 
-The most sofisticated OS from the C_A Studios.
+The most sophisticated OS from the C_A Studios.
 
 This folder is the C_A OS itself. The repository root holds the
 website (`site/`, published to caoos.netlify.app) and this folder;

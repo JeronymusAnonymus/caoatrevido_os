@@ -250,9 +250,9 @@ class SiteTests(unittest.TestCase):
                 self.assertNotIn("codeload.github.com", text, path.name)
                 self.assertNotIn("caoatrevido_os-main", text, path.name)
 
-    def test_store_apps_catalog_lists_all_15_apps(self):
+    def test_store_apps_catalog_lists_all_19_apps(self):
         app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
-        for app_id in (
+        expected = {
             "codepode",
             "calculator",
             "games",
@@ -268,8 +268,26 @@ class SiteTests(unittest.TestCase):
             "images",
             "pomodoro",
             "paixel",
-        ):
+            "memory",
+            "passwords",
+            "morse",
+            "snake",
+        }
+        for app_id in expected:
             self.assertIn(f'"{app_id}"', app_js, app_id)
+        # The site catalog, the OS catalog and the Firestore rules
+        # app-ID lists must name exactly the same apps, or remote
+        # installs of a missing app are silently refused.
+        site_ids = set(re.findall(r'\{ id: "([a-z0-9_]+)"', app_js))
+        self.assertEqual(site_ids, expected)
+        from caoatrevido_os.app_store import STORE_CATALOG
+
+        self.assertEqual({app.app_id for app in STORE_CATALOG}, expected)
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        rule_lists = re.findall(r"data\.appId in \[([^\]]+)\]", rules)
+        self.assertEqual(len(rule_lists), 2)
+        for rule_list in rule_lists:
+            self.assertEqual(set(re.findall(r"'([a-z0-9_]+)'", rule_list)), expected)
         html = (SITE_ROOT / "aplicacoes.html").read_text(encoding="utf-8")
         self.assertIn('id="apps-list"', html)
         self.assertIn("ca-os-appstore", html)
@@ -380,9 +398,9 @@ class SiteTests(unittest.TestCase):
             "data.requestedAt is timestamp",
         ):
             self.assertIn(marker, rules, marker)
-        # Only the 15 published store apps can be queued.
+        # Only the 19 published store apps can be queued.
         self.assertIn("'codepode', 'calculator', 'games'", rules)
-        self.assertIn("'pomodoro', 'paixel'", rules)
+        self.assertIn("'pomodoro', 'paixel', 'memory', 'passwords', 'morse', 'snake'", rules)
         # Owner-only: no admin read on install queues (there is no
         # admin view for them) and no open read.
         pending = rules.split("match /pendingInstalls/{appId}")[1].split(
@@ -509,6 +527,7 @@ class SiteTests(unittest.TestCase):
         # Changelog: every entry is a real commit (hash + date from
         # git log, newest first) — no invented versions or dates.
         for short_hash in (
+            "33723dd",
             "1271c8e",
             "9ade076",
             "baae54f",
@@ -525,6 +544,7 @@ class SiteTests(unittest.TestCase):
             "41b0313",
         ):
             self.assertIn(short_hash, html, short_hash)
+        self.assertIn("12 dez 2026", html)
         self.assertIn("11 dez 2026", html)
         self.assertIn("27 nov 2026", html)
         # --all: feature-branch commits are not ancestors of main
@@ -544,6 +564,7 @@ class SiteTests(unittest.TestCase):
             self.skipTest("git log unavailable for the changelog check")
         logged = set(result.stdout.split())
         for short_hash in (
+            "33723dd",
             "1271c8e",
             "9ade076",
             "baae54f",
@@ -560,9 +581,11 @@ class SiteTests(unittest.TestCase):
             "41b0313",
         ):
             self.assertIn(short_hash, logged, short_hash)
-        # Newest first: chat, friends, statistics, multiplayer,
+        # Newest first: premium perks, chat, friends, statistics,
+        # multiplayer,
         # then language, security hardening, the admin-terminal
         # entry, the wiki entry and the restructure entry.
+        self.assertLess(html.index("33723dd"), html.index("1271c8e"))
         self.assertLess(html.index("1271c8e"), html.index("9ade076"))
         self.assertLess(html.index("9ade076"), html.index("baae54f"))
         self.assertLess(html.index("baae54f"), html.index("e08d812"))
@@ -580,10 +603,10 @@ class SiteTests(unittest.TestCase):
         status = html.split('id="status"')[1].split("</section>")[0]
         self.assertIn("0.1", status)
         self.assertIn("Python 3.9", html)
-        self.assertIn("<dd>15</dd>", status)
+        self.assertIn("<dd>19</dd>", status)
         self.assertIn(f"<dd>{len(wiki_pages)}</dd>", status)
         self.assertIn("testes a passar", status)
-        self.assertIn("11 dez 2026", status)
+        self.assertIn("12 dez 2026", status)
         self.assertIn("Netlify", status)
         # No invented numbers: no download counts, user counts or
         # uptime figures anywhere on the landing page.
@@ -1541,6 +1564,12 @@ class PremiumSiteTests(unittest.TestCase):
         )
         # Starter does not get the badge (Premium/Plus only).
         self.assertNotIn("Premium Starter: selo Premium", app_js)
+        # No invented perks: there is no early-access feature, and
+        # one link alone (Starter) does not earn the Premium perks.
+        self.assertNotIn("acesso antecipado", app_js)
+        self.assertNotIn("acesso em primeiro lugar", app_js)
+        self.assertNotIn("Premium display only", app_js)
+        self.assertIn("uma conta ligada dá Premium Starter", app_js)
         index = (SITE_ROOT / "index.html").read_text(encoding="utf-8")
         linked = index.split('id="linked-info"')[1].split("</section>")[0]
         for marker in (
