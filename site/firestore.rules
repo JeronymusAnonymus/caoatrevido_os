@@ -191,16 +191,15 @@ service cloud.firestore {
     // perk, not a C_A one. At most 6 document reads (exists + get
     // for the two links and the grant), under the 10-read limit.
     function computedTier() {
-      if (request.auth.uid == adminUid()) return 'plus';
+      // Firestore rules functions have no if statements: let
+      // declarations plus a single return with ternaries only.
       let level = activeGrantLevel();
-      if (level == 'plus') return 'plus';
-      if (level == 'premium') return 'premium';
       let verified = (isVerifiedLink('usc') ? 1 : 0)
         + (isVerifiedLink('pixlet') ? 1 : 0);
-      if (verified >= 2) return 'premium';
-      if (level == 'starter') return 'starter';
-      if (verified == 1) return 'starter';
-      return 'free';
+      return request.auth.uid == adminUid() || level == 'plus' ? 'plus'
+        : level == 'premium' || verified >= 2 ? 'premium'
+        : level == 'starter' || verified == 1 ? 'starter'
+        : 'free';
     }
 
     function validPremiumGrant() {

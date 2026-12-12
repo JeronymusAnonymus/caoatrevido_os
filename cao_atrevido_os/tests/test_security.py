@@ -451,6 +451,14 @@ class PremiumAndLinkedAccountsRulesTests(unittest.TestCase):
         self.assertIn("verified >= 2", rules)
         self.assertIn("level == 'starter'", rules)
         self.assertIn("verified == 1", rules)
+        # Firestore rules functions have no if statements (let +
+        # single return with ternaries only); the console rejects
+        # the whole file when one appears (found 12 Dec 2026, the
+        # first computedTier draft used if/return chains).
+        self.assertIsNone(
+            re.search(r"^\s*if\s*\(", rules, re.M),
+            "firestore.rules must not contain if statements",
+        )
         # Any signed-in user may read a profile (friends see each
         # other's names and colors); only the owner writes it.
         block = re.search(
