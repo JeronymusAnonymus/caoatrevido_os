@@ -328,7 +328,38 @@ class FakeFirebaseClient:
         return True
 
     def get_premium(self, uid: str) -> Optional[Dict[str, Any]]:
-        return None
+        return getattr(self, "premium_grant", None)
+
+    # Premium tier and profile: the grant the OS reads at sign-in
+    # (overridden per test), the verified linked accounts, and the
+    # profile documents keyed by UID, with the writes recorded.
+    def get_linked_accounts(self, uid: str) -> List[Dict[str, Any]]:
+        return list(getattr(self, "linked_accounts", []))
+
+    def get_profile(self, uid: str) -> Optional[Dict[str, Any]]:
+        return dict(getattr(self, "profiles", {}).get(uid) or {}) or None
+
+    def set_profile(
+        self,
+        uid: str,
+        display_name: str,
+        bio: str,
+        accent_key: str,
+        tier: str,
+    ) -> None:
+        if not hasattr(self, "profiles"):
+            self.profiles = {}
+        if not hasattr(self, "profile_written"):
+            self.profile_written = []
+        self.profiles[uid] = {
+            "displayName": display_name,
+            "bio": bio,
+            "accentColor": accent_key,
+            "tier": tier,
+        }
+        self.profile_written.append(
+            (uid, display_name, bio, accent_key, tier)
+        )
 
     def log_access(
         self, uid: str, device_id: str, method: str = "password"
@@ -2489,6 +2520,340 @@ class LanguageTests(unittest.TestCase):
             app._cloud_restore("firebase-uid-1")
 
             self.assertEqual(app.language, "en")
+
+
+class ProfileTerminalTests(unittest.TestCase):
+    """Premium profile: the `perfil` command and the tier loaded at sign-in."""
+
+    def _make_app(self, directory, firebase, output):
+        inputs = iter(["1", "cloud@example.com"])
+        app = TerminalApp(
+            project_root=Path(directory),
+            input_fn=lambda _prompt: next(inputs),
+            password_fn=lambda _prompt: "correct-horse-123",
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.store.create_account("miguel", "correct-horse")
+        return app
+
+    def _signed_in_app(self, directory, firebase, output):
+        app = self._make_app(directory, firebase, output)
+        app.current_user_id = "firebase-uid-1"
+        app.current_user_email = "cloud@example.com"
+        return app
+
+    def test_perfil_command_parses_show_and_sets(self):
+        engine = CommandEngine(
+            is_admin=lambda: False,
+            language_fn=lambda key, **values: translate(key, "pt", **values),
+        )
+        self.assertEqual(engine.execute("perfil").action, "perfil:show")
+        self.assertEqual(
+            engine.execute("perfil nome Cao Atrevido").action,
+            "perfil:set:name:Cao Atrevido",
+        )
+        self.assertEqual(
+            engine.execute("perfil bio Olá a todos").action,
+            "perfil:set:bio:Olá a todos",
+        )
+        self.assertEqual(
+            engine.execute("perfil cor azul").action, "perfil:set:color:azul"
+        )
+        # Colons survive in a name or bio, like in chat messages.
+        self.assertEqual(
+            engine.execute("perfil nome A: B").action, "perfil:set:name:A: B"
+        )
+
+    def test_perfil_rejects_bad_name_bio_and_color(self):
+        engine = CommandEngine(
+            is_admin=lambda: False,
+            language_fn=lambda key, **values: translate(key, "pt", **values),
+        )
+        self.assertIsNone(engine.execute("perfil nome").action)
+        self.assertIn("1 a 30", engine.execute("perfil nome").output)
+        self.assertIsNone(engine.execute("perfil nome " + "x" * 31).action)
+        self.assertIsNone(
+            engine.execute("perfil bio " + "x" * 201).action
+        )
+        result = engine.execute("perfil cor #ff0000")
+        self.assertIsNone(result.action)
+        self.assertIn("Cores:", result.output)
+        self.assertIsNone(engine.execute("perfil cor").action)
+        self.assertIn("Uso: perfil", engine.execute("perfil nada").output)
+
+    def test_perfil_is_a_safe_command(self):
+        engine = CommandEngine()
+        self.assertEqual(
+            engine.execute("perfil", safe_mode=True).action, "perfil:show"
+        )
+        self.assertEqual(
+            engine.execute("perfil nome Cao", safe_mode=True).action,
+            "perfil:set:name:Cao",
+        )
+
+    def test_signin_loads_tier_from_grant_and_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.linked_accounts = [
+                {"provider": "usc", "verified": True},
+                {"provider": "pixlet", "verified": True},
+            ]
+            app = self._make_app(directory, firebase, output)
+
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertEqual(app.premium_tier, "premium")
+            self.assertIsNone(app.profile)
+
+    def test_perfil_show_and_set_name_bio(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.premium_grant = {"level": "starter", "active": True}
+            firebase.profiles = {
+                "firebase-uid-1": {
+                    "displayName": "Cao",
+                    "bio": "Olá!",
+                    "accentColor": "laranja",
+                    "tier": "starter",
+                }
+            }
+            app = self._signed_in_app(directory, firebase, output)
+            app.premium_tier = "starter"
+            app.profile = firebase.profiles["firebase-uid-1"]
+
+            result = app.engine.execute("perfil")
+            app.perform_action(result, "firebase-uid-1")
+            self.assertIn("Nome: Cao", output)
+            self.assertIn("Bio: Olá!", output)
+            self.assertIn("Nível: Premium Starter", output)
+
+            result = app.engine.execute("perfil nome Novo Nome")
+            app.perform_action(result, "firebase-uid-1")
+            self.assertEqual(
+                firebase.profile_written,
+                [
+                    (
+                        "firebase-uid-1",
+                        "Novo Nome",
+                        "Olá!",
+                        "laranja",
+                        "starter",
+                    )
+                ],
+            )
+            self.assertIn("Nome guardado: Novo Nome", output)
+
+            result = app.engine.execute("perfil bio Nova bio")
+            app.perform_action(result, "firebase-uid-1")
+            self.assertEqual(
+                firebase.profile_written[-1][2], "Nova bio"
+            )
+            self.assertIn("Bio guardada.", output)
+
+    def test_perfil_color_is_gated_on_premium(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, output)
+            app.premium_tier = "starter"
+            app.profile = {
+                "displayName": "Cao",
+                "bio": "",
+                "accentColor": "laranja",
+                "tier": "starter",
+            }
+
+            result = app.engine.execute("perfil cor azul")
+            app.perform_action(result, "firebase-uid-1")
+            self.assertEqual(getattr(firebase, "profile_written", []), [])
+            self.assertIn("só para Premium e Premium Plus", output[-1])
+
+            # Premium users may pick a color; it is written with the
+            # session tier, so the rules accept it.
+            app.premium_tier = "premium"
+            result = app.engine.execute("perfil cor azul")
+            app.perform_action(result, "firebase-uid-1")
+            self.assertEqual(
+                firebase.profile_written,
+                [("firebase-uid-1", "Cao", "", "azul", "premium")],
+            )
+            self.assertEqual(app.premium_accent_hex(), "#3478f6")
+            self.assertIn("Cor guardada: azul", output)
+
+    def test_perfil_without_a_profile_creates_one_with_the_default_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, output)
+            app.premium_tier = "premium"
+            app.profile = None
+
+            result = app.engine.execute("perfil cor roxo")
+            app.perform_action(result, "firebase-uid-1")
+            # The name defaults to the email local part ("cloud").
+            self.assertEqual(
+                firebase.profile_written,
+                [("firebase-uid-1", "cloud", "", "roxo", "premium")],
+            )
+
+    def test_perfil_without_signin_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, output)
+            app.firebase_client.is_authenticated = False
+
+            result = app.engine.execute("perfil")
+            app.perform_action(result, "firebase-uid-1")
+            self.assertIn("Precisas de sessão iniciada", output[-1])
+
+    def test_perfil_show_without_a_profile_says_so(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, output)
+            app.premium_tier = "free"
+            app.profile = None
+
+            result = app.engine.execute("perfil")
+            app.perform_action(result, "firebase-uid-1")
+            self.assertIn("Ainda não tens perfil", output[-1])
+
+
+class PptTerminalTests(unittest.TestCase):
+    """Pedra-papel-tesoura: premium-only terminal game, session score."""
+
+    def _make_app(self, directory, firebase, output):
+        inputs = iter(["1", "cloud@example.com"])
+        app = TerminalApp(
+            project_root=Path(directory),
+            input_fn=lambda _prompt: next(inputs),
+            password_fn=lambda _prompt: "correct-horse-123",
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.store.create_account("miguel", "correct-horse")
+        return app
+
+    def _signed_in_app(self, directory, firebase, output):
+        app = self._make_app(directory, firebase, output)
+        app.current_user_id = "firebase-uid-1"
+        app.current_user_email = "cloud@example.com"
+        return app
+
+    def _engine(self, premium):
+        return CommandEngine(
+            is_admin=lambda: False,
+            is_premium=lambda: premium,
+            language_fn=lambda key, **values: translate(key, "pt", **values),
+        )
+
+    def test_ppt_is_hidden_from_help_for_free_users(self):
+        engine = self._engine(False)
+        self.assertNotIn("ppt", engine.execute("help").output)
+        self.assertIn(
+            "Comando desconhecido", engine.execute("help ppt").output
+        )
+        result = engine.execute("ppt pedra")
+        self.assertIsNone(result.action)
+        self.assertIn("só para Premium e Premium Plus", result.output)
+        self.assertIn("Liga as tuas contas USC e Pixlet", result.output)
+
+    def test_ppt_is_listed_and_runs_for_premium_users(self):
+        engine = self._engine(True)
+        self.assertIn("ppt", engine.execute("help").output)
+        self.assertIn(
+            "Pedra-papel-tesoura", engine.execute("help ppt").output
+        )
+        self.assertEqual(engine.execute("ppt pedra").action, "ppt:play:pedra")
+        self.assertEqual(engine.execute("ppt").action, "ppt:score")
+        self.assertIsNone(engine.execute("ppt banana").action)
+        self.assertIn("Uso: ppt", engine.execute("ppt banana").output)
+        self.assertIsNone(engine.execute("ppt pedra papel").action)
+
+    def test_ppt_is_a_safe_command(self):
+        engine = self._engine(True)
+        self.assertEqual(
+            engine.execute("ppt", safe_mode=True).action, "ppt:score"
+        )
+
+    def test_ppt_round_updates_the_session_score(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, output)
+            app.premium_tier = "premium"
+
+            # A fixed computer throw, so the result is deterministic.
+            class FixedRng:
+                def __init__(self, value):
+                    self.value = value
+
+                def choice(self, _seq):
+                    return self.value
+
+            app._play_ppt("pedra", FixedRng("tesoura"))
+            self.assertEqual(app._ppt_score, {"wins": 1, "losses": 0, "draws": 0})
+            self.assertIn("Tu: Pedra · Computador: Tesoura", output[-1])
+            self.assertIn("Ganhaste!", output[-1])
+            self.assertIn("1 vitórias, 0 derrotas, 0 empates", output[-1])
+
+            app._play_ppt("pedra", FixedRng("papel"))
+            self.assertEqual(app._ppt_score["losses"], 1)
+            self.assertIn("Perdeste!", output[-1])
+
+            app._play_ppt("pedra", FixedRng("pedra"))
+            self.assertEqual(app._ppt_score["draws"], 1)
+            self.assertIn("Empate!", output[-1])
+
+    def test_ppt_score_shows_empty_and_filled(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, output)
+            app.premium_tier = "premium"
+
+            result = app.engine.execute("ppt")
+            self.assertEqual(result.action, "ppt:score")
+            app.perform_action(result, "firebase-uid-1")
+            self.assertIn("Ainda não jogaste", output[-1])
+
+            app._ppt_score = {"wins": 2, "losses": 1, "draws": 0}
+            app.perform_action(result, "firebase-uid-1")
+            self.assertIn("2 vitórias, 1 derrotas, 0 empates", output[-1])
+
+    def test_ppt_refuses_free_users_at_the_terminal_too(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, output)
+            app.premium_tier = "free"
+
+            result = app.engine.execute("ppt pedra")
+            self.assertIsNone(result.action)
+            app.perform_action(result, "firebase-uid-1")
+            self.assertEqual(app._ppt_score, {"wins": 0, "losses": 0, "draws": 0})
+
+    def test_ppt_completion_only_for_premium_users(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, output)
+            app.premium_tier = "free"
+            self.assertNotIn("ppt", app._completion_candidates("pp"))
+            self.assertEqual(app._completion_candidates("ppt "), [])
+            app.premium_tier = "premium"
+            self.assertIn("ppt", app._completion_candidates("pp"))
+            self.assertEqual(
+                app._completion_candidates("ppt "),
+                ["pedra", "papel", "tesoura"],
+            )
+            self.assertEqual(
+                app._completion_candidates("ppt pe"), ["pedra"]
+            )
 
 
 class PunishmentTests(unittest.TestCase):

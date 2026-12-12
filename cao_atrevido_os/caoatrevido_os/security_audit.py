@@ -833,6 +833,7 @@ def _check_site_files_and_rules() -> Check:
         "wiki.html",
         "wiki.json",
         "app.js",
+        "premium.js",
         "lang.js",
         "styles.css",
         "README.md",
@@ -940,6 +941,22 @@ def _check_site_files_and_rules() -> Check:
                 "site files and rules",
                 "FAIL",
                 f"firestore.rules lacks the premium/linked-accounts check: {marker}",
+            )
+    # Profiles: the tier written must be the writer's real tier
+    # (computed from the verified links and the admin grant), so
+    # nobody can write themselves a fake premium tier.
+    for marker in (
+        "match /profile",
+        "function validProfile()",
+        "function computedTier()",
+        "data.tier == computedTier()",
+        "allow read: if isSignedIn();",
+    ):
+        if marker not in rules:
+            return (
+                "site files and rules",
+                "FAIL",
+                f"firestore.rules lacks the profile check: {marker}",
             )
     if "ADMIN_UID" in rules or "PASTE_YOUR" in rules or "REPLACE" in rules:
         return (

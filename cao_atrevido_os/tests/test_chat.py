@@ -188,6 +188,62 @@ class ChatFormatTests(unittest.TestCase):
         )
         self.assertEqual(text, "[10:05] tu: um\n[10:05] user-2: dois")
 
+    def test_format_shows_the_profile_name_badge_and_color(self):
+        premium = {
+            "displayName": "Cao",
+            "bio": "",
+            "accentColor": "azul",
+            "tier": "premium",
+        }
+        # The profile display name wins over the email, and a
+        # Premium author gets the badge.
+        line = format_message(
+            self._message("user-2", "olá"),
+            "user-1",
+            {"user-2": "two@example.com"},
+            {"user-2": premium},
+        )
+        self.assertEqual(line, "[10:05] Cao ★ Premium: olá")
+        # The accent color only appears when ANSI is enabled.
+        colored = format_message(
+            self._message("user-2", "olá"),
+            "user-1",
+            None,
+            {"user-2": premium},
+            color_enabled=True,
+        )
+        self.assertIn("\033[38;5;", colored)
+        self.assertIn("Cao ★ Premium", colored)
+        self.assertTrue(colored.endswith("\033[0m: olá"))
+        # Starter gets the name but no badge and no color.
+        starter = {**premium, "tier": "starter"}
+        line = format_message(
+            self._message("user-2", "olá"),
+            "user-1",
+            None,
+            {"user-2": starter},
+            color_enabled=True,
+        )
+        self.assertEqual(line, "[10:05] Cao: olá")
+        # My own premium profile colors "tu" too.
+        mine = format_message(
+            self._message("user-1", "olá"),
+            "user-1",
+            None,
+            {"user-1": premium},
+            color_enabled=True,
+        )
+        self.assertIn("tu ★ Premium", mine)
+        # Without a profile the line is exactly as before.
+        line = format_message(
+            self._message("user-2", "olá"),
+            "user-1",
+            {"user-2": "two@example.com"},
+            None,
+            color_enabled=True,
+        )
+        self.assertEqual(line, "[10:05] two@example.com: olá")
+
 
 class ChatCommandTests(unittest.TestCase):
     def setUp(self):

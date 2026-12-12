@@ -198,6 +198,48 @@ class FriendshipFieldsTests(unittest.TestCase):
         self.assertIn("two@example.com", format_friendships([accepted], "user-1"))
         self.assertEqual(MAX_FRIENDS, 20)
 
+    def test_format_shows_the_profile_name_badge_and_color(self):
+        parsed = parse_friendship_document(
+            friendship_document(
+                "user-1_user-2",
+                emailB={"stringValue": "two@example.com"},
+                status={"stringValue": "accepted"},
+                decidedAt={"timestampValue": "2026-12-11T11:00:00Z"},
+            )
+        )
+        premium = {
+            "displayName": "Cao",
+            "bio": "",
+            "accentColor": "roxo",
+            "tier": "premium",
+        }
+        # The profile display name replaces the UID, with the badge;
+        # the email stays, so the line is still identifiable.
+        line = format_friendship(parsed, "user-1", premium)
+        self.assertIn("Cao ★ Premium", line)
+        self.assertIn("two@example.com", line)
+        self.assertNotIn("user-2", line)
+        colored = format_friendship(parsed, "user-1", premium, True)
+        self.assertIn("\033[38;5;", colored)
+        self.assertIn("Cao ★ Premium", colored)
+        # Starter gets the name but no badge and no color.
+        starter = {**premium, "tier": "starter"}
+        line = format_friendship(parsed, "user-1", starter, True)
+        self.assertIn("Cao", line)
+        self.assertNotIn("★", line)
+        self.assertNotIn("\033[", line)
+        # Without a profile the line is exactly as before.
+        line = format_friendship(parsed, "user-1")
+        self.assertIn("user-2", line)
+        self.assertIn("two@example.com", line)
+        # format_friendships resolves each friend's profile by UID.
+        self.assertIn(
+            "Cao ★ Premium",
+            format_friendships(
+                [parsed], "user-1", {"user-2": premium}
+            ),
+        )
+
 
 class FriendClientTests(unittest.TestCase):
     def make_client(self, directory):

@@ -7,16 +7,20 @@ from typing import Callable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from .admin import (
+    PROFILE_BIO_MAX,
+    PROFILE_DISPLAY_NAME_MAX,
+    PROFILE_DISPLAY_NAME_MIN,
     PUNISHMENT_TYPES,
     PREMIUM_LEVELS,
     is_valid_premium_uid,
     is_valid_punishment_reason,
 )
 from .app_store import is_valid_app_id
-from .games import GAME_BY_SLUG
+from .games import GAME_BY_SLUG, PPT_CHOICES
 from .admin import is_valid_premium_uid
 from .chat import GENERAL_CHANNEL, MAX_MESSAGE_LENGTH
 from .multiplayer import is_valid_session_code
+from .themes import PALETTE, is_valid_accent_key
 from .languages import (
     DEFAULT_LANGUAGE,
     SUPPORTED_LANGUAGES,
@@ -45,6 +49,7 @@ class CommandEngine:
         wiki_refresh: Optional[Callable[[], Tuple[bool, int, str]]] = None,
         is_admin: Optional[Callable[[], bool]] = None,
         language_fn: Optional[Callable[[], str]] = None,
+        is_premium: Optional[Callable[[], bool]] = None,
     ) -> None:
         # Pages to show: the synced site wiki when the caller provides
         # one, else the bundled pages from wiki.py (always offline).
@@ -56,6 +61,12 @@ class CommandEngine:
         # user is the admin (by UID). It is called on every use, so
         # the admin commands appear and disappear with the session.
         self._is_admin = is_admin
+        # is_premium, when given, says whether the signed-in account
+        # is Premium or Premium Plus (the tier from
+        # admin.compute_premium_tier). It is called on every use, so
+        # the premium commands appear and disappear with the session,
+        # exactly like the admin ones.
+        self._is_premium = is_premium
         # language_fn, when given, says which language the session
         # is in (the account's setting, see languages.py). It is
         # called on every use, so the engine's own messages switch
@@ -67,6 +78,14 @@ class CommandEngine:
             return False
         try:
             return bool(self._is_admin())
+        except Exception:
+            return False
+
+    def _premium(self) -> bool:
+        if self._is_premium is None:
+            return False
+        try:
+            return bool(self._is_premium())
         except Exception:
             return False
 
@@ -101,6 +120,7 @@ class CommandEngine:
         "lock": "Bloqueia a sessão (pede a palavra-passe local para continuar).",
         "lock timeout <minutos>": "Mostra ou muda o tempo de bloqueio automático (0 a 480 minutos; 0 desativa).",
         "language [pt|en]": "Mostra ou muda o idioma da conta (pt ou en). O idioma segue a conta no site, no terminal e no ambiente de trabalho.",
+        "perfil [nome <nome>|bio <texto>|cor <cor>]": "Mostra ou edita o teu perfil (nome a mostrar, bio e cor de destaque; a cor é só para Premium e Premium Plus).",
         "osaccess [normal|safety-mode]": "Consulta ou altera o modo de segurança.",
         "browse <URL>": "Abre um endereço HTTP ou HTTPS no browser predefinido.",
         "appstore [list|installed|install <id>|uninstall <id>]": (
@@ -135,8 +155,20 @@ class CommandEngine:
     # preferences), never runs anything, never touches another
     # account and never gates anything admin-only — like
     # "lock timeout", a harmless user preference. It stays
-    # available in safety mode.
-    SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "sos", "wiki", "lock", "language"}
+    # available in safety mode. "perfil" is safe for the same
+    # reason: it only reads or writes the signed-in user's own
+    # profile (users/{uid}/profile). "ppt" is safe too: one local
+    # round against the computer, no writes, no network.
+    SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "sos", "wiki", "lock", "language", "perfil", "ppt"}
+
+    # Premium-only commands. They are NOT in COMMAND_DESCRIPTIONS
+    # on purpose: a free or Starter user never sees them in help,
+    # in completions or in suggestions, and the engine refuses them
+    # with a short message saying the game is premium-only. The
+    # tier check is the session tier (see admin.compute_premium_tier).
+    PREMIUM_COMMAND_DESCRIPTIONS = {
+        "ppt <pedra|papel|tesoura>": "Pedra-papel-tesoura contra o computador, com placar da sessão (só Premium e Premium Plus).",
+    }
 
     # Admin-only commands. They are NOT in COMMAND_DESCRIPTIONS on
     # purpose: a non-admin never sees them in help, in completions or
@@ -176,12 +208,14 @@ class CommandEngine:
     )
 
     def _descriptions(self) -> dict:
-        """All commands this session may see (admin ones only for the admin)."""
-        if not self._admin():
-            return dict(self.COMMAND_DESCRIPTIONS)
-        merged = dict(self.COMMAND_DESCRIPTIONS)
-        merged.update(self.ADMIN_COMMAND_DESCRIPTIONS)
-        return merged
+        """All commands this session may see (admin ones only for
+        the admin, premium ones only for Premium and Plus)."""
+        descriptions = dict(self.COMMAND_DESCRIPTIONS)
+        if self._admin():
+            descriptions.update(self.ADMIN_COMMAND_DESCRIPTIONS)
+        if self._premium():
+            descriptions.update(self.PREMIUM_COMMAND_DESCRIPTIONS)
+        return descriptions
 
     def execute(self, text: str, safe_mode: bool = False) -> CommandResult:
         stripped = text.strip()
@@ -362,6 +396,71 @@ class CommandEngine:
             return CommandResult(
                 self._t("language_saving"),
                 action="language:set:" + code,
+            )
+        if command_key == "perfil":
+            # The profile (users/{uid}/profile): show it, or set one
+            # field. The engine only parses and validates the shape
+            # (name 1-30, bio up to 200, color one of the fixed
+            # palette keys); the TerminalApp writes it and gates the
+            # color on the Premium tier. The action carries the value
+            # after the last colon, like chat messages do.
+            if not arguments:
+                return CommandResult(
+                    "A carregar o perfil...", action="perfil:show"
+                )
+            subcommand = arguments[0].casefold()
+            if subcommand == "nome":
+                name = " ".join(arguments[1:]).strip()
+                if not (
+                    PROFILE_DISPLAY_NAME_MIN
+                    <= len(name)
+                    <= PROFILE_DISPLAY_NAME_MAX
+                ):
+                    return CommandResult(self._t("perfil_invalid_name"))
+                return CommandResult(
+                    "A guardar o perfil...",
+                    action="perfil:set:name:" + name,
+                )
+            if subcommand == "bio":
+                bio = " ".join(arguments[1:]).strip()
+                if len(bio) > PROFILE_BIO_MAX:
+                    return CommandResult(self._t("perfil_invalid_bio"))
+                return CommandResult(
+                    "A guardar o perfil...",
+                    action="perfil:set:bio:" + bio,
+                )
+            if subcommand == "cor":
+                if len(arguments) != 2:
+                    return CommandResult(self._t("perfil_usage"))
+                key = arguments[1].casefold()
+                if not is_valid_accent_key(key):
+                    return CommandResult(
+                        self._t(
+                            "perfil_invalid_color",
+                            colors=", ".join(PALETTE),
+                        )
+                    )
+                return CommandResult(
+                    "A guardar o perfil...",
+                    action="perfil:set:color:" + key,
+                )
+            return CommandResult(self._t("perfil_usage"))
+        if command_key == "ppt":
+            # Pedra-papel-tesoura against the computer, Premium and
+            # Plus only. A free or Starter user gets a short message
+            # saying it is premium-only and how to earn Premium —
+            # never the game itself, and never a mention in help.
+            if not self._premium():
+                return CommandResult(self._t("ppt_needs_premium"))
+            if not arguments:
+                return CommandResult(
+                    self._t("ppt_usage"), action="ppt:score"
+                )
+            choice = arguments[0].casefold()
+            if choice not in PPT_CHOICES or len(arguments) != 1:
+                return CommandResult(self._t("ppt_usage"))
+            return CommandResult(
+                "A jogar...", action="ppt:play:" + choice
             )
         if command_key == "off":
             return CommandResult("C_A OS foi desligado.", action="shutdown")

@@ -21,6 +21,7 @@
 // conta.html. That keeps every web address in this file on the
 // Firebase CDN.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { computeTier, PALETTE, DEFAULT_ACCENT_KEY, isValidAccentKey } from "./premium.js";
 import {
   EmailAuthProvider,
   createUserWithEmailAndPassword,
@@ -68,20 +69,23 @@ const MIN_PASSWORD_LENGTH = 12;
 // name it openly too. It is used here only for display.
 const ADMIN_UID = "MMfPDwIF21Y7ikGsvHZ43meDVOI2";
 
-// Premium tiers, weakest to strongest. Linking is free and earned:
-// 1 verified link gives Starter, 2 verified links give Premium;
-// Premium Plus comes from an admin grant (or being the admin).
-const TIER_RANK = { none: 0, starter: 1, premium: 2, plus: 3 };
+// Premium tiers, weakest to strongest, from ./premium.js — the same
+// rules the OS and the Firestore rules use (see computeTier there):
+// the admin UID or an active "plus" grant gives Plus; an active
+// "premium" grant or 2 verified links give Premium; an active
+// "starter" grant or 1 verified link gives Starter; the rest is free.
+// An active Pixlet premium (premiumUntil) does NOT count towards the
+// C_A tier: it is a Pixlet perk, and the OS cannot read it.
 const TIER_LABEL = {
-  none: "Sem Premium",
+  free: "Sem Premium",
   starter: "Premium Starter",
   premium: "Premium",
   plus: "Premium Plus",
 };
 const TIER_DETAIL = {
-  none: "Liga a tua conta USC ou Pixlet em baixo para ganhares premium.",
-  starter: "Premium Starter: selo Premium e acesso antecipado às novas aplicações da Loja.",
-  premium: "Premium: tudo do Starter, mais aplicações só para Premium e temas extra no C_A OS quando existirem.",
+  free: "Liga a tua conta USC ou Pixlet em baixo para ganhares premium: cor de destaque à tua escolha, nome colorido com selo Premium e o jogo pedra-papel-tesoura no terminal.",
+  starter: "Premium Starter: perfil com nome e bio, e acesso antecipado às novas aplicações da Loja.",
+  premium: "Premium: tudo do Starter, mais cor de destaque à tua escolha, nome colorido com selo Premium e o jogo pedra-papel-tesoura no terminal.",
   plus: "Premium Plus: tudo do Premium, mais acesso em primeiro lugar às novidades do C_A OS.",
 };
 
@@ -140,6 +144,11 @@ let unsubscribeFriendshipsA = null;
 let unsubscribeFriendshipsB = null;
 let linkedAccounts = { usc: null, pixlet: null };
 let premiumGrant = null;
+let userProfile = null;
+let selectedAccentKey = DEFAULT_ACCENT_KEY;
+// Friends' profiles, cached by UID: the profile document, or null
+// when the friend has none (or it could not be read).
+const friendProfiles = new Map();
 
 function on(id, event, handler) {
   const element = $(id);
@@ -721,22 +730,16 @@ function renderLinkedAccounts() {
 
 // Premium display only: the tier shown here is a badge. Enforced
 // premium lives in the admin-only premium/{uid} records (see
-// firestore.rules) — never in a field the user can write.
+// firestore.rules) — never in a field the user can write. The tier
+// itself is computed by computeTier (./premium.js), the same function
+// the OS uses, from the admin UID, the grant and the verified links.
 function currentPremiumTier() {
-  if (currentUser && currentUser.uid === ADMIN_UID) return "plus";
-  if (premiumGrant && premiumGrant.active && TIER_RANK[premiumGrant.level] !== undefined) {
-    return premiumGrant.level;
-  }
-  let tier = "none";
-  const verifiedCount = (linkedAccounts.usc ? 1 : 0) + (linkedAccounts.pixlet ? 1 : 0);
-  if (verifiedCount === 1) tier = "starter";
-  if (verifiedCount >= 2) tier = "premium";
-  // An active Pixlet premium also counts toward C_A Premium.
-  const pixlet = linkedAccounts.pixlet;
-  if (pixlet && pixlet.premiumUntil && pixlet.premiumUntil > Date.now()) {
-    if (TIER_RANK[tier] < TIER_RANK.premium) tier = "premium";
-  }
-  return tier;
+  return computeTier({
+    isAdmin: Boolean(currentUser && currentUser.uid === ADMIN_UID),
+    grant: premiumGrant,
+    verifiedLinks:
+      (linkedAccounts.usc ? 1 : 0) + (linkedAccounts.pixlet ? 1 : 0),
+  });
 }
 
 function renderPremium() {
@@ -754,7 +757,176 @@ function renderPremium() {
         ? "Conta do Miguel (admin): Premium Plus, a elevação máxima."
         : TIER_DETAIL[tier];
   }
+  // The profile section shows the same tier (with the badge and
+  // the color picker), and the site accent follows the profile.
+  renderProfile();
+  applySiteAccent();
 }
+
+// Profile (users/{uid}/profile): the display name, bio, accent
+// color and tier. The tier is always the computed tier — the
+// Firestore rules refuse a write whose tier does not match the
+// writer's real tier, so a fake premium tier never lands.
+function profileBadgeText(tier) {
+  if (tier === "plus") return "★ Premium Plus";
+  if (tier === "premium") return "★ Premium";
+  return "";
+}
+
+function profileAccentHex(profile) {
+  if (!profile) return null;
+  if (profile.tier !== "premium" && profile.tier !== "plus") return null;
+  if (isValidAccentKey(profile.accentColor)) {
+    return PALETTE[profile.accentColor];
+  }
+  return null;
+}
+
+function applySiteAccent() {
+  // The accent color is a Premium/Plus perk: paint the site with
+  // the profile color, or fall back to the theme default (the CSS
+  // --accent) when the tier does not qualify or there is no color.
+  const hex = profileAccentHex(userProfile);
+  if (hex) {
+    document.documentElement.style.setProperty("--accent", hex);
+  } else {
+    document.documentElement.style.removeProperty("--accent");
+  }
+}
+
+async function loadProfile() {
+  userProfile = null;
+  selectedAccentKey = DEFAULT_ACCENT_KEY;
+  if (!currentUser) {
+    renderProfile();
+    applySiteAccent();
+    return;
+  }
+  try {
+    const snapshot = await getDoc(
+      doc(db, "users", currentUser.uid, "profile")
+    );
+    if (snapshot.exists()) {
+      const data = snapshot.data();
+      if (
+        typeof data.displayName === "string" &&
+        data.displayName.length >= 1 &&
+        data.displayName.length <= 30 &&
+        typeof data.bio === "string" &&
+        data.bio.length <= 200 &&
+        isValidAccentKey(data.accentColor) &&
+        ["free", "starter", "premium", "plus"].includes(data.tier)
+      ) {
+        userProfile = data;
+        selectedAccentKey = data.accentColor;
+      }
+    }
+  } catch (error) {
+    userProfile = null;
+  }
+  renderProfile();
+  applySiteAccent();
+}
+
+function renderProfile() {
+  const section = $("profile-section");
+  if (!section || !currentUser) return;
+  const tier = currentPremiumTier();
+  const tierEl = $("profile-tier");
+  if (tierEl) tierEl.textContent = TIER_LABEL[tier];
+  const badgeEl = $("profile-badge");
+  if (badgeEl) {
+    const badge = profileBadgeText(tier);
+    badgeEl.textContent = badge;
+    badgeEl.hidden = !badge;
+  }
+  const nameEl = $("profile-name");
+  if (nameEl && document.activeElement !== nameEl) {
+    nameEl.value =
+      (userProfile && userProfile.displayName) ||
+      (currentUser.email || "").split("@")[0] ||
+      "";
+  }
+  const bioEl = $("profile-bio");
+  if (bioEl && document.activeElement !== bioEl) {
+    bioEl.value = (userProfile && userProfile.bio) || "";
+  }
+  // The color picker is only shown when the tier qualifies for
+  // color (Premium and Plus); the rest see the note instead.
+  const qualifies = tier === "premium" || tier === "plus";
+  const colorsWrap = $("profile-colors-wrap");
+  if (colorsWrap) colorsWrap.hidden = !qualifies;
+  const colorsNote = $("profile-colors-note");
+  if (colorsNote) colorsNote.hidden = qualifies;
+  const colorsEl = $("profile-colors");
+  if (colorsEl) {
+    colorsEl.innerHTML = "";
+    if (qualifies) {
+      for (const [key, hex] of Object.entries(PALETTE)) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className =
+          "profile-color" + (key === selectedAccentKey ? " selected" : "");
+        button.style.background = hex;
+        button.title = key;
+        button.setAttribute("aria-label", key);
+        button.addEventListener("click", () => {
+          selectedAccentKey = key;
+          renderProfile();
+        });
+        colorsEl.append(button);
+      }
+    }
+  }
+}
+
+async function saveProfile() {
+  const statusEl = $("profile-status");
+  const nameEl = $("profile-name");
+  const bioEl = $("profile-bio");
+  if (!currentUser || !nameEl || !bioEl) return;
+  const name = nameEl.value.trim();
+  const bio = bioEl.value.trim();
+  if (name.length < 1 || name.length > 30) {
+    if (statusEl) {
+      statusEl.textContent = tSite("profile_name_required", currentLanguage);
+    }
+    return;
+  }
+  if (bio.length > 200) {
+    if (statusEl) {
+      statusEl.textContent = tSite("profile_save_failed", currentLanguage);
+    }
+    return;
+  }
+  const tier = currentPremiumTier();
+  try {
+    await setDoc(doc(db, "users", currentUser.uid, "profile"), {
+      displayName: name,
+      bio,
+      accentColor: selectedAccentKey,
+      tier,
+    });
+    userProfile = {
+      displayName: name,
+      bio,
+      accentColor: selectedAccentKey,
+      tier,
+    };
+    if (statusEl) {
+      statusEl.textContent = tSite("profile_saved", currentLanguage);
+    }
+  } catch (error) {
+    if (statusEl) {
+      statusEl.textContent = tSite("profile_save_failed", currentLanguage);
+    }
+    return;
+  }
+  renderProfile();
+  applySiteAccent();
+}
+
+on("profile-save", "click", () => void saveProfile());
 
 async function refreshPremiumGrant() {
   premiumGrant = null;
@@ -994,6 +1166,9 @@ onAuthStateChanged(auth, (user) => {
     devices = [];
     linkedAccounts = { usc: null, pixlet: null };
     premiumGrant = null;
+    userProfile = null;
+    selectedAccentKey = DEFAULT_ACCENT_KEY;
+    friendProfiles.clear();
     if (statusEl) statusEl.textContent = "";
     const adminReports = $("admin-reports");
     if (adminReports) adminReports.hidden = true;
@@ -1025,6 +1200,7 @@ onAuthStateChanged(auth, (user) => {
     renderAccount(user);
     watchLinkedAccounts(user);
     void refreshPremiumGrant();
+    void loadProfile();
     if (statusEl) statusEl.textContent = tSite("session_signed_in", currentLanguage, { email: user.email });
   }
   // Devices are watched on every page, not just the account
@@ -1734,6 +1910,7 @@ function renderFriendships() {
     const li = document.createElement("li");
     const who = document.createElement("p");
     who.textContent = `${friendshipOtherEmail(item, me) || friendshipOther(item, me)} · ${tSite("friends_pending", currentLanguage)}`;
+    void enrichFriendRow(who, item, me, ` · ${tSite("friends_pending", currentLanguage)}`);
     const accept = document.createElement("button");
     accept.type = "button";
     accept.className = "button";
@@ -1756,6 +1933,7 @@ function renderFriendships() {
     const li = document.createElement("li");
     const who = document.createElement("p");
     who.textContent = friendshipOtherEmail(item, me) || friendshipOther(item, me);
+    void enrichFriendRow(who, item, me);
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "button";
@@ -1764,6 +1942,39 @@ function renderFriendships() {
     li.append(who, remove);
     friendsList.append(li);
   }
+}
+
+// Fill a friends-list row with the friend's profile name, badge
+// and accent color (best effort, cached by UID): friends see each
+// other's names and colors. Without a profile the row keeps the
+// email or the shortened UID, as before. The row is re-rendered
+// from scratch on every friendship change, so a stale enrichment
+// never lingers.
+async function enrichFriendRow(element, friendship, me, suffix) {
+  const other = friendshipOther(friendship, me);
+  if (!other) return;
+  let profile = friendProfiles.get(other);
+  if (profile === undefined) {
+    profile = null;
+    try {
+      const snapshot = await getDoc(doc(db, "users", other, "profile"));
+      if (snapshot.exists()) {
+        const data = snapshot.data();
+        if (typeof data.displayName === "string" && data.displayName) {
+          profile = data;
+        }
+      }
+    } catch (error) {
+      profile = null;
+    }
+    friendProfiles.set(other, profile);
+  }
+  if (!profile) return;
+  const badge = profileBadgeText(profile.tier);
+  element.textContent =
+    profile.displayName + (badge ? " " + badge : "") + (suffix || "");
+  const hex = profileAccentHex(profile);
+  if (hex) element.style.color = hex;
 }
 
 function mergeFriendships(docs) {

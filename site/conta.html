@@ -88,8 +88,25 @@
         <div id="premium-banner" class="premium-banner">
           <h3 data-i18n="premium_title">Premium</h3>
           <p><span id="premium-level" class="badge badge-premium">Sem Premium</span></p>
-          <p id="premium-detail" data-i18n="premium_detail_none">Liga a tua conta USC ou Pixlet em baixo para ganhares premium.</p>
+          <p id="premium-detail" data-i18n="premium_detail_none">Liga a tua conta USC ou Pixlet em baixo para ganhares premium: cor de destaque à tua escolha, nome colorido com selo Premium e o jogo pedra-papel-tesoura no terminal.</p>
         </div>
+
+        <section id="profile-section" class="card" aria-label="Perfil">
+          <h3 data-i18n="profile_title">Perfil</h3>
+          <p data-i18n="profile_text">O teu nome, bio e cor aparecem aos teus amigos no chat e na lista de amigos.</p>
+          <p><span data-i18n="profile_tier_label">Nível:</span> <span id="profile-tier">—</span> <span id="profile-badge" class="badge badge-premium" hidden></span></p>
+          <label for="profile-name" data-i18n="profile_name_label">Nome a mostrar</label>
+          <input id="profile-name" type="text" maxlength="30" autocomplete="off">
+          <label for="profile-bio" data-i18n="profile_bio_label">Bio</label>
+          <textarea id="profile-bio" maxlength="200" rows="2"></textarea>
+          <div id="profile-colors-wrap">
+            <p data-i18n="profile_color_label">Cor de destaque</p>
+            <div id="profile-colors" role="group" aria-label="Cor de destaque"></div>
+          </div>
+          <p id="profile-colors-note" data-i18n="profile_color_premium_only" hidden>A cor é só para Premium e Premium Plus.</p>
+          <button id="profile-save" type="button" class="button" data-i18n="profile_save">Guardar perfil</button>
+          <p id="profile-status" role="status"></p>
+        </section>
 
         <h3 data-i18n="linked_title">Contas ligadas</h3>
         <p data-i18n="linked_text">Liga a tua conta USC (Uma Simples Casa) e a tua conta Pixlet.

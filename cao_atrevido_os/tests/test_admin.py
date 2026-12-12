@@ -18,6 +18,7 @@ from caoatrevido_os.admin import (
     ADMIN_UID,
     MAX_REPORTS,
     access_log_fields,
+    compute_premium_tier,
     format_access_log,
     format_hack_warning,
     format_punishment,
@@ -29,14 +30,20 @@ from caoatrevido_os.admin import (
     login_approval_fields,
     parse_access_log_document,
     parse_hack_warning_document,
+    parse_linked_account_document,
     parse_login_approval_document,
     parse_login_approval_setting,
     parse_premium_document,
+    parse_profile_document,
     parse_punishment_document,
     parse_report_document,
     parse_rtdb_hack_warning,
     parse_rtdb_report,
     premium_grant_fields,
+    profile_accent_hex,
+    profile_badge,
+    profile_display_name,
+    profile_fields,
     punishment_fields,
 )
 from caoatrevido_os.cli import TerminalApp
@@ -111,6 +118,182 @@ class AdminModuleTests(unittest.TestCase):
                 {"fields": {"level": {"stringValue": "mega"}}}
             )
         )
+
+    def test_compute_premium_tier_truth_table(self):
+        # Free: nothing at all.
+        self.assertEqual(compute_premium_tier(), "free")
+        self.assertEqual(compute_premium_tier(verified_links=0), "free")
+        # Starter: one verified link, or an active starter grant.
+        self.assertEqual(
+            compute_premium_tier(verified_links=1), "starter"
+        )
+        self.assertEqual(
+            compute_premium_tier(
+                grant={"level": "starter", "active": True}
+            ),
+            "starter",
+        )
+        # Premium: two verified links, or an active premium grant.
+        self.assertEqual(
+            compute_premium_tier(verified_links=2), "premium"
+        )
+        self.assertEqual(
+            compute_premium_tier(
+                grant={"level": "premium", "active": True}
+            ),
+            "premium",
+        )
+        # A grant beats fewer links; links beat a lower grant.
+        self.assertEqual(
+            compute_premium_tier(
+                grant={"level": "starter", "active": True},
+                verified_links=2,
+            ),
+            "premium",
+        )
+        self.assertEqual(
+            compute_premium_tier(
+                grant={"level": "premium", "active": True},
+                verified_links=1,
+            ),
+            "premium",
+        )
+        # Plus: the admin, or an active plus grant (even with no links).
+        self.assertEqual(compute_premium_tier(is_admin=True), "plus")
+        self.assertEqual(
+            compute_premium_tier(
+                grant={"level": "plus", "active": True}
+            ),
+            "plus",
+        )
+        # An inactive grant counts for nothing.
+        self.assertEqual(
+            compute_premium_tier(
+                grant={"level": "plus", "active": False}
+            ),
+            "free",
+        )
+        self.assertEqual(
+            compute_premium_tier(
+                grant={"level": "premium", "active": False},
+                verified_links=1,
+            ),
+            "starter",
+        )
+        # An unknown grant level counts for nothing.
+        self.assertEqual(
+            compute_premium_tier(
+                grant={"level": "mega", "active": True}
+            ),
+            "free",
+        )
+
+    def test_parse_linked_account_document(self):
+        document = {
+            "name": "projects/p/databases/(default)/documents/users/u-1/linkedAccounts/usc",
+            "fields": {
+                "verified": {"booleanValue": True},
+                "uid": {"stringValue": "usc-uid"},
+                "email": {"stringValue": "u@example.com"},
+            },
+        }
+        parsed = parse_linked_account_document(document)
+        self.assertEqual(parsed["provider"], "usc")
+        self.assertTrue(parsed["verified"])
+        self.assertEqual(parsed["uid"], "usc-uid")
+        pixlet = {
+            "name": "projects/p/databases/(default)/documents/users/u-1/linkedAccounts/pixlet",
+            "fields": {"verified": {"booleanValue": False}},
+        }
+        self.assertEqual(
+            parse_linked_account_document(pixlet)["provider"], "pixlet"
+        )
+        self.assertFalse(parse_linked_account_document(pixlet)["verified"])
+        # Unknown providers and documents without a verified flag
+        # are skipped, never trusted.
+        unknown = dict(document)
+        unknown["name"] = unknown["name"].replace("usc", "mojang")
+        self.assertIsNone(parse_linked_account_document(unknown))
+        self.assertIsNone(parse_linked_account_document({"fields": {}}))
+        self.assertIsNone(parse_linked_account_document(None))
+
+    def test_profile_fields_match_the_rules(self):
+        fields = profile_fields("Cao", "Olá!", "azul", "premium")
+        # Exactly the four fields validProfile() validates.
+        self.assertEqual(
+            set(fields), {"displayName", "bio", "accentColor", "tier"}
+        )
+        self.assertEqual(fields["displayName"], {"stringValue": "Cao"})
+        self.assertEqual(fields["bio"], {"stringValue": "Olá!"})
+        self.assertEqual(fields["accentColor"], {"stringValue": "azul"})
+        self.assertEqual(fields["tier"], {"stringValue": "premium"})
+
+    def test_parse_profile_document(self):
+        document = {
+            "fields": {
+                "displayName": {"stringValue": "Cao"},
+                "bio": {"stringValue": "Olá!"},
+                "accentColor": {"stringValue": "azul"},
+                "tier": {"stringValue": "premium"},
+            }
+        }
+        parsed = parse_profile_document(document)
+        self.assertEqual(parsed["displayName"], "Cao")
+        self.assertEqual(parsed["bio"], "Olá!")
+        self.assertEqual(parsed["accentColor"], "azul")
+        self.assertEqual(parsed["tier"], "premium")
+        self.assertIsNone(parse_profile_document(None))
+        self.assertIsNone(parse_profile_document({"fields": {}}))
+        # An empty name, a too-long name, a too-long bio, a color
+        # outside the fixed palette, an unknown tier, or an extra
+        # field all make the profile unusable — never half-valid.
+        for bad in (
+            {"displayName": {"stringValue": ""}},
+            {"displayName": {"stringValue": "x" * 31}},
+            {"bio": {"stringValue": "x" * 201}},
+            {"accentColor": {"stringValue": "#ff0000"}},
+            {"tier": {"stringValue": "mega"}},
+            {"extra": {"stringValue": "nope"}},
+        ):
+            fields = dict(document["fields"])
+            fields.update(bad)
+            self.assertIsNone(
+                parse_profile_document({"fields": fields}), bad
+            )
+
+    def test_profile_display_name_badge_and_accent(self):
+        premium = {
+            "displayName": "Cao",
+            "bio": "",
+            "accentColor": "azul",
+            "tier": "premium",
+        }
+        self.assertEqual(
+            profile_display_name(premium, "u@example.com"), "Cao"
+        )
+        self.assertEqual(
+            profile_display_name(None, "u@example.com"), "u@example.com"
+        )
+        self.assertEqual(
+            profile_display_name({"displayName": "  "}, "fallback"),
+            "fallback",
+        )
+        # The badge is a Premium/Plus perk: Starter and free get none.
+        self.assertEqual(profile_badge("premium"), "★ Premium")
+        self.assertEqual(profile_badge("plus"), "★ Premium Plus")
+        self.assertEqual(profile_badge("starter"), "")
+        self.assertEqual(profile_badge("free"), "")
+        # The accent hex is only applied for Premium and Plus: a
+        # Starter profile may name a color, but it is ignored until
+        # the tier qualifies.
+        self.assertEqual(profile_accent_hex(premium), "#3478f6")
+        self.assertEqual(
+            profile_accent_hex({**premium, "tier": "plus"}), "#3478f6"
+        )
+        self.assertIsNone(
+            profile_accent_hex({**premium, "tier": "starter"})
+        )
+        self.assertIsNone(profile_accent_hex(None))
 
     def test_parse_report_document_takes_uid_from_the_path(self):
         document = {
@@ -794,6 +977,108 @@ class PremiumClientTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             client = self._authed_client(directory)
             self.assertFalse(client.delete_premium("uid-9"))
+
+    @patch("urllib.request.urlopen")
+    def test_get_linked_accounts_lists_verified_links(self, urlopen):
+        urlopen.return_value = FakeResponse(
+            json.dumps(
+                {
+                    "documents": [
+                        {
+                            "name": "projects/p/databases/(default)/documents/users/uid-9/linkedAccounts/usc",
+                            "fields": {
+                                "verified": {"booleanValue": True},
+                                "uid": {"stringValue": "usc-uid"},
+                            },
+                        },
+                        {
+                            "name": "projects/p/databases/(default)/documents/users/uid-9/linkedAccounts/pixlet",
+                            "fields": {
+                                "verified": {"booleanValue": False},
+                            },
+                        },
+                        {
+                            "name": "projects/p/databases/(default)/documents/users/uid-9/linkedAccounts/mojang",
+                            "fields": {
+                                "verified": {"booleanValue": True},
+                            },
+                        },
+                    ]
+                }
+            ).encode("utf-8")
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._authed_client(directory)
+            linked = client.get_linked_accounts("uid-9")
+            # Only the two known providers, in document order.
+            self.assertEqual(
+                [(item["provider"], item["verified"]) for item in linked],
+                [("usc", True), ("pixlet", False)],
+            )
+            self.assertIn(
+                "/users/uid-9/linkedAccounts",
+                urlopen.call_args.args[0].full_url,
+            )
+
+    @patch("urllib.request.urlopen")
+    def test_get_profile_parses_and_404_is_none(self, urlopen):
+        urlopen.return_value = FakeResponse(
+            json.dumps(
+                {
+                    "fields": {
+                        "displayName": {"stringValue": "Cao"},
+                        "bio": {"stringValue": "Olá!"},
+                        "accentColor": {"stringValue": "azul"},
+                        "tier": {"stringValue": "premium"},
+                    }
+                }
+            ).encode("utf-8")
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._authed_client(directory)
+            profile = client.get_profile("uid-9")
+            self.assertEqual(profile["displayName"], "Cao")
+            self.assertEqual(profile["accentColor"], "azul")
+            self.assertIn(
+                "/users/uid-9/profile", urlopen.call_args.args[0].full_url
+            )
+        urlopen.side_effect = urllib.error.HTTPError(
+            "https://firestore.googleapis.com/v1/x",
+            404,
+            "NOT_FOUND",
+            {},
+            BytesIO(b"{}"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._authed_client(directory)
+            self.assertIsNone(client.get_profile("uid-9"))
+
+    @patch("urllib.request.urlopen")
+    def test_set_profile_patches_exactly_the_four_rule_fields(
+        self, urlopen
+    ):
+        urlopen.return_value = FakeResponse(b"{}")
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._authed_client(directory)
+            client.set_profile("uid-9", "Cao", "Olá!", "azul", "premium")
+            request = urlopen.call_args.args[0]
+            self.assertEqual(request.get_method(), "PATCH")
+            self.assertIn("/users/uid-9/profile", request.full_url)
+            for field in ("displayName", "bio", "accentColor", "tier"):
+                self.assertIn(
+                    "updateMask.fieldPaths=" + field, request.full_url
+                )
+            body = json.loads(request.data.decode("utf-8"))
+            self.assertEqual(
+                set(body["fields"]),
+                {"displayName", "bio", "accentColor", "tier"},
+            )
+            self.assertEqual(
+                body["fields"]["accentColor"], {"stringValue": "azul"}
+            )
+            self.assertEqual(
+                body["fields"]["tier"], {"stringValue": "premium"}
+            )
 
     def _rtdb_client(self, directory):
         config_path = Path(directory) / "firebase_config.json"

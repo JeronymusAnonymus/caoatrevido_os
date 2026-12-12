@@ -460,6 +460,19 @@ dd { margin: 0 0 0.5rem; color: var(--muted); }
 .badge-premium { background: var(--accent); color: var(--on-accent); }
 .badge-verified { background: var(--ok); color: #fff; }
 
+/* ---------- Profile: accent color picker ---------- */
+
+#profile-colors { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.5rem 0; }
+.profile-color {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.profile-color.selected { border-color: var(--text); outline: 2px solid var(--text); outline-offset: 2px; }
+
 .linked-account {
   background: var(--surface);
   border: 1px solid var(--border);

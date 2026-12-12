@@ -104,6 +104,18 @@
 //   in their own email and the decision time); either side may
 //   delete it (decline, or remove a friend). Nobody else —
 //   not even the admin — may read or write a friendship.
+// - Profile (users/{uid}/profile): the display name (1-30
+//   characters), bio (up to 200 characters), accent color (one
+//   key of the fixed palette) and the tier the writer had when
+//   they wrote it. Any signed-in user may READ a profile —
+//   friends see each other's names and colors — but only the
+//   owner writes it, and the tier must match the writer's real
+//   tier (computedTier() below, from the verified linked
+//   accounts and the admin grant), so nobody can write
+//   themselves a fake premium tier. The color is only applied
+//   for Premium and Plus profiles; a Starter profile may name a
+//   color, but the site and the OS ignore it until the tier
+//   qualifies.
 //
 // IMPORTANT: the access-log, login-approval, settings and
 // language entries below (validAccessLog, validLoginApproval,
@@ -113,7 +125,7 @@
 // Miguel publishes the rules again in the Firebase Console
 // (Firestore Database > Rules). The same applies to every entry
 // added after that date, including the friendships, the installed
-// apps and the pending-install targetDeviceId below.
+// apps, the pending-install targetDeviceId and the profile below.
 //
 // There is no activation-token document any more: the 12-token system
 // was removed, and activation is per-device under users/{uid}/devices.
@@ -150,6 +162,45 @@ service cloud.firestore {
         (exists(/databases/$(database)/documents/premium/$(userId)) &&
          get(/databases/$(database)/documents/premium/$(userId)).data.active == true &&
          get(/databases/$(database)/documents/premium/$(userId)).data.level == 'plus');
+    }
+
+    // One verified linked account (USC or Pixlet), checked from the
+    // writer's own links. get() is only called after exists(), so a
+    // missing link does not error the rule.
+    function isVerifiedLink(provider) {
+      let path = /databases/$(database)/documents/users/$(request.auth.uid)/linkedAccounts/$(provider);
+      return exists(path) && get(path).data.verified == true;
+    }
+
+    // The writer's active premium grant level, or '' when there is
+    // no grant or it is inactive. get() is only called after
+    // exists(), so a missing grant does not error the rule.
+    function activeGrantLevel() {
+      let path = /databases/$(database)/documents/premium/$(request.auth.uid);
+      return exists(path) && get(path).data.active == true
+        ? get(path).data.level : '';
+    }
+
+    // The writer's real premium tier — the same rules the OS
+    // (admin.compute_premium_tier) and the site (premium.js:
+    // computeTier) use. Plus: the admin UID, or an active 'plus'
+    // grant. Premium: an active 'premium' grant, or 2 verified
+    // linked accounts. Starter: an active 'starter' grant, or 1
+    // verified linked account. Anything else is free. An active
+    // Pixlet premium (premiumUntil) does NOT count: it is a Pixlet
+    // perk, not a C_A one. At most 6 document reads (exists + get
+    // for the two links and the grant), under the 10-read limit.
+    function computedTier() {
+      if (request.auth.uid == adminUid()) return 'plus';
+      let level = activeGrantLevel();
+      if (level == 'plus') return 'plus';
+      if (level == 'premium') return 'premium';
+      let verified = (isVerifiedLink('usc') ? 1 : 0)
+        + (isVerifiedLink('pixlet') ? 1 : 0);
+      if (verified >= 2) return 'premium';
+      if (level == 'starter') return 'starter';
+      if (verified == 1) return 'starter';
+      return 'free';
     }
 
     function validPremiumGrant() {
@@ -232,6 +283,24 @@ service cloud.firestore {
         && data.keys().hasAll(['language', 'updatedAt'])
         && data.language in ['pt', 'en']
         && data.updatedAt is timestamp;
+    }
+
+    // A user profile: only the validated fields. displayName is
+    // 1-30 characters, bio is up to 200 characters (may be empty),
+    // accentColor is one key of the fixed accent palette, and tier
+    // must be the writer's real tier (computedTier() above) — so
+    // nobody can write themselves a fake premium tier. A profile
+    // that claims a higher tier than the writer has is refused.
+    function validProfile() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['displayName', 'bio', 'accentColor', 'tier'])
+        && data.keys().hasAll(['displayName', 'bio', 'accentColor', 'tier'])
+        && data.displayName is string
+        && data.displayName.size() >= 1 && data.displayName.size() <= 30
+        && data.bio is string && data.bio.size() <= 200
+        && data.accentColor is string
+        && data.accentColor in ['laranja', 'azul', 'verde', 'roxo', 'rosa', 'vermelho', 'amarelo', 'ciano']
+        && data.tier is string && data.tier == computedTier();
     }
 
     // A pending login-approval request, as the OS creates it:
@@ -462,6 +531,18 @@ service cloud.firestore {
       match /settings/preferences {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && validPreferences();
+        allow delete: if isOwner(userId);
+      }
+
+      // Profile (display name, bio, accent color, tier). Any
+      // signed-in user may read a profile — friends see each
+      // other's names and colors. Only the owner writes it, and
+      // the tier must match the writer's real tier (validProfile
+      // checks it against computedTier()), so a fake premium tier
+      // is refused. The owner may delete their own profile.
+      match /profile {
+        allow read: if isSignedIn();
+        allow create, update: if isOwner(userId) && validProfile();
         allow delete: if isOwner(userId);
       }
 

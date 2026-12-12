@@ -21,7 +21,13 @@ terminal never polls in the background.
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from .admin import (
+    profile_accent_hex,
+    profile_badge,
+    profile_display_name,
+)
 from .realtime import conversation_id
+from .themes import ansi_fg_for_hex
 
 # The draft RTDB rules refuse texts outside this range.
 MAX_MESSAGE_LENGTH = 500
@@ -147,20 +153,49 @@ def format_message(
     message: Dict[str, str],
     own_uid: str,
     sender_names: Optional[Dict[str, str]] = None,
+    sender_profiles: Optional[Dict[str, Dict[str, Any]]] = None,
+    color_enabled: bool = False,
 ) -> str:
     """One message as a single terminal line.
 
     ``[HH:MM] name: text`` — "tu" for my own messages, the
     friend's email when the caller knows it (``sender_names``
-    maps uid to display name), otherwise the shortened UID.
+    maps uid to display name), otherwise the shortened UID. When
+    the caller passes ``sender_profiles`` (uid to profile), the
+    profile display name wins over the email, and Premium/Plus
+    authors get their badge ("★ Premium") after the name — and
+    their accent color around the name when ``color_enabled`` is
+    true (ANSI only: the Tk terminal disables colors, so the
+    badge is the only color there). Non-premium authors show the
+    default color and no badge.
     """
     sender = message.get("from", "")
+    profile = None
+    if sender_profiles:
+        candidate = sender_profiles.get(sender)
+        if isinstance(candidate, dict):
+            profile = candidate
     if sender == own_uid:
         name = "tu"
+    elif profile is not None:
+        fallback = None
+        if sender_names:
+            fallback = sender_names.get(sender)
+        name = profile_display_name(
+            profile, fallback or _short_uid(sender)
+        )
     elif sender_names and sender_names.get(sender):
         name = sender_names[sender]
     else:
         name = _short_uid(sender)
+    if profile is not None:
+        badge = profile_badge(profile.get("tier"))
+        if badge:
+            name = name + " " + badge
+        if color_enabled:
+            accent = profile_accent_hex(profile)
+            if accent:
+                name = ansi_fg_for_hex(accent) + name + "\033[0m"
     when = _short_time(message.get("createdAt", ""))
     prefix = "[" + when + "] " if when else ""
     return prefix + name + ": " + message.get("text", "")
@@ -170,9 +205,17 @@ def format_messages(
     messages: List[Dict[str, str]],
     own_uid: str,
     sender_names: Optional[Dict[str, str]] = None,
+    sender_profiles: Optional[Dict[str, Dict[str, Any]]] = None,
+    color_enabled: bool = False,
 ) -> str:
     """Messages oldest first, one per line."""
     return "\n".join(
-        format_message(message, own_uid, sender_names)
+        format_message(
+            message,
+            own_uid,
+            sender_names,
+            sender_profiles,
+            color_enabled,
+        )
         for message in messages
     )

@@ -702,6 +702,114 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "pt": "Canal geral:",
         "en": "General channel:",
     },
+    "perfil_usage": {
+        "pt": "Uso: perfil [nome <nome> | bio <texto> | cor <cor>]",
+        "en": "Usage: perfil [nome <name> | bio <text> | cor <color>]",
+    },
+    "perfil_no_session": {
+        "pt": "Precisas de sessão iniciada no Firebase para veres ou editares o perfil.",
+        "en": "You need a Firebase session to view or edit your profile.",
+    },
+    "perfil_no_profile": {
+        "pt": "Ainda não tens perfil. Usa «perfil nome <nome>» para criar um.",
+        "en": "You don't have a profile yet. Use «perfil nome <name>» to create one.",
+    },
+    "perfil_name": {
+        "pt": "Nome: {name}",
+        "en": "Name: {name}",
+    },
+    "perfil_bio": {
+        "pt": "Bio: {bio}",
+        "en": "Bio: {bio}",
+    },
+    "perfil_bio_empty": {
+        "pt": "Bio: (vazia)",
+        "en": "Bio: (empty)",
+    },
+    "perfil_tier": {
+        "pt": "Nível: {tier}",
+        "en": "Tier: {tier}",
+    },
+    "perfil_tier_free": {
+        "pt": "Sem Premium",
+        "en": "No Premium",
+    },
+    "perfil_color": {
+        "pt": "Cor: {color}",
+        "en": "Color: {color}",
+    },
+    "perfil_color_default": {
+        "pt": "Cor: predefinida (a cor de destaque é só para Premium e Premium Plus)",
+        "en": "Color: default (accent colors are only for Premium and Premium Plus)",
+    },
+    "ppt_usage": {
+        "pt": "Uso: ppt <pedra|papel|tesoura>",
+        "en": "Usage: ppt <pedra|papel|tesoura>",
+    },
+    "ppt_needs_premium": {
+        "pt": "O pedra-papel-tesoura é só para Premium e Premium Plus. Liga as tuas contas USC e Pixlet para ganhares Premium.",
+        "en": "Rock-paper-scissors is only for Premium and Premium Plus. Link your USC and Pixlet accounts to earn Premium.",
+    },
+    "ppt_win": {
+        "pt": "Ganhaste!",
+        "en": "You win!",
+    },
+    "ppt_lose": {
+        "pt": "Perdeste!",
+        "en": "You lose!",
+    },
+    "ppt_draw": {
+        "pt": "Empate!",
+        "en": "Draw!",
+    },
+    "ppt_round": {
+        "pt": "Tu: {player} · Computador: {computer} — {result} (Placar: {wins} vitórias, {losses} derrotas, {draws} empates)",
+        "en": "You: {player} · Computer: {computer} — {result} (Score: {wins} wins, {losses} losses, {draws} draws)",
+    },
+    "ppt_score": {
+        "pt": "Placar: {wins} vitórias, {losses} derrotas, {draws} empates",
+        "en": "Score: {wins} wins, {losses} losses, {draws} draws",
+    },
+    "ppt_score_empty": {
+        "pt": "Ainda não jogaste. Usa: ppt <pedra|papel|tesoura>",
+        "en": "You haven't played yet. Use: ppt <pedra|papel|tesoura>",
+    },
+    "perfil_name_saved": {
+        "pt": "Nome guardado: {name}",
+        "en": "Name saved: {name}",
+    },
+    "perfil_bio_saved": {
+        "pt": "Bio guardada.",
+        "en": "Bio saved.",
+    },
+    "perfil_color_saved": {
+        "pt": "Cor guardada: {color}",
+        "en": "Color saved: {color}",
+    },
+    "perfil_color_needs_premium": {
+        "pt": "A cor de destaque é só para Premium e Premium Plus. Liga as tuas contas USC e Pixlet para ganhares Premium.",
+        "en": "Accent colors are only for Premium and Premium Plus. Link your USC and Pixlet accounts to earn Premium.",
+    },
+    "perfil_save_failed": {
+        "pt": "Não foi possível guardar o perfil.",
+        "en": "Could not save the profile.",
+    },
+    "perfil_invalid_name": {
+        "pt": "O nome tem de ter 1 a 30 caracteres.",
+        "en": "The name must be 1 to 30 characters.",
+    },
+    "perfil_invalid_bio": {
+        "pt": "A bio pode ter no máximo 200 caracteres.",
+        "en": "The bio can be at most 200 characters.",
+    },
+    "perfil_invalid_color": {
+        "pt": "Cor inválida. Cores: {colors}",
+        "en": "Invalid color. Colors: {colors}",
+    },
+    "settings_accent_premium_only": {
+        "pt": "Cor de destaque (só Premium e Premium Plus)",
+        "en": "Accent color (Premium and Premium Plus only)",
+    },
 }
 
 

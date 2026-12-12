@@ -365,6 +365,50 @@ class DesktopCatalogTests(unittest.TestCase):
             )
 
 
+class DesktopAccentTests(unittest.TestCase):
+    """The desktop accent is the account's premium profile color."""
+
+    def _shell(self, backend):
+        desktop = DesktopShell.__new__(DesktopShell)
+        desktop.backend = backend
+        desktop.desktop_settings = {}
+        desktop._palette_values = None
+        return desktop
+
+    def test_apply_palette_uses_the_premium_profile_color(self):
+        desktop = self._shell(
+            SimpleNamespace(premium_accent_hex=lambda: "#8b5cf6")
+        )
+        desktop._apply_palette()
+        self.assertEqual(desktop.ACCENT, "#8b5cf6")
+
+    def test_apply_palette_keeps_the_default_without_a_premium_color(self):
+        # A backend without the premium method (or with no color)
+        # keeps the default blue — free and Starter users never get
+        # a custom accent on the desktop.
+        desktop = self._shell(SimpleNamespace())
+        desktop._apply_palette()
+        self.assertEqual(desktop.ACCENT, "#3478f6")
+        desktop = self._shell(
+            SimpleNamespace(premium_accent_hex=lambda: None)
+        )
+        desktop._apply_palette()
+        self.assertEqual(desktop.ACCENT, "#3478f6")
+
+    def test_premium_tier_and_accent_key_helpers(self):
+        desktop = self._shell(
+            SimpleNamespace(
+                premium_tier="premium",
+                profile={"accentColor": "roxo"},
+            )
+        )
+        self.assertEqual(desktop._premium_tier(), "premium")
+        self.assertEqual(desktop._premium_accent_key(), "roxo")
+        desktop = self._shell(SimpleNamespace())
+        self.assertEqual(desktop._premium_tier(), "free")
+        self.assertEqual(desktop._premium_accent_key(), "laranja")
+
+
 class DesktopImageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

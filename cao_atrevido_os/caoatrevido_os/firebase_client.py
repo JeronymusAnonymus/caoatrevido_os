@@ -21,14 +21,17 @@ from .admin import (
     installed_app_record_id,
     language_fields,
     login_approval_fields,
+    profile_fields,
     parse_access_log_document,
     parse_friendship_document,
     parse_hack_warning_document,
     parse_installed_app_document,
     parse_language_setting,
+    parse_linked_account_document,
     parse_login_approval_document,
     parse_login_approval_setting,
     parse_premium_document,
+    parse_profile_document,
     parse_punishment_document,
     parse_report_document,
     parse_rtdb_hack_warning,
@@ -487,6 +490,35 @@ class FirebaseClient:
             raise
         return parse_premium_document(document)
 
+    def get_linked_accounts(self, uid: str) -> List[Dict[str, Any]]:
+        """List one user's verified linked accounts (owner read).
+
+        Returns one dict per linked account ({provider, verified,
+        uid, email}); unknown providers and unusable documents are
+        skipped. An empty list means no linked accounts on record.
+        Reading the signed-in user's own links is allowed by the
+        rules; a 403 is raised so the caller can treat it as
+        \"unknown\" and fall back to the grant alone.
+        """
+        url = (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + urllib.parse.quote(uid, safe="")
+            + "/linkedAccounts"
+        )
+        result = self._request(url, authenticated=True)
+        documents = result.get("documents", [])
+        if not isinstance(documents, list):
+            return []
+        linked: List[Dict[str, Any]] = []
+        for document in documents:
+            parsed = parse_linked_account_document(document)
+            if parsed is not None:
+                linked.append(parsed)
+        return linked
+
     def set_premium(self, uid: str, level: str, granted_by: str) -> None:
         """Create or replace a premium/{uid} grant (admin only).
 
@@ -670,6 +702,69 @@ class FirebaseClient:
             base_url + "?" + update_mask,
             method="PATCH",
             payload={"fields": language_fields(language)},
+            authenticated=True,
+        )
+
+    def _profile_url(self, uid: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + urllib.parse.quote(uid, safe="")
+            + "/profile"
+        )
+
+    def get_profile(self, uid: str) -> Optional[Dict[str, Any]]:
+        """Read one users/{uid}/profile document as plain values.
+
+        Returns None when there is no profile yet (404) or the
+        document fails validation. Other Firebase errors are raised
+        so the caller can fall back to \"no profile\". Any signed-in
+        user may read a profile (friends see each other's names and
+        colors); the rules refuse writes from anyone but the owner.
+        """
+        try:
+            document = self._request(
+                self._profile_url(uid), authenticated=True
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return None
+            raise
+        return parse_profile_document(document)
+
+    def set_profile(
+        self,
+        uid: str,
+        display_name: str,
+        bio: str,
+        accent_key: str,
+        tier: str,
+    ) -> None:
+        """Create or replace the profile (own account).
+
+        Writes exactly the four fields the Firestore rules validate
+        (displayName, bio, accentColor, tier). The caller passes the
+        tier from compute_premium_tier; the rules refuse the write
+        when it does not match the writer's real tier, so a
+        self-asserted premium tier never lands.
+        """
+        base_url = self._profile_url(uid)
+        update_mask = "&".join(
+            "updateMask.fieldPaths=" + field
+            for field in ("displayName", "bio", "accentColor", "tier")
+        )
+        self._request(
+            base_url + "?" + update_mask,
+            method="PATCH",
+            payload={
+                "fields": profile_fields(
+                    display_name, bio, accent_key, tier
+                )
+            },
             authenticated=True,
         )
 

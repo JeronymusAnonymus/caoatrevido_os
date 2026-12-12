@@ -12,7 +12,7 @@ import time
 import webbrowser
 from datetime import date, datetime
 from pathlib import Path, PurePosixPath
-from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Callable, Dict, List, Optional, Tuple, cast
 
 from .app_store import (
@@ -41,6 +41,7 @@ from .file_formats import (
     parse_caourl,
 )
 from .pixlet_go import PixletGoError
+from .themes import DEFAULT_ACCENT_KEY, PALETTE
 
 
 MOJANGLES_FONT = "Mojangles v2"
@@ -270,11 +271,14 @@ class DesktopShell:
                 "WINDOW_BORDER": "#526686",
                 "ACCENT_HOVER": "#4a89ff",
             }
-        accent = self.desktop_settings.get("accent", self.ACCENT)
-        if self._is_hex_color(accent):
-            palette["ACCENT"] = accent
-        else:
-            palette["ACCENT"] = "#3478f6"
+        accent = self._premium_accent_hex()
+        if accent is None:
+            # No premium color: the default blue. The old local
+            # "accent" setting is ignored now — the profile is the
+            # only source of the accent color, and it is a
+            # Premium/Plus perk.
+            accent = self.ACCENT
+        palette["ACCENT"] = accent
         previous = self._palette_values
         self._palette_values = palette
         for name, value in palette.items():
@@ -300,6 +304,48 @@ class DesktopShell:
                             widget.configure(**{option: replacements[current]})
                         except tk.TclError:
                             pass
+
+    def _premium_accent_hex(self) -> Optional[str]:
+        """The signed-in account's premium accent color, or None.
+
+        The backend (TerminalApp.premium_accent_hex) reads the
+        profile loaded at sign-in; only Premium and Plus profiles
+        carry a color. A backend without the method (tests) simply
+        has no premium color, and the desktop keeps its default.
+        """
+        getter = getattr(self.backend, "premium_accent_hex", None)
+        if not callable(getter):
+            return None
+        try:
+            accent = getter()
+        except Exception:
+            return None
+        if isinstance(accent, str) and self._is_hex_color(accent):
+            return accent
+        return None
+
+    def _premium_tier(self) -> str:
+        """The signed-in account's premium tier, or "free"."""
+        tier = getattr(self.backend, "premium_tier", "free")
+        return tier if isinstance(tier, str) else "free"
+
+    def _premium_accent_key(self) -> str:
+        """The palette key of the session profile, or the default."""
+        profile = getattr(self.backend, "profile", None)
+        if isinstance(profile, dict):
+            key = profile.get("accentColor")
+            if isinstance(key, str) and key in PALETTE:
+                return key
+        return DEFAULT_ACCENT_KEY
+
+    def _choose_profile_accent(self, key: str) -> None:
+        """Write the chosen palette color to the profile (Premium
+        and Plus only) and repaint the desktop with it."""
+        setter = getattr(self.backend, "set_profile_accent", None)
+        if callable(setter):
+            setter(key)
+        self._apply_palette()
+        self._open_settings()
 
     @staticmethod
     def _walk_widgets(widget: tk.Widget) -> List[tk.Widget]:
@@ -2217,16 +2263,29 @@ class DesktopShell:
         tk.Label(
             accent_row, text=self.t("settings_accent"), bg=self.PANEL, fg=self.MUTED, width=18, anchor="w"
         ).pack(side=tk.LEFT)
-        tk.Button(
-            accent_row,
-            text=self.desktop_settings.get("accent", "#3478f6"),
-            command=self._choose_system_accent,
-            bg=self.ACCENT,
-            fg=self.TEXT,
-            activebackground=self.ACCENT_HOVER,
-            relief=tk.FLAT,
-            padx=14,
-        ).pack(side=tk.LEFT)
+        if self._premium_tier() in ("premium", "plus"):
+            # Accent colors are a Premium/Plus perk: one button per
+            # palette color, the current one sunk. Choosing one
+            # writes the profile and repaints the desktop.
+            current = self._premium_accent_key()
+            for key, hex_value in PALETTE.items():
+                tk.Button(
+                    accent_row,
+                    text="",
+                    bg=hex_value,
+                    activebackground=hex_value,
+                    relief=tk.SUNKEN if key == current else tk.FLAT,
+                    width=2,
+                    command=lambda choice=key: self._choose_profile_accent(choice),
+                ).pack(side=tk.LEFT, padx=2)
+        else:
+            tk.Label(
+                accent_row,
+                text=self.t("settings_accent_premium_only"),
+                bg=self.PANEL,
+                fg=self.MUTED,
+                anchor="w",
+            ).pack(side=tk.LEFT)
         customize = tk.Frame(body, bg=self.PANEL)
         customize.pack(fill=tk.X, pady=(8, 0))
         for label, command in (
@@ -2310,14 +2369,6 @@ class DesktopShell:
                 label=display_names[value],
                 command=lambda choice=value: update(choice),
             )
-
-    def _choose_system_accent(self) -> None:
-        selected = colorchooser.askcolor(
-            color=self.ACCENT, parent=self.root, title="Cor de destaque"
-        )[1]
-        if selected and self._is_hex_color(selected):
-            self._save_preference("accent", selected)
-            self._open_settings()
 
     def _reset_visual_preferences(self) -> None:
         keys = (

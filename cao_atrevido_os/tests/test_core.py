@@ -4,7 +4,14 @@ import random
 from pathlib import Path
 
 from caoatrevido_os.commands import CommandEngine
-from caoatrevido_os.games import start_game, submit_game_answer
+from caoatrevido_os.games import (
+    PPT_BEATS,
+    PPT_CHOICES,
+    ppt_computer_choice,
+    ppt_result,
+    start_game,
+    submit_game_answer,
+)
 from caoatrevido_os.storage import LocalStore
 
 
@@ -191,6 +198,22 @@ class BuiltInGameTests(unittest.TestCase):
         self.assertIn("Pontuação: 1", result)
         self.assertFalse(finished)
         self.assertEqual(state.score, 1)
+
+    def test_ppt_result_covers_all_nine_throws(self):
+        for player in PPT_CHOICES:
+            for computer in PPT_CHOICES:
+                result = ppt_result(player, computer)
+                if player == computer:
+                    self.assertEqual(result, "draw", (player, computer))
+                elif PPT_BEATS[player] == computer:
+                    self.assertEqual(result, "win", (player, computer))
+                else:
+                    self.assertEqual(result, "lose", (player, computer))
+
+    def test_ppt_computer_choice_is_a_valid_throw(self):
+        rng = random.Random(3)
+        for _ in range(20):
+            self.assertIn(ppt_computer_choice(rng), PPT_CHOICES)
 
 
 if __name__ == "__main__":

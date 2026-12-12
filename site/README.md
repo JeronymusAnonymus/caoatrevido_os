@@ -97,9 +97,19 @@ tem guardas, porque a maior parte deles só existe em `conta.html`.
   palavra-passe (com re-autenticação: pede a palavra-passe atual) e sair.
 - **Premium:** o nível Premium atual — sem Premium, Premium Starter
   (1 conta ligada), Premium (2 contas ligadas) ou Premium Plus (registo
-  de admin ou conta do Miguel, o admin). Isto é só apresentação: o
-  premium que conta vive em registos `premium/{uid}` que só o admin
-  pode escrever (ver Regras do Firestore).
+  de admin ou conta do Miguel, o admin). O nível é calculado da mesma
+  maneira no SO, no site (`premium.js`, `computeTier`) e nas regras do
+  Firestore (`computedTier()`); um premium Pixlet ativo não conta para
+  o nível C_A. O nível dá vantagens reais: o Starter tem o perfil (nome
+  e bio, editados na secção Perfil); o Premium e o Premium Plus têm
+  ainda cor de destaque à tua escolha (uma de 8 cores fixas), nome
+  colorido com selo Premium no chat e na lista de amigos, e o jogo
+  pedra-papel-tesoura no terminal do SO. O perfil vive em
+  `users/{uid}/profile` e qualquer utilizador com sessão iniciada pode
+  lê-lo; só o dono o escreve, e as regras recusam um nível que não
+  seja o nível real do autor. O premium que conta vive em registos
+  `premium/{uid}` que só o admin pode escrever (ver Regras do
+  Firestore).
 - **Contas ligadas:** liga a conta USC e a conta Pixlet por início de
   sessão verificado. A página inicializa as apps Firebase da USC
   (projeto `usc-site-2026`, config em `usc-config.js`) e da Pixlet

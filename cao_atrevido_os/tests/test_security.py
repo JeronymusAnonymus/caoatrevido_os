@@ -8,6 +8,7 @@ token code is gone. Every test here must fail if the protection can be
 bypassed by editing local files.
 """
 
+import re
 import sqlite3
 import tempfile
 import unittest
@@ -427,6 +428,39 @@ class PremiumAndLinkedAccountsRulesTests(unittest.TestCase):
         self.assertIn("premium/{userId}", rules)
         self.assertNotIn("users/{userId}.data.premium", rules)
         self.assertNotIn("resource.data.premium", rules)
+
+    def test_profile_tier_must_match_the_real_tier(self):
+        rules = (REPO_ROOT / "site" / "firestore.rules").read_text(encoding="utf-8")
+        # The profile lives under the user's own area, validated by
+        # validProfile(), and the tier must be the writer's real
+        # tier — computed from the verified links and the admin
+        # grant — so nobody can write themselves a fake premium tier.
+        self.assertIn("match /profile", rules)
+        self.assertIn("function validProfile()", rules)
+        self.assertIn("function computedTier()", rules)
+        self.assertIn("data.tier == computedTier()", rules)
+        self.assertIn("function isVerifiedLink(provider)", rules)
+        self.assertIn("function activeGrantLevel()", rules)
+        # The computed tier follows the same rules as the OS and the
+        # site: admin or plus grant is Plus, premium grant or two
+        # verified links is Premium, starter grant or one link is
+        # Starter, the rest is free.
+        self.assertIn("request.auth.uid == adminUid()", rules)
+        self.assertIn("level == 'plus'", rules)
+        self.assertIn("level == 'premium'", rules)
+        self.assertIn("verified >= 2", rules)
+        self.assertIn("level == 'starter'", rules)
+        self.assertIn("verified == 1", rules)
+        # Any signed-in user may read a profile (friends see each
+        # other's names and colors); only the owner writes it.
+        block = re.search(
+            r"match /profile \{(.*?)\n      \}", rules, re.S
+        )
+        self.assertIsNotNone(block, "profile rule block not found")
+        self.assertIn("allow read: if isSignedIn();", block.group(1))
+        self.assertNotIn(
+            "allow read: if isOwner(userId);", block.group(1)
+        )
 
 
 class WikiReportsRulesTests(unittest.TestCase):

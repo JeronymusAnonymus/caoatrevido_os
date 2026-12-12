@@ -27,17 +27,23 @@ from .admin import (
     FAILED_LOGIN_REASONS,
     PREMIUM_LEVEL_LABELS,
     PREMIUM_LEVELS,
+    PREMIUM_TIERS,
     PUNISHMENT_LABELS,
     PUNISHMENT_TYPES,
+    compute_premium_tier,
     format_access_log,
     format_friendships,
     format_hack_warnings,
     format_punishments,
     format_reports,
     friendship_other_email,
+    friendship_other_side,
     is_admin_uid,
     is_valid_premium_uid,
     is_valid_punishment_reason,
+    profile_accent_hex,
+    profile_accent_key,
+    profile_display_name,
 )
 from .chat import (
     dm_path,
@@ -56,7 +62,15 @@ from .app_store import (
 )
 from .commands import CommandEngine, CommandResult
 from .firebase_client import FirebaseClient, FirebaseError
-from .games import GAME_CATALOG, start_game, submit_game_answer
+from .games import (
+    GAME_CATALOG,
+    PPT_LABELS,
+    ppt_computer_choice,
+    ppt_result,
+    start_game,
+    submit_game_answer,
+)
+from .themes import DEFAULT_ACCENT_KEY, is_valid_accent_key
 from .multiplayer import (
     apply_move,
     describe_session,
@@ -169,11 +183,22 @@ class TerminalApp:
         # (_load_language_setting). The engine reads it through
         # language_fn so its own messages switch with the session.
         self.language = DEFAULT_LANGUAGE
+        # Premium tier and profile of the signed-in account (see
+        # admin.compute_premium_tier): "free" until sign-in reads the
+        # grant and the verified linked accounts
+        # (_load_premium_profile). The profile holds the display name,
+        # bio and accent color the user chose; the desktop and the
+        # terminal read it from here.
+        self.premium_tier = "free"
+        self.profile = None
+        # Pedra-papel-tesoura: the session score, reset at sign-in.
+        self._ppt_score = {"wins": 0, "losses": 0, "draws": 0}
         self.engine = CommandEngine(
             wiki_pages=self.wiki_sync.pages,
             wiki_refresh=self.wiki_sync.refresh,
             is_admin=self._is_admin_uid,
             language_fn=lambda: self.language,
+            is_premium=lambda: self.premium_tier in PREMIUM_TIERS,
         )
         self.uscinfo_client = USCInfoClient()
         self.updater = GitHubUpdater(self.project_root)
@@ -291,6 +316,52 @@ class TerminalApp:
         if code is not None:
             self.language = normalize_language(code)
 
+    def _load_premium_profile(self, user_id: str) -> None:
+        """Read the account's premium tier and profile, best effort.
+
+        The tier comes from the same rules the site and the Firestore
+        rules use (see admin.compute_premium_tier): the admin grant,
+        plus the verified linked accounts. The profile is the user's
+        own document (display name, bio, accent color, tier). A
+        missing grant, missing links, a missing profile, an unreadable
+        one, or no network leaves the session free with no profile —
+        a premium failure never blocks a sign-in that already
+        succeeded.
+        """
+        self.premium_tier = "free"
+        self.profile = None
+        client = self.firebase_client
+        if client is None:
+            return
+        grant = None
+        get_premium = getattr(client, "get_premium", None)
+        if callable(get_premium):
+            try:
+                grant = get_premium(user_id)
+            except Exception:
+                grant = None
+        verified_links = 0
+        get_links = getattr(client, "get_linked_accounts", None)
+        if callable(get_links):
+            try:
+                linked = get_links(user_id)
+                verified_links = sum(
+                    1 for item in linked if item.get("verified")
+                )
+            except Exception:
+                verified_links = 0
+        self.premium_tier = compute_premium_tier(
+            is_admin=self._is_admin_uid(),
+            grant=grant,
+            verified_links=verified_links,
+        )
+        get_profile = getattr(client, "get_profile", None)
+        if callable(get_profile):
+            try:
+                self.profile = get_profile(user_id)
+            except Exception:
+                self.profile = None
+
     def set_language(self, code: str) -> bool:
         """Write the account's language and apply it at once.
 
@@ -338,6 +409,233 @@ class TerminalApp:
             self.output_fn(self.t("language_changed", language=label))
         else:
             self.output_fn(self.t("language_not_saved"))
+
+    # --- Profile (users/{uid}/profile) ---
+
+    def _default_profile_name(self) -> str:
+        """The display name a new profile starts with: the email
+        local part (before @), up to 30 characters. The user changes
+        it with `perfil nome <nome>` or on the site."""
+        email = self.current_user_email or ""
+        name = email.split("@")[0].strip()
+        if not name:
+            name = "Utilizador"
+        return name[:30]
+
+    def premium_accent_hex(self) -> Optional[str]:
+        """The session's accent color as a hex value, or None.
+
+        Only Premium and Plus profiles carry a color (see
+        admin.profile_accent_hex); free and Starter users get None
+        and keep the default accent. The desktop reads this to
+        paint itself.
+        """
+        return profile_accent_hex(self.profile)
+
+    def set_profile_accent(self, key: str) -> bool:
+        """Write the profile accent color (Premium/Plus only).
+
+        Returns True when the write succeeded. The caller must
+        already know the key is in the fixed palette. A profile
+        that does not exist yet is created with the default display
+        name; the user changes the name with `perfil nome <nome>`.
+        """
+        if not self.firebase_session_active():
+            return False
+        if self.premium_tier not in PREMIUM_TIERS:
+            return False
+        if not is_valid_accent_key(key):
+            return False
+        profile = self.profile or {}
+        name = profile.get("displayName") or self._default_profile_name()
+        bio = profile.get("bio", "") if isinstance(profile, dict) else ""
+        client = self.firebase_client
+        if client is None:
+            return False
+        set_profile = getattr(client, "set_profile", None)
+        if not callable(set_profile):
+            return False
+        try:
+            set_profile(
+                self.current_user_id, name, bio, key, self.premium_tier
+            )
+        except Exception:
+            return False
+        self.profile = {
+            "displayName": name,
+            "bio": bio,
+            "accentColor": key,
+            "tier": self.premium_tier,
+        }
+        return True
+
+    def _show_profile(self) -> None:
+        """Show the signed-in user's profile, re-reading it first.
+
+        A change made on the site is picked up here without
+        signing in again; a failed re-read shows the session
+        profile instead of erroring.
+        """
+        if not self.firebase_session_active():
+            self.output_fn(self.t("perfil_no_session"))
+            return
+        self._load_premium_profile(self.current_user_id)
+        profile = self.profile
+        if profile is None:
+            self.output_fn(self.t("perfil_no_profile"))
+            return
+        self.output_fn(
+            self.t("perfil_name", name=profile.get("displayName", ""))
+        )
+        bio = profile.get("bio", "")
+        if bio:
+            self.output_fn(self.t("perfil_bio", bio=bio))
+        else:
+            self.output_fn(self.t("perfil_bio_empty"))
+        tier = profile.get("tier", "free")
+        if tier in PREMIUM_LEVEL_LABELS:
+            label = PREMIUM_LEVEL_LABELS[tier]
+        elif tier == "free":
+            label = self.t("perfil_tier_free")
+        else:
+            label = tier
+        self.output_fn(self.t("perfil_tier", tier=label))
+        if tier in PREMIUM_TIERS:
+            self.output_fn(
+                self.t(
+                    "perfil_color",
+                    color=profile_accent_key(profile),
+                )
+            )
+        else:
+            self.output_fn(self.t("perfil_color_default"))
+
+    def _set_profile_field(self, field: str, value: str) -> None:
+        """Run one `perfil set:<field>:<value>` action from the
+        terminal. The engine already validated the shape; this
+        method gates the color on the Premium tier and writes the
+        profile with the session tier, so the rules accept it. A
+        profile that does not exist yet is created with the default
+        display name (the email local part).
+        """
+        if not self.firebase_session_active():
+            self.output_fn(self.t("perfil_no_session"))
+            return
+        if field == "color" and self.premium_tier not in PREMIUM_TIERS:
+            self.output_fn(self.t("perfil_color_needs_premium"))
+            return
+        profile = self.profile or {}
+        name = profile.get("displayName") or self._default_profile_name()
+        bio = profile.get("bio", "") if isinstance(profile, dict) else ""
+        color = profile_accent_key(profile)
+        if field == "name":
+            name = value
+        elif field == "bio":
+            bio = value
+        elif field == "color":
+            color = value
+        else:
+            self.output_fn(self.t("perfil_usage"))
+            return
+        client = self.firebase_client
+        if client is None:
+            self.output_fn(self.t("perfil_save_failed"))
+            return
+        set_profile = getattr(client, "set_profile", None)
+        if not callable(set_profile):
+            self.output_fn(self.t("perfil_save_failed"))
+            return
+        try:
+            set_profile(
+                self.current_user_id, name, bio, color, self.premium_tier
+            )
+        except Exception:
+            self.output_fn(self.t("perfil_save_failed"))
+            return
+        self.profile = {
+            "displayName": name,
+            "bio": bio,
+            "accentColor": color,
+            "tier": self.premium_tier,
+        }
+        if field == "name":
+            self.output_fn(self.t("perfil_name_saved", name=name))
+        elif field == "bio":
+            self.output_fn(self.t("perfil_bio_saved"))
+        elif field == "color":
+            self.output_fn(self.t("perfil_color_saved", color=color))
+
+    def _load_profiles(self, uids) -> Dict[str, Dict[str, Any]]:
+        """Read the profiles of the given users, best effort.
+
+        Any signed-in user may read a profile (the rules allow it),
+        so friends' names, colors and badges resolve here. A
+        missing profile, an unreadable one, or no network is
+        skipped silently — the caller falls back to the email or
+        the shortened UID.
+        """
+        profiles: Dict[str, Dict[str, Any]] = {}
+        client = self.firebase_client
+        if client is None or not self.firebase_session_active():
+            return profiles
+        get_profile = getattr(client, "get_profile", None)
+        if not callable(get_profile):
+            return profiles
+        for uid in dict.fromkeys(uids):
+            if not uid:
+                continue
+            try:
+                profile = get_profile(uid)
+            except Exception:
+                continue
+            if profile is not None:
+                profiles[uid] = profile
+        return profiles
+
+    # --- Pedra-papel-tesoura (Premium/Plus only) ---
+
+    def _show_ppt_score(self) -> None:
+        """Show the session score (``ppt`` with no choice)."""
+        score = self._ppt_score
+        if score["wins"] + score["losses"] + score["draws"] == 0:
+            self.output_fn(self.t("ppt_score_empty"))
+            return
+        self.output_fn(
+            self.t(
+                "ppt_score",
+                wins=score["wins"],
+                losses=score["losses"],
+                draws=score["draws"],
+            )
+        )
+
+    def _play_ppt(self, choice: str, rng=None) -> None:
+        """Play one round against the computer and update the
+        session score. The engine already gated the command on the
+        Premium tier and validated the choice; ``rng`` is only for
+        tests (a seeded random generator)."""
+        computer = ppt_computer_choice(rng)
+        result = ppt_result(choice, computer)
+        if result == "win":
+            self._ppt_score["wins"] += 1
+            result_text = self.t("ppt_win")
+        elif result == "lose":
+            self._ppt_score["losses"] += 1
+            result_text = self.t("ppt_lose")
+        else:
+            self._ppt_score["draws"] += 1
+            result_text = self.t("ppt_draw")
+        self.output_fn(
+            self.t(
+                "ppt_round",
+                player=PPT_LABELS.get(choice, choice),
+                computer=PPT_LABELS.get(computer, computer),
+                result=result_text,
+                wins=self._ppt_score["wins"],
+                losses=self._ppt_score["losses"],
+                draws=self._ppt_score["draws"],
+            )
+        )
 
     def run(self) -> None:
         self.output_fn(self.t("banner"))
@@ -577,6 +875,12 @@ class TerminalApp:
             # below are already in the account's language. A missing
             # or unreadable setting leaves the session in Portuguese.
             self._load_language_setting(user_id)
+            # Premium tier and profile: read the grant, the verified
+            # linked accounts and the profile now, so the terminal
+            # and the desktop know the tier from the start. A
+            # failure here leaves the session free — it never blocks
+            # a sign-in that already succeeded.
+            self._load_premium_profile(user_id)
             # Login approval 2FA: when the user turned it on, the
             # sign-in waits for the site to approve it. A refusal
             # here returns None (already signed out).
@@ -1312,6 +1616,10 @@ class TerminalApp:
         # never sees "admin" as a completion.
         if self._is_admin_uid():
             command_names.add("admin")
+        # The premium game completes only for Premium and Plus; a
+        # free or Starter user never sees "ppt" as a completion.
+        if self.premium_tier in PREMIUM_TIERS:
+            command_names.add("ppt")
         before_cursor = line
         if " " not in before_cursor:
             candidates = sorted(command_names, key=str.casefold)
@@ -1346,9 +1654,17 @@ class TerminalApp:
             elif " " in remaining.strip():
                 return []
             else:
+                # The premium game completes its throws only for
+                # Premium and Plus, like the command name above.
+                if (
+                    command == "ppt"
+                    and self.premium_tier not in PREMIUM_TIERS
+                ):
+                    return []
                 candidates = {
                     "help": sorted(command_names, key=str.casefold),
                     "load": ["guess", "math"],
+                    "ppt": ["pedra", "papel", "tesoura"],
                     "osaccess": ["normal", "safety-mode"],
                     "uscinfo": ["estado", "jogadores", "motd"],
                     "pixlet-go": ["update"],
@@ -1381,14 +1697,22 @@ class TerminalApp:
                 readline.add_history("winaccess [comando Windows]")
         return command
 
-    def _prompt(self, username: str) -> str:
-        prompt = "C_A:" + (self.current_user_email or username) + "> "
-        if (
+    def _ansi_enabled(self) -> bool:
+        """True when ANSI colors may be emitted: colors on, a real
+        terminal (not the Tk terminal, which sets color_enabled
+        False), NO_COLOR unset and TERM not dumb. The prompt uses
+        the same condition, so colored names appear exactly where
+        colored prompts do."""
+        return (
             self.color_enabled
             and "NO_COLOR" not in os.environ
             and sys.stdin.isatty()
             and os.environ.get("TERM") != "dumb"
-        ):
+        )
+
+    def _prompt(self, username: str) -> str:
+        prompt = "C_A:" + (self.current_user_email or username) + "> "
+        if self._ansi_enabled():
             if self._use_readline:
                 return "\001\033[32m\002" + prompt + "\001\033[0m\002"
             return "\033[32m" + prompt + "\033[0m"
@@ -1409,6 +1733,20 @@ class TerminalApp:
             self._show_language()
         elif action.startswith("language:set:"):
             self._set_language_action(action.rsplit(":", 1)[1])
+        elif action == "perfil:show":
+            self._show_profile()
+        elif action.startswith("perfil:set:"):
+            # Split with maxsplit, so colons inside a name or bio
+            # survive: perfil:set:name:<name>, perfil:set:bio:<bio>,
+            # perfil:set:color:<key>.
+            parts = action.split(":", 3)
+            field = parts[2] if len(parts) > 2 else ""
+            value = parts[3] if len(parts) > 3 else ""
+            self._set_profile_field(field, value)
+        elif action == "ppt:score":
+            self._show_ppt_score()
+        elif action.startswith("ppt:play:"):
+            self._play_ppt(action.rsplit(":", 1)[1])
         elif action == "cloud_backup":
             self._cloud_backup(username)
         elif action == "cloud_restore":
@@ -2480,6 +2818,9 @@ class TerminalApp:
         # terminal messages use it without signing in again.
         if self.firebase_session_active():
             self._load_language_setting(self.current_user_id)
+            # And a tier/profile change made on the site (a grant,
+            # a link, a new name or color): same, no sign-in needed.
+            self._load_premium_profile(self.current_user_id)
 
     def _list_files(self, folder: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
@@ -3019,7 +3360,17 @@ class TerminalApp:
             self.output_fn(self.t("friends_none"))
             return
         self.output_fn(self.t("friends_list_title"))
-        self.output_fn(format_friendships(accepted, self.current_user_id))
+        self.output_fn(
+            format_friendships(
+                accepted,
+                self.current_user_id,
+                self._load_profiles(
+                    friendship_other_side(item, self.current_user_id)
+                    for item in accepted
+                ),
+                self._ansi_enabled(),
+            )
+        )
 
     def _show_friend_requests(self, client) -> None:
         friendships = client.list_friendships()
@@ -3033,7 +3384,17 @@ class TerminalApp:
             self.output_fn(self.t("friends_no_requests"))
             return
         self.output_fn(self.t("friends_requests_title"))
-        self.output_fn(format_friendships(incoming, self.current_user_id))
+        self.output_fn(
+            format_friendships(
+                incoming,
+                self.current_user_id,
+                self._load_profiles(
+                    friendship_other_side(item, self.current_user_id)
+                    for item in incoming
+                ),
+                self._ansi_enabled(),
+            )
+        )
 
     def _friends_add(self, client, target_uid: str) -> None:
         if target_uid == self.current_user_id:
@@ -3131,7 +3492,18 @@ class TerminalApp:
         if not messages:
             self.output_fn(self.t("chat_empty"))
             return
-        self.output_fn(format_messages(messages, self.current_user_id))
+        self.output_fn(
+            format_messages(
+                messages,
+                self.current_user_id,
+                None,
+                self._load_profiles(
+                    [message.get("from", "") for message in messages]
+                    + [self.current_user_id]
+                ),
+                self._ansi_enabled(),
+            )
+        )
 
     def _chat_read_dm(self, database, friend_uid: str) -> None:
         client = self.firebase_client
@@ -3160,6 +3532,11 @@ class TerminalApp:
                 messages,
                 self.current_user_id,
                 {friend_uid: name},
+                self._load_profiles(
+                    [message.get("from", "") for message in messages]
+                    + [self.current_user_id]
+                ),
+                self._ansi_enabled(),
             )
         )
 

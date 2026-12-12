@@ -17,6 +17,12 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from .app_store import STORE_APP_BY_ID, is_valid_app_id
+from .themes import (
+    DEFAULT_ACCENT_KEY,
+    ansi_fg_for_hex,
+    is_valid_accent_key,
+    palette_hex,
+)
 
 # Miguel's C_A Firebase UID (the admin). Keep in sync with
 # site/firestore.rules adminUid() and site/app.js ADMIN_UID — the
@@ -29,6 +35,65 @@ PREMIUM_LEVEL_LABELS = {
     "premium": "Premium",
     "plus": "Premium Plus",
 }
+
+# Every premium tier, including free. The order is the rank: a higher
+# tier includes everything below it. The site (site/premium.js) has
+# the same order — a test fails if the two ever disagree.
+TIERS = ("free", "starter", "premium", "plus")
+TIER_RANK = {"free": 0, "starter": 1, "premium": 2, "plus": 3}
+# Tiers that unlock the accent colors and the exclusive game.
+PREMIUM_TIERS = ("premium", "plus")
+
+
+def compute_premium_tier(
+    *,
+    is_admin: bool = False,
+    grant: Optional[Dict[str, Any]] = None,
+    verified_links: int = 0,
+) -> str:
+    """The premium tier for a signed-in user, from the same rules the
+    site uses (``site/premium.js``: ``computeTier``) and the Firestore
+    rules enforce for the profile (``computedTier()``).
+
+    Plus: the admin UID, or an active grant of type "plus". Premium:
+    an active grant of type "premium", or 2 verified linked accounts
+    (USC + Pixlet). Starter: an active grant of type "starter", or 1
+    verified linked account. Anything else is free.
+
+    An active Pixlet premium (``premiumUntil``) does NOT count: it is
+    a Pixlet perk, not a C_A one, and the OS cannot read it — the tier
+    must be computable the same way everywhere.
+    """
+    if is_admin:
+        return "plus"
+    if isinstance(grant, dict) and grant.get("active"):
+        level = grant.get("level")
+        if level == "plus":
+            return "plus"
+        if level == "premium":
+            return "premium"
+    try:
+        verified = int(verified_links)
+    except (TypeError, ValueError):
+        verified = 0
+    if verified >= 2:
+        return "premium"
+    if isinstance(grant, dict) and grant.get("active"):
+        if grant.get("level") == "starter":
+            return "starter"
+    if verified == 1:
+        return "starter"
+    return "free"
+
+
+# A user profile (users/{uid}/profile): the display name, bio and
+# accent color shown to other users, plus the tier the writer had
+# when they wrote it — the rules check it matches the real tier, so
+# nobody can write themselves a fake premium tier.
+PROFILE_DISPLAY_NAME_MIN = 1
+PROFILE_DISPLAY_NAME_MAX = 30
+PROFILE_BIO_MAX = 200
+PROFILE_FIELDS = ("displayName", "bio", "accentColor", "tier")
 
 # Reports shown by the admin terminals, newest first.
 MAX_REPORTS = 20
@@ -606,19 +671,43 @@ def friendship_other_email(friendship: Dict[str, Any], own_uid: str) -> str:
     return ""
 
 
-def format_friendship(friendship: Dict[str, Any], own_uid: str) -> str:
-    """One friendship as a single terminal line."""
+def format_friendship(
+    friendship: Dict[str, Any],
+    own_uid: str,
+    other_profile: Optional[Dict[str, Any]] = None,
+    color_enabled: bool = False,
+) -> str:
+    """One friendship as a single terminal line.
+
+    ``name · email · state · date`` — the name is the other side's
+    profile display name when the caller passes it (with the
+    Premium badge, and the accent color around the name when
+    ``color_enabled`` is true), otherwise the shortened UID, as
+    before. The email always stays, so the line is identifiable
+    even without a profile.
+    """
     other = friendship_other_side(friendship, own_uid)
     email = friendship_other_email(friendship, own_uid) or "—"
+    if isinstance(other_profile, dict):
+        name = profile_display_name(other_profile, other)
+        badge = profile_badge(other_profile.get("tier"))
+        if badge:
+            name = name + " " + badge
+        if color_enabled:
+            accent = profile_accent_hex(other_profile)
+            if accent:
+                name = ansi_fg_for_hex(accent) + name + "\033[0m"
+    else:
+        name = other
+        if len(name) > 12:
+            name = name[:12] + "…"
     state = (
         "amigo"
         if friendship.get("status") == "accepted"
         else "pedido pendente"
     )
-    if len(other) > 12:
-        other = other[:12] + "…"
     return (
-        other
+        name
         + " · "
         + email
         + " · "
@@ -629,12 +718,29 @@ def format_friendship(friendship: Dict[str, Any], own_uid: str) -> str:
 
 
 def format_friendships(
-    friendships: List[Dict[str, Any]], own_uid: str
+    friendships: List[Dict[str, Any]],
+    own_uid: str,
+    other_profiles: Optional[Dict[str, Dict[str, Any]]] = None,
+    color_enabled: bool = False,
 ) -> str:
-    """Friendships newest first, one per line."""
-    return "\n".join(
-        format_friendship(item, own_uid) for item in friendships
-    )
+    """Friendships newest first, one per line.
+
+    ``other_profiles`` maps the other side's UID to their profile;
+    friends without a profile are shown exactly as before.
+    """
+    lines = []
+    for item in friendships:
+        profile = None
+        if other_profiles:
+            candidate = other_profiles.get(
+                friendship_other_side(item, own_uid)
+            )
+            if isinstance(candidate, dict):
+                profile = candidate
+        lines.append(
+            format_friendship(item, own_uid, profile, color_enabled)
+        )
+    return "\n".join(lines)
 
 
 def installed_app_record_id(app_id: str, device_id: str) -> str:
@@ -787,6 +893,147 @@ def parse_premium_document(document: Optional[Dict[str, Any]]) -> Optional[Dict[
         else False,
         "grantedAt": granted_at,
     }
+
+
+def parse_linked_account_document(
+    document: Any,
+) -> Optional[Dict[str, Any]]:
+    """Parse one users/{uid}/linkedAccounts/{provider} document.
+
+    The provider comes from the document name (``.../linkedAccounts/usc``),
+    never from a field. Returns None for unknown providers or documents
+    without a usable ``verified`` flag.
+    """
+    if not isinstance(document, dict):
+        return None
+    name = document.get("name", "")
+    if not isinstance(name, str) or "/linkedAccounts/" not in name:
+        return None
+    provider = name.rsplit("/linkedAccounts/", 1)[-1].strip()
+    if provider not in ("usc", "pixlet"):
+        return None
+    fields = document.get("fields", {})
+    if not isinstance(fields, dict):
+        return None
+    verified = fields.get("verified", {})
+    if not isinstance(verified, dict) or "booleanValue" not in verified:
+        return None
+    return {
+        "provider": provider,
+        "verified": bool(verified.get("booleanValue", False)),
+        "uid": _firestore_string(fields, "uid"),
+        "email": _firestore_string(fields, "email"),
+    }
+
+
+def profile_fields(
+    display_name: str,
+    bio: str,
+    accent_key: str,
+    tier: str,
+) -> Dict[str, Any]:
+    """The Firestore REST fields for one profile document.
+
+    Exactly the four fields the draft rules validate (``validProfile()``)
+    — no more, no less. Callers must pass the tier from
+    ``compute_premium_tier``; the rules refuse anything else.
+    """
+    return {
+        "displayName": {"stringValue": display_name},
+        "bio": {"stringValue": bio},
+        "accentColor": {"stringValue": accent_key},
+        "tier": {"stringValue": tier},
+    }
+
+
+def parse_profile_document(
+    document: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """Parse a users/{uid}/profile document into plain values.
+
+    Returns None for a missing document or one that fails validation
+    (wrong fields, display name out of 1–30 characters, bio over 200
+    characters, accent color outside the fixed palette, or an unknown
+    tier). A profile that fails here is shown as no profile at all —
+    never a half-valid one.
+    """
+    if not isinstance(document, dict):
+        return None
+    fields = document.get("fields", {})
+    if not isinstance(fields, dict):
+        return None
+    if set(fields) != set(PROFILE_FIELDS):
+        return None
+    display_name = _firestore_string(fields, "displayName")
+    bio = _firestore_string(fields, "bio")
+    accent_key = _firestore_string(fields, "accentColor")
+    tier = _firestore_string(fields, "tier")
+    if not (
+        PROFILE_DISPLAY_NAME_MIN <= len(display_name)
+        <= PROFILE_DISPLAY_NAME_MAX
+    ):
+        return None
+    if len(bio) > PROFILE_BIO_MAX:
+        return None
+    if not is_valid_accent_key(accent_key):
+        return None
+    if tier not in TIERS:
+        return None
+    return {
+        "displayName": display_name,
+        "bio": bio,
+        "accentColor": accent_key,
+        "tier": tier,
+    }
+
+
+def profile_display_name(
+    profile: Optional[Dict[str, Any]], fallback: str
+) -> str:
+    """The name to show for a user: their profile display name when
+    they have a valid one, otherwise the given fallback (email or a
+    shortened UID)."""
+    if isinstance(profile, dict):
+        name = profile.get("displayName")
+        if isinstance(name, str) and name.strip():
+            return name
+    return fallback
+
+
+def profile_badge(tier: object) -> str:
+    """The badge shown next to a premium user's name, or "" below
+    Premium. Starter gets the profile (name + bio) but no badge —
+    the badge is a Premium/Plus perk."""
+    if tier == "plus":
+        return "★ Premium Plus"
+    if tier == "premium":
+        return "★ Premium"
+    return ""
+
+
+def profile_accent_hex(
+    profile: Optional[Dict[str, Any]],
+) -> Optional[str]:
+    """The accent hex for a profile, or None when the profile has no
+    color perk. Only Premium and Plus profiles carry a color: a
+    Starter profile may name a palette key in its document, but the
+    color is not applied until the tier qualifies."""
+    if not isinstance(profile, dict):
+        return None
+    if profile.get("tier") not in PREMIUM_TIERS:
+        return None
+    return palette_hex(profile.get("accentColor"))
+
+
+def profile_accent_key(profile: Optional[Dict[str, Any]]) -> str:
+    """The accent key a profile carries, or the default when it has
+    none — used when writing the profile back (a color change must
+    keep the name and bio)."""
+    if isinstance(profile, dict):
+        key = profile.get("accentColor")
+        if is_valid_accent_key(key):
+            return key  # type: ignore[return-value]
+    return DEFAULT_ACCENT_KEY
 
 
 def parse_report_document(document: Any) -> Optional[Dict[str, Any]]:

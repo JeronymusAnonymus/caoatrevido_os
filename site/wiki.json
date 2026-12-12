@@ -235,6 +235,21 @@
       ]
     },
     {
+      "id": "premium",
+      "kind": "guia",
+      "title": "Premium e perfil",
+      "summary": "O Premium ganha-se com contas ligadas ou com um registo do admin: uma conta ligada (USC ou Pixlet) dá Premium Starter, as duas dão Premium, e o Miguel pode atribuir Premium a qualquer conta; ele próprio é Premium Plus, a elevação máxima.",
+      "body": "O Premium ganha-se com contas ligadas ou com um registo do admin: uma conta ligada (USC ou Pixlet) dá Premium Starter, as duas dão Premium, e o Miguel pode atribuir Premium a qualquer conta; ele próprio é Premium Plus, a elevação máxima. O nível é calculado da mesma maneira no SO, no site e nas regras Firestore — nunca é um campo que tu escrevas. Um premium Pixlet ativo não conta para o Premium C_A: é um benefício Pixlet, e o SO não o consegue ler. O teu perfil vive em users/{uid}/profile: nome a mostrar (1 a 30 caracteres), bio (até 200 caracteres), cor de destaque e o nível. O Starter tem o perfil com nome e bio. O Premium e o Premium Plus têm ainda: cor de destaque à tua escolha (uma de 8 cores fixas), nome colorido com selo Premium no chat e na lista de amigos, e o jogo pedra-papel-tesoura no terminal. Qualquer pessoa com sessão iniciada pode ler um perfil — é assim que os amigos veem o teu nome e cor — mas só tu escreves o teu, e as regras recusam um nível que não seja o teu nível real. Edita o perfil no site, na página Conta, na secção Perfil; no terminal, com perfil (mostra), perfil nome <nome>, perfil bio <texto> e perfil cor <cor>; no ambiente de trabalho, em Definições, na opção Cor de destaque (só Premium e Premium Plus). Sem perfil, o nome é o início do teu email. A cor é guardada como o nome da cor (por exemplo azul), nunca como um código livre. O jogo: no terminal, ppt <pedra|papel|tesoura> joga uma ronda contra o computador; ppt sem argumentos mostra o placar da sessão. Só o vês na ajuda se fores Premium ou Premium Plus — os outros nem sabem que existe, e se tentarem jogar recebem uma mensagem a dizer que é só para Premium e como ganhar Premium.",
+      "updated": "2026-12-11",
+      "tags": [
+        "premium",
+        "perfil",
+        "cor",
+        "jogo",
+        "pedra-papel-tesoura"
+      ]
+    },
+    {
       "id": "CAO26x00002",
       "kind": "erro",
       "title": "Acesso Firestore recusado",

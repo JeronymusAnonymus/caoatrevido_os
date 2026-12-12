@@ -69,3 +69,30 @@ def submit_game_answer(
         return "Certo! Pontuação: " + str(state.score) + ".", False
 
     return "Jogo não disponível.", True
+
+
+# Pedra-papel-tesoura: the premium-only terminal game. One round
+# against the computer, with a session score kept by the caller
+# (TerminalApp._ppt_score). Pure logic: no I/O, no Firebase — the
+# command `ppt` is gated on the Premium tier in commands.py, so a
+# free or Starter session never reaches this.
+PPT_CHOICES = ("pedra", "papel", "tesoura")
+PPT_LABELS = {"pedra": "Pedra", "papel": "Papel", "tesoura": "Tesoura"}
+# What each choice beats: pedra beats tesoura, tesoura beats papel,
+# papel beats pedra.
+PPT_BEATS = {"pedra": "tesoura", "tesoura": "papel", "papel": "pedra"}
+
+
+def ppt_computer_choice(rng: Optional[random.Random] = None) -> str:
+    """The computer's throw for one round."""
+    generator = rng or random.Random()
+    return generator.choice(PPT_CHOICES)
+
+
+def ppt_result(player: str, computer: str) -> str:
+    """One round: "win", "lose" or "draw"."""
+    if player == computer:
+        return "draw"
+    if PPT_BEATS.get(player) == computer:
+        return "win"
+    return "lose"

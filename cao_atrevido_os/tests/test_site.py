@@ -10,6 +10,9 @@ import re
 import unittest
 from pathlib import Path
 
+from caoatrevido_os.admin import compute_premium_tier
+from caoatrevido_os.themes import PALETTE as OS_PALETTE
+
 # Tests live in cao_atrevido_os/tests/, so the OS folder is parents[1]
 # and the repo root (site/, netlify.toml) is parents[2].
 OS_ROOT = Path(__file__).resolve().parents[1]
@@ -45,6 +48,7 @@ class SiteTests(unittest.TestCase):
             "admin.html",
             "admin-terminal.js",
             "app.js",
+            "premium.js",
             "lang.js",
             "styles.css",
             "README.md",
@@ -419,7 +423,7 @@ class SiteTests(unittest.TestCase):
         text = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
         payload = json.loads(text)
         self.assertEqual(payload["version"], 1)
-        self.assertEqual(len(payload["pages"]), 20)
+        self.assertEqual(len(payload["pages"]), 21)
         self.assertEqual(
             [page["id"] for page in payload["pages"]],
             [
@@ -440,6 +444,7 @@ class SiteTests(unittest.TestCase):
                 "conversas",
                 "aplicacoes",
                 "idioma",
+                "premium",
                 "CAO26x00002",
                 "CAO26x00007",
                 "CAO26x00008",
@@ -1369,6 +1374,215 @@ class LanguageSiteTests(unittest.TestCase):
         self.assertNotIn("isAdmin", block.group(1))
         self.assertIn("isOwner(userId)", block.group(1))
         self.assertIn("validPreferences()", block.group(1))
+
+
+class PremiumSiteTests(unittest.TestCase):
+    def test_premium_palette_matches_the_os_palette(self):
+        # The accent palette is fixed and shared: the same keys and
+        # the same hex values in the OS (themes.py) and on the site
+        # (premium.js). A color stored as a key on one side must
+        # mean the same color on the other.
+        premium_js = (SITE_ROOT / "premium.js").read_text(encoding="utf-8")
+        match = re.search(
+            r"export const PALETTE = \{(.*?)\};", premium_js, re.S
+        )
+        self.assertIsNotNone(match, "PALETTE block not found in premium.js")
+        site_palette = dict(
+            re.findall(r"(\w+): \"(#[0-9a-f]{6})\"", match.group(1))
+        )
+        self.assertEqual(site_palette, dict(OS_PALETTE))
+        self.assertEqual(len(site_palette), 8)
+
+    def test_site_tier_logic_agrees_with_the_os(self):
+        # The tier must be computed the same way in the OS and on
+        # the site: run the site's computeTier in node over the same
+        # truth table the OS test uses and compare the results.
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        cases = [
+            {"isAdmin": False, "grant": None, "verifiedLinks": 0},
+            {"isAdmin": False, "grant": None, "verifiedLinks": 1},
+            {"isAdmin": False, "grant": None, "verifiedLinks": 2},
+            {
+                "isAdmin": False,
+                "grant": {"level": "starter", "active": True},
+                "verifiedLinks": 0,
+            },
+            {
+                "isAdmin": False,
+                "grant": {"level": "premium", "active": True},
+                "verifiedLinks": 1,
+            },
+            {
+                "isAdmin": False,
+                "grant": {"level": "plus", "active": True},
+                "verifiedLinks": 0,
+            },
+            {
+                "isAdmin": False,
+                "grant": {"level": "plus", "active": False},
+                "verifiedLinks": 0,
+            },
+            {"isAdmin": True, "grant": None, "verifiedLinks": 0},
+        ]
+        script = (
+            "import { computeTier } from "
+            + json.dumps("file://" + str(SITE_ROOT / "premium.js"))
+            + ";\nconst cases = "
+            + json.dumps(cases)
+            + ";\nconsole.log(JSON.stringify(cases.map((c) => computeTier(c))));"
+        )
+        result = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        site_tiers = json.loads(result.stdout.strip())
+        expected = [
+            compute_premium_tier(
+                is_admin=case["isAdmin"],
+                grant=case["grant"],
+                verified_links=case["verifiedLinks"],
+            )
+            for case in cases
+        ]
+        self.assertEqual(site_tiers, expected)
+
+    def test_app_uses_the_shared_tier_logic(self):
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn('from "./premium.js"', app_js)
+        self.assertIn("computeTier", app_js)
+        self.assertIn("currentPremiumTier", app_js)
+        # No local tier table any more: the site uses the shared one.
+        self.assertNotIn("const TIER_RANK", app_js)
+        self.assertNotIn('"none"', app_js)
+        # The old Pixlet-premium rule is gone: an active Pixlet
+        # premium (premiumUntil) must not lift the C_A tier. It is
+        # still shown as a Pixlet fact in the linked-account details,
+        # but currentPremiumTier itself must not mention it.
+        tier_fn = re.search(
+            r"function currentPremiumTier\(\) \{(.*?)\n\}",
+            app_js,
+            re.S,
+        )
+        self.assertIsNotNone(tier_fn, "currentPremiumTier not found")
+        self.assertNotIn("premiumUntil", tier_fn.group(1))
+        self.assertIn("computeTier({", tier_fn.group(1))
+
+    def test_account_page_has_the_profile_section(self):
+        html = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="profile-section"',
+            'id="profile-tier"',
+            'id="profile-badge"',
+            'id="profile-name"',
+            'id="profile-bio"',
+            'id="profile-colors"',
+            'id="profile-save"',
+            'id="profile-status"',
+            'data-i18n="profile_title"',
+            'data-i18n="profile_text"',
+            'data-i18n="profile_tier_label"',
+            'data-i18n="profile_name_label"',
+            'data-i18n="profile_bio_label"',
+            'data-i18n="profile_color_label"',
+            'data-i18n="profile_color_premium_only"',
+            'data-i18n="profile_save"',
+        ):
+            self.assertIn(marker, html, marker)
+
+    def test_app_wires_the_profile_and_the_site_accent(self):
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "loadProfile",
+            "renderProfile",
+            "applySiteAccent",
+            "saveProfile",
+            "enrichFriendRow",
+            "profileBadgeText",
+            "profileAccentHex",
+            "friendProfiles",
+            'setProperty("--accent"',
+            'removeProperty("--accent"',
+            "profile-colors",
+            "profile-save",
+        ):
+            self.assertIn(marker, app_js, marker)
+        # The color picker is only built for Premium and Plus.
+        self.assertIn('tier === "premium" || tier === "plus"', app_js)
+        # The profile is loaded at sign-in, next to the grant.
+        self.assertIn("void loadProfile();", app_js)
+        # The profile write carries the computed tier, never a
+        # self-asserted one, plus the chosen accent color.
+        save_fn = re.search(
+            r"async function saveProfile\(\) \{(.*?)\n\}", app_js, re.S
+        )
+        self.assertIsNotNone(save_fn, "saveProfile not found")
+        self.assertIn("currentPremiumTier()", save_fn.group(1))
+        self.assertIn("accentColor: selectedAccentKey", save_fn.group(1))
+
+    def test_premium_detail_lists_the_real_perks(self):
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "cor de destaque à tua escolha",
+            "nome colorido com selo Premium",
+            "pedra-papel-tesoura no terminal",
+        ):
+            self.assertIn(marker, app_js, marker)
+        # No more "coming soon" wording: the themes exist now.
+        self.assertNotIn(
+            "temas extra no C_A OS quando existirem", app_js
+        )
+        # Starter does not get the badge (Premium/Plus only).
+        self.assertNotIn("Premium Starter: selo Premium", app_js)
+        index = (SITE_ROOT / "index.html").read_text(encoding="utf-8")
+        linked = index.split('id="linked-info"')[1].split("</section>")[0]
+        for marker in (
+            "cor de destaque à tua escolha",
+            "nome colorido com selo Premium",
+            "pedra-papel-tesoura no terminal",
+        ):
+            self.assertIn(marker, linked, marker)
+
+    def test_firestore_rules_validate_profile_and_tier(self):
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        self.assertIn("function validProfile()", rules)
+        self.assertIn("function computedTier()", rules)
+        self.assertIn("function isVerifiedLink(provider)", rules)
+        self.assertIn("match /profile", rules)
+        # Exactly the four profile fields, with the limits the OS
+        # parser enforces.
+        self.assertIn(
+            "data.keys().hasOnly(['displayName', 'bio', 'accentColor', 'tier'])",
+            rules,
+        )
+        self.assertIn("data.displayName.size() >= 1", rules)
+        self.assertIn("data.displayName.size() <= 30", rules)
+        self.assertIn("data.bio.size() <= 200", rules)
+        # The tier written must be the writer's real tier — a
+        # self-asserted premium tier is refused.
+        self.assertIn("data.tier == computedTier()", rules)
+        # The accent color is one key of the fixed palette.
+        for key in OS_PALETTE:
+            self.assertIn(f"'{key}'", rules, key)
+        # Any signed-in user may read a profile (friends see each
+        # other's names and colors); only the owner writes it.
+        block = re.search(
+            r"match /profile \{(.*?)\n      \}", rules, re.S
+        )
+        self.assertIsNotNone(block, "profile rule block not found")
+        self.assertIn("allow read: if isSignedIn();", block.group(1))
+        self.assertIn(
+            "allow create, update: if isOwner(userId) && validProfile();",
+            block.group(1),
+        )
+        self.assertIn("allow delete: if isOwner(userId);", block.group(1))
 
 
 if __name__ == "__main__":
