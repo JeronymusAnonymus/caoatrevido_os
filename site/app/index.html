@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>C_A OS</title>
+  <meta name="description" content="A app do C_A OS: conta, amigos, aplicações, perfil e C_A Shield no teu telemóvel.">
+  <meta name="theme-color" content="#0d0f14">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="C_A OS">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <!-- Ecrã de início de sessão (sem sessão iniciada) -->
+  <section id="auth-screen" class="auth-screen">
+    <div class="auth-card">
+      <img class="auth-logo" src="icons/icon-192.png" alt="" width="84" height="84">
+      <h1>C_A OS</h1>
+      <p class="auth-subtitle">A tua conta C_A, no telemóvel.</p>
+      <form id="signin-form" class="auth-form">
+        <label for="signin-email">Email</label>
+        <input id="signin-email" type="email" autocomplete="email" required>
+        <label for="signin-password">Palavra-passe</label>
+        <input id="signin-password" type="password" autocomplete="current-password" required>
+        <p id="auth-error" class="error" role="alert" hidden></p>
+        <button id="signin-button" class="button button-primary button-big" type="submit">Entrar</button>
+      </form>
+      <p class="auth-note">
+        É a mesma conta do site e do sistema C_A OS. Ainda não tens
+        conta? Cria-a no site ou no sistema — depois entra aqui.
+      </p>
+    </div>
+  </section>
+
+  <!-- App (com sessão iniciada): cabeçalho, ecrãs e barra de separadores -->
+  <div id="app-shell" class="app-shell" hidden>
+    <header class="app-header">
+      <span class="app-header-title">C_A OS</span>
+      <span id="header-tier" class="tier-badge"></span>
+    </header>
+
+    <main id="app-main" class="app-main">
+      <!-- Início -->
+      <section id="screen-inicio" class="screen" aria-label="Início">
+        <h2 id="home-greeting" class="screen-title">Olá!</h2>
+
+        <article class="card profile-card">
+          <div class="profile-card-head">
+            <span id="home-avatar" class="avatar" aria-hidden="true">C</span>
+            <div>
+              <p id="home-name" class="profile-card-name">—</p>
+              <p id="home-tier" class="muted">—</p>
+            </div>
+            <span id="home-badge" class="tier-badge" hidden></span>
+          </div>
+          <p id="home-bio" class="muted" hidden></p>
+        </article>
+
+        <div class="stat-grid">
+          <article class="card stat-card">
+            <p class="stat-value" id="home-devices-count">—</p>
+            <p class="stat-label">Dispositivos</p>
+            <p class="muted small" id="home-devices-detail"></p>
+          </article>
+          <article class="card stat-card">
+            <p class="stat-value" id="home-friends-count">—</p>
+            <p class="stat-label">Amigos</p>
+            <p class="muted small" id="home-friends-detail"></p>
+          </article>
+        </div>
+
+        <article id="install-card" class="card install-card" hidden>
+          <h3>Instala a app</h3>
+          <p class="muted">
+            Guarda o C_A OS no ecrã principal e abre-o como uma app,
+            em ecrã inteiro.
+          </p>
+          <button id="install-button" class="button button-primary" type="button" hidden>
+            Instalar app
+          </button>
+          <p id="install-ios-hint" class="muted small" hidden>
+            No Safari: toca em Partilhar e depois em
+            «Adicionar ao ecrã principal».
+          </p>
+        </article>
+
+        <h3 class="section-title">Ações rápidas</h3>
+        <nav class="quick-actions" aria-label="Ações rápidas">
+          <button class="card quick-action" type="button" data-goto="amigos">
+            <span class="quick-action-title">Amigos</span>
+            <span class="muted small">Pedidos e lista de amigos</span>
+          </button>
+          <button class="card quick-action" type="button" data-goto="apps">
+            <span class="quick-action-title">Instalar aplicações</span>
+            <span class="muted small">Enviar apps da Loja para o teu C_A OS</span>
+          </button>
+          <button class="card quick-action" type="button" data-goto="perfil">
+            <span class="quick-action-title">Editar perfil</span>
+            <span class="muted small">Nome, bio e cor de destaque</span>
+          </button>
+          <button class="card quick-action" type="button" data-goto="shield">
+            <span class="quick-action-title">C_A Shield</span>
+            <span class="muted small">Dispositivos, acessos e aprovações</span>
+          </button>
+        </nav>
+      </section>
+
+      <!-- Amigos -->
+      <section id="screen-amigos" class="screen" aria-label="Amigos" hidden>
+        <h2 class="screen-title">Amigos</h2>
+
+        <article class="card">
+          <h3>Adicionar amigo</h3>
+          <form id="friend-request-form">
+            <label for="friend-request-uid">UID do amigo</label>
+            <div class="inline-form">
+              <input id="friend-request-uid" type="text" autocomplete="off"
+                     autocapitalize="none" spellcheck="false" placeholder="UID da conta C_A">
+              <button class="button button-primary" type="submit">Pedir</button>
+            </div>
+          </form>
+          <p id="friend-request-status" class="muted small" role="status"></p>
+          <p class="muted small">
+            O teu UID:
+            <code id="own-uid">—</code>
+            <button id="copy-uid" class="button button-ghost button-small" type="button">Copiar</button>
+          </p>
+        </article>
+
+        <h3 class="section-title">Pedidos recebidos</h3>
+        <p id="friends-requests-status" class="muted" role="status"></p>
+        <ul id="friends-requests-list" class="row-list"></ul>
+
+        <h3 class="section-title">Os teus amigos</h3>
+        <p id="friends-status" class="muted" role="status"></p>
+        <ul id="friends-list" class="row-list"></ul>
+      </section>
+
+      <!-- Apps -->
+      <section id="screen-apps" class="screen" aria-label="Aplicações" hidden>
+        <h2 class="screen-title">Aplicações</h2>
+        <p class="muted">
+          Escolhe uma aplicação da Loja e ela é instalada no teu
+          C_A OS quando o sistema arrancar ou sincronizar.
+        </p>
+        <div id="apps-list" class="apps-list"></div>
+      </section>
+
+      <!-- Perfil -->
+      <section id="screen-perfil" class="screen" aria-label="Perfil" hidden>
+        <h2 class="screen-title">Perfil</h2>
+
+        <article class="card">
+          <p class="muted small">Conta</p>
+          <p id="profile-email" class="profile-card-name">—</p>
+          <p class="muted">
+            <span id="profile-tier">—</span>
+            <span id="profile-badge" class="tier-badge" hidden></span>
+          </p>
+          <p id="profile-tier-detail" class="muted small"></p>
+          <p id="profile-linked" class="muted small"></p>
+        </article>
+
+        <article class="card">
+          <h3>Editar perfil</h3>
+          <label for="profile-name">Nome a mostrar</label>
+          <input id="profile-name" type="text" maxlength="30" autocomplete="nickname">
+          <label for="profile-bio">Bio</label>
+          <textarea id="profile-bio" maxlength="200" rows="3"></textarea>
+          <div id="profile-colors-wrap">
+            <p class="field-label">Cor de destaque</p>
+            <div id="profile-colors" class="color-swatches"></div>
+          </div>
+          <p id="profile-colors-note" class="muted small" hidden>
+            A cor de destaque e o selo Premium são vantagens Premium:
+            liga as contas USC e Pixlet no site para as desbloqueares.
+          </p>
+          <p id="profile-status" class="muted small" role="status"></p>
+          <button id="profile-save" class="button button-primary button-big" type="button">
+            Guardar perfil
+          </button>
+        </article>
+
+        <button id="signout-button" class="button button-danger button-big" type="button">
+          Terminar sessão
+        </button>
+      </section>
+
+      <!-- Shield -->
+      <section id="screen-shield" class="screen" aria-label="C_A Shield" hidden>
+        <h2 class="screen-title">C_A Shield</h2>
+        <p id="shield-summary" class="muted"></p>
+
+        <article class="card" id="approvals-card">
+          <div class="card-head">
+            <h3>Aprovação de início de sessão</h3>
+            <label class="switch">
+              <input id="login-approval-toggle" type="checkbox">
+              <span class="switch-track" aria-hidden="true"></span>
+              <span class="sr-only">Aprovação de início de sessão</span>
+            </label>
+          </div>
+          <p id="login-approval-status" class="muted small" role="status"></p>
+          <p id="login-approvals-status" class="muted small" role="status"></p>
+          <ul id="login-approvals-list" class="row-list"></ul>
+          <ul id="login-approvals-history" class="row-list muted-list"></ul>
+        </article>
+
+        <h3 class="section-title">Dispositivos</h3>
+        <p id="devices-error" class="error" role="alert" hidden></p>
+        <p id="devices-empty" class="muted" hidden>
+          Nenhum dispositivo associado a esta conta. Entra no C_A OS
+          para registar um.
+        </p>
+        <ul id="devices-list" class="row-list"></ul>
+
+        <h3 class="section-title">Registo de acessos</h3>
+        <p id="access-log-status" class="muted" role="status"></p>
+        <ul id="access-log-list" class="row-list muted-list"></ul>
+      </section>
+    </main>
+
+    <nav class="tab-bar" aria-label="Separadores">
+      <button class="tab-button active" type="button" data-tab="inicio">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 8h-3v9a1 1 0 0 1-1 1h-4v-6h-2v6H7a1 1 0 0 1-1-1v-9H3z"/></svg>
+        <span>Início</span>
+      </button>
+      <button class="tab-button" type="button" data-tab="amigos">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm8 0a4 4 0 1 1 0-8 4 4 0 0 1 0 8zM2 20c0-3.3 2.7-5 6-5s6 1.7 6 5v1H2zm14.2.9c.1-.3.1-.6.1-.9 0-2.4-1.4-4-3.4-4.8 1-.1 2-.2 3.1-.2 3.3 0 6 1.7 6 5v1h-5.8z"/></svg>
+        <span>Amigos</span>
+        <span id="tab-amigos-badge" class="tab-badge" hidden></span>
+      </button>
+      <button class="tab-button" type="button" data-tab="apps">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/></svg>
+        <span>Apps</span>
+      </button>
+      <button class="tab-button" type="button" data-tab="perfil">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0 2c4.4 0 8 2.2 8 5v2H4v-2c0-2.8 3.6-5 8-5z"/></svg>
+        <span>Perfil</span>
+      </button>
+      <button class="tab-button" type="button" data-tab="shield">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5zm-1.2 13.6l6-6-1.4-1.4-4.6 4.6-2.2-2.2-1.4 1.4z"/></svg>
+        <span>Shield</span>
+        <span id="tab-shield-badge" class="tab-badge" hidden></span>
+      </button>
+    </nav>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

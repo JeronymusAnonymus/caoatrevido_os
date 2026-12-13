@@ -1,0 +1,859 @@
+/* C_A OS app (PWA) — app shell styles.
+   Deliberately different from the caoos website: a full-height,
+   mobile-first shell with a bottom tab bar and cards, dark theme
+   with the C_A orange accent (--accent follows the profile color
+   for Premium/Plus, set from app.js). No build step, no deps.
+
+   Liquid Glass (2026-12-13, pedido do Miguel): the tab bar floats
+   as a frosted-glass pill over the content — backdrop blur +
+   saturation, specular edge highlights, a diagonal light veil,
+   layered shadows and a sliding accent pill behind the active
+   tab. Slow chromatic blobs drift behind the shell so the glass
+   always has light to refract; the header and cards get a lighter
+   translucent treatment. Reduced transparency falls back to
+   near-opaque surfaces, reduced motion stops the drift and the
+   indicator slide. */
+
+:root {
+  --bg: #0d0f14;
+  --surface: #171b24;
+  --surface-2: #1f2431;
+  --border: #2a3040;
+  --text: #f2f4f8;
+  --muted: #9aa3b5;
+  --accent: #ff6b2c;
+  --accent-ink: #1a0e05;
+  --danger: #e5484d;
+  --ok: #3fce7c;
+  --radius: 16px;
+  --tab-bar-height: 56px;
+  /* Liquid Glass tokens (dark shell): translucent tint, bright
+     specular top edge, softer side/low edges. */
+  --glass-bg: rgba(24, 28, 40, 0.55);
+  --glass-border: rgba(255, 255, 255, 0.16);
+  --glass-edge-top: rgba(255, 255, 255, 0.38);
+  --glass-edge-side: rgba(255, 255, 255, 0.1);
+  --glass-edge-low: rgba(255, 255, 255, 0.05);
+  --card-bg: rgba(23, 27, 36, 0.72);
+  --ease-glass: cubic-bezier(0.32, 0.72, 0.24, 1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* The hidden attribute must always win: .auth-screen and .app-shell
+   set display:flex, which would otherwise override the browser's
+   [hidden] rule and show both screens stacked. */
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior-y: none;
+}
+
+/* Chromatic ambient light behind the glass: soft orange/blue/violet
+   blobs, heavily blurred and kept dim so text stays readable. The
+   layer is fixed, so the floating tab bar and the header always
+   have colour to refract while content scrolls beneath them. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: -25%;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 18% 22%, rgba(255, 107, 44, 0.5), transparent 36%),
+    radial-gradient(circle at 84% 16%, rgba(64, 140, 255, 0.42), transparent 38%),
+    radial-gradient(circle at 72% 82%, rgba(150, 100, 255, 0.4), transparent 40%),
+    radial-gradient(circle at 22% 88%, rgba(255, 176, 66, 0.34), transparent 36%);
+  filter: blur(64px) saturate(1.3);
+  opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body::before {
+    animation: liquid-drift 36s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes liquid-drift {
+  from { transform: translate3d(-2%, -1%, 0) scale(1); }
+  to { transform: translate3d(2%, 2%, 0) scale(1.07); }
+}
+
+h1, h2, h3, p {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+  color: var(--text);
+  background: rgba(31, 36, 49, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 12px 14px;
+  width: 100%;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+
+label,
+.field-label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 14px 0 6px;
+}
+
+code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+
+.muted { color: var(--muted); }
+.small { font-size: 0.85rem; }
+.error { color: var(--danger); font-size: 0.9rem; margin: 10px 0; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: rgba(31, 36, 49, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  font-weight: 600;
+  min-height: 44px;
+}
+
+.button:active { transform: scale(0.98); }
+.button:disabled { opacity: 0.55; cursor: default; transform: none; }
+
+.button-primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-ink);
+}
+
+.button-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--accent);
+}
+
+.button-danger {
+  background: transparent;
+  border-color: var(--danger);
+  color: var(--danger);
+  width: 100%;
+}
+
+.button-big {
+  width: 100%;
+  padding: 14px 18px;
+  font-size: 1rem;
+  margin-top: 16px;
+}
+
+.button-small {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 0.85rem;
+}
+
+/* ---------- Sign-in screen ---------- */
+
+.auth-screen {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 20px calc(24px + env(safe-area-inset-bottom));
+  /* No opaque background: the ambient blobs glow through, and the
+     card below is the glass. */
+  background:
+    radial-gradient(120% 60% at 50% -10%, rgba(255, 107, 44, 0.2), transparent 60%);
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 380px;
+  text-align: center;
+  padding: 32px 24px 28px;
+  border-radius: 28px;
+  background:
+    linear-gradient(115deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 42%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02) 55%),
+    var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-edge-top),
+    inset 1px 0 0 var(--glass-edge-side),
+    inset -1px 0 0 var(--glass-edge-side),
+    inset 0 -1px 0 var(--glass-edge-low),
+    0 24px 48px rgba(0, 0, 0, 0.45);
+  -webkit-backdrop-filter: blur(22px) saturate(1.9) brightness(1.06);
+  backdrop-filter: blur(22px) saturate(1.9) brightness(1.06);
+}
+
+.auth-logo {
+  border-radius: 22px;
+  box-shadow: 0 12px 32px rgba(255, 107, 44, 0.35);
+}
+
+.auth-card h1 {
+  font-size: 2rem;
+  margin-top: 18px;
+  letter-spacing: 0.01em;
+}
+
+.auth-subtitle {
+  color: var(--muted);
+  margin-top: 6px;
+}
+
+.auth-form {
+  text-align: left;
+  margin-top: 26px;
+}
+
+.auth-note {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-top: 22px;
+  line-height: 1.5;
+}
+
+/* ---------- App shell ---------- */
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  /* Anchor for the floating glass tab bar. */
+  position: relative;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(12px + env(safe-area-inset-top)) 20px 12px;
+  /* Lighter glass than the tab bar: translucent with a specular
+     top edge, blurring the ambient light behind it. */
+  background:
+    linear-gradient(115deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 45%),
+    rgba(13, 15, 20, 0.52);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(18px) saturate(1.8);
+  backdrop-filter: blur(18px) saturate(1.8);
+}
+
+.app-header-title {
+  font-weight: 800;
+  font-size: 1.1rem;
+  letter-spacing: 0.02em;
+}
+
+.tier-badge {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+
+.app-main {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.screen {
+  max-width: 560px;
+  margin: 0 auto;
+  /* Bottom padding clears the floating tab bar (bar height + its
+     own padding/margin + safe area) so the last card can scroll
+     fully into view above the glass. */
+  padding: 20px 16px calc(var(--tab-bar-height) + 52px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.screen[hidden] { display: none; }
+
+.screen-title {
+  font-size: 1.6rem;
+  font-weight: 800;
+}
+
+.section-title {
+  font-size: 1rem;
+  font-weight: 700;
+  margin-top: 10px;
+}
+
+.card {
+  /* Lighter glass: translucent tint + specular top edge, but no
+     backdrop-filter — there can be many cards on screen and the
+     tab bar is the star. */
+  background:
+    linear-gradient(140deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0) 45%),
+    var(--card-bg);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: var(--radius);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 10px 24px rgba(0, 0, 0, 0.28);
+  padding: 16px;
+}
+
+.card h3 {
+  font-size: 1rem;
+  margin-bottom: 6px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* ---------- Home ---------- */
+
+.profile-card-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.avatar {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.4rem;
+  font-weight: 800;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.profile-card-name {
+  font-size: 1.15rem;
+  font-weight: 700;
+  word-break: break-word;
+}
+
+.profile-card .tier-badge { margin-left: auto; }
+.profile-card #home-bio { margin-top: 10px; line-height: 1.45; }
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.stat-value {
+  font-size: 1.9rem;
+  font-weight: 800;
+}
+
+.stat-label {
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.install-card .button { margin-top: 12px; }
+.install-card p { line-height: 1.45; }
+
+.quick-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.quick-action {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 84px;
+}
+
+.quick-action:active { border-color: var(--accent); }
+
+.quick-action-title {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* ---------- Lists and rows ---------- */
+
+.row-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.row-list > li {
+  background:
+    linear-gradient(140deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0) 45%),
+    var(--card-bg);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: var(--radius);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 10px 24px rgba(0, 0, 0, 0.28);
+  padding: 14px 16px;
+}
+
+.muted-list > li {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: 10px 2px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.row-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.row-name {
+  font-weight: 700;
+  word-break: break-word;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.badge-revoked {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.badge-ok {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.inline-form {
+  display: flex;
+  gap: 8px;
+}
+
+.inline-form input { flex: 1; min-width: 0; }
+.inline-form .button { flex: none; }
+
+/* ---------- Apps ---------- */
+
+.apps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.app-row {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.app-icon {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  background:
+    linear-gradient(140deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 50%),
+    rgba(31, 36, 49, 0.72);
+  color: var(--accent);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.app-row-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.app-row-name { font-weight: 700; }
+.app-row-desc { color: var(--muted); font-size: 0.9rem; line-height: 1.4; margin-top: 2px; }
+.app-row-status { font-size: 0.88rem; margin-top: 8px; color: var(--muted); }
+.app-row .row-actions { margin-top: 10px; }
+.app-device-picker { margin-top: 10px; }
+
+/* ---------- Profile ---------- */
+
+.color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.profile-color {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  padding: 0;
+}
+
+.profile-color.selected {
+  border-color: var(--text);
+  transform: scale(1.08);
+}
+
+/* ---------- Shield switch ---------- */
+
+.switch {
+  position: relative;
+  display: inline-block;
+  margin: 0;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+
+.switch-track {
+  display: block;
+  width: 52px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  transition: background 0.15s ease;
+}
+
+.switch-track::after {
+  content: "";
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin: 2px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.switch input:checked + .switch-track {
+  background: var(--accent);
+  border-color: transparent;
+}
+
+.switch input:checked + .switch-track::after {
+  transform: translateX(22px);
+  background: #fff;
+}
+
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- Bottom tab bar: floating Liquid Glass ---------- */
+
+/* A frosted-glass pill floating over the content: translucent tint
+   with backdrop blur + saturation, a bright specular top edge, a
+   diagonal light veil and layered shadows. Content scrolls beneath
+   it and refracts through the glass; the ambient blobs behind the
+   shell keep the glass lit even at the end of a list. */
+.tab-bar {
+  --active-index: 0;
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  padding: 6px;
+  border-radius: 999px;
+  background:
+    linear-gradient(115deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 42%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02) 55%),
+    var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-edge-top),
+    inset 1px 0 0 var(--glass-edge-side),
+    inset -1px 0 0 var(--glass-edge-side),
+    inset 0 -1px 0 var(--glass-edge-low),
+    inset 0 -14px 24px rgba(255, 255, 255, 0.05),
+    0 18px 40px rgba(0, 0, 0, 0.45),
+    0 4px 14px rgba(0, 0, 0, 0.35);
+  -webkit-backdrop-filter: blur(22px) saturate(1.9) brightness(1.06);
+  backdrop-filter: blur(22px) saturate(1.9) brightness(1.06);
+}
+
+/* The bar knows which tab is active (app.js only toggles .active),
+   so the indicator below can slide in pure CSS. */
+.tab-bar:has(> .tab-button:nth-child(1).active) { --active-index: 0; }
+.tab-bar:has(> .tab-button:nth-child(2).active) { --active-index: 1; }
+.tab-bar:has(> .tab-button:nth-child(3).active) { --active-index: 2; }
+.tab-bar:has(> .tab-button:nth-child(4).active) { --active-index: 3; }
+.tab-bar:has(> .tab-button:nth-child(5).active) { --active-index: 4; }
+
+/* Sliding accent pill behind the active icon + label. The tint
+   follows --accent, so a Premium profile colour recolours it. */
+.tab-bar::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 6px;
+  width: calc((100% - 12px) / 5);
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04)),
+    rgba(255, 107, 44, 0.28);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04)),
+    color-mix(in srgb, var(--accent) 30%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 6px 18px rgba(255, 107, 44, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 6px 18px color-mix(in srgb, var(--accent) 38%, transparent);
+  transform: translateX(calc(var(--active-index) * 100%));
+  transition: transform 0.45s var(--ease-glass);
+  pointer-events: none;
+}
+
+.tab-button {
+  flex: 1;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: var(--tab-bar-height);
+  padding: 6px 2px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  transition: color 0.25s ease;
+}
+
+.tab-button svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+  transition: transform 0.25s var(--ease-glass);
+}
+
+.tab-button > span:not(.tab-badge) {
+  transition: transform 0.15s ease;
+}
+
+.tab-button.active {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.tab-button.active svg {
+  transform: translateY(-1px) scale(1.06);
+}
+
+/* Press micro-interaction: icon + label dip briefly. */
+.tab-button:active svg {
+  transform: scale(0.9);
+}
+
+.tab-button:active > span:not(.tab-badge) {
+  transform: scale(0.94);
+}
+
+@media (hover: hover) {
+  .tab-button:not(.active):hover {
+    color: var(--text);
+  }
+  .tab-button:not(.active):hover svg {
+    transform: translateY(-1px);
+  }
+}
+
+.tab-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Without :has() the sliding pill cannot know where to go, so it
+   hides and the active tab carries its own glass pill instead. */
+@supports not selector(.tab-bar:has(> .tab-button.active)) {
+  .tab-bar::before {
+    display: none;
+  }
+  .tab-button.active {
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04)),
+      rgba(255, 107, 44, 0.28);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.45),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  }
+}
+
+.tab-badge {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 22px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 3px 8px rgba(0, 0, 0, 0.4);
+}
+
+.tab-badge[hidden] { display: none; }
+
+/* ---------- Accessibility fallbacks ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .button:active,
+  .profile-color.selected {
+    transform: none;
+  }
+  .switch-track,
+  .switch-track::after {
+    transition: none;
+  }
+  /* No blob drift, no indicator slide, no press dip. */
+  body::before {
+    animation: none;
+  }
+  .tab-bar::before,
+  .tab-button,
+  .tab-button svg,
+  .tab-button > span:not(.tab-badge) {
+    transition: none;
+  }
+  .tab-button:active svg,
+  .tab-button:active > span:not(.tab-badge),
+  .tab-button.active svg {
+    transform: none;
+  }
+}
+
+/* Quem pede menos transparência recebe vidro quase opaco, sem
+   blur e sem brilho ambiente. */
+@media (prefers-reduced-transparency: reduce) {
+  body::before {
+    display: none;
+  }
+  .tab-bar,
+  .app-header,
+  .auth-card {
+    background: rgba(20, 24, 34, 0.97);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .card,
+  .row-list > li {
+    background: var(--surface);
+  }
+  .button,
+  .app-icon,
+  input,
+  textarea,
+  select {
+    background: var(--surface-2);
+  }
+}

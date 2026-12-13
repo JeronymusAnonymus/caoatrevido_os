@@ -7,6 +7,7 @@ site is ever opened.
 
 import json
 import re
+import struct
 import unittest
 from pathlib import Path
 
@@ -1347,6 +1348,7 @@ class LanguageSiteTests(unittest.TestCase):
                 "nav_wiki",
                 "nav_download",
                 "nav_account",
+                "nav_app",
                 "nav_signin",
                 "nav_admin",
                 "footer_note",
@@ -1612,6 +1614,157 @@ class PremiumSiteTests(unittest.TestCase):
             block.group(1),
         )
         self.assertIn("allow delete: if isOwner(userId);", block.group(1))
+
+
+class PwaAppTests(unittest.TestCase):
+    """The installable C_A OS app under site/app/ (branch pwa-app).
+
+    Same static spirit as the rest of this file: no browser, no
+    network — the manifest, shell, service worker and JS policy are
+    checked as files, so a broken install or a leaked credential is
+    caught before the app is ever published.
+    """
+
+    APP_ROOT = SITE_ROOT / "app"
+
+    def _read(self, name):
+        return (self.APP_ROOT / name).read_text(encoding="utf-8")
+
+    def test_pwa_manifest_is_valid_and_installable(self):
+        manifest = json.loads(self._read("manifest.webmanifest"))
+        self.assertEqual(manifest["name"], "C_A OS")
+        self.assertEqual(manifest["short_name"], "C_A OS")
+        self.assertEqual(manifest["start_url"], "/app/")
+        self.assertEqual(manifest["scope"], "/app/")
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertEqual(manifest["theme_color"], "#0d0f14")
+        self.assertEqual(manifest["background_color"], "#0d0f14")
+        icons = {(icon["sizes"], icon["purpose"]): icon for icon in manifest["icons"]}
+        for sizes in ("192x192", "512x512"):
+            self.assertIn((sizes, "any"), icons)
+        self.assertIn(("512x512", "maskable"), icons)
+        # Every icon the manifest promises exists, is a PNG, and
+        # really has the advertised pixel size (IHDR width/height).
+        for icon in manifest["icons"]:
+            path = SITE_ROOT / icon["src"].lstrip("/")
+            self.assertTrue(path.is_file(), icon["src"])
+            header = path.read_bytes()[:24]
+            self.assertEqual(header[:8], b"\x89PNG\r\n\x1a\n", icon["src"])
+            width, height = struct.unpack(">II", header[16:24])
+            self.assertEqual(f"{width}x{height}", icon["sizes"], icon["src"])
+
+    def test_pwa_shell_has_tab_screens_and_manifest_link(self):
+        html = self._read("index.html")
+        self.assertIn('rel="manifest"', html)
+        self.assertIn('name="theme-color"', html)
+        self.assertIn('class="tab-bar"', html)
+        for tab in ("inicio", "amigos", "apps", "perfil", "shield"):
+            self.assertIn(f'id="screen-{tab}"', html, tab)
+            self.assertIn(f'data-tab="{tab}"', html, tab)
+        # Sign-in screen first; the shell starts hidden.
+        self.assertIn('id="auth-screen"', html)
+        self.assertIn('id="app-shell"', html)
+        # Regression (found by preview screenshots): .auth-screen
+        # and .app-shell set display:flex, which overrides the
+        # browser's [hidden] rule — both screens stacked. The CSS
+        # must force [hidden] to win.
+        css = self._read("app.css")
+        self.assertIn("[hidden]", css)
+        self.assertIn("display: none !important", css)
+        for forbidden in FORBIDDEN_SUBSTRINGS:
+            self.assertNotIn(forbidden, html)
+
+    def test_pwa_js_url_policy_and_no_copied_config(self):
+        js = self._read("app.js")
+        self.assertNotIn("http://", js)
+        urls = re.findall(r"https?://[^\s\"'<>]+", js)
+        self.assertTrue(urls)
+        for url in urls:
+            self.assertTrue(
+                url.startswith("https://www.gstatic.com/firebasejs/"), url
+            )
+        for forbidden in FORBIDDEN_SUBSTRINGS:
+            self.assertNotIn(forbidden, js)
+        # Config and tier logic are imported, never copied.
+        self.assertIn('from "../firebase-config.js"', js)
+        self.assertIn('from "../premium.js"', js)
+        self.assertIn("computeTier", js)
+        # The service worker is registered from the app page.
+        self.assertIn("serviceWorker", js)
+        self.assertIn('register("./sw.js")', js)
+
+    def test_pwa_js_never_writes_user_data_with_innerhtml(self):
+        js = self._read("app.js")
+        # innerHTML is only ever used to clear a container; user
+        # data goes through textContent.
+        for match in re.finditer(r"innerHTML\s*=\s*([^;]+);", js):
+            self.assertEqual(match.group(1).strip(), '""', match.group(0))
+
+    def test_pwa_store_catalogue_and_admin_uid_match_the_site(self):
+        app_js = self._read("app.js")
+        site_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        pattern = r'\{ id: "([a-z_]+)", name:'
+        self.assertEqual(
+            re.findall(pattern, app_js), re.findall(pattern, site_js)
+        )
+        self.assertEqual(len(re.findall(pattern, app_js)), 19)
+        admin_pattern = r'ADMIN_UID = "([^"]+)"'
+        self.assertEqual(
+            re.search(admin_pattern, app_js).group(1),
+            re.search(admin_pattern, site_js).group(1),
+        )
+
+    def test_pwa_uses_the_existing_firestore_paths(self):
+        # No new collections or shapes: the app reads/writes exactly
+        # what the site and the OS already use.
+        js = self._read("app.js")
+        for marker in (
+            '"friendships"',
+            '"pendingInstalls"',
+            '"installedApps"',
+            '"devices"',
+            '"accessLog"',
+            '"loginApprovals"',
+            '"profile"',
+            '"premium"',
+            '"linkedAccounts"',
+            '"settings", "security"',
+        ):
+            self.assertIn(marker, js, marker)
+
+    def test_pwa_tab_bar_is_liquid_glass(self):
+        # The bottom tab bar floats as frosted glass (pedido do
+        # Miguel, 2026-12-13): backdrop blur + saturation, a
+        # sliding indicator driven by :has(), and the accessibility
+        # fallbacks. If these markers go, the glass went with them.
+        css = self._read("app.css")
+        self.assertIn("backdrop-filter: blur(22px) saturate(", css)
+        self.assertIn(".tab-bar:has(> .tab-button:nth-child(5).active)", css)
+        self.assertIn("--active-index", css)
+        self.assertIn("@media (prefers-reduced-transparency: reduce)", css)
+        self.assertIn("@media (prefers-reduced-motion: reduce)", css)
+        # The shell CSS changed, so the service worker cache must
+        # have moved past the first version (see sw.js strategy).
+        sw = self._read("sw.js")
+        version = int(re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1))
+        self.assertGreaterEqual(version, 2)
+
+    def test_pwa_service_worker_is_versioned_and_scoped_to_the_shell(self):
+        sw = self._read("sw.js")
+        self.assertRegex(sw, r'CACHE_NAME = "cao-app-v\d+"')
+        for shell_file in (
+            "./index.html",
+            "./app.css",
+            "./app.js",
+            "./manifest.webmanifest",
+            "./icons/icon-192.png",
+            "./icons/icon-512.png",
+        ):
+            self.assertIn(shell_file, sw, shell_file)
+        self.assertIn("skipWaiting", sw)
+        self.assertIn("clients.claim", sw)
+        for forbidden in FORBIDDEN_SUBSTRINGS:
+            self.assertNotIn(forbidden, sw)
 
 
 if __name__ == "__main__":

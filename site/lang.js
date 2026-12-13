@@ -46,6 +46,7 @@ export const STRINGS = {
     nav_wiki: "Wiki",
     nav_download: "Descarregar",
     nav_account: "Conta",
+    nav_app: "App",
     nav_signin: "Entrar",
     nav_admin: "Terminal admin",
     // Sign-in section (conta.html).
@@ -231,6 +232,7 @@ export const STRINGS = {
     nav_wiki: "Wiki",
     nav_download: "Download",
     nav_account: "Account",
+    nav_app: "App",
     nav_signin: "Sign in",
     nav_admin: "Admin terminal",
     // Sign-in section (conta.html).

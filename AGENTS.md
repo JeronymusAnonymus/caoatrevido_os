@@ -701,6 +701,71 @@
   de ser republicadas pelo Miguel no Console (sem custo de
   créditos) para a instalação remota das apps novas funcionar.
 
+## App instalável (PWA) em site/app/ (2026-12-13, branch `pwa-app`)
+
+- Porquê: o Miguel pediu «uma web APP que se instala e fica
+  diferente do site caoos» enquanto testava as regras publicadas.
+  É uma PWA em `site/app/` (shell mobile-first em ecrã inteiro,
+  barra de separadores em baixo: Início, Amigos, Apps, Perfil,
+  Shield; tema escuro com o laranja C_A, `--accent` segue a cor do
+  perfil Premium/Plus). Sem build, sem dependências novas.
+- Mesmos dados do site, nenhuma coleção nova: `friendships/`,
+  `users/{uid}/pendingInstalls`, `installedApps`, `devices`,
+  `accessLog`, `loginApprovals`, `settings/security`, `profile`,
+  `premium/{uid}`, `linkedAccounts` — caminhos e formas copiados de
+  `site/app.js`. A config importa-se de `../firebase-config.js` e o
+  nível de `../premium.js` (`computeTier`); nenhum valor de config
+  é copiado. Só contam ligações com `verified == true` (como
+  `computedTier()` nas regras; o site conta a presença do
+  documento). URLs só do CDN Firebase; dados do utilizador só com
+  `textContent` (`innerHTML` só para limpar contentores). O
+  `ADMIN_UID` está copiado como em `site/app.js`/`admin-terminal.js`
+  (identificador, não segredo) e um teste impõe que concorde.
+- Catálogo das 19 apps duplicado em `site/app/app.js`
+  (`STORE_APPS`) porque o do site não é exportado — o teste
+  `test_pwa_store_catalogue_and_admin_uid_match_the_site` falha se
+  os ids divergirem do `site/app.js`. Ao adicionar uma app à Loja,
+  atualizar os dois catálogos (e o resto da lista na secção das
+  quatro apps novas).
+- Instalação: `manifest.webmanifest` (standalone, `start_url` e
+  `scope` `/app/`, ícones 192/512 + maskable gerados com Pillow —
+  quadrado laranja arredondado com «C_A»; há também `icon.svg`).
+  Service worker `site/app/sw.js` só para `/app/` (o âmbito é a
+  pasta do script; nunca toca no site): cache `cao-app-v1` da
+  shell (+ `../premium.js` e `../firebase-config.js`, para arrancar
+  offline), navegações network-first com fallback para a shell,
+  módulos do CDN cache-first, API Firestore/Auth nunca em cache.
+  Ao mudar a shell, subir a versão de `CACHE_NAME`.
+- Âmbito honesto: entrada só com conta existente (criar conta é no
+  site ou no sistema), ligar USC/Pixlet continua a ser no site
+  (a app mostra o estado e o nível), sem chat/multijogador.
+- Liquid Glass (2026-12-13, pedido do Miguel, mesmo branch): a
+  barra de separadores flutua como uma pílula de vidro fosco sobre
+  o conteúdo (`backdrop-filter: blur(22px) saturate(1.9)`, aresta
+  especular, véu de luz diagonal, sombras em camadas, margens
+  laterais + safe-area), com um indicador de destaque que desliza
+  atrás do separador ativo só com CSS (`.tab-bar:has(...)` define
+  `--active-index`; sem `:has()`, o separador ativo leva a sua
+  própria pílula). Manchas cromáticas desfocadas derivam devagar
+  atrás da shell (`body::before`) para o vidro ter luz a refratar;
+  cabeçalho e cartões têm vidro mais leve (translúcidos, sem
+  `backdrop-filter` nos cartões por desempenho). A cor do
+  indicador segue `--accent` (cor Premium). Fallbacks:
+  `prefers-reduced-transparency` (quase opaco, sem blur nem
+  manchas) e `prefers-reduced-motion` (sem deriva nem deslize).
+  Cache do service worker subiu para `cao-app-v2`. Um teste novo
+  (`test_pwa_tab_bar_is_liquid_glass`) guarda os marcadores.
+- Estado: NADA publicado e nenhuma ligação na navegação do site —
+  a ligação entra no deploy em que o Miguel decidir publicar (os
+  deploys Netlify estão contados). Os ícones PNG são binários: a
+  rota de publicação por snapshot de texto não os leva; publicar
+  por git push do computador do Miguel ou outra rota que aceite
+  binários. Verificação: 7 testes novos em `PwaAppTests`
+  (`tests/test_site.py`), suíte completa e audit verdes,
+  `node --check` nos JS novos, site servido localmente com
+  `/app/` e recursos a HTTP 200. NÃO testado: instalação real num
+  telemóvel, sessão real no browser nem contra o Firebase ao vivo.
+
 ## Limites obrigatórios
 
 - O utilizador não quer gastar dinheiro. Não atives o plano Firebase Blaze, não cries serviços pagos e não faças deploy de Firebase Functions.
