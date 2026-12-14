@@ -643,6 +643,7 @@ code {
    shell keep the glass lit even at the end of a list. */
 .tab-bar {
   --active-index: 0;
+  --tab-count: 6;
   position: absolute;
   left: 14px;
   right: 14px;
@@ -668,23 +669,20 @@ code {
   backdrop-filter: blur(22px) saturate(1.9) brightness(1.06);
 }
 
-/* The bar knows which tab is active (app.js only toggles .active),
-   so the indicator below can slide in pure CSS. */
-.tab-bar:has(> .tab-button:nth-child(1).active) { --active-index: 0; }
-.tab-bar:has(> .tab-button:nth-child(2).active) { --active-index: 1; }
-.tab-bar:has(> .tab-button:nth-child(3).active) { --active-index: 2; }
-.tab-bar:has(> .tab-button:nth-child(4).active) { --active-index: 3; }
-.tab-bar:has(> .tab-button:nth-child(5).active) { --active-index: 4; }
-.tab-bar:has(> .tab-button:nth-child(6).active) { --active-index: 5; }
-/* Six tabs for everyone (Mensagens joined the bar): labels
-   shrink a touch so all six stay readable. Admin session: a
-   seventh tab (Terminal) joins — indicator narrows to a
-   seventh and labels shrink a little more. */
-.tab-bar .tab-button { font-size: 0.66rem; }
+/* app.js sets --active-index/--tab-count from the visible tabs
+   (updateTabIndicator): CSS :has() did not reliably track the
+   .active class on Miguel's iPhone — the pill stayed on Início
+   with Shield open. Six tabs for everyone (Mensagens joined
+   the bar); the admin session adds a seventh (Terminal).
+   Label size follows the viewport so "Mensagens" fits its
+   slot at 360px without overlapping its neighbours. */
+.tab-bar .tab-button { font-size: min(0.6rem, 2.35vw);
+  letter-spacing: -0.02em; }
 .tab-bar .tab-button svg { width: 22px; height: 22px; }
-.tab-bar.admin-tabs:has(> .tab-button:nth-child(7).active) { --active-index: 6; }
-.tab-bar.admin-tabs::before { width: calc((100% - 12px) / 7); }
-.tab-bar.admin-tabs .tab-button { font-size: 0.6rem; letter-spacing: -0.02em; }
+.tab-bar.admin-tabs .tab-button {
+  font-size: min(0.54rem, 2.05vw);
+  letter-spacing: -0.03em;
+}
 .tab-bar.admin-tabs .tab-button svg { width: 20px; height: 20px; }
 
 /* Sliding accent pill behind the active icon + label. The tint
@@ -695,7 +693,7 @@ code {
   top: 6px;
   bottom: 6px;
   left: 6px;
-  width: calc((100% - 12px) / 6);
+  width: calc((100% - 12px) / var(--tab-count));
   border-radius: 999px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04)),
@@ -718,6 +716,9 @@ code {
 
 .tab-button {
   flex: 1;
+  /* Without this, a long label ("Mensagens") forces its button
+     wider than its slot and the bar overflows its pill. */
+  min-width: 0;
   position: relative;
   z-index: 1;
   display: flex;
@@ -744,6 +745,9 @@ code {
 .tab-button > span:not(.tab-badge) {
   transition: transform 0.15s ease;
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tab-button.active {
@@ -776,22 +780,6 @@ code {
 .tab-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-}
-
-/* Without :has() the sliding pill cannot know where to go, so it
-   hides and the active tab carries its own glass pill instead. */
-@supports not selector(.tab-bar:has(> .tab-button.active)) {
-  .tab-bar::before {
-    display: none;
-  }
-  .tab-button.active {
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04)),
-      rgba(255, 107, 44, 0.28);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.45),
-      inset 0 -1px 0 rgba(255, 255, 255, 0.08);
-  }
 }
 
 .tab-badge {
@@ -1050,6 +1038,23 @@ code {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.conversation-avatar.paixel-avatar {
+  background: linear-gradient(140deg, #7c5cff, #2ea6ff);
+  color: #fff;
+  border-color: transparent;
+}
+
+.ia-badge {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: linear-gradient(140deg, #7c5cff, #2ea6ff);
+  border-radius: 999px;
+  padding: 1px 7px;
+  vertical-align: 2px;
 }
 
 .conversation-row.unread .conversation-preview {

@@ -1942,12 +1942,21 @@ class PwaAppTests(unittest.TestCase):
     def test_pwa_tab_bar_is_liquid_glass(self):
         # The bottom tab bar floats as frosted glass (pedido do
         # Miguel, 2026-12-13): backdrop blur + saturation, a
-        # sliding indicator driven by :has(), and the accessibility
+        # sliding indicator positioned by JS (updateTabIndicator —
+        # CSS :has() stuck on Início on Miguel's iPhone), and the
         # fallbacks. If these markers go, the glass went with them.
         css = self._read("app.css")
         self.assertIn("backdrop-filter: blur(22px) saturate(", css)
-        self.assertIn(".tab-bar:has(> .tab-button:nth-child(5).active)", css)
         self.assertIn("--active-index", css)
+        self.assertIn("--tab-count", css)
+        self.assertIn("width: calc((100% - 12px) / var(--tab-count))", css)
+        self.assertNotIn(".tab-button:nth-child", css)
+        # Long labels must not force a button past its slot.
+        self.assertIn("min-width: 0", css)
+        js = self._read("app.js")
+        self.assertIn("function updateTabIndicator()", js)
+        self.assertIn('"--tab-count"', js)
+        self.assertIn('"--active-index"', js)
         self.assertIn("@media (prefers-reduced-transparency: reduce)", css)
         self.assertIn("@media (prefers-reduced-motion: reduce)", css)
         # The shell CSS changed, so the service worker cache must
@@ -2163,9 +2172,13 @@ class PwaAppTests(unittest.TestCase):
         self.assertIn('id="screen-terminal"', html)
         self.assertIn('id="app-terminal-log"', html)
         self.assertIn('id="app-terminal-form"', html)
+        # The visibility update must actually run on auth state
+        # changes — it was defined but never called, so Miguel
+        # never saw the Terminal tab (2026-12-14 screenshot).
+        self.assertIn("updateAdminTerminalVisibility(user)", js)
+        self.assertIn("updateAdminTerminalVisibility(null)", js)
         css = self._read("app.css")
-        self.assertIn(".tab-bar.admin-tabs::before", css)
-        self.assertIn("nth-child(6)", css)
+        self.assertIn(".tab-bar.admin-tabs .tab-button", css)
         self.assertIn(".app-terminal-log", css)
         terminal_js = (SITE_ROOT / "admin-terminal.js").read_text(
             encoding="utf-8"
@@ -2368,18 +2381,33 @@ class PwaAppTests(unittest.TestCase):
             ".msg-bubble",
             ".msg-row.mine .msg-bubble",
             ".thread-form",
-            "nth-child(6)",
-            "nth-child(7)",
-            "calc((100% - 12px) / 7)",
+            # Indicator width follows the visible tab count
+            # (6, or 7 with the admin Terminal tab), set by JS.
+            "--tab-count",
+            "calc((100% - 12px) / var(--tab-count))",
         ):
             self.assertIn(marker, css, marker)
+        # PAixel AI pinned in the chats (pedido do Miguel): an
+        # honest external entry — URL in a data attribute in
+        # index.html, never in app.js (gstatic-only policy).
+        self.assertIn("paixelConversationRow", js)
+        self.assertIn("PAixel AI", js)
+        self.assertIn('"_blank", "noopener"', js)
+        self.assertNotIn("pixlet.netlify.app", js)
+        self.assertIn("data-paixel-url=", html)
+        self.assertIn("pixlet.netlify.app", html)
+        self.assertIn(".ia-badge", css)
+        wiki = (OS_ROOT / "caoatrevido_os" / "wiki.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("PAixel AI", wiki)
         sw = self._read("sw.js")
         self.assertIn('"../webpush.js"', sw)
         self.assertIn('"#mensagens"', sw)
         version = int(
             re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1)
         )
-        self.assertGreaterEqual(version, 8)
+        self.assertGreaterEqual(version, 9)
         # No rules change was needed: RTDB already lets the two
         # participants (and any signed-in user in general) chat.
         rtdb_rules = (

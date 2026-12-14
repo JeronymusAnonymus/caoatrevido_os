@@ -412,12 +412,33 @@ function printTerminalLine(text) {
   log.scrollTop = log.scrollHeight;
 }
 
+// The sliding indicator is positioned from JS, not CSS :has():
+// Safari did not reliably invalidate the :has() rules when the
+// .active class moved (Miguel's iPhone showed the pill stuck on
+// Início with Shield open), and the tab count changes with the
+// admin Terminal tab. JS counts the visible tabs and the active
+// one's place among them, so 6- and 7-tab bars both line up.
+function updateTabIndicator() {
+  const bar = document.querySelector(".tab-bar");
+  if (!bar) return;
+  const visible = [...bar.querySelectorAll(".tab-button")].filter(
+    (button) => !button.hidden
+  );
+  const index = Math.max(
+    0,
+    visible.findIndex((button) => button.classList.contains("active"))
+  );
+  bar.style.setProperty("--tab-count", String(visible.length || 6));
+  bar.style.setProperty("--active-index", String(index));
+}
+
 function updateAdminTerminalVisibility(user) {
   const admin = isAdminUser(user);
   const button = $("tab-terminal-button");
   if (button) button.hidden = !admin;
   const bar = document.querySelector(".tab-bar");
   if (bar) bar.classList.toggle("admin-tabs", admin);
+  updateTabIndicator();
   if (admin && !terminalGreeted) {
     terminalGreeted = true;
     printTerminalLine(
@@ -432,12 +453,15 @@ function updateAdminTerminalVisibility(user) {
 }
 
 function switchTab(name) {
+  // The Terminal screen is admin-only even via #terminal.
+  if (name === "terminal" && !isAdminUser(currentUser)) name = "inicio";
   for (const tabButton of document.querySelectorAll(".tab-button")) {
     tabButton.classList.toggle("active", tabButton.dataset.tab === name);
   }
   for (const screen of document.querySelectorAll(".screen")) {
     screen.hidden = screen.id !== `screen-${name}`;
   }
+  updateTabIndicator();
   $("app-main").scrollTop = 0;
   if (name === "shield") {
     // Opening the Shield tab answers the pulse.
@@ -1096,6 +1120,38 @@ function conversationFallbackName(conversation) {
   );
 }
 
+// PAixel AI (pedido do Miguel): a pinned entry in the chats
+// list, right after the general channel. It is an honest
+// external entry — the official PAixel chat lives on the
+// Pixlet site and opens in the browser; there is no fake
+// thread, no unread badge and nothing is sent from the app.
+// The URL lives in a data attribute in index.html, keeping
+// app.js free of non-Firebase URLs.
+function paixelConversationRow() {
+  const listEl = $("conversations-list");
+  const url = listEl ? listEl.dataset.paixelUrl : "";
+  const li = el("li");
+  const row = button("", "conversation-row paixel-row", () => {
+    if (url) window.open(url, "_blank", "noopener");
+  });
+  const avatar = el("span", "conversation-avatar paixel-avatar", "P");
+  avatar.setAttribute("aria-hidden", "true");
+  const text = el("span", "conversation-text");
+  const name = el("span", "conversation-name", "PAixel AI ");
+  name.append(el("span", "ia-badge", "IA"));
+  const preview = el(
+    "span",
+    "conversation-preview",
+    "Assistente de IA da Pixlet — abre o chat oficial no navegador"
+  );
+  text.append(name, preview);
+  const meta = el("span", "conversation-meta");
+  meta.append(el("span", "conversation-time", "↗"));
+  row.append(avatar, text, meta);
+  li.append(row);
+  return li;
+}
+
 function renderConversations() {
   const listEl = $("conversations-list");
   if (!listEl) return;
@@ -1161,6 +1217,9 @@ function renderConversations() {
     row.append(avatar, text, meta);
     li.append(row);
     listEl.append(li);
+    if (conversation.kind === "geral") {
+      listEl.append(paixelConversationRow());
+    }
     if (conversation.kind === "dm") {
       void loadProfileCached(conversation.friendUid).then((profile) => {
         if (!profile || !name.isConnected) return;
@@ -2805,6 +2864,7 @@ onAuthStateChanged(auth, async (user) => {
   $("auth-screen").hidden = Boolean(user);
   $("app-shell").hidden = !user;
   if (!user) {
+    updateAdminTerminalVisibility(null);
     stopWatchers();
     stopConversationListeners();
     closeThread();
@@ -2831,6 +2891,9 @@ onAuthStateChanged(auth, async (user) => {
     applyAccent();
     return;
   }
+  // Reveal the Terminal tab for the admin session (this call
+  // was missing, so the tab never appeared) before landing.
+  updateAdminTerminalVisibility(user);
   // A tapped notification lands on its tab (#shield for
   // approvals and alerts; #amigos for friend requests;
   // #mensagens for friend messages); anything else starts
