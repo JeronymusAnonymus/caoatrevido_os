@@ -1195,3 +1195,53 @@ lote; um teste impõe as contagens). `sw.js`: cache `cao-app-v11`.
 - Nunca peças, registes, testes ou coloques o token do utilizador em ficheiros, Firebase, logs, argumentos de comandos ou mensagens. Não tentes publicar sem autorização expressa do utilizador.
 - `firebase.json` e `functions/` ainda contêm o rascunho anterior de Firebase Functions. Não são usados pelo publicador atual; não os deployes. Não os apagues sem autorização explícita.
 - Preserva alterações preexistentes e não relacionadas no worktree.
+
+## PAixel AI nativa no chat via Puter (14 dez 2026, branch `paixel-puter`)
+
+Pedido do Miguel: «pôr a Paixel API (Puter) diretamente no chat».
+A entrada fixa da PAixel AI nas Mensagens deixou de ser só uma
+ligação externa e passou a fio nativo na app.
+
+- **Puter.js** (`puter.ai.chat(messages, {stream: true})`,
+  modelo predefinido da Puter, sem parâmetro `model`): sem
+  chaves, sem servidor, modelo user-pays — cada pessoa
+  autentica-se com a sua conta Puter (`puter.auth.signIn()`,
+  botão só aparece quando a Puter pede sessão) e cobre a sua
+  utilização. O script carrega **preguiçosamente** ao abrir o
+  fio (`loadPuter()` injeta a tag a partir de
+  `data-puter-src` em `site/app/index.html`; o `app.js`
+  continua só com URLs gstatic — teste impõe). Falha de
+  carregamento/rede, sessão em falta e limites de utilização
+  têm mensagens honestas em PT (`classifyPaixelError`).
+- **Fio**: mesmo UI dos DMs (balões, caixa de envio 1–500),
+  resposta em streaming com `textContent` (saída da IA nunca
+  é HTML), «PAixel AI está a escrever…», botão Enviar vira
+  **Parar** durante o streaming (a resposta parcial fica
+  guardada). Prompt de sistema PT em `site/premium.js`
+  (`PAIXEL_SYSTEM_PROMPT`: PAixel da Pixlet, português
+  europeu, contexto C_A OS/USC/Pixlet, IA não pessoa).
+  Helpers puros em `premium.js` (`sanitizePaixelHistory`,
+  `buildPaixelMessages`, `paixelChunkText`,
+  `classifyPaixelError`), corridos em node pela suíte.
+- **Histórico só no telemóvel**: `localStorage`
+  `cao-paixel-history-{uid}`, últimas 50 mensagens, botão
+  «Limpar conversa»; nada PAixel é escrito no Firebase e as
+  **regras não mudaram** (Firestore 1030 / RTDB 253). Painel
+  no fio diz que as mensagens vão para a Puter (terceiro),
+  para não partilhar dados sensíveis, e mantém «Abrir chat
+  oficial» (URL em `data-paixel-url`) como ação secundária.
+- `sw.js`: cache `cao-app-v12`; script/API da Puter nunca em
+  cache (só rede — o fetch handler só cacheia same-origin e
+  CDN Firebase; teste impõe ausência no precache).
+- Wiki `conversas` atualizada (PAixel nativa, Puter,
+  privacidade, user-pays) e `site/wiki.json` regenerado.
+  Estado da página inicial: 544 testes.
+- **Verificação:** 544 testes OK (1 saltado), audit 22 pass,
+  `node --check` nos JS alterados, `git diff --check`, site
+  servido localmente (app HTTP 200), regras intactas.
+  **Sem teste ao vivo da Puter** neste ambiente — o Miguel
+  confirma no telemóvel (incluindo o comportamento do popup
+  de sessão Puter na PWA instalada, desconhecido).
+- **Estado:** branch local `paixel-puter`, NADA publicado.
+  Publicar só com autorização do Miguel, com `[skip netlify]`;
+  nada para colar nas regras.

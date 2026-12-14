@@ -2395,15 +2395,27 @@ class PwaAppTests(unittest.TestCase):
             "calc((100% - 12px) / var(--tab-count))",
         ):
             self.assertIn(marker, css, marker)
-        # PAixel AI pinned in the chats (pedido do Miguel): an
-        # honest external entry — URL in a data attribute in
-        # index.html, never in app.js (gstatic-only policy).
+        # PAixel AI pinned in the chats (pedido do Miguel): a
+        # native thread via the Puter API. Both external
+        # addresses (official chat + Puter script) live in data
+        # attributes in index.html, never in app.js
+        # (gstatic-only policy); the script loads lazily.
         self.assertIn("paixelConversationRow", js)
         self.assertIn("PAixel AI", js)
         self.assertIn('"_blank", "noopener"', js)
         self.assertNotIn("pixlet.netlify.app", js)
+        self.assertNotIn("js.puter.com", js)
         self.assertIn("data-paixel-url=", html)
         self.assertIn("pixlet.netlify.app", html)
+        self.assertIn("data-puter-src=", html)
+        self.assertIn("js.puter.com", html)
+        self.assertIn("loadPuter", js)
+        self.assertIn("puter.ai.chat", js)
+        self.assertIn("stream: true", js)
+        self.assertIn("cao-paixel-history-", js)
+        self.assertIn("Limpar conversa", html)
+        self.assertIn("Abrir chat oficial", html)
+        self.assertIn("Iniciar sessão na Puter", html)
         self.assertIn(".ia-badge", css)
         wiki = (OS_ROOT / "caoatrevido_os" / "wiki.py").read_text(
             encoding="utf-8"
@@ -2411,6 +2423,8 @@ class PwaAppTests(unittest.TestCase):
         self.assertIn("PAixel AI", wiki)
         sw = self._read("sw.js")
         self.assertIn('"../webpush.js"', sw)
+        # Puter script/API: network only, never precached.
+        self.assertNotIn("puter.com", sw.split("SHELL_FILES")[1].split("];")[0])
         self.assertIn('"#mensagens"', sw)
         version = int(
             re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1)
@@ -2870,6 +2884,76 @@ class PwaAppTests(unittest.TestCase):
         self.assertEqual(got["all"], ["u3", "u2"])
         self.assertEqual(got["search"], ["u2"])
         self.assertEqual(got["mc"], ["u2"])
+
+    def test_paixel_puter_helpers(self):
+        # PAixel (Puter) pure helpers in premium.js, run in
+        # node: system prompt, history cap/shape, streaming
+        # chunk extraction, error classification.
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        script = (
+            "import { PAIXEL_HISTORY_LIMIT, PAIXEL_SYSTEM_PROMPT,"
+            " buildPaixelMessages, classifyPaixelError,"
+            " paixelChunkText, sanitizePaixelHistory } from "
+            + json.dumps("file://" + str(SITE_ROOT / "premium.js"))
+            + ";\n"
+            + "const many = Array.from({length: 60}, (_, i) =>"
+            + " ({role: i % 2 ? 'assistant' : 'user',"
+            + " content: 'm' + i, createdAt: '2026-12-14'}));\n"
+            + "const dirty = [null, {role:'system',content:'x'},"
+            + " {role:'user',content:'  '},"
+            + " {role:'user',content:'olá',createdAt: 5},"
+            + " {role:'assistant',content:'oi'}];\n"
+            + "console.log(JSON.stringify({"
+            + "limit: PAIXEL_HISTORY_LIMIT,"
+            + "promptPt: PAIXEL_SYSTEM_PROMPT.includes('português europeu')"
+            + " && PAIXEL_SYSTEM_PROMPT.includes('PAixel AI'),"
+            + "capped: sanitizePaixelHistory(many).length,"
+            + "firstKept: sanitizePaixelHistory(many)[0].content,"
+            + "clean: sanitizePaixelHistory(dirty),"
+            + "built: buildPaixelMessages(dirty).map(m => m.role),"
+            + "chunks: [paixelChunkText('abc'),"
+            + " paixelChunkText({text:'d'}),"
+            + " paixelChunkText({choices:[{delta:{content:'e'}}]}),"
+            + " paixelChunkText({message:{content:'f'}}),"
+            + " paixelChunkText({message:{content:[{text:'g'},{text:'h'}]}}),"
+            + " paixelChunkText(null), paixelChunkText({})],"
+            + "errors: [classifyPaixelError(new Error('401 unauthorized')),"
+            + " classifyPaixelError(new Error('rate limit 429')),"
+            + " classifyPaixelError(new Error('Failed to fetch')),"
+            + " classifyPaixelError(new Error('boom'))]"
+            + "}));"
+        )
+        result = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        got = json.loads(result.stdout.strip())
+        self.assertEqual(got["limit"], 50)
+        self.assertTrue(got["promptPt"])
+        self.assertEqual(got["capped"], 50)
+        self.assertEqual(got["firstKept"], "m10")
+        self.assertEqual(
+            got["clean"],
+            [
+                {"role": "user", "content": "olá", "createdAt": ""},
+                {"role": "assistant", "content": "oi", "createdAt": ""},
+            ],
+        )
+        self.assertEqual(got["built"], ["system", "user", "assistant"])
+        self.assertEqual(
+            got["chunks"], ["abc", "d", "e", "f", "gh", "", ""]
+        )
+        self.assertEqual(
+            got["errors"], ["auth", "quota", "network", "generic"]
+        )
 
 
 if __name__ == "__main__":

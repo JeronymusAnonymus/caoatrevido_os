@@ -195,3 +195,110 @@ export function filterDirectoryEntries(entries, query, selfUid) {
       (entry.minecraftName || "").toLowerCase().includes(needle))
     .sort((a, b) => a.displayName.localeCompare(b.displayName, "pt"));
 }
+
+// PAixel AI in the app chats (pedido do Miguel): the native
+// PAixel thread talks to the Puter API from the browser
+// (puter.ai.chat, user-pays — each user authenticates with
+// their own Puter account and covers their own usage; no API
+// keys, no server). These helpers are pure so the suite can
+// run them in node: the system prompt, the local history
+// shape/cap, streaming-chunk text extraction and honest error
+// classification. History lives only on the device
+// (localStorage, per account) — nothing PAixel is written to
+// Firebase, and the rules never see it.
+export const PAIXEL_HISTORY_LIMIT = 50;
+
+export const PAIXEL_SYSTEM_PROMPT =
+  "És a PAixel AI, a assistente de inteligência artificial da " +
+  "Pixlet, a falar dentro da app do C_A OS. Responde sempre em " +
+  "português europeu, de forma amigável, clara e breve. " +
+  "Conheces o ecossistema da C_A Studios: o C_A OS (sistema " +
+  "simulado em Python com amigos, mensagens, grupos, Premium e " +
+  "C_A Shield), o servidor de Minecraft Uma Simples Casa (USC) " +
+  "e a Pixlet. Ajuda com dúvidas, ideias e programação. És uma " +
+  "IA, não uma pessoa: se te perguntarem, diz isso com " +
+  "naturalidade. Não inventes factos sobre contas, saldos ou " +
+  "dados pessoais do utilizador, porque não tens acesso a eles.";
+
+// Keep only well-formed {role, content, createdAt} entries and
+// cap the history so localStorage (and each request) stays
+// small. Anything else is dropped, never repaired into a lie.
+export function sanitizePaixelHistory(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(
+      (entry) =>
+        entry &&
+        (entry.role === "user" || entry.role === "assistant") &&
+        typeof entry.content === "string" &&
+        entry.content.trim().length > 0 &&
+        entry.content.length <= 8000
+    )
+    .map((entry) => ({
+      role: entry.role,
+      content: entry.content,
+      createdAt:
+        typeof entry.createdAt === "string" ? entry.createdAt : "",
+    }))
+    .slice(-PAIXEL_HISTORY_LIMIT);
+}
+
+// The messages array sent to puter.ai.chat: system prompt
+// first, then the (already capped) local history.
+export function buildPaixelMessages(history) {
+  return [
+    { role: "system", content: PAIXEL_SYSTEM_PROMPT },
+    ...sanitizePaixelHistory(history).map((entry) => ({
+      role: entry.role,
+      content: entry.content,
+    })),
+  ];
+}
+
+// One streaming chunk -> its text piece. Puter chunk shapes
+// vary by model/provider (OpenAI-style delta, message.content
+// string or parts array, plain text), so accept them all and
+// return "" for anything unrecognised.
+export function paixelChunkText(chunk) {
+  if (!chunk) return "";
+  if (typeof chunk === "string") return chunk;
+  if (typeof chunk.text === "string") return chunk.text;
+  const delta = chunk.choices && chunk.choices[0] && chunk.choices[0].delta;
+  if (delta && typeof delta.content === "string") return delta.content;
+  const message =
+    chunk.message ||
+    (chunk.choices && chunk.choices[0] && chunk.choices[0].message);
+  if (message) {
+    if (typeof message.content === "string") return message.content;
+    if (Array.isArray(message.content)) {
+      return message.content
+        .map((part) =>
+          part && typeof part.text === "string" ? part.text : ""
+        )
+        .join("");
+    }
+  }
+  return "";
+}
+
+// Honest error buckets for the UI copy: Puter sign-in needed,
+// quota/rate limits, network/script problems, or generic.
+export function classifyPaixelError(error) {
+  const text = String(
+    (error && (error.message || error.code || error)) || ""
+  ).toLowerCase();
+  if (
+    /auth|sign.?in|log.?in|unauthor|401|403|permission/.test(text)
+  ) {
+    return "auth";
+  }
+  if (/quota|rate|limit|429|credit|usage|insufficient/.test(text)) {
+    return "quota";
+  }
+  if (
+    /network|fetch|offline|load|script|timeout|failed to/.test(text)
+  ) {
+    return "network";
+  }
+  return "generic";
+}

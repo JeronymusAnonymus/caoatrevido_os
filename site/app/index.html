@@ -194,7 +194,8 @@
           </p>
           <p id="conversations-status" class="muted" role="status"></p>
           <ul id="conversations-list" class="row-list conversations-list"
-              data-paixel-url="https://pixlet.netlify.app/pixelapps/aplica%C3%A7%C3%B5espremium/paixel/html-ai-project/"></ul>
+              data-paixel-url="https://pixlet.netlify.app/pixelapps/aplica%C3%A7%C3%B5espremium/paixel/html-ai-project/"
+              data-puter-src="https://js.puter.com/v2/"></ul>
           <p id="conversations-empty" class="muted" hidden>
             Ainda não tens amigos para conversar. Adiciona o
             primeiro no separador Amigos, pelo @nick — depois a
@@ -262,6 +263,29 @@
             <button id="group-leave" class="button button-danger" type="button" hidden>
               Sair do grupo
             </button>
+          </article>
+
+
+          <article id="paixel-panel" class="card paixel-panel" hidden>
+            <p class="muted small">
+              A PAixel AI é uma assistente de IA (não é uma
+              pessoa). As mensagens desta conversa são enviadas
+              para a Puter, um serviço de terceiros, que gera as
+              respostas; o histórico fica guardado só neste
+              telemóvel. Não partilhes palavras-passe nem dados
+              sensíveis.
+            </p>
+            <div class="paixel-actions">
+              <button id="paixel-signin" class="button button-primary button-small" type="button" hidden>
+                Iniciar sessão na Puter
+              </button>
+              <button id="paixel-clear" class="button button-small" type="button">
+                Limpar conversa
+              </button>
+              <button id="paixel-official" class="button button-small" type="button">
+                Abrir chat oficial
+              </button>
+            </div>
           </article>
 
           <div id="thread-messages" class="thread-messages" role="log" aria-live="polite"></div>
