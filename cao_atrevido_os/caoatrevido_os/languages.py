@@ -707,8 +707,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "en": "General channel:",
     },
     "perfil_usage": {
-        "pt": "Uso: perfil [nome <nome> | bio <texto> | cor <cor> | nick <nick>]",
-        "en": "Usage: perfil [nome <name> | bio <text> | cor <color> | nick <nick>]",
+        "pt": "Uso: perfil [nome <nome> | bio <texto> | cor <cor> | nick <nick> | minecraft <nome|->]",
+        "en": "Usage: perfil [nome <name> | bio <text> | cor <color> | nick <nick> | minecraft <name|->]",
     },
     "perfil_no_session": {
         "pt": "Precisas de sessão iniciada no Firebase para veres ou editares o perfil.",
@@ -829,6 +829,34 @@ STRINGS: Dict[str, Dict[str, str]] = {
     "perfil_invalid_nick": {
         "pt": "Nick inválido. Usa 3 a 20 caracteres: letras minúsculas, números ou sublinhado (ex.: perfil nick maria_2).",
         "en": "Invalid nick. Use 3 to 20 characters: lowercase letters, digits or underscore (e.g. perfil nick maria_2).",
+    },
+    "perfil_minecraft": {
+        "pt": "Minecraft: {name} (a foto de perfil é a cabeça desta skin)",
+        "en": "Minecraft: {name} (your profile photo is this skin's head)",
+    },
+    "perfil_minecraft_none": {
+        "pt": "Minecraft: (sem nome — a foto é a inicial colorida; usa «perfil minecraft <nome>»)",
+        "en": "Minecraft: (no name — your photo is the colored initial; use «perfil minecraft <name>»)",
+    },
+    "perfil_minecraft_saved": {
+        "pt": "Nome Minecraft guardado: {name}. A foto de perfil passa a ser a cabeça desta skin (o nome é só uma indicação, não prova que a conta é tua).",
+        "en": "Minecraft name saved: {name}. Your profile photo is now this skin's head (the name is only a claim, it does not prove the account is yours).",
+    },
+    "perfil_minecraft_cleared": {
+        "pt": "Nome Minecraft removido. A foto de perfil volta à inicial colorida.",
+        "en": "Minecraft name removed. Your profile photo is the colored initial again.",
+    },
+    "perfil_invalid_minecraft": {
+        "pt": "Nome Minecraft inválido. Usa 3 a 16 caracteres (letras, números ou sublinhado), ou «perfil minecraft -» para remover.",
+        "en": "Invalid Minecraft name. Use 3 to 16 characters (letters, digits or underscore), or «perfil minecraft -» to remove it.",
+    },
+    "perfil_listed_on": {
+        "pt": "Lista pública: apareces em «Descobrir pessoas» na app (desliga no Perfil da app ou do site).",
+        "en": "Public list: you appear in «Discover people» in the app (turn it off in the app or site profile).",
+    },
+    "perfil_listed_off": {
+        "pt": "Lista pública: não apareces (liga «Aparecer na lista pública» no Perfil da app ou do site).",
+        "en": "Public list: you do not appear (turn on «Appear in the public list» in the app or site profile).",
     },
     "settings_accent_premium_only": {
         "pt": "Cor de destaque (só Premium e Premium Plus)",

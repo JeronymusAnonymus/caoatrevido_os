@@ -16,6 +16,7 @@ from .admin import (
     MAX_REPORTS,
     MAX_WARNINGS,
     access_log_fields,
+    directory_fields,
     friendship_accept_fields,
     friendship_fields,
     installed_app_fields,
@@ -39,6 +40,8 @@ from .admin import (
     parse_security_alert_document,
     parse_nick_document,
     parse_notification_document,
+    parse_presence,
+    presence_record,
     parse_premium_document,
     parse_profile_document,
     parse_punishment_document,
@@ -808,6 +811,84 @@ class FirebaseClient:
             },
             authenticated=True,
         )
+
+    # --- Presence + public directory (Batch B) ---
+
+    def set_presence(self, uid: str, online: bool) -> None:
+        """Write presence/{uid} in the RTDB (where: 'os').
+
+        Exactly {online, lastSeen, where}, as the rules validate.
+        Best-effort at the call sites: presence never blocks a
+        sign-in or a session.
+        """
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        self.realtime().put(
+            "presence/" + uid, presence_record(online, now_ms, "os")
+        )
+
+    def get_presence(self, uid: str) -> Optional[Dict[str, Any]]:
+        """Read one presence/{uid} node, or None when absent/bad."""
+        return parse_presence(self.realtime().get("presence/" + uid))
+
+    def _directory_url(self, uid: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/directory/"
+            + urllib.parse.quote(uid, safe="")
+        )
+
+    def set_directory_entry(
+        self,
+        uid: str,
+        nick: str,
+        display_name: str,
+        tier: str,
+        minecraft_name: str = "",
+    ) -> None:
+        """Create/replace directory/{uid} (opt-in public list).
+
+        The rules require the nick claimed by this UID and the
+        tier to be the real computed tier — callers pass both
+        from the session profile/tier, never invented values.
+        """
+        update_mask = "&".join(
+            "updateMask.fieldPaths=" + field
+            for field in (
+                "nick",
+                "displayName",
+                "tier",
+                "minecraftName",
+                "updatedAt",
+            )
+        )
+        self._request(
+            self._directory_url(uid) + "?" + update_mask,
+            method="PATCH",
+            payload={
+                "fields": directory_fields(
+                    nick, display_name, tier, minecraft_name
+                )
+            },
+            authenticated=True,
+        )
+
+    def delete_directory_entry(self, uid: str) -> bool:
+        """Leave the public list. False when there was no entry."""
+        try:
+            self._request(
+                self._directory_url(uid),
+                method="DELETE",
+                authenticated=True,
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return False
+            raise
+        return True
 
     def _nicks_base_url(self) -> str:
         return (

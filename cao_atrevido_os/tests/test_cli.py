@@ -519,6 +519,29 @@ class FakeFirebaseClient:
     def download_snapshot(self) -> Optional[Dict[str, Any]]:
         return self.snapshot_to_download
 
+    def set_presence(self, uid: str, online: bool) -> None:
+        if not hasattr(self, "presence_written"):
+            self.presence_written = []
+        self.presence_written.append((uid, online))
+
+    def get_presence(self, uid: str):
+        return getattr(self, "presences", {}).get(uid)
+
+    def set_directory_entry(
+        self, uid, nick, display_name, tier, minecraft_name=""
+    ) -> None:
+        if not hasattr(self, "directory_written"):
+            self.directory_written = []
+        self.directory_written.append(
+            (uid, nick, display_name, tier, minecraft_name)
+        )
+
+    def delete_directory_entry(self, uid: str) -> bool:
+        if not hasattr(self, "directory_deleted"):
+            self.directory_deleted = []
+        self.directory_deleted.append(uid)
+        return True
+
     def logout(self) -> None:
         self.logged_out = True
 
@@ -3845,6 +3868,104 @@ class AdminModeTests(unittest.TestCase):
             self.assertIsNone(result.action)
             self.assertIn("Modo de segurança ativo", result.output)
 
+
+
+class PresenceDirectoryTerminalTests(unittest.TestCase):
+    """Batch B in the terminal: presence, directory, minecraft."""
+
+    def _make_app(self, directory, firebase, output):
+        inputs = iter(["1", "cloud@example.com"])
+        app = TerminalApp(
+            project_root=Path(directory),
+            input_fn=lambda _prompt: next(inputs),
+            password_fn=lambda _prompt: "correct-horse-123",
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.store.create_account("miguel", "correct-horse")
+        return app
+
+    def _signed_in_app(self, directory, firebase, output):
+        app = self._make_app(directory, firebase, output)
+        app.current_user_id = "firebase-uid-1"
+        app.current_user_email = "cloud@example.com"
+        return app
+
+    def test_perfil_minecraft_parses_and_rejects(self):
+        engine = CommandEngine()
+        self.assertEqual(
+            engine.execute("perfil minecraft Cao_Atrevido").action,
+            "perfil:set:minecraft:Cao_Atrevido",
+        )
+        self.assertEqual(
+            engine.execute("perfil minecraft -").action,
+            "perfil:set:minecraft:",
+        )
+        for bad in ("perfil minecraft ab", "perfil minecraft nome!x",
+                    "perfil minecraft"):
+            self.assertIsNone(engine.execute(bad).action, bad)
+
+    def test_login_publishes_presence_and_logout_clears_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            app = self._make_app(directory, firebase, output)
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertIn(
+                ("firebase-uid-1", True), firebase.presence_written
+            )
+            app.firebase_logout()
+            self.assertEqual(
+                firebase.presence_written[-1],
+                ("firebase-uid-1", False),
+            )
+            self.assertTrue(firebase.logged_out)
+
+    def test_presence_opt_out_stops_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, [])
+            app.store._set_app_state_value("presence_opt_out", "1")
+            app._write_presence(True)
+            self.assertFalse(hasattr(firebase, "presence_written"))
+
+    def test_perfil_minecraft_save_syncs_directory_when_listed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.nicks = {"cao": "firebase-uid-1"}
+            app = self._signed_in_app(directory, firebase, output)
+            app.premium_tier = "premium"
+            app.profile = {
+                "displayName": "Cao",
+                "bio": "",
+                "accentColor": "laranja",
+                "tier": "premium",
+                "nick": "cao",
+                "minecraftName": "",
+                "listed": True,
+            }
+            result = app.engine.execute("perfil minecraft Cao_Atrevido")
+            app.perform_action(result, "firebase-uid-1")
+            self.assertEqual(
+                app.profile["minecraftName"], "Cao_Atrevido"
+            )
+            self.assertEqual(
+                firebase.directory_written[-1],
+                ("firebase-uid-1", "cao", "Cao", "premium",
+                 "Cao_Atrevido"),
+            )
+            self.assertTrue(
+                any("Nome Minecraft guardado" in line for line in output),
+                output,
+            )
+            # Unlisted profiles delete the entry instead.
+            app.profile["listed"] = False
+            app._sync_directory()
+            self.assertEqual(
+                firebase.directory_deleted[-1], "firebase-uid-1"
+            )
 
 if __name__ == "__main__":
     unittest.main()

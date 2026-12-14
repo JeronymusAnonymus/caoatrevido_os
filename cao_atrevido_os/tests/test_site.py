@@ -13,6 +13,9 @@ from pathlib import Path
 
 from caoatrevido_os.admin import (
     compute_premium_tier,
+    format_presence,
+    is_valid_minecraft_name,
+    parse_presence,
     is_valid_nick,
     nick_candidates,
     sanitize_nick_base,
@@ -2636,6 +2639,237 @@ class PwaAppTests(unittest.TestCase):
             self.assertIn(marker, wiki, marker)
 
 
+
+
+
+    def test_batch_b_presence_avatar_and_directory(self):
+        # Batch B built on the rules Miguel already pasted:
+        # presence, Minecraft skin-head photo, opt-in directory.
+        # The rules files must NOT change in this batch.
+        firestore_rules = (
+            SITE_ROOT / "firestore.rules"
+        ).read_text(encoding="utf-8")
+        rtdb_rules = (
+            SITE_ROOT / "realtime-database.rules.json"
+        ).read_text(encoding="utf-8")
+        self.assertEqual(len(firestore_rules.splitlines()), 1030)
+        self.assertEqual(len(rtdb_rules.splitlines()), 253)
+
+        js = self._read("app.js")
+        for marker in (
+            # Presence: exact shape, heartbeat, visibility,
+            # onDisconnect, local opt-out, per-UID watchers.
+            '"presence/" + currentUser.uid',
+            'where: "app"',
+            "PRESENCE_HEARTBEAT_MS = 30000",
+            "onDisconnect(presenceRef).set({",
+            "rtdbServerTimestamp()",
+            "visibilitychange",
+            "cao-presence-opt-out",
+            "function syncPresenceListeners",
+            "acceptedFriendUids()",
+            "presenceLabel",
+            "parsePresence",
+            # Avatar: data-attribute bases, colored initial.
+            "dataset.mojangApi",
+            "dataset.avatarBase",
+            "function fillAvatar",
+            "avatarInitialColor",
+            "isValidMinecraftName",
+            # Directory: sync/toggle/search/add, never self.
+            'doc(db, "directory", currentUser.uid)',
+            "function syncDirectory",
+            "function loadDirectory",
+            "function renderDirectory",
+            "filterDirectoryEntries",
+            "sendFriendRequestTo(entry.uid",
+            "updatedAt: serverTimestamp()",
+            "profile-listed",
+            "profile-minecraft",
+            "presence-toggle",
+        ):
+            self.assertIn(marker, js, marker)
+        premium_js = (SITE_ROOT / "premium.js").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "online agora",
+            "visto há",
+            "PRESENCE_STALE_MS",
+            "filterDirectoryEntries",
+            "isValidMinecraftName",
+        ):
+            self.assertIn(marker, premium_js, marker)
+        # Avatar addresses never live in app.js (gstatic-only).
+        self.assertNotIn("crafatar", js)
+        self.assertNotIn("api.mojang.com", js)
+
+        html = self._read("index.html")
+        for marker in (
+            'data-mojang-api="https://api.mojang.com/users/profiles/minecraft/"',
+            'data-avatar-base="https://crafatar.com/avatars/"',
+            "Descobrir pessoas",
+            'id="directory-search"',
+            'id="directory-list"',
+            'id="profile-minecraft"',
+            'id="profile-avatar"',
+            'id="profile-listed"',
+            "Aparecer na lista pública",
+            'id="presence-toggle"',
+            "Mostrar quando estou online",
+            "qualquer",
+            "utilizador com sessão iniciada que saiba o teu UID",
+            'id="thread-avatar"',
+        ):
+            self.assertIn(marker, html, marker)
+        css = self._read("app.css")
+        for marker in (
+            ".presence-dot",
+            ".presence-dot.online",
+            ".person-row",
+            ".person-presence",
+            ".conversation-presence",
+            "image-rendering: pixelated",
+        ):
+            self.assertIn(marker, css, marker)
+        sw = self._read("sw.js")
+        version = int(
+            re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1)
+        )
+        self.assertGreaterEqual(version, 11)
+
+        # Site surface: where 'site', same profile fields, sync.
+        site_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            'where: "site"',
+            "function startPresence",
+            "function syncDirectory",
+            'doc(db, "directory", currentUser.uid)',
+            "function fillAvatar",
+            "presence-toggle",
+            "profile-minecraft",
+            "profile-listed",
+        ):
+            self.assertIn(marker, site_js, marker)
+        self.assertNotIn("crafatar", site_js)
+        conta = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="profile-minecraft"',
+            'id="profile-avatar"',
+            'id="profile-listed"',
+            'id="presence-toggle"',
+            'data-i18n="profile_minecraft_label"',
+            'data-i18n="profile_listed_label"',
+            'data-i18n="profile_presence_label"',
+        ):
+            self.assertIn(marker, conta, marker)
+        lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+        for key in (
+            "profile_minecraft_label",
+            "profile_minecraft_text",
+            "profile_minecraft_invalid",
+            "profile_listed_label",
+            "profile_listed_text",
+            "profile_presence_label",
+            "profile_presence_text",
+        ):
+            self.assertEqual(lang_js.count(key + ":"), 2, key)
+
+        # Wiki explains presence privacy, photo and directory.
+        wiki = (
+            OS_ROOT / "caoatrevido_os" / "wiki.py"
+        ).read_text(encoding="utf-8")
+        for marker in (
+            "Presença online",
+            "Descobrir pessoas",
+            "Aparecer na lista",
+            "cabeça dessa skin",
+            "saiba o teu UID",
+        ):
+            self.assertIn(marker, wiki, marker)
+
+    def test_batch_b_premium_helpers_match_the_os(self):
+        # premium.js presence/minecraft/directory helpers agree
+        # with admin.py, run in node like computeTier.
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        now = 1_800_000_000_000
+        script = (
+            "import { filterDirectoryEntries, isValidMinecraftName,"
+            " parsePresence, presenceLabel } from "
+            + json.dumps("file://" + str(SITE_ROOT / "premium.js"))
+            + ";\nconst now = " + str(now) + ";\n"
+            + "const entries = ["
+            + "{uid:'me',nick:'eu',displayName:'Eu',tier:'free',minecraftName:''},"
+            + "{uid:'u2',nick:'maria',displayName:'Maria',tier:'premium',minecraftName:'Maria_MC'},"
+            + "{uid:'u3',nick:'joao',displayName:'João',tier:'free',minecraftName:''},"
+            + "{uid:'u4',nick:'BAD!',displayName:'Bad',tier:'plus',minecraftName:''}"
+            + "];\n"
+            + "console.log(JSON.stringify({"
+            + "names:['','Cao_Atrevido','ab','nome!'].map(isValidMinecraftName),"
+            + "fresh:parsePresence({online:true,lastSeen:now-30000,where:'app'},now),"
+            + "stale:parsePresence({online:true,lastSeen:now-600000,where:'os'},now),"
+            + "legacy:parsePresence({lastSeen:'2026-12-14T16:00:00Z'},now),"
+            + "bad:parsePresence({online:true,lastSeen:now,where:'phone'},now),"
+            + "labels:[presenceLabel({online:true,lastSeen:now},now),"
+            + "presenceLabel({online:false,lastSeen:now-7200000},now),"
+            + "presenceLabel(null,now)],"
+            + "all:filterDirectoryEntries(entries,'','me').map(e=>e.uid),"
+            + "search:filterDirectoryEntries(entries,'@mar','me').map(e=>e.uid),"
+            + "mc:filterDirectoryEntries(entries,'maria_mc','me').map(e=>e.uid)"
+            + "}));"
+        )
+        result = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        got = json.loads(result.stdout.strip())
+        self.assertEqual(
+            got["names"],
+            [is_valid_minecraft_name(n)
+             for n in ("", "Cao_Atrevido", "ab", "nome!")],
+        )
+        self.assertEqual(
+            got["fresh"],
+            parse_presence(
+                {"online": True, "lastSeen": now - 30000, "where": "app"},
+                now,
+            ),
+        )
+        self.assertEqual(
+            got["stale"],
+            parse_presence(
+                {"online": True, "lastSeen": now - 600000, "where": "os"},
+                now,
+            ),
+        )
+        self.assertEqual(
+            got["legacy"],
+            parse_presence({"lastSeen": "2026-12-14T16:00:00Z"}, now),
+        )
+        self.assertIsNone(got["bad"])
+        self.assertEqual(
+            got["labels"],
+            [
+                format_presence({"online": True, "lastSeen": now}, now),
+                format_presence(
+                    {"online": False, "lastSeen": now - 7200000}, now
+                ),
+                format_presence(None, now),
+            ],
+        )
+        # Self excluded, invalid entry dropped, search by nick
+        # and by Minecraft name.
+        self.assertEqual(got["all"], ["u3", "u2"])
+        self.assertEqual(got["search"], ["u2"])
+        self.assertEqual(got["mc"], ["u2"])
 
 
 if __name__ == "__main__":

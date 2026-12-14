@@ -26,8 +26,11 @@ import {
   PALETTE,
   DEFAULT_ACCENT_KEY,
   isValidAccentKey,
+  isValidMinecraftName,
   isValidNick,
   nickCandidates,
+  parsePresence,
+  presenceLabel,
   sanitizeNickBase,
 } from "./premium.js";
 import {
@@ -61,10 +64,15 @@ import {
   get,
   getDatabase,
   limitToLast,
+  onDisconnect,
+  onValue,
   orderByChild,
   push,
   query as rtdbQuery,
   ref,
+  remove as rtdbRemove,
+  serverTimestamp as rtdbServerTimestamp,
+  set as rtdbSet,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import firebaseConfig from "./firebase-config.js";
 import uscConfig from "./usc-config.js";
@@ -171,6 +179,14 @@ let selectedAccentKey = DEFAULT_ACCENT_KEY;
 // Friends' profiles, cached by UID: the profile document, or null
 // when the friend has none (or it could not be read).
 const friendProfiles = new Map();
+// Batch B: presence/{uid} in the RTDB (where: 'site' from here),
+// watched per accepted friend; Minecraft skin-head avatars; the
+// opt-in directory/{uid} mirror of the profile while listed.
+let presenceByUid = new Map();
+let presenceListeners = new Map();
+let presenceHeartbeat = null;
+let directorySyncSignature = "";
+const avatarUuidCache = new Map();
 
 function on(id, event, handler) {
   const element = $(id);
@@ -945,6 +961,8 @@ async function ensureOwnNick() {
       selectedAccentKey = accentColor;
       renderProfile();
       applySiteAccent();
+      directorySyncSignature = "";
+      void syncDirectory();
       return;
     }
   } catch (error) {
@@ -987,6 +1005,20 @@ function renderProfile() {
   if (nickEl && document.activeElement !== nickEl) {
     nickEl.value = isValidNick(nick) ? "@" + nick : "";
   }
+  const minecraftEl = $("profile-minecraft");
+  if (minecraftEl && document.activeElement !== minecraftEl) {
+    minecraftEl.value = (userProfile && userProfile.minecraftName) || "";
+  }
+  fillAvatar(
+    $("profile-avatar"),
+    userProfile,
+    (userProfile && userProfile.displayName) ||
+      (currentUser.email || "").split("@")[0],
+  );
+  const listedEl = $("profile-listed");
+  if (listedEl) listedEl.checked = Boolean(userProfile && userProfile.listed);
+  const presenceEl = $("presence-toggle");
+  if (presenceEl) presenceEl.checked = !presenceOptedOut();
   // The color picker is only shown when the tier qualifies for
   // color (Premium and Plus); the rest see the note instead.
   const qualifies = tier === "premium" || tier === "plus";
@@ -1036,6 +1068,19 @@ async function saveProfile() {
     }
     return;
   }
+  const minecraftEl = $("profile-minecraft");
+  const minecraftName = minecraftEl ? minecraftEl.value.trim() : "";
+  if (!isValidMinecraftName(minecraftName)) {
+    if (statusEl) {
+      statusEl.textContent = tSite(
+        "profile_minecraft_invalid",
+        currentLanguage,
+      );
+    }
+    return;
+  }
+  const listedEl = $("profile-listed");
+  const listed = Boolean(listedEl && listedEl.checked);
   const oldNick = (userProfile && userProfile.nick) || "";
   let nick = oldNick;
   if (nickEl) {
@@ -1076,8 +1121,8 @@ async function saveProfile() {
       accentColor: selectedAccentKey,
       tier,
       nick,
-      minecraftName: (userProfile && userProfile.minecraftName) || "",
-      listed: Boolean(userProfile && userProfile.listed),
+      minecraftName,
+      listed,
     });
     if (oldNick && nick !== oldNick) {
       try {
@@ -1093,9 +1138,11 @@ async function saveProfile() {
       accentColor: selectedAccentKey,
       tier,
       nick,
-      minecraftName: (userProfile && userProfile.minecraftName) || "",
-      listed: Boolean(userProfile && userProfile.listed),
+      minecraftName,
+      listed,
     };
+    directorySyncSignature = "";
+    await syncDirectory();
     if (statusEl) {
       statusEl.textContent = tSite("profile_saved", currentLanguage);
     }
@@ -1111,6 +1158,21 @@ async function saveProfile() {
 }
 
 on("profile-save", "click", () => void saveProfile());
+
+on("presence-toggle", "change", (event) => {
+  const show = Boolean(event.target.checked);
+  try {
+    if (show) {
+      window.localStorage.removeItem(PRESENCE_OPT_OUT_KEY);
+    } else {
+      window.localStorage.setItem(PRESENCE_OPT_OUT_KEY, "1");
+    }
+  } catch (error) {
+    // Private mode: applies this session only.
+  }
+  if (show) startPresence();
+  else stopPresence(true);
+});
 
 async function refreshPremiumGrant() {
   premiumGrant = null;
@@ -1322,6 +1384,7 @@ on("usc-unlink-button", "click", () => void unlinkAccount("usc"));
 on("pixlet-unlink-button", "click", () => void unlinkAccount("pixlet"));
 
 on("signout-button", "click", async () => {
+  stopPresence(true);
   await signOut(auth);
 });
 
@@ -1797,6 +1860,9 @@ onAuthStateChanged(auth, (user) => {
     userProfile = null;
     selectedAccentKey = DEFAULT_ACCENT_KEY;
     friendProfiles.clear();
+    stopPresence(false);
+    stopPresenceListeners();
+    directorySyncSignature = "";
     if (statusEl) statusEl.textContent = "";
     const adminReports = $("admin-reports");
     if (adminReports) adminReports.hidden = true;
@@ -1868,6 +1934,7 @@ function openAccount(user) {
   watchInstalledApps(user);
   watchFriendships(user);
   watchWebDevices(user);
+  startPresence();
 }
 
 // ---------- Language ----------
@@ -2761,6 +2828,249 @@ function friendshipOtherEmail(friendship, uid) {
   return "";
 }
 
+// ---------- Avatars, presença e diretório (Batch B) ----------
+//
+// Avatar: with a Minecraft name on the profile, the skin head
+// (name -> UUID via Mojang, then the avatar image — the same
+// data-attribute convention as the USC linked account above);
+// without a name, or when the render fails, a colored initial.
+// A name is only a claim, never proof of ownership.
+//
+// Presence: presence/{uid} = exactly {online, lastSeen,
+// where: 'site'} while signed in and visible, 30 s heartbeat,
+// onDisconnect marks offline. One node per account shared by
+// app/site/OS — last writer wins, heartbeats re-assert. The
+// toggle in the profile is local to this browser (the rules
+// model has no visibility field). Honest limit: any signed-in
+// user who knows the UID can read the node; showing it only
+// for friends is client filtering, not a rules guarantee.
+
+function avatarInitialColor(seed) {
+  const keys = Object.keys(PALETTE);
+  let hash = 0;
+  for (const char of String(seed || "?")) {
+    hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  }
+  return PALETTE[keys[hash % keys.length]];
+}
+
+async function minecraftAvatarUrl(minecraftName) {
+  if (!minecraftName || !isValidMinecraftName(minecraftName)) return "";
+  if (!linkedSection) return "";
+  const mojangApi = linkedSection.dataset.mojangApi;
+  const avatarBase = linkedSection.dataset.avatarBase;
+  if (!mojangApi || !avatarBase) return "";
+  let uuid = avatarUuidCache.get(minecraftName);
+  if (uuid === undefined) {
+    uuid = "";
+    try {
+      const response = await fetch(
+        mojangApi + encodeURIComponent(minecraftName),
+      );
+      if (response.ok) {
+        const profile = await response.json();
+        if (profile && typeof profile.id === "string") uuid = profile.id;
+      }
+    } catch (error) {
+      uuid = "";
+    }
+    avatarUuidCache.set(minecraftName, uuid);
+  }
+  return uuid ? `${avatarBase}${uuid}?size=96&overlay` : "";
+}
+
+function fillAvatar(avatarEl, profile, fallbackName) {
+  if (!avatarEl) return;
+  const name = (profile && profile.displayName) || fallbackName || "?";
+  avatarEl.textContent = name.slice(0, 1).toUpperCase();
+  avatarEl.style.background =
+    profileAccentHex(profile) || avatarInitialColor(name);
+  avatarEl.style.color = "#fff";
+  const minecraftName = profile ? profile.minecraftName || "" : "";
+  if (!minecraftName) return;
+  void minecraftAvatarUrl(minecraftName).then((url) => {
+    if (!url || !avatarEl.isConnected) return;
+    const img = document.createElement("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.addEventListener("error", () => img.remove());
+    img.src = url;
+    avatarEl.append(img);
+  });
+}
+
+function personAvatar(profile, fallbackName) {
+  const avatar = document.createElement("span");
+  avatar.className = "person-avatar";
+  avatar.setAttribute("aria-hidden", "true");
+  fillAvatar(avatar, profile, fallbackName);
+  return avatar;
+}
+
+function personAvatarWithPresence(uid, profile, fallbackName) {
+  const wrap = document.createElement("span");
+  wrap.className = "avatar-wrap";
+  wrap.append(personAvatar(profile, fallbackName));
+  const presence = presenceByUid.get(uid);
+  const dot = document.createElement("span");
+  dot.className =
+    "presence-dot" + (presence && presence.online ? " online" : "");
+  dot.setAttribute("aria-hidden", "true");
+  wrap.append(dot);
+  return wrap;
+}
+
+function presenceLine(uid) {
+  const presence = presenceByUid.get(uid);
+  const line = document.createElement("p");
+  line.className =
+    "person-presence" + (presence && presence.online ? " online" : "");
+  line.textContent = presenceLabel(presence || null);
+  line.hidden = !line.textContent;
+  return line;
+}
+
+const PRESENCE_OPT_OUT_KEY = "cao-presence-opt-out";
+
+function presenceOptedOut() {
+  try {
+    return window.localStorage.getItem(PRESENCE_OPT_OUT_KEY) === "1";
+  } catch (error) {
+    return false;
+  }
+}
+
+function writePresence(online) {
+  if (!currentUser || presenceOptedOut()) return Promise.resolve();
+  const presenceRef = ref(rtdb, "presence/" + currentUser.uid);
+  if (online) {
+    try {
+      void onDisconnect(presenceRef).set({
+        online: false,
+        lastSeen: rtdbServerTimestamp(),
+        where: "site",
+      });
+    } catch (error) {
+      // Heartbeat staleness covers a missing hook.
+    }
+  }
+  return rtdbSet(presenceRef, {
+    online,
+    lastSeen: Date.now(),
+    where: "site",
+  }).catch(() => {});
+}
+
+function startPresence() {
+  stopPresence(false);
+  if (!currentUser || presenceOptedOut()) return;
+  void writePresence(document.visibilityState !== "hidden");
+  presenceHeartbeat = window.setInterval(() => {
+    if (document.visibilityState !== "hidden") {
+      void writePresence(true);
+    }
+  }, 30000);
+}
+
+function stopPresence(writeOffline) {
+  if (presenceHeartbeat) window.clearInterval(presenceHeartbeat);
+  presenceHeartbeat = null;
+  if (writeOffline && currentUser) {
+    const presenceRef = ref(rtdb, "presence/" + currentUser.uid);
+    try {
+      void onDisconnect(presenceRef).cancel();
+    } catch (error) {
+      // Nothing to cancel is fine.
+    }
+    if (presenceOptedOut()) {
+      void rtdbRemove(presenceRef).catch(() => {});
+    } else {
+      void writePresence(false);
+    }
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!currentUser || presenceOptedOut()) return;
+  void writePresence(document.visibilityState !== "hidden");
+});
+window.addEventListener("beforeunload", () => {
+  void writePresence(false);
+});
+
+function syncPresenceListeners() {
+  if (!currentUser) return;
+  const wanted = new Set(
+    friendships
+      .filter((item) => item.status === "accepted")
+      .map((item) => friendshipOther(item, currentUser.uid))
+      .filter(Boolean),
+  );
+  for (const [uid, unsubscribe] of presenceListeners) {
+    if (!wanted.has(uid)) {
+      unsubscribe();
+      presenceListeners.delete(uid);
+      presenceByUid.delete(uid);
+    }
+  }
+  for (const uid of wanted) {
+    if (presenceListeners.has(uid)) continue;
+    const unsubscribe = onValue(
+      ref(rtdb, "presence/" + uid),
+      (snapshot) => {
+        const parsed = parsePresence(snapshot.val());
+        if (parsed) presenceByUid.set(uid, parsed);
+        else presenceByUid.delete(uid);
+        renderFriendships();
+      },
+      () => {
+        presenceByUid.delete(uid);
+      },
+    );
+    presenceListeners.set(uid, unsubscribe);
+  }
+}
+
+function stopPresenceListeners() {
+  for (const unsubscribe of presenceListeners.values()) unsubscribe();
+  presenceListeners.clear();
+  presenceByUid.clear();
+}
+
+// The public directory mirrors the profile while listed is on
+// (rules: nick claimed by this UID, tier == computed tier);
+// turning it off deletes the entry immediately. Signature-guarded
+// so profile/premium re-renders do not rewrite it every time.
+async function syncDirectory() {
+  if (!currentUser || !userProfile) return;
+  const listed = Boolean(userProfile.listed);
+  const nick = userProfile.nick || "";
+  const signature = [
+    listed,
+    nick,
+    userProfile.displayName,
+    currentPremiumTier(),
+    userProfile.minecraftName || "",
+  ].join("|");
+  if (signature === directorySyncSignature) return;
+  directorySyncSignature = signature;
+  try {
+    if (listed && isValidNick(nick)) {
+      await setDoc(doc(db, "directory", currentUser.uid), {
+        nick,
+        displayName: userProfile.displayName,
+        tier: currentPremiumTier(),
+        minecraftName: userProfile.minecraftName || "",
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await deleteDoc(doc(db, "directory", currentUser.uid));
+    }
+  } catch (error) {
+    directorySyncSignature = "";
+  }
+}
+
 function renderFriendships() {
   const requestsList = $("friends-requests-list");
   const requestsStatus = $("friends-requests-status");
@@ -2786,9 +3096,22 @@ function renderFriendships() {
   }
   for (const item of incoming) {
     const li = document.createElement("li");
+    const other = friendshipOther(item, me);
+    const row = document.createElement("div");
+    row.className = "person-row";
+    const avatarWrap = personAvatarWithPresence(
+      other,
+      friendProfiles.get(other),
+      friendshipOtherEmail(item, me) || other,
+    );
+    const main = document.createElement("div");
+    main.className = "person-main";
     const who = document.createElement("p");
-    who.textContent = `${friendshipOtherEmail(item, me) || friendshipOther(item, me)} · ${tSite("friends_pending", currentLanguage)}`;
-    void enrichFriendRow(who, item, me, ` · ${tSite("friends_pending", currentLanguage)}`);
+    who.textContent = `${friendshipOtherEmail(item, me) || other} · ${tSite("friends_pending", currentLanguage)}`;
+    void enrichFriendRow(who, avatarWrap, item, me, ` · ${tSite("friends_pending", currentLanguage)}`);
+    main.append(who, presenceLine(other));
+    row.append(avatarWrap, main);
+    li.append(row);
     const accept = document.createElement("button");
     accept.type = "button";
     accept.className = "button";
@@ -2799,7 +3122,7 @@ function renderFriendships() {
     decline.className = "button";
     decline.textContent = tSite("friends_decline", currentLanguage);
     decline.addEventListener("click", () => void declineFriendRequest(item.id));
-    li.append(who, accept, decline);
+    li.append(accept, decline);
     requestsList.append(li);
   }
   if (friendsStatus) {
@@ -2809,17 +3132,30 @@ function renderFriendships() {
   }
   for (const item of accepted) {
     const li = document.createElement("li");
+    const other = friendshipOther(item, me);
+    const row = document.createElement("div");
+    row.className = "person-row";
+    const avatarWrap = personAvatarWithPresence(
+      other,
+      friendProfiles.get(other),
+      friendshipOtherEmail(item, me) || other,
+    );
+    const main = document.createElement("div");
+    main.className = "person-main";
     const who = document.createElement("p");
-    who.textContent = friendshipOtherEmail(item, me) || friendshipOther(item, me);
-    void enrichFriendRow(who, item, me);
+    who.textContent = friendshipOtherEmail(item, me) || other;
+    void enrichFriendRow(who, avatarWrap, item, me);
+    main.append(who, presenceLine(other));
+    row.append(avatarWrap, main);
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "button";
     remove.textContent = tSite("friends_remove", currentLanguage);
     remove.addEventListener("click", () => void removeFriend(item.id));
-    li.append(who, remove);
+    li.append(row, remove);
     friendsList.append(li);
   }
+  syncPresenceListeners();
 }
 
 // Fill a friends-list row with the friend's profile name, badge
@@ -2828,7 +3164,7 @@ function renderFriendships() {
 // email or the shortened UID, as before. The row is re-rendered
 // from scratch on every friendship change, so a stale enrichment
 // never lingers.
-async function enrichFriendRow(element, friendship, me, suffix) {
+async function enrichFriendRow(element, avatarWrap, friendship, me, suffix) {
   const other = friendshipOther(friendship, me);
   if (!other) return;
   let profile = friendProfiles.get(other);
@@ -2861,6 +3197,10 @@ async function enrichFriendRow(element, friendship, me, suffix) {
     (suffix || "");
   const hex = profileAccentHex(profile);
   if (hex) element.style.color = hex;
+  if (avatarWrap) {
+    const avatar = avatarWrap.querySelector(".person-avatar");
+    if (avatar) fillAvatar(avatar, profile, profile.displayName);
+  }
 }
 
 function mergeFriendships(docs) {

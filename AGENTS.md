@@ -1116,6 +1116,78 @@ lotes B/C constroem depois sobre estas regras sem as alterar.
   uma vez cobrem A–C. Sem teste ao vivo no Firebase/telemóvel
   neste ambiente.
 
+## Presença + foto Minecraft + diretório público (14 dez 2026, branch `batch-b-social`)
+
+Lote B do «Tudo isso», construído sobre as regras já coladas pelo
+Miguel (Firestore 1030 linhas, RTDB 253 — NÃO alteradas neste
+lote; um teste impõe as contagens). `sw.js`: cache `cao-app-v11`.
+
+- **Presença:** `presence/{uid}` = exato `{online, lastSeen (ms),
+  where}`. App (`where:'app'`) e site (`where:'site'`): escreve
+  ao entrar e ao voltar a ficar visível, heartbeat 30 s,
+  `onDisconnect` marca offline com timestamp do servidor,
+  esconder marca offline, sair escreve offline antes do
+  signOut. OS (`where:'os'`): ao entrar, heartbeat no poll de
+  notificações de 45 s, offline no `firebase_logout` (antes de
+  perder o token); opt-out local em `app_state`
+  `presence_opt_out='1'`. Leitura: listeners por UID conhecido
+  (amigos aceites + membros dos meus grupos na app; amigos no
+  site; `friends` no terminal lê um a um). UI: ponto verde +
+  «online agora»/«visto há X» em Amigos, lista de Mensagens,
+  cabeçalho DM/grupo (contagem de online), membros do grupo e
+  linha do terminal. Heartbeat com mais de 120 s lê como
+  offline (`parsePresence`/`parse_presence` em
+  `site/premium.js`/`admin.py`, acordo imposto por teste node).
+  Limites honestos (UI + wiki): qualquer sessão que saiba o UID
+  lê a presença (mostrar só a amigos é filtro do cliente); um
+  só registo por conta partilhado app/site/OS — última
+  superfície a escrever ganha, heartbeats repõem; o toggle
+  «Mostrar quando estou online» no Perfil é local ao
+  telemóvel/navegador (o modelo de regras não tem campo de
+  visibilidade) e desligar apaga o registo.
+- **Foto de perfil:** `minecraftName` editável no Perfil da app
+  e do site (conta) e `perfil minecraft <nome|->` no terminal;
+  validação `^[A-Za-z0-9_]{3,16}$` ou vazio. Avatar = cabeça da
+  skin pela convenção existente das contas ligadas (nome → UUID
+  Mojang → imagem crafatar), endereços em `data-mojang-api`/
+  `data-avatar-base` (app: `#app-shell`; site: `#linked-accounts`)
+  para os `app.js` continuarem só com URLs gstatic; fallback
+  inicial colorida (cor do perfil Premium ou cor determinística
+  da paleta). Avatares em: amigos, lista/fios de Mensagens
+  (remetente no Geral/grupos), membros do grupo, cartão Início,
+  pré-visualização do Perfil e diretório. Terminal: texto
+  `Minecraft: <nome>` na lista de amigos. O nome é só uma
+  indicação, nunca prova de posse (dito na UI/wiki).
+- **Diretório público:** toggle «Aparecer na lista pública»
+  (`listed`, predefinido desligado) no Perfil da app e do site;
+  `syncDirectory`/`_sync_directory` espelha o perfil em
+  `directory/{uid}` = `{nick, displayName, tier, minecraftName,
+  updatedAt}` (tier = nível calculado, como as regras exigem)
+  ao guardar perfil, reclamar @nick e entrar (mudanças de
+  nível); desligar apaga o documento de imediato. App, Amigos:
+  «Descobrir pessoas» lê `directory` (limite 200), procura no
+  cliente por nome/@nick/Minecraft (`filterDirectoryEntries`
+  em `premium.js`), nunca lista o próprio, mostra avatar +
+  selo de nível, e «Adicionar amigo» usa o mesmo fluxo de
+  pedido + caixa de notificações (`sendFriendRequestTo`);
+  estados já-amigos/pedido-enviado/pediu-te-amizade mostrados.
+  Sem @nick reclamado, `listed` não lista ninguém até o nick
+  existir (a UI diz). O site sincroniza o documento mas a
+  lista «Descobrir» é só na app.
+- **Wiki:** páginas `amigos` (presença + privacidade + foto +
+  diretório) e `conversas` (presença/foto nas conversas)
+  atualizadas; `site/wiki.json` regenerado. Estado da página
+  inicial: 543 testes.
+- **Verificação:** 543 testes OK (1 saltado), audit 22 pass,
+  `node --check` em todos os JS, `git diff --check`, site
+  servido localmente (páginas e app HTTP 200), regras intactas
+  (1030/253). Sem teste ao vivo no Firebase/telemóvel neste
+  ambiente (sem browser headless: previews são renders fiéis
+  390×844 em `~/workspace/batch-b-previews/`).
+- **Estado:** branch local `batch-b-social`, NADA publicado.
+  Publicar só com autorização do Miguel, com `[skip netlify]`;
+  as regras já coladas cobrem o lote — nada para colar.
+
 ## Limites obrigatórios
 
 - O utilizador não quer gastar dinheiro. Não atives o plano Firebase Blaze, não cries serviços pagos e não faças deploy de Firebase Functions.

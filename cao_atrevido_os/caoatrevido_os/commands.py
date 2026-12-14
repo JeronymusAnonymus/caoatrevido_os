@@ -12,6 +12,7 @@ from .admin import (
     PROFILE_DISPLAY_NAME_MIN,
     PUNISHMENT_TYPES,
     PREMIUM_LEVELS,
+    is_valid_minecraft_name,
     is_valid_nick,
     is_valid_premium_uid,
     is_valid_punishment_reason,
@@ -133,7 +134,7 @@ class CommandEngine:
         "lock": "Bloqueia a sessão (pede a palavra-passe local para continuar).",
         "lock timeout <minutos>": "Mostra ou muda o tempo de bloqueio automático (0 a 480 minutos; 0 desativa).",
         "language [pt|en]": "Mostra ou muda o idioma da conta (pt ou en). O idioma segue a conta no site, no terminal e no ambiente de trabalho.",
-        "perfil [nome <nome>|bio <texto>|cor <cor>|nick <nick>]": "Mostra ou edita o teu perfil (nome a mostrar, bio, @nick e cor de destaque; a cor é só para Premium e Premium Plus).",
+        "perfil [nome <nome>|bio <texto>|cor <cor>|nick <nick>|minecraft <nome|->]": "Mostra ou edita o teu perfil (nome a mostrar, bio, @nick, nome Minecraft da foto e cor de destaque; a cor é só para Premium e Premium Plus).",
         "osaccess [normal|safety-mode]": "Consulta ou altera o modo de segurança.",
         "browse <URL>": "Abre um endereço HTTP ou HTTPS no browser predefinido.",
         "appstore [list|installed|install <id>|uninstall <id>]": (
@@ -458,6 +459,29 @@ class CommandEngine:
                 return CommandResult(
                     "A guardar o perfil...",
                     action="perfil:set:color:" + key,
+                )
+            if subcommand == "minecraft":
+                if len(arguments) != 2:
+                    return CommandResult(self._t("perfil_usage"))
+                # '-' clears the name (back to the colored
+                # initial); anything else must be a Minecraft
+                # name. It is only a claim — never proof.
+                minecraft_name = (
+                    "" if arguments[1] == "-" else arguments[1]
+                )
+                if not minecraft_name and arguments[1] != "-":
+                    return CommandResult(
+                        self._t("perfil_invalid_minecraft")
+                    )
+                if minecraft_name and not is_valid_minecraft_name(
+                    minecraft_name
+                ):
+                    return CommandResult(
+                        self._t("perfil_invalid_minecraft")
+                    )
+                return CommandResult(
+                    "A guardar o perfil...",
+                    action="perfil:set:minecraft:" + minecraft_name,
                 )
             if subcommand == "nick":
                 if len(arguments) != 2:

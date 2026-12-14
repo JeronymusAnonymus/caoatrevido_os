@@ -1309,3 +1309,47 @@ code {
   font-size: 0.82rem;
   font-style: italic;
 }
+
+/* ---------- Batch B: avatars, presence, directory ---------- */
+
+/* Skin-head avatar image over the colored initial: the initial is
+   the fallback when there is no Minecraft name or the render
+   fails to load. Pixelated keeps the skin head crisp. */
+.avatar, .conversation-avatar { position: relative; overflow: hidden; }
+.avatar img, .conversation-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+.avatar-small { width: 44px; height: 44px; font-size: 1.15rem; }
+.inline-form .avatar-small { flex: none; align-self: center; }
+
+.avatar-wrap { position: relative; flex: none; }
+.presence-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #9aa3b2;
+  border: 2px solid var(--bg, #0d0f14);
+}
+.presence-dot.online { background: #3fce7c; }
+
+.person-row { display: flex; align-items: center; gap: 12px; }
+.person-main { flex: 1; min-width: 0; }
+.person-presence { color: var(--muted); font-size: 0.85rem; }
+.person-presence.online { color: #3fce7c; font-weight: 600; }
+.conversation-presence { color: var(--muted); font-size: 0.8rem; }
+.conversation-presence.online { color: #3fce7c; font-weight: 600; }
+
+.directory-list { margin-top: 10px; }
+.toggle-head { margin-top: 14px; }
+.msg-sender-row { display: flex; align-items: center; gap: 7px; }
+.msg-sender-avatar {
+  width: 22px; height: 22px; font-size: 0.7rem; border-radius: 50%;
+}

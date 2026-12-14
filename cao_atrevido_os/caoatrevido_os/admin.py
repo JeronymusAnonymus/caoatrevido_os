@@ -1061,11 +1061,158 @@ def friendship_other_email(friendship: Dict[str, Any], own_uid: str) -> str:
     return ""
 
 
+# Online presence (Batch B): presence/{uid} in the Realtime
+# Database, exactly {online, lastSeen (epoch ms), where}. Only
+# the owner writes; any signed-in user who knows the UID can read
+# that one node (no root read rule, so it cannot be enumerated) —
+# showing it only for friends is client presentation, not a
+# rules guarantee. Mirrors site/premium.js (parsePresence /
+# presenceLabel); a heartbeat older than PRESENCE_STALE_MS reads
+# as offline even when the last write said online.
+PRESENCE_WHERE = ("app", "os", "site")
+PRESENCE_STALE_MS = 120000
+
+
+def presence_record(
+    online: bool, last_seen_ms: int, where: str = "os"
+) -> Dict[str, Any]:
+    """The exact presence/{uid} value the RTDB rules validate."""
+    if where not in PRESENCE_WHERE:
+        raise ValueError("where must be one of " + ", ".join(PRESENCE_WHERE))
+    return {
+        "online": bool(online),
+        "lastSeen": int(last_seen_ms),
+        "where": where,
+    }
+
+
+def parse_presence(
+    value: Any, now_ms: Optional[int] = None
+) -> Optional[Dict[str, Any]]:
+    """One presence/{uid} value as plain values, or None.
+
+    Accepts the current shape and the legacy {lastSeen: ISO
+    string} the rules still allow. Online with a stale heartbeat
+    reads as offline.
+    """
+    if not isinstance(value, dict):
+        return None
+    if now_ms is None:
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    last_seen = value.get("lastSeen")
+    if isinstance(last_seen, str) and "online" not in value:
+        try:
+            parsed = datetime.fromisoformat(
+                last_seen.replace("Z", "+00:00")
+            )
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return {
+            "online": False,
+            "lastSeen": int(parsed.timestamp() * 1000),
+            "where": "",
+        }
+    online = value.get("online")
+    where = value.get("where")
+    if not isinstance(online, bool):
+        return None
+    if not isinstance(last_seen, (int, float)) or isinstance(
+        last_seen, bool
+    ) or last_seen <= 0:
+        return None
+    if where not in PRESENCE_WHERE:
+        return None
+    fresh = now_ms - int(last_seen) <= PRESENCE_STALE_MS
+    return {
+        "online": bool(online and fresh),
+        "lastSeen": int(last_seen),
+        "where": where,
+    }
+
+
+def format_presence(
+    presence: Optional[Dict[str, Any]], now_ms: Optional[int] = None
+) -> str:
+    """'online agora' / 'visto há 2 horas' / '' — as premium.js."""
+    if not presence:
+        return ""
+    if presence.get("online"):
+        return "online agora"
+    if now_ms is None:
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    seconds = max(0, (now_ms - int(presence.get("lastSeen", 0))) // 1000)
+    if seconds < 60:
+        return "visto agora mesmo"
+    minutes = seconds // 60
+    if minutes < 60:
+        return (
+            "visto há 1 minuto"
+            if minutes == 1
+            else "visto há " + str(minutes) + " minutos"
+        )
+    hours = minutes // 60
+    if hours < 24:
+        return (
+            "visto há 1 hora"
+            if hours == 1
+            else "visto há " + str(hours) + " horas"
+        )
+    days = hours // 24
+    return (
+        "visto há 1 dia"
+        if days == 1
+        else "visto há " + str(days) + " dias"
+    )
+
+
+# The opt-in public directory (Batch B): directory/{uid} mirrors
+# the profile while profile.listed is on. The rules require the
+# nick claimed by the same UID and tier == computedTier(); the
+# client keeps the two in sync and deletes the entry to leave.
+DIRECTORY_FIELDS = (
+    "nick",
+    "displayName",
+    "tier",
+    "minecraftName",
+    "updatedAt",
+)
+
+
+def directory_fields(
+    nick: str,
+    display_name: str,
+    tier: str,
+    minecraft_name: str = "",
+    updated_at: Optional[str] = None,
+) -> Dict[str, Any]:
+    """The Firestore REST fields of one directory/{uid} entry."""
+    if updated_at is None:
+        updated_at = (
+            datetime.now(timezone.utc)
+            .isoformat()
+            .replace("+00:00", "Z")
+        )
+    return {
+        "nick": {"stringValue": nick},
+        "displayName": {"stringValue": display_name},
+        "tier": {"stringValue": tier},
+        "minecraftName": {
+            "stringValue": minecraft_name
+            if is_valid_minecraft_name(minecraft_name)
+            else ""
+        },
+        "updatedAt": {"timestampValue": updated_at},
+    }
+
+
 def format_friendship(
     friendship: Dict[str, Any],
     own_uid: str,
     other_profile: Optional[Dict[str, Any]] = None,
     color_enabled: bool = False,
+    other_presence: Optional[Dict[str, Any]] = None,
 ) -> str:
     """One friendship as a single terminal line.
 
@@ -1099,7 +1246,7 @@ def format_friendship(
         if friendship.get("status") == "accepted"
         else "pedido pendente"
     )
-    return (
+    line = (
         name
         + " · "
         + email
@@ -1108,6 +1255,16 @@ def format_friendship(
         + " · "
         + _short_date(friendship.get("createdAt", ""))
     )
+    # Batch B: the Minecraft name (the skin-head photo elsewhere;
+    # text here) and presence, when known.
+    if isinstance(other_profile, dict):
+        minecraft_name = other_profile.get("minecraftName")
+        if minecraft_name and is_valid_minecraft_name(minecraft_name):
+            line += " · Minecraft: " + minecraft_name
+    presence_text = format_presence(other_presence)
+    if presence_text:
+        line += " · " + presence_text
+    return line
 
 
 def format_friendships(
@@ -1115,6 +1272,7 @@ def format_friendships(
     own_uid: str,
     other_profiles: Optional[Dict[str, Dict[str, Any]]] = None,
     color_enabled: bool = False,
+    other_presences: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> str:
     """Friendships newest first, one per line.
 
@@ -1130,8 +1288,17 @@ def format_friendships(
             )
             if isinstance(candidate, dict):
                 profile = candidate
+        presence = None
+        if other_presences:
+            candidate_presence = other_presences.get(
+                friendship_other_side(item, own_uid)
+            )
+            if isinstance(candidate_presence, dict):
+                presence = candidate_presence
         lines.append(
-            format_friendship(item, own_uid, profile, color_enabled)
+            format_friendship(
+                item, own_uid, profile, color_enabled, presence
+            )
         )
     return "\n".join(lines)
 

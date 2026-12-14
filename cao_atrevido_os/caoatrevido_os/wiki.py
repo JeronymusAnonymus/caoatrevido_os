@@ -331,7 +331,35 @@ GUIDE_PAGES = {
         "o remetente não pode enviar push diretamente para ti, "
         "porque a tua subscrição de notificações é só tua. Com o "
         "OS desligado e a app fechada, o pedido fica à espera na "
-        "caixa e aparece quando abrires a app ou o OS. Limite "
+        "caixa e aparece quando abrires a app ou o OS. "
+        "Presença online: com sessão iniciada na app, no site ou "
+        "no C_A OS, os teus amigos veem um ponto verde e «online "
+        "agora» — ou «visto há 2 horas» — na lista de amigos, "
+        "nas conversas e nos grupos; no terminal, friends mostra "
+        "o mesmo em texto, com o nome Minecraft de cada amigo. "
+        "A presença vive em presence/{uid} na Realtime Database "
+        "(só o dono escreve; um registo por conta, partilhado "
+        "pela app, site e OS — a última superfície a escrever é "
+        "a que conta). Limite honesto de privacidade: qualquer "
+        "utilizador com sessão iniciada que saiba o teu UID "
+        "consegue ler a tua presença — mostrá-la só a amigos é a "
+        "app e o site a filtrar, não uma garantia das regras. "
+        "No Perfil da app e do site podes desligar «Mostrar "
+        "quando estou online» nesse telemóvel ou navegador: "
+        "deixas de publicar e o registo é apagado. "
+        "Foto de perfil: no Perfil (app, site ou perfil "
+        "minecraft <nome> no terminal) escreves o teu nome "
+        "Minecraft e a foto passa a ser a cabeça dessa skin na "
+        "lista de amigos, nas conversas, nos grupos e no cartão "
+        "do Início; sem nome, fica a inicial colorida. Escrever "
+        "um nome não prova que a conta Minecraft é tua. "
+        "Descobrir pessoas: no separador Amigos da app há uma "
+        "lista pública de quem ligou «Aparecer na lista "
+        "pública» no Perfil — nome, @nick, nível e foto, com "
+        "procura e botão para pedir amizade. É opcional e está "
+        "desligado por predefinição; desligar remove-te da "
+        "lista de imediato, e nunca apareces na tua própria "
+        "lista. Limite "
         "honesto: as regras Firestore precisam de estar publicadas "
         "no Console do Firebase — até lá, os pedidos são recusados "
         "com erro de permissões e nada bloqueia.",
@@ -417,7 +445,13 @@ GUIDE_PAGES = {
         "site/firestore.rules republicadas — sem as regras "
         "novas, grupos, reações, escrita e notificações de "
         "grupo são recusados, mas as conversas diretas e o "
-        "canal geral continuam a funcionar.",
+        "canal geral continuam a funcionar. Nas conversas "
+        "diretas vês ainda a foto do amigo (cabeça da skin "
+        "Minecraft ou inicial colorida) e a presença dele — "
+        "ponto verde e «online agora» ou «visto há…»; nos "
+        "grupos, quantos membros estão online e a presença de "
+        "cada membro na lista do grupo. A privacidade da "
+        "presença e como desligá-la estão na página Amigos.",
     ),
     "aplicacoes": (
         "Aplicações da Loja — instalar e já adicionada",
@@ -519,7 +553,7 @@ PAGE_TAGS = {
     "avisos-punicoes": ["segurança", "hack", "punições", "aviso"],
     "idioma": ["idioma", "língua", "inglês", "português", "conta"],
     "multijogador": ["multijogador", "jogos", "galo", "amigos", "realtime"],
-    "amigos": ["amigos", "pedidos", "amizade", "uid", "firestore"],
+    "amigos": ["amigos", "pedidos", "amizade", "uid", "firestore", "presença", "online", "descobrir", "minecraft", "foto"],
     "conversas": ["conversas", "chat", "mensagens", "amigos", "realtime"],
     "aplicacoes": ["aplicações", "loja", "instalar", "desinstalar", "dispositivo"],
     "premium": ["premium", "perfil", "cor", "jogo", "pedra-papel-tesoura"],

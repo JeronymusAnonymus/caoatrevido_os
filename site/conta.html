@@ -122,6 +122,20 @@
           <input id="profile-nick" type="text" maxlength="21" autocomplete="off" placeholder="@nick">
           <label for="profile-bio" data-i18n="profile_bio_label">Bio</label>
           <textarea id="profile-bio" maxlength="200" rows="2"></textarea>
+          <label for="profile-minecraft" data-i18n="profile_minecraft_label">Nome Minecraft (foto de perfil)</label>
+          <p><span id="profile-avatar" class="person-avatar" aria-hidden="true">C</span>
+          <input id="profile-minecraft" type="text" maxlength="16" autocomplete="off" placeholder="Ex.: Cao_Atrevido"></p>
+          <p class="honest-note" data-i18n="profile_minecraft_text">Com um nome Minecraft, a tua foto passa a ser a cabeça da skin desse nome; sem nome, fica a inicial colorida. Escrever um nome não prova que a conta Minecraft é tua.</p>
+          <label class="toggle-row">
+            <input type="checkbox" id="profile-listed" />
+            <span data-i18n="profile_listed_label">Aparecer na lista pública</span>
+          </label>
+          <p class="honest-note" data-i18n="profile_listed_text">Ligado, o teu nome, @nick, nível e foto aparecem em «Descobrir pessoas» na app para quem tem sessão iniciada. Desligado (o predefinido), sais da lista de imediato.</p>
+          <label class="toggle-row">
+            <input type="checkbox" id="presence-toggle" checked />
+            <span data-i18n="profile_presence_label">Mostrar quando estou online</span>
+          </label>
+          <p class="honest-note" data-i18n="profile_presence_text">Os teus amigos veem um ponto verde e «visto há…». Honesto: qualquer utilizador com sessão iniciada que saiba o teu UID consegue ler a tua presença — mostrá-la só a amigos é o site e a app a filtrar, não uma garantia das regras. Desligar aqui pára de publicar a presença neste navegador.</p>
           <div id="profile-colors-wrap">
             <p data-i18n="profile_color_label">Cor de destaque</p>
             <div id="profile-colors" role="group" aria-label="Cor de destaque"></div>

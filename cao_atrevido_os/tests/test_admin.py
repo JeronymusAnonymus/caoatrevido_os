@@ -19,6 +19,9 @@ from caoatrevido_os.admin import (
     MAX_REPORTS,
     access_log_fields,
     compute_premium_tier,
+    directory_fields,
+    format_friendship,
+    format_presence,
     format_access_log,
     format_hack_warning,
     format_punishment,
@@ -44,7 +47,9 @@ from caoatrevido_os.admin import (
     parse_notification_document,
     parse_preferences_setting,
     parse_premium_document,
+    parse_presence,
     parse_profile_document,
+    presence_record,
     parse_punishment_document,
     parse_report_document,
     parse_rtdb_hack_warning,
@@ -1461,6 +1466,124 @@ class PremiumClientTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             client = self._rtdb_client(directory)
             self.assertEqual(client.list_reports(), [])
+
+
+class PresenceDirectoryTests(unittest.TestCase):
+    """Batch B: presence/{uid}, directory/{uid}, friends line."""
+
+    NOW = 1_800_000_000_000
+
+    def test_presence_record_is_the_exact_rules_shape(self):
+        self.assertEqual(
+            presence_record(True, self.NOW, "os"),
+            {"online": True, "lastSeen": self.NOW, "where": "os"},
+        )
+        with self.assertRaises(ValueError):
+            presence_record(True, self.NOW, "phone")
+
+    def test_parse_presence_fresh_stale_and_legacy(self):
+        fresh = parse_presence(
+            {"online": True, "lastSeen": self.NOW - 30_000, "where": "app"},
+            self.NOW,
+        )
+        self.assertTrue(fresh["online"])
+        stale = parse_presence(
+            {"online": True, "lastSeen": self.NOW - 600_000, "where": "app"},
+            self.NOW,
+        )
+        self.assertFalse(stale["online"])
+        legacy = parse_presence(
+            {"lastSeen": "2026-12-14T16:00:00Z"}, self.NOW
+        )
+        self.assertFalse(legacy["online"])
+        self.assertGreater(legacy["lastSeen"], 0)
+        for bad in (
+            None,
+            {},
+            {"online": True, "lastSeen": self.NOW, "where": "phone"},
+            {"online": "yes", "lastSeen": self.NOW, "where": "os"},
+            {"online": True, "lastSeen": -1, "where": "os"},
+            {"online": True, "lastSeen": True, "where": "os"},
+        ):
+            self.assertIsNone(parse_presence(bad, self.NOW), bad)
+
+    def test_format_presence_portuguese(self):
+        self.assertEqual(format_presence(None, self.NOW), "")
+        self.assertEqual(
+            format_presence(
+                {"online": True, "lastSeen": self.NOW}, self.NOW
+            ),
+            "online agora",
+        )
+        self.assertEqual(
+            format_presence(
+                {"online": False, "lastSeen": self.NOW - 30_000},
+                self.NOW,
+            ),
+            "visto agora mesmo",
+        )
+        self.assertEqual(
+            format_presence(
+                {"online": False, "lastSeen": self.NOW - 7_200_000},
+                self.NOW,
+            ),
+            "visto há 2 horas",
+        )
+        self.assertEqual(
+            format_presence(
+                {"online": False, "lastSeen": self.NOW - 86_400_000},
+                self.NOW,
+            ),
+            "visto há 1 dia",
+        )
+
+    def test_directory_fields_are_the_exact_rules_shape(self):
+        fields = directory_fields(
+            "maria",
+            "Maria",
+            "premium",
+            "Maria_MC",
+            "2026-12-14T17:00:00Z",
+        )
+        self.assertEqual(
+            set(fields),
+            {"nick", "displayName", "tier", "minecraftName", "updatedAt"},
+        )
+        self.assertEqual(fields["nick"], {"stringValue": "maria"})
+        self.assertEqual(
+            fields["updatedAt"],
+            {"timestampValue": "2026-12-14T17:00:00Z"},
+        )
+        # An invalid Minecraft name never reaches the directory.
+        bad = directory_fields("maria", "Maria", "free", "not a name!")
+        self.assertEqual(bad["minecraftName"], {"stringValue": ""})
+
+    def test_friendship_line_shows_minecraft_and_presence(self):
+        friendship = {
+            "userA": "user-1",
+            "userB": "user-2",
+            "emailA": "one@example.com",
+            "emailB": "two@example.com",
+            "status": "accepted",
+            "createdAt": "2026-12-14T10:00:00Z",
+        }
+        profile = {
+            "displayName": "Maria",
+            "nick": "maria",
+            "tier": "free",
+            "minecraftName": "Maria_MC",
+        }
+        line = format_friendship(
+            friendship,
+            "user-1",
+            profile,
+            False,
+            {"online": True, "lastSeen": self.NOW, "where": "app"},
+        )
+        self.assertIn("Maria (@maria)", line)
+        self.assertIn("Minecraft: Maria_MC", line)
+        self.assertIn("online agora", line)
+
 
 if __name__ == "__main__":
     unittest.main()

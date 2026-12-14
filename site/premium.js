@@ -103,3 +103,95 @@ export function nickCandidates(base) {
   }
   return candidates;
 }
+
+// Batch B: profile photo (Minecraft skin head), online presence
+// and the opt-in @nick directory. Pure helpers shared by the site
+// and the app, mirrored in the OS (admin.py: is_valid_minecraft_name,
+// parse_presence, format_presence) and in the rules pasted by
+// Miguel (Firestore 1030 lines, RTDB 253 lines — unchanged here).
+
+export const MINECRAFT_NAME_PATTERN = /^[A-Za-z0-9_]{3,16}$/;
+
+// True for "" (unset — the avatar falls back to a colored initial)
+// or a Minecraft name. The name is only ever a claim: writing one
+// here never proves the Minecraft account belongs to the user.
+export function isValidMinecraftName(name) {
+  return name === "" ||
+    (typeof name === "string" && MINECRAFT_NAME_PATTERN.test(name));
+}
+
+// Presence lives at presence/{uid} in the Realtime Database,
+// exactly {online, lastSeen (epoch ms), where}. Only the owner
+// writes; any signed-in user who knows the UID can read that one
+// node (there is no read rule on the root, so presence cannot be
+// enumerated) — showing it only for friends is client presentation,
+// not a rules guarantee. A heartbeat older than this reads as
+// offline even when the last write said online (the app/site beat
+// every 30 s, the OS every 45 s; a crashed client never says bye).
+export const PRESENCE_WHERE = ["app", "os", "site"];
+export const PRESENCE_STALE_MS = 120000;
+
+export function parsePresence(value, nowMs) {
+  if (!value || typeof value !== "object") return null;
+  const now = typeof nowMs === "number" ? nowMs : Date.now();
+  // Legacy shape the rules still accept: {lastSeen: ISO string}.
+  if (typeof value.lastSeen === "string" && value.online === undefined) {
+    const parsed = Date.parse(value.lastSeen);
+    if (Number.isNaN(parsed)) return null;
+    return { online: false, lastSeen: parsed, where: "" };
+  }
+  if (typeof value.online !== "boolean") return null;
+  if (typeof value.lastSeen !== "number" || !(value.lastSeen > 0)) {
+    return null;
+  }
+  if (!PRESENCE_WHERE.includes(value.where)) return null;
+  const online = value.online && now - value.lastSeen <= PRESENCE_STALE_MS;
+  return { online, lastSeen: value.lastSeen, where: value.where };
+}
+
+// "online agora" / "visto há 2 horas" / "" when there is nothing
+// honest to show (no presence record at all).
+export function presenceLabel(presence, nowMs) {
+  if (!presence) return "";
+  if (presence.online) return "online agora";
+  const now = typeof nowMs === "number" ? nowMs : Date.now();
+  const seconds = Math.max(0, Math.floor((now - presence.lastSeen) / 1000));
+  if (seconds < 60) return "visto agora mesmo";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) {
+    return minutes === 1 ? "visto há 1 minuto" : `visto há ${minutes} minutos`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return hours === 1 ? "visto há 1 hora" : `visto há ${hours} horas`;
+  }
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "visto há 1 dia" : `visto há ${days} dias`;
+}
+
+// The opt-in directory (directory/{uid} = {nick, displayName, tier,
+// minecraftName, updatedAt}): only people who turned on "Aparecer
+// na lista pública" are in it, the rules require the nick to be
+// claimed by the same UID and the tier to be the real computed
+// tier, and turning the toggle off deletes the document. Search is
+// client-side over the listed entries; self is never listed.
+export function filterDirectoryEntries(entries, query, selfUid) {
+  const needle = String(query || "").trim().toLowerCase().replace(/^@/, "");
+  return (Array.isArray(entries) ? entries : [])
+    .filter((entry) =>
+      entry &&
+      typeof entry.uid === "string" &&
+      entry.uid !== selfUid &&
+      isValidNick(entry.nick) &&
+      typeof entry.displayName === "string" &&
+      entry.displayName.length >= 1 &&
+      entry.displayName.length <= 30 &&
+      ["free", "starter", "premium", "plus"].includes(entry.tier) &&
+      isValidMinecraftName(entry.minecraftName || ""))
+    .filter((entry) =>
+      !needle ||
+      entry.nick.includes(needle) ||
+      entry.displayName.toLowerCase().includes(needle) ||
+      (entry.minecraftName || "").toLowerCase().includes(needle))
+    .sort((a, b) => a.displayName.localeCompare(b.displayName, "pt"));
+}

@@ -553,3 +553,42 @@ dd { margin: 0 0 0.5rem; color: var(--muted); }
   #signout-button { margin-left: 0; }
   .hero-stats { gap: 0.5rem 1.25rem; }
 }
+
+/* Batch B: person avatars (skin head / colored initial), presence */
+.person-avatar {
+  position: relative;
+  overflow: hidden;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  vertical-align: middle;
+}
+.person-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+.avatar-wrap { position: relative; flex: none; display: inline-flex; }
+.presence-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #9aa3b2;
+  border: 2px solid var(--bg, #fff);
+}
+.presence-dot.online { background: #3fce7c; }
+.person-row { display: flex; align-items: center; gap: 12px; }
+.person-main { flex: 1; min-width: 0; }
+.person-presence { color: var(--muted); font-size: 0.9rem; margin: 0.15rem 0; }
+.person-presence.online { color: #1d9e57; font-weight: 600; }

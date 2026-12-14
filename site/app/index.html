@@ -38,7 +38,9 @@
   </section>
 
   <!-- App (com sessão iniciada): cabeçalho, ecrãs e barra de separadores -->
-  <div id="app-shell" class="app-shell" hidden>
+  <div id="app-shell" class="app-shell" hidden
+       data-mojang-api="https://api.mojang.com/users/profiles/minecraft/"
+       data-avatar-base="https://crafatar.com/avatars/">
     <header class="app-header">
       <span class="app-header-title">C_A OS</span>
       <span id="header-tier" class="tier-badge"></span>
@@ -148,6 +150,24 @@
           </p>
         </article>
 
+        <article class="card">
+          <h3>Descobrir pessoas</h3>
+          <p class="muted small">
+            Só aparece quem ligou «Aparecer na lista pública» no
+            Perfil — é opcional, e desligar remove a pessoa da
+            lista de imediato. Tu nunca apareces na tua lista.
+          </p>
+          <div class="inline-form">
+            <input id="directory-search" type="search" autocomplete="off"
+                   autocapitalize="none" spellcheck="false"
+                   placeholder="Procurar por nome ou @nick…"
+                   aria-label="Procurar pessoas na lista pública">
+            <button id="directory-refresh" class="button" type="button">Atualizar</button>
+          </div>
+          <p id="directory-status" class="muted small" role="status"></p>
+          <ul id="directory-list" class="row-list directory-list"></ul>
+        </article>
+
         <h3 class="section-title">Pedidos recebidos</h3>
         <p id="friends-requests-status" class="muted" role="status"></p>
         <ul id="friends-requests-list" class="row-list"></ul>
@@ -206,6 +226,7 @@
         <div id="messages-thread-view" hidden>
           <div class="thread-head">
             <button id="thread-back" class="button button-ghost" type="button">‹ Voltar</button>
+            <span id="thread-avatar" class="conversation-avatar" aria-hidden="true">#</span>
             <div class="thread-head-text">
               <p id="thread-title" class="thread-title">—</p>
               <p id="thread-subtitle" class="muted small"></p>
@@ -293,6 +314,48 @@
                  autocapitalize="none" spellcheck="false" placeholder="@nick">
           <label for="profile-bio">Bio</label>
           <textarea id="profile-bio" maxlength="200" rows="3"></textarea>
+          <label for="profile-minecraft">Nome Minecraft (foto de perfil)</label>
+          <div class="inline-form">
+            <span id="profile-avatar" class="avatar avatar-small" aria-hidden="true">C</span>
+            <input id="profile-minecraft" type="text" maxlength="16" autocomplete="off"
+                   autocapitalize="none" spellcheck="false" placeholder="Ex.: Cao_Atrevido">
+          </div>
+          <p class="muted small">
+            Com um nome Minecraft, a tua foto passa a ser a cabeça
+            da skin desse nome; sem nome, fica a inicial colorida.
+            Escrever um nome não prova que a conta Minecraft é tua.
+          </p>
+          <div class="card-head toggle-head">
+            <p class="field-label">Aparecer na lista pública</p>
+            <label class="switch">
+              <input id="profile-listed" type="checkbox">
+              <span class="switch-track" aria-hidden="true"></span>
+              <span class="sr-only">Aparecer na lista pública</span>
+            </label>
+          </div>
+          <p class="muted small">
+            Ligado, o teu nome, @nick, nível e foto aparecem em
+            «Descobrir pessoas» para quem tem sessão iniciada, e
+            podem pedir-te amizade. Desligado (o predefinido),
+            sais da lista de imediato.
+          </p>
+          <div class="card-head toggle-head">
+            <p class="field-label">Mostrar quando estou online</p>
+            <label class="switch">
+              <input id="presence-toggle" type="checkbox" checked>
+              <span class="switch-track" aria-hidden="true"></span>
+              <span class="sr-only">Mostrar quando estou online</span>
+            </label>
+          </div>
+          <p class="muted small">
+            Os teus amigos veem um ponto verde e «visto há…» na
+            lista de amigos e nas conversas. Honesto: qualquer
+            utilizador com sessão iniciada que saiba o teu UID
+            consegue ler a tua presença — mostrá-la só a amigos é
+            a app a filtrar, não uma garantia das regras.
+            Desligar aqui pára de publicar a presença neste
+            telemóvel; o site e o C_A OS têm o seu próprio estado.
+          </p>
           <div id="profile-colors-wrap">
             <p class="field-label">Cor de destaque</p>
             <div id="profile-colors" class="color-swatches"></div>

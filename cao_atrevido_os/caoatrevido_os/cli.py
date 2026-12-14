@@ -506,6 +506,7 @@ class TerminalApp:
             "minecraftName": minecraft_name,
             "listed": listed,
         }
+        self._sync_directory()
         return True
 
     def _resolve_uid_arg(self, client, value: str) -> Optional[str]:
@@ -591,6 +592,7 @@ class TerminalApp:
                     "minecraftName": profile.get("minecraftName", ""),
                     "listed": bool(profile.get("listed")),
                 }
+                self._sync_directory()
                 return
         except Exception:
             return
@@ -624,6 +626,20 @@ class TerminalApp:
             self.output_fn(self.t("perfil_bio", bio=bio))
         else:
             self.output_fn(self.t("perfil_bio_empty"))
+        minecraft_name = profile.get("minecraftName", "")
+        if minecraft_name:
+            self.output_fn(
+                self.t("perfil_minecraft", name=minecraft_name)
+            )
+        else:
+            self.output_fn(self.t("perfil_minecraft_none"))
+        self.output_fn(
+            self.t(
+                "perfil_listed_on"
+                if profile.get("listed")
+                else "perfil_listed_off"
+            )
+        )
         tier = profile.get("tier", "free")
         if tier in PREMIUM_LEVEL_LABELS:
             label = PREMIUM_LEVEL_LABELS[tier]
@@ -678,6 +694,8 @@ class TerminalApp:
             color = value
         elif field == "nick":
             nick = value
+        elif field == "minecraft":
+            minecraft_name = value
         else:
             self.output_fn(self.t("perfil_usage"))
             return
@@ -743,6 +761,16 @@ class TerminalApp:
             self.output_fn(self.t("perfil_color_saved", color=color))
         elif field == "nick":
             self.output_fn(self.t("perfil_nick_saved", nick=nick))
+        elif field == "minecraft":
+            if minecraft_name:
+                self.output_fn(
+                    self.t("perfil_minecraft_saved", name=minecraft_name)
+                )
+            else:
+                self.output_fn(self.t("perfil_minecraft_cleared"))
+        # Name/nick/minecraft/tier changes mirror into the
+        # public directory while listed.
+        self._sync_directory()
 
     def _load_profiles(self, uids) -> Dict[str, Dict[str, Any]]:
         """Read the profiles of the given users, best effort.
@@ -770,6 +798,94 @@ class TerminalApp:
             if profile is not None:
                 profiles[uid] = profile
         return profiles
+
+    # --- Presença online + lista pública (Batch B) ---
+
+    def _write_presence(self, online: bool) -> None:
+        """Publish presence/{uid} (where: 'os'), best effort.
+
+        Written at sign-in, on the 45 s notification poll while
+        signed in (the heartbeat), and offline at logout. One
+        node per account shared with the app/site: last writer
+        wins, heartbeats re-assert. A local opt-out
+        (app_state presence_opt_out = '1') stops the OS writing;
+        the app/site toggles are per-surface. Never raises:
+        presence must not block a session.
+        """
+        client = self.firebase_client
+        uid = self.current_user_id
+        if client is None or not uid or uid in {"offline", "offline-exit"}:
+            return
+        if not getattr(client, "is_authenticated", False):
+            return
+        try:
+            if self.store._app_state_value("presence_opt_out") == "1":
+                return
+        except Exception:
+            pass
+        set_presence = getattr(client, "set_presence", None)
+        if not callable(set_presence):
+            return
+        try:
+            set_presence(uid, online)
+        except Exception:
+            pass
+
+    def _sync_directory(self) -> None:
+        """Mirror the profile into directory/{uid} while listed.
+
+        The opt-in public list: listed + a claimed @nick writes
+        the entry (tier = the session's computed tier, as the
+        rules require); anything else deletes it, so leaving
+        the list is immediate. Best effort, never raises.
+        """
+        client = self.firebase_client
+        uid = self.current_user_id
+        profile = self.profile if isinstance(self.profile, dict) else None
+        if client is None or not uid or profile is None:
+            return
+        if not getattr(client, "is_authenticated", False):
+            return
+        try:
+            if profile.get("listed") and is_valid_nick(profile.get("nick")):
+                set_entry = getattr(client, "set_directory_entry", None)
+                if callable(set_entry):
+                    set_entry(
+                        uid,
+                        profile["nick"],
+                        profile.get("displayName")
+                        or self._default_profile_name(),
+                        self.premium_tier,
+                        profile.get("minecraftName", ""),
+                    )
+            else:
+                delete_entry = getattr(
+                    client, "delete_directory_entry", None
+                )
+                if callable(delete_entry):
+                    delete_entry(uid)
+        except Exception:
+            pass
+
+    def _load_presences(self, uids) -> Dict[str, Dict[str, Any]]:
+        """Read presence for the given users, best effort."""
+        presences: Dict[str, Dict[str, Any]] = {}
+        client = self.firebase_client
+        if client is None or not self.firebase_session_active():
+            return presences
+        get_presence = getattr(client, "get_presence", None)
+        if not callable(get_presence):
+            return presences
+        for uid in dict.fromkeys(uids):
+            if not uid:
+                continue
+            try:
+                presence = get_presence(uid)
+            except Exception:
+                continue
+            if isinstance(presence, dict):
+                presences[uid] = presence
+        return presences
 
     # --- Pedra-papel-tesoura (Premium/Plus only) ---
 
@@ -1072,6 +1188,11 @@ class TerminalApp:
             if method is None:
                 return None
             self.current_user_id = user_id
+            # Batch B: publish presence (where: 'os') and keep the
+            # opt-in public directory in sync with the profile
+            # and the tier just computed. Best effort.
+            self._write_presence(True)
+            self._sync_directory()
             # The 5-minute revocation clock starts at sign-in.
             self._last_revocation_check = self._monotonic()
             self._last_punishment_check = self._monotonic()
@@ -1603,6 +1724,9 @@ class TerminalApp:
         uid = self.current_user_id or client.local_id
         if not uid or uid in {"", "offline", "offline-exit"}:
             return 0
+        # Presence heartbeat: this poll already runs every 45 s
+        # while signed in (session loop + Tk UI poll).
+        self._write_presence(True)
         list_notifications = getattr(client, "list_notifications", None)
         if not callable(list_notifications):
             return 0
@@ -3192,6 +3316,10 @@ class TerminalApp:
             pass
 
     def firebase_logout(self) -> None:
+        # Presence offline while the token still works, so
+        # friends see an honest "visto há…" instead of a stale
+        # online dot. Best effort (see _write_presence).
+        self._write_presence(False)
         if self.firebase_client is not None:
             self.firebase_client.logout()
         self.current_user_email = ""
@@ -3927,15 +4055,17 @@ class TerminalApp:
             self.output_fn(self.t("friends_none"))
             return
         self.output_fn(self.t("friends_list_title"))
+        other_uids = [
+            friendship_other_side(item, self.current_user_id)
+            for item in accepted
+        ]
         self.output_fn(
             format_friendships(
                 accepted,
                 self.current_user_id,
-                self._load_profiles(
-                    friendship_other_side(item, self.current_user_id)
-                    for item in accepted
-                ),
+                self._load_profiles(other_uids),
                 self._ansi_enabled(),
+                self._load_presences(other_uids),
             )
         )
 
