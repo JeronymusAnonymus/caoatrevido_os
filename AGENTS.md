@@ -1410,3 +1410,48 @@ do destinatário (45s).
   Miguel, com `[skip netlify]`; nada para colar nas regras.
   Se o sintoma dele era outro (ex.: erro «regras publicadas»),
   pedir o sintoma exato — as transições em si estão provadas.
+
+## Teste de push a partir de outro dispositivo (2026-12-14, branch `remote-push-test`)
+
+- Pedido ao vivo (21:24): o Miguel, com sessão iniciada noutro
+  dispositivo, pediu «Manda uma msg de teste para ver se recebo
+  push» — mas o botão «Enviar notificação de teste» do Shield
+  estava escondido porque as notificações não estavam ativas
+  NESSE dispositivo, embora `sendTestNotification` já enviasse
+  para o endpoint guardado em `users/{uid}/settings/push` (o
+  mesmo caminho entre dispositivos do push direto de amigos).
+- Correção (só `site/app/app.js` + `app-lang.js`): o cartão lê
+  `settings/push` antes de qualquer guarda de suporte/
+  permissão (o teste remoto não precisa de nenhum dos dois);
+  subscrição guardada ativa mas de outro dispositivo mostra o
+  botão de teste com aviso explícito para NÃO carregar em
+  «Ativar notificações» aqui a não ser que queira mesmo mudar
+  as notificações para este dispositivo (isso substituiria as
+  do telemóvel). O botão Ativar fica visível quando este
+  navegador pode assumir — mudar é uma escolha legítima, só
+  não pode acontecer por acidente ao testar; «Desativar» nunca
+  aparece nesse estado (apagaria a subscrição do telemóvel).
+  Navegador sem suporte / permissão bloqueada / iPhone sem
+  instalar também podem testar remotamente, com copy própria.
+- `sendTestNotification` já não exige `pushNotificationsActive`:
+  basta uma subscrição guardada ativa; remoto vs local decide-se
+  pelo endpoint guardado vs subscrição deste navegador. Limite
+  de 10 s mantido (só um envio real consome o intervalo). Se o
+  envio direto for recusado num teste remoto (CORS, como no
+  push direto de amigos), NÃO há notificação local de reserva
+  no dispositivo errado — a copy diz que foi recusado neste
+  navegador e aponta para testar do próprio telemóvel ou via
+  mensagem de um amigo. O fallback local fica só para o teste
+  da própria subscrição deste telemóvel.
+- SW cache `cao-app-v16`; página inicial: 551 testes. Regras
+  intactas (Firestore 1098 / RTDB 253) — nada para colar.
+- Verificação: 551 testes OK (1 saltado), audit 22 pass,
+  `node --check` nos JS alterados, `git diff --check`.
+  Previews 390×844 (mock) em `~/workspace/push-test-previews/`
+  (ativas aqui / ativas noutro dispositivo / nenhumas).
+  **Sem teste ao vivo** neste ambiente: o Miguel confirma
+  (sessão noutro dispositivo → teste chega ao telemóvel;
+  ativar aqui continua a substituir, como o aviso diz).
+- **Estado:** branch local `remote-push-test` a partir de main
+  `780a0b7`, NADA publicado. Publicar só com autorização do
+  Miguel, com `[skip netlify]`; depois fechar e reabrir a app.

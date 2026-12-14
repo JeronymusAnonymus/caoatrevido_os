@@ -3205,7 +3205,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertEqual(len(firestore.splitlines()), 1098)
         self.assertEqual(len(rtdb.splitlines()), 253)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v15", sw)
+        self.assertIn("cao-app-v16", sw)
         self.assertIn("./app-lang.js", sw)
         wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
         for marker in (
@@ -3304,7 +3304,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertIn("push direto de amigos", wiki)
         self.assertIn("notificações falsas", wiki)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v15", sw)
+        self.assertIn("cao-app-v16", sw)
 
 
     def test_tictactoe_live_fixes(self):
@@ -3317,7 +3317,7 @@ class PwaAppTests(unittest.TestCase):
         # reload, zombie waiting games, and an invite whose
         # code fell outside the 80-char notification preview.
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v15", sw)
+        self.assertIn("cao-app-v16", sw)
         self.assertIn('cache: "reload"', sw)
         # Same-origin shell is network-first now.
         self.assertIn("Shell files: network-first", sw)
@@ -3346,6 +3346,130 @@ class PwaAppTests(unittest.TestCase):
             rendered = template.replace("${code}", "Ab3dEf7h")
             self.assertLessEqual(len(rendered), 80, rendered)
         # Rules untouched by the fix.
+        firestore = (SITE_ROOT / "firestore.rules").read_text(
+            encoding="utf-8"
+        )
+        rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(len(firestore.splitlines()), 1098)
+        self.assertEqual(len(rtdb.splitlines()), 253)
+
+    def test_remote_push_test_from_another_device(self):
+        # Miguel, signed in on another device, asked for a
+        # test message to his phone — but the Shield test
+        # button was hidden unless notifications were active
+        # on THAT device, even though sendTestNotification
+        # already pushes to the saved settings/push endpoint
+        # (the cross-device path direct friend push uses).
+        # Now: the saved doc is read before any
+        # support/permission gate, a subscription living
+        # elsewhere shows the test button with a warning not
+        # to activate here (that would replace the phone's),
+        # and a refused remote send never falls back to a
+        # local notification on the wrong device.
+        js = self._read("app.js")
+        card = js.split("async function refreshNotificationsCard()")[1].split(
+            "async function enableNotifications()"
+        )[0]
+        # Saved subscription read first: before push support
+        # or permission can hide the remote test.
+        self.assertLess(
+            card.index('"settings", "push"'),
+            card.index("pushSupported()"),
+        )
+        self.assertIn("const savedElsewhere = savedEnabled && !savedHere;", card)
+        elsewhere = card.split("} else if (savedElsewhere) {")[1].split(
+            "} else if (savedHere) {"
+        )[0]
+        # Test button shown for the elsewhere state, disable
+        # never offered there (it would delete the phone's
+        # subscription), enable only behind the warning.
+        self.assertIn("testButton.hidden = false;", elsewhere)
+        self.assertNotIn("disableButton.hidden = false;", elsewhere)
+        for marker in (
+            "ativas noutro dispositivo (o teu telemóvel), não neste",
+            "sem ativares nada aqui",
+            "Não carregues em «Ativar notificações» neste dispositivo",
+            "isso substituiria as do telemóvel, que deixaria de as receber",
+            # Unsupported / blocked browsers can still test
+            # remotely; neither needs support or permission.
+            "Este navegador não suporta notificações push, por isso "
+            "não as podes ativar aqui — mas podes enviar uma "
+            "notificação de teste para o telemóvel",
+            "bloqueadas neste navegador. Podes enviar uma "
+            "notificação de teste para o telemóvel",
+        ):
+            self.assertIn(marker, elsewhere, marker)
+        # The active-here and no-subscription states survive.
+        self.assertIn("Ativas neste telemóvel.", card)
+        self.assertIn("Ainda não estão ativas neste telemóvel.", card)
+
+        send = js.split("async function sendTestNotification()")[1].split(
+            '$("notifications-test").addEventListener'
+        )[0]
+        # The guard no longer requires active-on-this-device;
+        # a saved enabled subscription anywhere is enough.
+        self.assertNotIn("!pushNotificationsActive", send)
+        self.assertIn(
+            "if (!saved || saved.enabled !== true || !saved.endpoint)",
+            send,
+        )
+        self.assertIn("sendWebPush(saved,", send)
+        # Still rate-limited at 10s, and only an actual send
+        # consumes the slot.
+        self.assertIn("now - lastNotificationTestAt < 10000", send)
+        self.assertLess(
+            send.index("attempted = true;"),
+            send.index("lastNotificationTestAt = now;"),
+        )
+        # Remote is computed from the endpoint, not the card.
+        self.assertIn("saved.endpoint === subscription.endpoint", send)
+        # A refused remote send reports plainly and shows no
+        # local notification; the local fallback sits after
+        # the remote return, for this phone's own test only.
+        self.assertIn(
+            "O envio direto foi recusado neste navegador, por isso "
+            "o teste não chegou ao telemóvel",
+            send,
+        )
+        self.assertIn("não mostrei nenhuma notificação aqui", send)
+        self.assertIn("Testa a partir do próprio telemóvel", send)
+        self.assertIn("pede a um amigo que te envie uma mensagem", send)
+        self.assertLess(
+            send.index("if (remote) {"),
+            send.index("registration.showNotification"),
+        )
+        self.assertIn(
+            "Teste enviado para o telemóvel onde as notificações "
+            "estão ativas",
+            send,
+        )
+
+        # English covers every new string (exact-phrase
+        # dictionary), and the dead activate-first phrase is
+        # gone from both files.
+        app_lang = self._read("app-lang.js")
+        for marker in (
+            "Notifications are on for another device (your phone), "
+            "not this one",
+            "Do not tap “Turn on notifications” on this device",
+            "that would replace your phone's",
+            "the test did not reach your phone",
+            "I did not show any notification here",
+            "Test sent to the phone where notifications are on",
+            "Notifications are not on for any device yet",
+        ):
+            self.assertIn(marker, app_lang, marker)
+        self.assertNotIn(
+            "Ativa primeiro as notificações neste telemóvel e "
+            "depois faz o teste.",
+            js + app_lang,
+        )
+
+        # Shell changed, so the SW cache bumps; rules do not.
+        sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("cao-app-v16", sw)
         firestore = (SITE_ROOT / "firestore.rules").read_text(
             encoding="utf-8"
         )

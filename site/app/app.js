@@ -4318,9 +4318,17 @@ function base64UrlToUint8Array(text) {
   return bytes;
 }
 
-// The card's honest states: unsupported browser, iPhone without
-// the home-screen install (push cannot work there), permission
-// blocked, active on this phone, or ready to enable.
+// The card's honest states: active on this phone, active on
+// another device (the saved subscription is not this
+// browser's — a signed-in session here can still send the
+// test to that phone, the same cross-device path direct
+// friend push uses), unsupported browser, iPhone without the
+// home-screen install (push cannot work there), permission
+// blocked, or ready to enable. The saved settings/push doc is
+// read first, before any support/permission gate: sending a
+// remote test needs neither push support nor permission here,
+// and activating here would REPLACE the other device's
+// subscription — the copy warns about exactly that.
 async function refreshNotificationsCard() {
   const statusEl = $("notifications-status");
   const enableButton = $("notifications-enable");
@@ -4329,30 +4337,9 @@ async function refreshNotificationsCard() {
   enableButton.hidden = true;
   disableButton.hidden = true;
   // The test only means anything once notifications are
-  // active; before that the card points at activating first.
+  // active somewhere; before that the card points at
+  // activating first.
   testButton.hidden = true;
-  if (!pushSupported()) {
-    pushNotificationsActive = false;
-    statusEl.textContent = isIos && !isStandalone
-      ? "No iPhone, instala primeiro a app no ecrã principal (Partilhar → «Adicionar ao ecrã principal») e abre-a de lá para ativares as notificações."
-      : "Este navegador não suporta notificações push. Os pedidos continuam a aparecer aqui no Shield quando abrires a app.";
-    return;
-  }
-  if (Notification.permission === "denied") {
-    pushNotificationsActive = false;
-    statusEl.textContent =
-      "As notificações estão bloqueadas para esta app. Ativa-as nas definições do telemóvel ou do navegador e volta aqui.";
-    return;
-  }
-  let subscription = null;
-  try {
-    const registration = await swRegistrationPromise;
-    if (registration) {
-      subscription = await registration.pushManager.getSubscription();
-    }
-  } catch (error) {
-    subscription = null;
-  }
   let saved = null;
   if (currentUser) {
     try {
@@ -4364,19 +4351,72 @@ async function refreshNotificationsCard() {
       saved = null;
     }
   }
-  const active = Boolean(
-    subscription &&
-      saved &&
-      saved.enabled === true &&
-      saved.endpoint === subscription.endpoint &&
-      Notification.permission === "granted"
+  const savedEnabled = Boolean(
+    saved && saved.enabled === true && saved.endpoint
   );
+  const supported = pushSupported();
+  const permission = supported ? Notification.permission : null;
+  let subscription = null;
+  if (supported) {
+    try {
+      const registration = await swRegistrationPromise;
+      if (registration) {
+        subscription = await registration.pushManager.getSubscription();
+      }
+    } catch (error) {
+      subscription = null;
+    }
+  }
+  const savedHere = Boolean(
+    savedEnabled &&
+      subscription &&
+      saved.endpoint === subscription.endpoint
+  );
+  const active = Boolean(savedHere && permission === "granted");
+  // A live subscription that is not this browser's: the test
+  // can be sent to that device from here, without activating
+  // anything here (activating would steal the subscription).
+  const savedElsewhere = savedEnabled && !savedHere;
   pushNotificationsActive = active;
   if (active) {
     statusEl.textContent =
       "Ativas neste telemóvel. Vais receber pedidos de aprovação, alertas, pedidos de amizade e mensagens na central de notificações, mesmo com a app fechada. Mensagens de amigos tocam diretamente, mesmo com o teu C_A OS desligado (podes desligar o push direto de amigos no Perfil); pedidos de amizade esperam pelo teu OS ou pela app.";
     disableButton.hidden = false;
     testButton.hidden = false;
+  } else if (savedElsewhere) {
+    // No disable button here: disabling would delete the
+    // other device's subscription. Enable stays available
+    // when this browser could take over, but only behind the
+    // warning — moving notifications here is a real choice,
+    // it just must never happen by accident while testing.
+    testButton.hidden = false;
+    if (!supported) {
+      statusEl.textContent = isIos && !isStandalone
+        ? "As notificações estão ativas noutro dispositivo (o teu telemóvel). Neste iPhone, só as podes ativar com a app instalada no ecrã principal (Partilhar → «Adicionar ao ecrã principal») — e isso substituiria as do outro dispositivo. Para só testares, envia a notificação de teste abaixo: vai para o telemóvel onde estão ativas."
+        : "As notificações estão ativas noutro dispositivo (o teu telemóvel). Este navegador não suporta notificações push, por isso não as podes ativar aqui — mas podes enviar uma notificação de teste para o telemóvel com o botão abaixo.";
+    } else if (permission === "denied") {
+      statusEl.textContent =
+        "As notificações estão ativas noutro dispositivo (o teu telemóvel) e bloqueadas neste navegador. Podes enviar uma notificação de teste para o telemóvel com o botão abaixo. Só desbloqueies e atives aqui se quiseres mesmo mudar as notificações para este dispositivo — isso substituiria as do telemóvel.";
+    } else {
+      statusEl.textContent =
+        "As notificações estão ativas noutro dispositivo (o teu telemóvel), não neste. Podes enviar uma notificação de teste para lá com o botão abaixo, sem ativares nada aqui. Não carregues em «Ativar notificações» neste dispositivo a não ser que queiras mesmo mudar as notificações para aqui — isso substituiria as do telemóvel, que deixaria de as receber.";
+      enableButton.hidden = false;
+    }
+  } else if (savedHere) {
+    // The saved subscription is this browser's, but the
+    // permission is not granted here (revoked or reset since
+    // activation). The test still goes to the saved endpoint.
+    statusEl.textContent =
+      "As notificações estão guardadas para este navegador, mas não estão ativas aqui (a permissão não está concedida). Podes enviar a notificação de teste para a subscrição guardada, ou ativar outra vez aqui.";
+    testButton.hidden = false;
+    if (permission !== "denied") enableButton.hidden = false;
+  } else if (!supported) {
+    statusEl.textContent = isIos && !isStandalone
+      ? "No iPhone, instala primeiro a app no ecrã principal (Partilhar → «Adicionar ao ecrã principal») e abre-a de lá para ativares as notificações."
+      : "Este navegador não suporta notificações push. Os pedidos continuam a aparecer aqui no Shield quando abrires a app.";
+  } else if (permission === "denied") {
+    statusEl.textContent =
+      "As notificações estão bloqueadas para esta app. Ativa-as nas definições do telemóvel ou do navegador e volta aqui.";
   } else {
     statusEl.textContent =
       "Ainda não estão ativas neste telemóvel. Ativa para receberes aprovações, alertas, pedidos de amizade e mensagens na central de notificações, mesmo com a app fechada.";
@@ -4487,25 +4527,34 @@ $("notifications-disable").addEventListener("click", () =>
 );
 
 // Notification test (pedido do Miguel: "teste de notificação
-// para quem quiser verificar"). Sends a real Web Push to this
-// phone with the shared browser sender (../webpush.js) and
-// the owner's own settings/push — the same path the site
-// uses for entry warnings. The result is reported honestly:
-// the push service accepting it is the real verification; if
-// the browser send is refused (push services may not answer
-// CORS), a local notification is shown instead and the copy
-// says that only proves permission, not background push —
-// to verify for real, close the app and check the phone's
-// notification centre. Rate-limited client-side (10s) so
-// the button cannot spam the phone.
+// para quem quiser verificar"). Sends a real Web Push with
+// the shared browser sender (../webpush.js) to the owner's
+// own saved settings/push subscription — the same path the
+// site uses for entry warnings, and the same cross-device
+// path direct friend push uses. That subscription may live
+// on another device (the phone) while this session is just a
+// browser somewhere else: the test still goes to the phone,
+// and nothing is activated here (activating here would
+// replace the phone's subscription). The result is reported
+// honestly: the push service accepting it is the real
+// verification. If the browser send is refused (push
+// services may not answer CORS) and the subscription is this
+// phone's, a local notification is shown instead and the
+// copy says that only proves permission, not background
+// push. For a remote test there is NO local fallback — a
+// notification on the wrong device would prove nothing —
+// the copy says the send was refused here and points at
+// testing from the phone itself or via a friend's message.
+// Rate-limited client-side (10s) so the button cannot spam
+// the phone.
 let lastNotificationTestAt = 0;
 
 async function sendTestNotification() {
   const statusEl = $("notifications-test-status");
   const testButton = $("notifications-test");
-  if (!currentUser || !pushNotificationsActive) {
+  if (!currentUser) {
     statusEl.textContent =
-      "Ativa primeiro as notificações neste telemóvel e depois faz o teste.";
+      "Inicia sessão primeiro e depois faz o teste.";
     return;
   }
   const now = Date.now();
@@ -4514,35 +4563,76 @@ async function sendTestNotification() {
       "Espera uns segundos antes de enviar outro teste.";
     return;
   }
-  lastNotificationTestAt = now;
   testButton.disabled = true;
   statusEl.textContent = "A enviar a notificação de teste…";
   const title = "Notificação de teste — C_A Shield";
   const body =
     "Se estás a ver isto na central de notificações, está tudo a funcionar.";
+  let attempted = false;
+  let remote = false;
   try {
     const snapshot = await getDoc(
       doc(db, "users", currentUser.uid, "settings", "push")
     );
-    if (!snapshot.exists()) {
-      throw new Error("sem definições de notificações");
+    const saved = snapshot.exists() ? snapshot.data() : null;
+    if (!saved || saved.enabled !== true || !saved.endpoint) {
+      statusEl.textContent =
+        "Ainda não há notificações ativas em nenhum dispositivo. Ativa-as no telemóvel e depois faz o teste.";
+      return;
     }
-    const status = await sendWebPush(snapshot.data(), {
+    // Remote unless the saved subscription is this browser's
+    // own live one. Computed here, not read from the card
+    // state, so a stale card can never mislabel the test.
+    let subscription = null;
+    if (pushSupported()) {
+      try {
+        const registration = await swRegistrationPromise;
+        if (registration) {
+          subscription =
+            await registration.pushManager.getSubscription();
+        }
+      } catch (error) {
+        subscription = null;
+      }
+    }
+    remote = !(
+      subscription && saved.endpoint === subscription.endpoint
+    );
+    attempted = true;
+    lastNotificationTestAt = now;
+    const status = await sendWebPush(saved, {
       title,
       body,
       tag: "notification-test",
       url: "./#shield",
     });
     if (status >= 200 && status < 300) {
-      statusEl.textContent =
-        "Teste enviado e aceite pelo serviço de notificações. Fecha a app e confirma na central de notificações do telemóvel — é essa a verificação a sério.";
+      statusEl.textContent = remote
+        ? "Teste enviado para o telemóvel onde as notificações estão ativas e aceite pelo serviço de notificações. Confirma na central de notificações desse telemóvel — é essa a verificação a sério."
+        : "Teste enviado e aceite pelo serviço de notificações. Fecha a app e confirma na central de notificações do telemóvel — é essa a verificação a sério.";
     } else {
       throw new Error("serviço recusou: " + status);
     }
   } catch (error) {
-    // Browser push-send refused (CORS is the usual suspect):
-    // fall back to a local notification and say plainly what
-    // it does and does not prove.
+    if (!attempted) {
+      // Reading the saved subscription failed: nothing was
+      // sent anywhere, and no fallback can change that.
+      statusEl.textContent =
+        "Não foi possível enviar o teste. Verifica a ligação e tenta outra vez.";
+      return;
+    }
+    if (remote) {
+      // Browser push-send refused (CORS is the usual
+      // suspect) on a remote test: do NOT show a local
+      // notification on this device — it would land on the
+      // wrong screen and prove nothing about the phone.
+      statusEl.textContent =
+        "O envio direto foi recusado neste navegador, por isso o teste não chegou ao telemóvel — e não mostrei nenhuma notificação aqui, porque isso não provaria nada. Testa a partir do próprio telemóvel (Shield → «Enviar notificação de teste») ou pede a um amigo que te envie uma mensagem.";
+      return;
+    }
+    // This phone's own subscription: fall back to a local
+    // notification and say plainly what it does and does
+    // not prove.
     let shown = false;
     try {
       const registration = await swRegistrationPromise;
@@ -4563,9 +4653,13 @@ async function sendTestNotification() {
       ? "O envio direto foi recusado neste navegador, por isso mostrei uma notificação local. Isto só prova a permissão, não o push com a app fechada — esse é enviado pelo teu C_A OS. Para verificares a sério, fecha a app e espera um pedido real, ou vê a central de notificações."
       : "Não foi possível enviar o teste. Verifica a permissão de notificações e a ligação, e tenta outra vez.";
   } finally {
-    setTimeout(() => {
+    if (attempted) {
+      setTimeout(() => {
+        testButton.disabled = false;
+      }, 10000);
+    } else {
       testButton.disabled = false;
-    }, 10000);
+    }
   }
 }
 
