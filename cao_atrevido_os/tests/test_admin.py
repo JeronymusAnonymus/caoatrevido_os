@@ -28,15 +28,21 @@ from caoatrevido_os.admin import (
     is_valid_nick,
     is_valid_premium_uid,
     is_valid_punishment_reason,
+    language_fields,
     login_approval_fields,
     nick_candidates,
     nick_fields,
+    normalize_theme,
+    notification_fields,
+    notification_id,
     parse_access_log_document,
     parse_hack_warning_document,
     parse_linked_account_document,
     parse_login_approval_document,
     parse_login_approval_setting,
     parse_nick_document,
+    parse_notification_document,
+    parse_preferences_setting,
     parse_premium_document,
     parse_profile_document,
     parse_punishment_document,
@@ -224,11 +230,23 @@ class AdminModuleTests(unittest.TestCase):
 
     def test_profile_fields_match_the_rules(self):
         fields = profile_fields("Cao", "Olá!", "azul", "premium", "cao")
-        # Exactly the five fields validProfile() validates.
+        # The five original fields plus Batch B's minecraftName
+        # and listed, sent with safe defaults already in Batch A
+        # so profile saves survive the all-batch rules.
         self.assertEqual(
             set(fields),
-            {"displayName", "bio", "accentColor", "tier", "nick"},
+            {
+                "displayName",
+                "bio",
+                "accentColor",
+                "tier",
+                "nick",
+                "minecraftName",
+                "listed",
+            },
         )
+        self.assertEqual(fields["minecraftName"], {"stringValue": ""})
+        self.assertEqual(fields["listed"], {"booleanValue": False})
         self.assertEqual(fields["displayName"], {"stringValue": "Cao"})
         self.assertEqual(fields["bio"], {"stringValue": "Olá!"})
         self.assertEqual(fields["accentColor"], {"stringValue": "azul"})
@@ -255,6 +273,10 @@ class AdminModuleTests(unittest.TestCase):
         # A profile written before the @nick existed has no nick
         # field and parses with nick "".
         self.assertEqual(parsed["nick"], "")
+        # Batch B fields are optional in the rules: absent parses
+        # as unset / not listed, present values round-trip.
+        self.assertEqual(parsed["minecraftName"], "")
+        self.assertFalse(parsed["listed"])
         with_nick = dict(document["fields"])
         with_nick["nick"] = {"stringValue": "cao_atrevido"}
         parsed = parse_profile_document({"fields": with_nick})
@@ -280,6 +302,108 @@ class AdminModuleTests(unittest.TestCase):
             self.assertIsNone(
                 parse_profile_document({"fields": fields}), bad
             )
+
+    def test_batch_b_profile_and_theme_defaults(self):
+        fields = profile_fields(
+            "Cao",
+            "",
+            "azul",
+            "premium",
+            "cao",
+            minecraft_name="Cao_Atrevido",
+            listed=True,
+        )
+        self.assertEqual(
+            fields["minecraftName"], {"stringValue": "Cao_Atrevido"}
+        )
+        self.assertEqual(fields["listed"], {"booleanValue": True})
+        # An invalid Minecraft name is written as unset, never as
+        # a value the rules would reject.
+        fields = profile_fields(
+            "Cao", "", "azul", "premium", "cao", minecraft_name="no!"
+        )
+        self.assertEqual(fields["minecraftName"], {"stringValue": ""})
+        # Theme (Batch C) rides with language from Batch A on;
+        # absent/invalid theme defaults to auto, never breaks.
+        self.assertEqual(normalize_theme("dark"), "dark")
+        self.assertEqual(normalize_theme("bogus"), "auto")
+        self.assertEqual(normalize_theme(None), "auto")
+        prefs = language_fields("en")
+        self.assertEqual(prefs["language"], {"stringValue": "en"})
+        self.assertEqual(prefs["theme"], {"stringValue": "auto"})
+        parsed = parse_preferences_setting(
+            {
+                "fields": {
+                    "language": {"stringValue": "en"},
+                    "theme": {"stringValue": "light"},
+                    "updatedAt": {"timestampValue": "2026-12-14T00:00:00Z"},
+                }
+            }
+        )
+        self.assertEqual(parsed, {"language": "en", "theme": "light"})
+        parsed = parse_preferences_setting(
+            {
+                "fields": {
+                    "language": {"stringValue": "pt"},
+                    "updatedAt": {"timestampValue": "2026-12-14T00:00:00Z"},
+                }
+            }
+        )
+        self.assertEqual(parsed, {"language": "pt", "theme": "auto"})
+
+    def test_group_message_notification_shape(self):
+        self.assertEqual(
+            notification_id("group_message", "user-1", "group_ABC-1"),
+            "group_message_group_ABC-1",
+        )
+        fields = notification_fields(
+            "group_message",
+            "user-1",
+            "maria",
+            "Olá grupo",
+            group_id="group_ABC-1",
+            group_name="Amigos",
+        )
+        self.assertEqual(
+            set(fields),
+            {
+                "type",
+                "fromUid",
+                "fromNick",
+                "preview",
+                "createdAt",
+                "groupId",
+                "groupName",
+            },
+        )
+        document = {
+            "name": (
+                "projects/p/databases/(default)/documents/"
+                "users/user-2/notifications/group_message_group_ABC-1"
+            ),
+            "fields": fields,
+        }
+        parsed = parse_notification_document(document)
+        self.assertEqual(parsed["type"], "group_message")
+        self.assertEqual(parsed["groupId"], "group_ABC-1")
+        self.assertEqual(parsed["groupName"], "Amigos")
+        self.assertEqual(parsed["preview"], "Olá grupo")
+        # A DM entry carrying group fields is malformed.
+        bad = notification_fields("message", "user-1", "maria", "Olá")
+        bad["groupId"] = {"stringValue": "group_ABC-1"}
+        self.assertIsNone(
+            parse_notification_document(
+                {
+                    "name": (
+                        "projects/p/databases/(default)/documents/"
+                        "users/user-2/notifications/message_user-1"
+                    ),
+                    "fields": bad,
+                }
+            )
+        )
+        with self.assertRaises(ValueError):
+            notification_fields("group_message", "user-1", "", "Olá")
 
     def test_nick_format_sanitize_and_candidates(self):
         self.assertTrue(is_valid_nick("cao_atrevido"))
@@ -1158,7 +1282,7 @@ class PremiumClientTests(unittest.TestCase):
             self.assertIsNone(client.get_profile("uid-9"))
 
     @patch("urllib.request.urlopen")
-    def test_set_profile_patches_exactly_the_five_rule_fields(
+    def test_set_profile_patches_exactly_the_rule_fields(
         self, urlopen
     ):
         urlopen.return_value = FakeResponse(b"{}")
@@ -1176,6 +1300,8 @@ class PremiumClientTests(unittest.TestCase):
                 "accentColor",
                 "tier",
                 "nick",
+                "minecraftName",
+                "listed",
             ):
                 self.assertIn(
                     "updateMask.fieldPaths=" + field, request.full_url
@@ -1183,7 +1309,21 @@ class PremiumClientTests(unittest.TestCase):
             body = json.loads(request.data.decode("utf-8"))
             self.assertEqual(
                 set(body["fields"]),
-                {"displayName", "bio", "accentColor", "tier", "nick"},
+                {
+                    "displayName",
+                    "bio",
+                    "accentColor",
+                    "tier",
+                    "nick",
+                    "minecraftName",
+                    "listed",
+                },
+            )
+            self.assertEqual(
+                body["fields"]["minecraftName"], {"stringValue": ""}
+            )
+            self.assertEqual(
+                body["fields"]["listed"], {"booleanValue": False}
             )
             self.assertEqual(
                 body["fields"]["nick"], {"stringValue": "cao"}

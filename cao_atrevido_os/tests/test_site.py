@@ -1218,6 +1218,7 @@ class SiteTests(unittest.TestCase):
         # the admin creates, updates or deletes it; the owner only
         # reads their own record.
         punishments = rules.split("match /punishments/{userId}")[1]
+        punishments = punishments.split("match /friendships/")[0]
         self.assertIn("allow read: if isOwner(userId) || isAdmin();", punishments)
         self.assertIn(
             "allow create: if isAdmin() && validPunishment();", punishments
@@ -1398,7 +1399,7 @@ class LanguageSiteTests(unittest.TestCase):
         self.assertIn("match /settings/preferences", rules)
         self.assertIn("language in ['pt', 'en']", rules)
         self.assertIn(
-            "data.keys().hasOnly(['language', 'updatedAt'])",
+            "data.keys().hasOnly(['language', 'updatedAt', 'theme'])",
             rules,
         )
         self.assertIn("data.updatedAt is timestamp", rules)
@@ -1713,17 +1714,20 @@ class PremiumSiteTests(unittest.TestCase):
         # always failed (found 14 Dec 2026).
         self.assertIn("match /profile/main", rules)
         self.assertNotIn("match /profile {", rules)
-        # Exactly the five profile fields, with the limits the OS
+        # The five original profile fields plus Batch B's
+        # optional minecraftName/listed, with the limits the OS
         # parser enforces. nick is '' until claimed, otherwise
         # the @nick format the registry enforces.
         self.assertIn(
-            "data.keys().hasOnly(['displayName', 'bio', 'accentColor', 'tier', 'nick'])",
+            "data.keys().hasOnly(['displayName', 'bio',",
             rules,
         )
         self.assertIn(
-            "data.nick == '' || data.nick.matches('^[a-z0-9_]{3,20}$')",
+            "'accentColor', 'tier', 'nick', 'minecraftName',",
             rules,
         )
+        self.assertIn("data.nick == ''", rules)
+        self.assertIn("data.nick.matches('^[a-z0-9_]{3,20}$')", rules)
         self.assertIn("data.displayName.size() >= 1", rules)
         self.assertIn("data.displayName.size() <= 30", rules)
         self.assertIn("data.bio.size() <= 200", rules)
@@ -2097,7 +2101,8 @@ class PwaAppTests(unittest.TestCase):
             "function validNotification()",
             "function validNotificationNotified()",
             "request.resource.data.fromUid == request.auth.uid",
-            "notificationId == request.resource.data.type + '_'",
+            "'group_message_'",
+            "request.resource.data.type + '_'",
             "data.preview.size() <= 80",
             "'friend_request'",
             "'message'",
@@ -2407,9 +2412,8 @@ class PwaAppTests(unittest.TestCase):
         version = int(
             re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1)
         )
-        self.assertGreaterEqual(version, 9)
-        # No rules change was needed: RTDB already lets the two
-        # participants (and any signed-in user in general) chat.
+        self.assertGreaterEqual(version, 10)
+        # RTDB chat paths for DMs and the general channel.
         rtdb_rules = (
             SITE_ROOT / "realtime-database.rules.json"
         ).read_text(encoding="utf-8")
@@ -2427,6 +2431,207 @@ class PwaAppTests(unittest.TestCase):
             "Conversas na app e no terminal",
             "separador Mensagens",
             "Enviar notificação de teste",
+        ):
+            self.assertIn(marker, wiki, marker)
+
+
+    def test_pwa_groups_reactions_typing_and_all_batch_rules(self):
+        # Batch A (groups/reactions/typing) plus the all-batch
+        # rules Miguel pastes once: Batch B presence/profile/
+        # directory and Batch C theme/multiplayer are designed
+        # in the rules now, built later to match.
+        js = self._read("app.js")
+        for marker in (
+            "MAX_GROUP_MEMBERS = 20",
+            "MAX_GROUP_NAME_LENGTH = 40",
+            'REACTION_EMOJIS = ["❤️", "😂", "👍", "😮", "😢", "🙏"]',
+            "TYPING_FRESH_MS = 4000",
+            "function parseGroup",
+            "function startGroupWatchers",
+            '"userGroups/" + currentUser.uid',
+            "function createGroup",
+            "function renameGroup",
+            "function addGroupMembers",
+            "function removeGroupMember",
+            "function leaveGroup",
+            '"chat/groups/" + conversation.groupId + "/messages"',
+            "function reactionsPath",
+            "function toggleReaction",
+            "function parseReactions",
+            "function typingPath",
+            "function freshTypingUids",
+            "está a escrever…",
+            "onDisconnect(typingRef).remove()",
+            '"group_message_" + group.id',
+            'type: "group_message"',
+            "leaveGroupMessageNotifications",
+            "startGroupWatchers();",
+            "stopGroupWatchers();",
+            # Batch B/C writer compatibility ships in Batch A:
+            # profile saves preserve minecraftName/listed.
+            "minecraftName",
+            "listed",
+        ):
+            self.assertIn(marker, js, marker)
+        html = self._read("index.html")
+        for marker in (
+            'id="group-create-open"',
+            "Novo grupo",
+            'id="group-create-view"',
+            'id="group-create-name"',
+            'maxlength="40"',
+            'id="group-create-friends"',
+            'id="group-manage-open"',
+            'id="group-manage-panel"',
+            'id="group-members-list"',
+            'id="group-leave"',
+            'id="reaction-picker"',
+            'id="thread-typing"',
+        ):
+            self.assertIn(marker, html, marker)
+        css = self._read("app.css")
+        for marker in (
+            ".group-friend-option",
+            ".msg-reactions",
+            ".reaction-chip.mine",
+            ".reaction-picker",
+            ".thread-typing",
+        ):
+            self.assertIn(marker, css, marker)
+        sw = self._read("sw.js")
+        version = int(
+            re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1)
+        )
+        self.assertGreaterEqual(version, 10)
+
+        # RTDB rules: groups, reactions, typing, presence and
+        # multiplayer transitions, all members/participants
+        # only, own-uid writes where the design says so.
+        rtdb_text = (
+            SITE_ROOT / "realtime-database.rules.json"
+        ).read_text(encoding="utf-8")
+        rtdb = json.loads(rtdb_text)["rules"]
+        self.assertNotIn("matches('", rtdb_text)
+        self.assertNotIn('matches("', rtdb_text)
+        for node in ("groups", "userGroups", "chat", "typing", "presence"):
+            self.assertIn(node, rtdb, node)
+        group_rules = rtdb["groups"]["$groupId"]
+        self.assertIn("members", group_rules[".read"])
+        self.assertIn("createdBy", group_rules[".write"])
+        # The 20-member cap is client-enforced only: RTDB rules
+        # cannot count children (no numChildren() — that is
+        # client SDK; the Console rejected it on 14 Dec 2026).
+        self.assertNotIn("numChildren", rtdb_text)
+        self.assertEqual(group_rules["$other"], {".validate": False})
+        self.assertIn("groups", rtdb["chat"])
+        self.assertIn("reactions", rtdb["chat"]["dm"]["$conv"])
+        self.assertIn("reactions", rtdb["chat"]["general"])
+        self.assertIn("reactions", rtdb["chat"]["groups"]["$groupId"])
+        for scope in ("dm", "general", "groups"):
+            self.assertIn(scope, rtdb["typing"], scope)
+        presence = rtdb["presence"]["$uid"]
+        self.assertIn("auth.uid == $uid", presence[".write"])
+        self.assertIn("auth != null", presence[".read"])
+        # No list rule at the presence root: individual reads
+        # only, presence cannot be enumerated.
+        self.assertNotIn(".read", rtdb["presence"])
+        tictactoe = rtdb["games"]["tictactoe"]["$code"]
+        self.assertIn("hostName", tictactoe[".validate"])
+        self.assertIn("guestNick", tictactoe[".validate"])
+        self.assertIn("$other", tictactoe)
+
+        # Allowlist: every method called in the RTDB rules must
+        # be a real RuleDataSnapshot or rules-string method.
+        # numChildren() (client SDK only) slipped in once and
+        # the Console rejected the whole paste.
+        allowed_rtdb_methods = {
+            # RuleDataSnapshot
+            "child", "parent", "hasChild", "hasChildren",
+            "exists", "getPriority", "isNumber", "isString",
+            "isBoolean", "val",
+            # rules strings
+            "contains", "beginsWith", "endsWith", "replace",
+            "matches",
+        }
+        used_methods = set(
+            re.findall(r"\.([A-Za-z]+)\(", rtdb_text)
+        )
+        self.assertLessEqual(used_methods, allowed_rtdb_methods)
+        self.assertNotIn("numChildren", rtdb_text)
+        # Exact-field enforcement is hasChildren + per-child
+        # .validate + $other false at each exact-shape level.
+        for exact_node in (
+            rtdb["groups"]["$groupId"],
+            rtdb["chat"]["dm"]["$conv"]["messages"]["$msg"],
+            rtdb["chat"]["general"]["messages"]["$msg"],
+            rtdb["chat"]["groups"]["$groupId"]["messages"]["$msg"],
+            rtdb["games"]["tictactoe"]["$code"],
+            rtdb["presence"]["$uid"],
+        ):
+            self.assertEqual(
+                exact_node["$other"], {".validate": False}
+            )
+        # Every allowed games field has an explicit child node,
+        # or $other would match (and refuse) it too.
+        for field in (
+            "host", "guest", "hostEmail", "guestEmail",
+            "hostName", "guestName", "hostNick", "guestNick",
+            "board", "turn", "status", "winner",
+            "createdAt", "updatedAt",
+        ):
+            self.assertIn(field, rtdb["games"]["tictactoe"]["$code"])
+
+        # Firestore rules: group_message inbox, optional Batch B
+        # profile fields, opt-in directory, optional theme.
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        for marker in (
+            "'group_message'",
+            "data.groupId",
+            "data.groupName",
+            "^[A-Za-z0-9_]{3,16}$",
+            "data.minecraftName",
+            "data.listed is bool",
+            "match /directory/{userId}",
+            "function validDirectoryEntry",
+            "data.tier == computedTier()",
+            "data.theme in ['dark', 'light', 'auto']",
+        ):
+            self.assertIn(marker, rules, marker)
+        # Optional-but-validated: hasAll keeps the old required
+        # sets, so pre-Batch-B/C writers still validate.
+        profile_fn = rules.split("function validProfile()")[1].split(
+            "function "
+        )[0]
+        self.assertIn("'minecraftName'", profile_fn)
+        self.assertIn("'listed'", profile_fn)
+        self.assertIn("hasAll(['displayName', 'bio', 'accentColor',", profile_fn)
+        self.assertIn("'tier', 'nick'])", profile_fn)
+        prefs_fn = rules.split("function validPreferences()")[1].split(
+            "function "
+        )[0]
+        self.assertIn("'theme'", prefs_fn)
+        self.assertIn("hasAll(['language', 'updatedAt'])", prefs_fn)
+
+        # Site + OS notification surfaces know group_message.
+        site_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn("notifications_group_message", site_js)
+        self.assertIn("minecraftName", site_js)
+        self.assertIn("theme", site_js)
+        lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+        self.assertEqual(lang_js.count("notifications_group_message:"), 2)
+        cli_py = (
+            OS_ROOT / "caoatrevido_os" / "cli.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn('"group_message"', cli_py)
+        self.assertIn("Mensagem em ", cli_py)
+        wiki = (
+            OS_ROOT / "caoatrevido_os" / "wiki.py"
+        ).read_text(encoding="utf-8")
+        for marker in (
+            "Grupos (só na app, por agora)",
+            "no máximo 20 membros",
+            "está a escrever",
+            "reações",
         ):
             self.assertIn(marker, wiki, marker)
 

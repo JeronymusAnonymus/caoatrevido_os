@@ -432,6 +432,8 @@ class FakeFirebaseClient:
         accent_key: str,
         tier: str,
         nick: str = "",
+        minecraft_name: str = "",
+        listed: bool = False,
     ) -> None:
         if not hasattr(self, "profiles"):
             self.profiles = {}
@@ -443,6 +445,8 @@ class FakeFirebaseClient:
             "accentColor": accent_key,
             "tier": tier,
             "nick": nick,
+            "minecraftName": minecraft_name,
+            "listed": listed,
         }
         self.profile_written.append(
             (uid, display_name, bio, accent_key, tier, nick)

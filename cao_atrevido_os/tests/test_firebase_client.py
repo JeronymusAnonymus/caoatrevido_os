@@ -481,7 +481,7 @@ class LanguageClientTests(unittest.TestCase):
             self.assertIsNone(client.get_language_setting("user-1"))
 
     @patch("urllib.request.urlopen")
-    def test_set_language_patches_exactly_two_fields(self, urlopen):
+    def test_set_language_patches_language_theme_and_updated_at(self, urlopen):
         with tempfile.TemporaryDirectory() as directory:
             client = self._language_client(directory)
             urlopen.return_value = FakeResponse(b"{}")
@@ -491,9 +491,17 @@ class LanguageClientTests(unittest.TestCase):
             self.assertEqual(request.get_method(), "PATCH")
             self.assertIn("/users/user-1/settings/preferences", request.full_url)
             self.assertIn("updateMask.fieldPaths=language", request.full_url)
+            self.assertIn("updateMask.fieldPaths=theme", request.full_url)
             self.assertIn("updateMask.fieldPaths=updatedAt", request.full_url)
             payload = json.loads(request.data.decode("utf-8"))
-            self.assertEqual(set(payload["fields"]), {"language", "updatedAt"})
+            self.assertEqual(
+                set(payload["fields"]),
+                {"language", "theme", "updatedAt"},
+            )
+            # No stored theme yet: the Batch C default rides along.
+            self.assertEqual(
+                payload["fields"]["theme"], {"stringValue": "auto"}
+            )
             self.assertEqual(
                 payload["fields"]["language"], {"stringValue": "en"}
             )

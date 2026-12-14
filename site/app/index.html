@@ -161,10 +161,16 @@
            (chat/dm + chat/general na Realtime Database). -->
       <section id="screen-mensagens" class="screen" aria-label="Mensagens" hidden>
         <div id="messages-list-view">
-          <h2 class="screen-title">Mensagens</h2>
+          <div class="messages-head">
+            <h2 class="screen-title">Mensagens</h2>
+            <button id="group-create-open" class="button button-primary button-small" type="button">
+              Novo grupo
+            </button>
+          </div>
           <p class="muted">
             As mesmas conversas do terminal do C_A OS: mensagens
-            diretas só com amigos, e o canal geral para todos.
+            diretas só com amigos, grupos com amigos e o canal
+            geral para todos.
           </p>
           <p id="conversations-status" class="muted" role="status"></p>
           <ul id="conversations-list" class="row-list conversations-list"
@@ -172,8 +178,29 @@
           <p id="conversations-empty" class="muted" hidden>
             Ainda não tens amigos para conversar. Adiciona o
             primeiro no separador Amigos, pelo @nick — depois a
-            conversa direta aparece aqui.
+            conversa direta e os grupos aparecem aqui.
           </p>
+        </div>
+
+        <div id="group-create-view" hidden>
+          <div class="thread-head">
+            <button id="group-create-back" class="button button-ghost" type="button">‹ Voltar</button>
+            <div class="thread-head-text">
+              <p class="thread-title">Novo grupo</p>
+              <p class="muted small">Até 20 membros, contigo incluído.</p>
+            </div>
+          </div>
+          <form id="group-create-form" class="card group-form">
+            <label for="group-create-name">Nome do grupo</label>
+            <input id="group-create-name" type="text" maxlength="40"
+                   autocomplete="off" placeholder="Ex.: Equipa do servidor">
+            <p class="field-label">Amigos no grupo</p>
+            <div id="group-create-friends" class="group-friend-picker"></div>
+            <p id="group-create-status" class="muted small" role="status"></p>
+            <button id="group-create-submit" class="button button-primary button-big" type="submit">
+              Criar grupo
+            </button>
+          </form>
         </div>
 
         <div id="messages-thread-view" hidden>
@@ -183,8 +210,43 @@
               <p id="thread-title" class="thread-title">—</p>
               <p id="thread-subtitle" class="muted small"></p>
             </div>
+            <button id="group-manage-open" class="button button-small" type="button" hidden>
+              Grupo
+            </button>
           </div>
+
+          <article id="group-manage-panel" class="card group-manage" hidden>
+            <div class="card-head">
+              <h3>Gerir grupo</h3>
+              <button id="group-manage-close" class="button button-ghost button-small" type="button">
+                Fechar
+              </button>
+            </div>
+            <p id="group-manage-summary" class="muted small"></p>
+            <form id="group-rename-form" class="group-inline-form" hidden>
+              <label class="visually-hidden" for="group-rename-name">Nome do grupo</label>
+              <input id="group-rename-name" type="text" maxlength="40" autocomplete="off">
+              <button class="button" type="submit">Renomear</button>
+            </form>
+            <p class="field-label">Membros</p>
+            <ul id="group-members-list" class="row-list group-members-list"></ul>
+            <div id="group-add-wrap" hidden>
+              <p class="field-label">Adicionar amigos</p>
+              <div id="group-add-friends" class="group-friend-picker"></div>
+              <button id="group-add-submit" class="button button-primary" type="button">
+                Adicionar selecionados
+              </button>
+            </div>
+            <p id="group-manage-status" class="muted small" role="status"></p>
+            <button id="group-leave" class="button button-danger" type="button" hidden>
+              Sair do grupo
+            </button>
+          </article>
+
           <div id="thread-messages" class="thread-messages" role="log" aria-live="polite"></div>
+          <div id="reaction-picker" class="reaction-picker" role="menu"
+               aria-label="Reagir à mensagem" hidden></div>
+          <p id="thread-typing" class="thread-typing" role="status" aria-live="polite"></p>
           <p id="thread-status" class="muted small" role="status"></p>
           <form id="thread-form" class="thread-form">
             <label class="visually-hidden" for="thread-input">Mensagem</label>

@@ -170,6 +170,7 @@ export const STRINGS = {
     notifications_count: "{count} notificação(ões) por ver.",
     notifications_friend_request: "Pedido de amizade de {who}",
     notifications_message: "Mensagem de {who}",
+    notifications_group_message: "Mensagem em {group} de {who}",
     notifications_someone: "Alguém",
     notifications_dismiss: "Dispensar",
     notifications_error:
@@ -420,6 +421,7 @@ export const STRINGS = {
     notifications_count: "{count} notification(s) to review.",
     notifications_friend_request: "Friend request from {who}",
     notifications_message: "Message from {who}",
+    notifications_group_message: "Message in {group} from {who}",
     notifications_someone: "Someone",
     notifications_dismiss: "Dismiss",
     notifications_error:

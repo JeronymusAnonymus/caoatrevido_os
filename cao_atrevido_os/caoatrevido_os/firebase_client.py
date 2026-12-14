@@ -32,6 +32,7 @@ from .admin import (
     parse_hack_warning_document,
     parse_installed_app_document,
     parse_language_setting,
+    parse_preferences_setting,
     parse_linked_account_document,
     parse_login_approval_document,
     parse_login_approval_setting,
@@ -698,20 +699,30 @@ class FirebaseClient:
     def set_language_setting(self, uid: str, language: str) -> None:
         """Create or replace the language preference (own account).
 
-        Writes exactly the two fields the Firestore rules validate
-        (language, updatedAt). The rules refuse this from anyone
-        but the owner, so a call for another user's document fails
-        here with a permission error instead of writing anything.
+        Writes language, theme and updatedAt. The stored theme
+        (Batch C) is read first and preserved — changing the
+        language never resets it; a document without one gets
+        the default 'auto'. The rules refuse this from anyone
+        but the owner.
         """
         base_url = self._preferences_url(uid)
+        theme = "auto"
+        try:
+            existing = parse_preferences_setting(
+                self._request(base_url, authenticated=True)
+            )
+            if existing:
+                theme = existing["theme"]
+        except FirebaseError:
+            pass
         update_mask = "&".join(
             "updateMask.fieldPaths=" + field
-            for field in ("language", "updatedAt")
+            for field in ("language", "theme", "updatedAt")
         )
         self._request(
             base_url + "?" + update_mask,
             method="PATCH",
-            payload={"fields": language_fields(language)},
+            payload={"fields": language_fields(language, theme)},
             authenticated=True,
         )
 
@@ -757,15 +768,16 @@ class FirebaseClient:
         accent_key: str,
         tier: str,
         nick: str = "",
+        minecraft_name: str = "",
+        listed: bool = False,
     ) -> None:
         """Create or replace the profile (own account).
 
-        Writes exactly the five fields the Firestore rules validate
-        (displayName, bio, accentColor, tier, nick) at
-        users/{uid}/profile/main. The caller passes the tier from
-        compute_premium_tier; the rules refuse the write when it
-        does not match the writer's real tier, so a self-asserted
-        premium tier never lands. The nick is "" until claimed.
+        Writes the five original fields plus Batch B's
+        minecraftName and listed at users/{uid}/profile/main.
+        Callers pass the stored values so a name/bio/color save
+        never erases them. The tier comes from
+        compute_premium_tier; the rules refuse anything else.
         """
         base_url = self._profile_url(uid)
         update_mask = "&".join(
@@ -776,6 +788,8 @@ class FirebaseClient:
                 "accentColor",
                 "tier",
                 "nick",
+                "minecraftName",
+                "listed",
             )
         )
         self._request(
@@ -783,7 +797,13 @@ class FirebaseClient:
             method="PATCH",
             payload={
                 "fields": profile_fields(
-                    display_name, bio, accent_key, tier, nick
+                    display_name,
+                    bio,
+                    accent_key,
+                    tier,
+                    nick,
+                    minecraft_name,
+                    listed,
                 )
             },
             authenticated=True,

@@ -470,6 +470,14 @@ class TerminalApp:
         name = profile.get("displayName") or self._default_profile_name()
         bio = profile.get("bio", "") if isinstance(profile, dict) else ""
         nick = profile.get("nick", "") if isinstance(profile, dict) else ""
+        minecraft_name = (
+            profile.get("minecraftName", "")
+            if isinstance(profile, dict)
+            else ""
+        )
+        listed = (
+            bool(profile.get("listed")) if isinstance(profile, dict) else False
+        )
         client = self.firebase_client
         if client is None:
             return False
@@ -484,6 +492,8 @@ class TerminalApp:
                 key,
                 self.premium_tier,
                 nick,
+                minecraft_name,
+                listed,
             )
         except Exception:
             return False
@@ -493,6 +503,8 @@ class TerminalApp:
             "accentColor": key,
             "tier": self.premium_tier,
             "nick": nick,
+            "minecraftName": minecraft_name,
+            "listed": listed,
         }
         return True
 
@@ -567,6 +579,8 @@ class TerminalApp:
                     color,
                     self.premium_tier,
                     candidate,
+                    profile.get("minecraftName", ""),
+                    bool(profile.get("listed")),
                 )
                 self.profile = {
                     "displayName": name,
@@ -574,6 +588,8 @@ class TerminalApp:
                     "accentColor": color,
                     "tier": self.premium_tier,
                     "nick": candidate,
+                    "minecraftName": profile.get("minecraftName", ""),
+                    "listed": bool(profile.get("listed")),
                 }
                 return
         except Exception:
@@ -645,6 +661,14 @@ class TerminalApp:
         bio = profile.get("bio", "") if isinstance(profile, dict) else ""
         color = profile_accent_key(profile)
         nick = profile.get("nick", "") if isinstance(profile, dict) else ""
+        minecraft_name = (
+            profile.get("minecraftName", "")
+            if isinstance(profile, dict)
+            else ""
+        )
+        listed = (
+            bool(profile.get("listed")) if isinstance(profile, dict) else False
+        )
         old_nick = nick
         if field == "name":
             name = value
@@ -689,6 +713,8 @@ class TerminalApp:
                 color,
                 self.premium_tier,
                 nick,
+                minecraft_name,
+                listed,
             )
         except Exception:
             self.output_fn(self.t("perfil_save_failed"))
@@ -706,6 +732,8 @@ class TerminalApp:
             "accentColor": color,
             "tier": self.premium_tier,
             "nick": nick,
+            "minecraftName": minecraft_name,
+            "listed": listed,
         }
         if field == "name":
             self.output_fn(self.t("perfil_name_saved", name=name))
@@ -1617,6 +1645,17 @@ class TerminalApp:
                     payload = {
                         "title": "Mensagem de " + who,
                         "body": str(entry.get("preview") or ""),
+                        "tag": "notification-"
+                        + str(entry.get("notificationId") or ""),
+                        "url": "./#mensagens",
+                    }
+                elif entry.get("type") == "group_message":
+                    group_name = str(entry.get("groupName") or "grupo")
+                    payload = {
+                        "title": "Mensagem em " + group_name,
+                        "body": who
+                        + ": "
+                        + str(entry.get("preview") or ""),
                         "tag": "notification-"
                         + str(entry.get("notificationId") or ""),
                         "url": "./#mensagens",

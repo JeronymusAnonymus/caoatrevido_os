@@ -1007,6 +1007,115 @@ Três pedidos do Miguel no mesmo bundle, nada publicado:
 - Estado: branch local, NADA publicado. Publicar só com
   autorização do Miguel, com `[skip netlify]`.
 
+## Grupos + reações + escrita; regras dos lotes A–C (14 dez 2026, branch `pwa-groups`)
+
+Pedido do Miguel: «Tudo isso», com as regras de tudo primeiro para
+colar uma única vez («Não, regras de tudo»). Lote A construído;
+lotes B/C constroem depois sobre estas regras sem as alterar.
+
+- **Regras finais (colar uma vez, antes ou depois do lote A):**
+  `site/realtime-database.rules.json` com **253 linhas** (eram 56; a primeira versão de 160 foi recusada pelo Console por usar `numChildren()`, que não existe nas regras RTDB — campos exatos são `hasChildren` + `.validate` por filho + `"$other": {".validate": false}`) e
+  `site/firestore.rules` com **1030 linhas** (eram 943, publicadas
+  pelo Miguel a 14 dez ~16:35). Cópias entregues em
+  `~/workspace/realtime-database.rules.json` e
+  `~/workspace/firestore-rules.txt`. É seguro colar já, antes de
+  publicar o lote A: campos novos são opcionais-mas-validados
+  (`minecraftName`, `listed`, `theme`; `hasOnly` inclui-os,
+  `hasAll` mantém o conjunto antigo), `directory/` e
+  `group_message` são caminhos/tipos novos que o código ao vivo
+  não usa, presença aceita a forma nova e a legada
+  `{lastSeen: string}`, e o multijogador continua compatível com
+  as sessões atuais do OS (e corrige a entrada do convidado, que
+  as regras antigas recusavam). Ordem preferida: colar regras →
+  publicar lote A com `[skip netlify]` após autorização. Se o
+  código do lote A sair antes das regras, guardar perfil/idioma
+  falha (escritores novos enviam os campos novos, que o `hasOnly`
+  antigo recusa) e grupos/reações/escrita são recusados.
+- **Grupos (lote A, só na app):** `groups/{groupId}` =
+  `{name, createdBy, createdAt, members:{uid:true}}`, nome 1–40,
+  máximo **20 membros** no total (limite imposto só pelo cliente:
+  as regras RTDB não conseguem contar filhos, por isso um criador
+  via API pode passar dos 20 — limite honesto); mensagens em
+  `chat/groups/{groupId}/messages`, forma exata
+  `{from, text, createdAt}`. Descoberta por
+  `userGroups/{uid}/{groupId}: true` (nunca listar grupos a
+  não-membros; sequência: membro primeiro, índice depois; índices
+  obsoletos são filtrados). Só o criador renomeia/adiciona/remove;
+  membros podem sair; o criador não sai nem é removido (sem
+  transferência nem apagar grupo). A UI só oferece amigos aceites,
+  mas as regras RTDB não conseguem verificar amizades Firestore —
+  um criador via API pode adicionar qualquer UID que conheça até
+  ao limite; limite honesto documentado. Lista: Geral e PAixel AI
+  fixos, depois grupos/DMs por atividade, com não-lidas. Terminal
+  do OS continua DM/Geral (grupos no terminal = follow-up).
+- **Notificações de grupo:** tipo novo `group_message`, id
+  determinístico `group_message_{groupId}` por recetor, campos
+  exatos base + `groupId` + `groupName`, preview ≤80; quem envia
+  escreve na caixa de cada outro membro (máx. 19 escritas).
+  App/site/OS (parser + push) conhecem o tipo; abrir o grupo
+  dispensa a entrada; selo Mensagens conta `message` +
+  `group_message`. Push continua a precisar do OS do recetor a
+  correr. Anti-spam: as regras não provam que remetente e recetor
+  partilham o grupo RTDB; uma entrada por grupo nomeado, dono
+  dispensa.
+- **Reações:** caminhos paralelos, nunca campos na mensagem —
+  `chat/dm/{conv}/reactions/{msgId}/{emoji}/{uid}: true` e
+  equivalentes em `chat/general/` e `chat/groups/{groupId}/`.
+  Conjunto fixo ❤️ 😂 👍 😮 😢 🙏; só participantes/membros/
+  sessão iniciada (Geral) leem, cada um escreve/apaga só a sua,
+  a mensagem tem de existir. UI: botão ☺ + premir-e-segurar,
+  contagens e destaque da própria. O terminal ignora-as (não
+  estão nas mensagens).
+- **Escrita:** `typing/dm/{conv}/{uid}`,
+  `typing/general/{uid}`, `typing/groups/{groupId}/{uid}` =
+  epoch ms; só o próprio escreve/apaga, participantes leem,
+  timestamp no máximo 60 s no futuro. Cliente: throttle 2 s,
+  limpa ao enviar/sair/logout, `onDisconnect().remove()`, mostra
+  só entradas com menos de 4 s («nome está a escrever…», nomes
+  limitados no Geral).
+- **Modelo lote B (regras prontas, sem UI ainda):** presença
+  `presence/{uid}` = `{online, lastSeen (ms), where:
+  'app'|'os'|'site'}` exato; só o dono escreve; qualquer sessão
+  iniciada lê um `presence/{uid}` individual se souber o UID, sem
+  regra de leitura na raiz (não enumerável). Trade-off de
+  privacidade escolhido: sem espelho de amigos no RTDB, a
+  presença é visível a qualquer utilizador com sessão que conheça
+  o UID; mostrar só a amigos é apresentação do cliente, não
+  garantia das regras. Perfil ganha `minecraftName` (`''` ou
+  `^[A-Za-z0-9_]{3,16}$`, avatar cabeça da skin; ausente = inicial
+  colorida) e `listed` (bool, opt-in; ausente = false). Diretório
+  opt-in `directory/{uid}` = `{nick, displayName, tier,
+  minecraftName, updatedAt}` exato; sessão iniciada lê/pesquisa,
+  só o dono escreve/apaga, `nick` tem de estar reclamado pelo
+  mesmo UID em `nicks/{nick}`, `tier == computedTier()` (sem
+  distintivo falso); sair da lista apaga o documento. Manter
+  `profile.listed` e `directory/{uid}` em sincronia é trabalho do
+  cliente. Escritores de perfil (site/app/OS) já enviam/preservam
+  `minecraftName: ''`/`listed: false` desde o lote A.
+- **Modelo lote C (regras prontas, sem UI ainda):**
+  `settings/preferences` ganha `theme: 'dark'|'light'|'auto'`
+  opcional (ausente = padrão da superfície; escritores do lote A
+  enviam/preservam, padrão `auto`). Multijogador mantém
+  `games/tictactoe/{code}` e os campos atuais do OS; opcionais
+  novos `hostName`/`guestName` (≤30) e `hostNick`/`guestNick`
+  (`''` ou @nick válido); `hostEmail`/`guestEmail` passam a
+  opcionais para a app os omitir; campos desconhecidos recusados.
+  Transições: anfitrião cria sessão à espera, convidado não-
+  anfitrião entra, quem tem a vez joga e alterna, sair marca
+  `finished` com `winner: ''`; identidade imutável; sem apagar.
+  Leitura continua para sessão iniciada em `games/tictactoe`
+  (lista de sessões abertas do OS) — trade-off: sessões podem ser
+  listadas, incluindo emails das sessões criadas pelo OS atual; a
+  app deve omitir emails. Inglês na app: sem impacto nas regras.
+- Wiki `conversas` atualizada (grupos, permissões, limite 20,
+  reações, escrita, notificações, limite do push, grupos só na
+  app) e `site/wiki.json` regenerado. `sw.js`: cache
+  `cao-app-v10`.
+- Estado: branch local `pwa-groups`, NADA publicado. Publicar só
+  com autorização do Miguel, com `[skip netlify]`; regras coladas
+  uma vez cobrem A–C. Sem teste ao vivo no Firebase/telemóvel
+  neste ambiente.
+
 ## Limites obrigatórios
 
 - O utilizador não quer gastar dinheiro. Não atives o plano Firebase Blaze, não cries serviços pagos e não faças deploy de Firebase Functions.

@@ -98,7 +98,16 @@ def compute_premium_tier(
 PROFILE_DISPLAY_NAME_MIN = 1
 PROFILE_DISPLAY_NAME_MAX = 30
 PROFILE_BIO_MAX = 200
-PROFILE_FIELDS = ("displayName", "bio", "accentColor", "tier", "nick")
+PROFILE_FIELDS = (
+    "displayName",
+    "bio",
+    "accentColor",
+    "tier",
+    "nick",
+    "minecraftName",
+    "listed",
+)
+MINECRAFT_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_]{3,16}$")
 
 # The @nick people search by instead of UID (friend requests, the
 # admin terminal, chat). The registry document id IS the nick
@@ -444,17 +453,27 @@ def parse_security_alert_document(
 # keeps one pending entry per sender and type; a repeat
 # overwrites it. The owner may add notifiedAt once their
 # app/OS has rung the phone, so the two never ring twice.
-NOTIFICATION_TYPES = ("friend_request", "message")
+NOTIFICATION_TYPES = ("friend_request", "message", "group_message")
 MAX_NOTIFICATION_PREVIEW = 80
 MAX_NOTIFICATIONS = 50
+MAX_GROUP_NAME = 40
+GROUP_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 
-def notification_id(notification_type: str, from_uid: str) -> str:
-    """The deterministic inbox id for one sender and type."""
+def notification_id(
+    notification_type: str,
+    from_uid: str,
+    group_id: str = "",
+) -> str:
+    """The deterministic inbox id for one sender/type or group."""
     if notification_type not in NOTIFICATION_TYPES:
         raise ValueError("Tipo de notificação desconhecido.")
     if not is_valid_premium_uid(from_uid):
         raise ValueError("notification sender must be a valid Firebase UID")
+    if notification_type == "group_message":
+        if not GROUP_ID_PATTERN.match(group_id or ""):
+            raise ValueError("group notification needs a valid group id")
+        return "group_message_" + group_id
     return notification_type + "_" + from_uid
 
 
@@ -463,17 +482,18 @@ def notification_fields(
     from_uid: str,
     from_nick: str = "",
     preview: str = "",
+    group_id: str = "",
+    group_name: str = "",
 ) -> Dict[str, Any]:
     """The Firestore REST fields for one inbox notification.
 
-    Exactly the five fields the rules validate
-    (``validNotification``): type, fromUid, fromNick ("" or a
-    valid @nick), preview ("" for a friend request, capped at
-    80 characters for a message) and createdAt. Writing these
-    five fields over an existing entry also clears any
-    notifiedAt the owner had added, so a repeat rings anew.
+    Friend requests and DMs keep the old five fields;
+    group_message adds groupId and groupName (Batch A), the
+    exact shapes ``validNotification`` validates. Writing the
+    base fields over an existing entry clears notifiedAt, so a
+    repeat rings anew.
     """
-    notification_id(notification_type, from_uid)
+    notification_id(notification_type, from_uid, group_id)
     nick = from_nick if is_valid_nick(from_nick) else ""
     text = preview if isinstance(preview, str) else ""
     if notification_type == "friend_request":
@@ -482,7 +502,7 @@ def notification_fields(
         text = text.strip()[:MAX_NOTIFICATION_PREVIEW]
         if not text:
             raise ValueError("a message notification needs a preview")
-    return {
+    fields: Dict[str, Any] = {
         "type": {"stringValue": notification_type},
         "fromUid": {"stringValue": from_uid},
         "fromNick": {"stringValue": nick},
@@ -491,6 +511,13 @@ def notification_fields(
             "timestampValue": datetime.now(timezone.utc).isoformat()
         },
     }
+    if notification_type == "group_message":
+        name = group_name.strip() if isinstance(group_name, str) else ""
+        if not name or len(name) > MAX_GROUP_NAME:
+            raise ValueError("group notification needs a group name")
+        fields["groupId"] = {"stringValue": group_id}
+        fields["groupName"] = {"stringValue": name}
+    return fields
 
 
 def parse_notification_document(
@@ -498,11 +525,9 @@ def parse_notification_document(
 ) -> Optional[Dict[str, Any]]:
     """Parse one notifications/{id} document, or None.
 
-    The document name is
-    ``.../documents/users/{uid}/notifications/{type_fromUid}``;
-    the owner UID and entry id come from that path, and the id
-    must match the type/fromUid fields (the rules enforce the
-    same), so a malformed entry is skipped, never shown or
+    The id must match the type/fromUid fields — or, for
+    group_message, the groupId field — exactly as the rules
+    enforce, so a malformed entry is skipped, never shown or
     rung. notifiedAt is present only once the owner's app/OS
     has rung the phone for this entry.
     """
@@ -529,6 +554,8 @@ def parse_notification_document(
         "fromNick",
         "preview",
         "createdAt",
+        "groupId",
+        "groupName",
         "notifiedAt",
     }:
         return None
@@ -536,13 +563,29 @@ def parse_notification_document(
     from_uid = _firestore_string(fields, "fromUid")
     from_nick = _firestore_string(fields, "fromNick")
     preview = _firestore_string(fields, "preview")
+    group_id = _firestore_string(fields, "groupId")
+    group_name = _firestore_string(fields, "groupName")
     created_at = fields.get("createdAt")
     notified_at = fields.get("notifiedAt")
     if notification_type not in NOTIFICATION_TYPES:
         return None
     if not is_valid_premium_uid(from_uid):
         return None
-    if entry_id != notification_type + "_" + from_uid:
+    try:
+        expected_id = notification_id(
+            notification_type, from_uid, group_id
+        )
+    except ValueError:
+        return None
+    if entry_id != expected_id:
+        return None
+    base_fields = {"type", "fromUid", "fromNick", "preview", "createdAt"}
+    if notification_type == "group_message":
+        if not base_fields | {"groupId", "groupName"} <= set(fields):
+            return None
+        if not group_name or len(group_name) > MAX_GROUP_NAME:
+            return None
+    elif {"groupId", "groupName"} & set(fields):
         return None
     if from_nick and not is_valid_nick(from_nick):
         return None
@@ -550,7 +593,7 @@ def parse_notification_document(
         return None
     if notification_type == "friend_request" and preview:
         return None
-    if notification_type == "message" and not preview:
+    if notification_type != "friend_request" and not preview:
         return None
     if not isinstance(created_at, dict) or "timestampValue" not in created_at:
         return None
@@ -566,6 +609,8 @@ def parse_notification_document(
         "fromUid": from_uid,
         "fromNick": from_nick,
         "preview": preview,
+        "groupId": group_id,
+        "groupName": group_name,
         "createdAt": created_at["timestampValue"],
         "notifiedAt": (
             notified_at["timestampValue"] if notified_at else None
@@ -591,23 +636,36 @@ def parse_login_approval_setting(document: Any) -> Optional[bool]:
     return bool(value.get("booleanValue"))
 
 
-# Per-account language (see languages.py): the setting lives in
-# users/{uid}/settings/preferences, next to the security setting
-# above. It follows the account — the site, the terminal and the
-# desktop all read the same document — and defaults to Portuguese
-# when it was never written.
-def language_fields(language: str) -> Dict[str, Any]:
-    """The Firestore REST fields for the language preference.
+# Per-account language/theme (see languages.py): the setting
+# lives in users/{uid}/settings/preferences, next to the
+# security setting above. It follows the account — the site,
+# the terminal and the desktop all read the same document —
+# and defaults to Portuguese / auto theme when never written.
+THEMES = ("dark", "light", "auto")
+DEFAULT_THEME = "auto"
 
-    Exactly the two fields the draft rules validate
-    (``validPreferences``): language ('pt' or 'en') and
-    updatedAt. The code is normalized first, so an unsupported
-    code is never written.
+
+def normalize_theme(theme: Any) -> str:
+    """A supported theme ('dark', 'light' or 'auto')."""
+    return theme if theme in THEMES else DEFAULT_THEME
+
+
+def language_fields(
+    language: str, theme: str = DEFAULT_THEME
+) -> Dict[str, Any]:
+    """The Firestore REST fields for language/theme preferences.
+
+    Language ('pt' or 'en'), theme ('dark', 'light' or 'auto';
+    Batch C) and updatedAt — the fields ``validPreferences``
+    validates. Theme is optional in the rules for older
+    writers; current writers always send it, preserving the
+    stored value when only the language changes.
     """
     from .languages import normalize_language
 
     return {
         "language": {"stringValue": normalize_language(language)},
+        "theme": {"stringValue": normalize_theme(theme)},
         "updatedAt": {
             "timestampValue": datetime.now(timezone.utc).isoformat()
         },
@@ -638,6 +696,24 @@ def parse_language_setting(document: Any) -> Optional[str]:
     if code not in ("pt", "en"):
         return None
     return normalize_language(code)
+
+
+def parse_preferences_setting(
+    document: Any,
+) -> Optional[Dict[str, str]]:
+    """Parse preferences into {'language', 'theme'}, or None.
+
+    A missing/invalid theme reads as the default ('auto'), so a
+    document written before Batch C still parses; an invalid
+    language makes the whole setting unusable, as before.
+    """
+    language = parse_language_setting(document)
+    if language is None:
+        return None
+    fields = document.get("fields", {}) if isinstance(document, dict) else {}
+    theme = fields.get("theme", {}) if isinstance(fields, dict) else {}
+    value = theme.get("stringValue") if isinstance(theme, dict) else None
+    return {"language": language, "theme": normalize_theme(value)}
 
 
 # Punishments (phase 5): one record per punished user in the
@@ -1243,19 +1319,32 @@ def parse_linked_account_document(
     }
 
 
+def is_valid_minecraft_name(name: Any) -> bool:
+    """True for '' (unset) or a Minecraft name (3-16 chars)."""
+    return name == "" or (
+        isinstance(name, str)
+        and MINECRAFT_NAME_PATTERN.match(name) is not None
+    )
+
+
 def profile_fields(
     display_name: str,
     bio: str,
     accent_key: str,
     tier: str,
     nick: str = "",
+    minecraft_name: str = "",
+    listed: bool = False,
 ) -> Dict[str, Any]:
     """The Firestore REST fields for one profile document.
 
-    Exactly the five fields the rules validate (``validProfile()``)
-    — no more, no less. Callers must pass the tier from
-    ``compute_premium_tier``; the rules refuse anything else. The
-    nick is "" until claimed, otherwise a valid @nick.
+    The five original fields plus Batch B's minecraftName
+    ('' or a Minecraft name, for the skin-head avatar) and
+    listed (directory opt-in). Both are optional in the rules
+    so older writers still validate; current writers always
+    send them, preserving stored values. Callers must pass the
+    tier from ``compute_premium_tier``; the rules refuse
+    anything else. The nick is "" until claimed.
     """
     return {
         "displayName": {"stringValue": display_name},
@@ -1263,6 +1352,12 @@ def profile_fields(
         "accentColor": {"stringValue": accent_key},
         "tier": {"stringValue": tier},
         "nick": {"stringValue": nick},
+        "minecraftName": {
+            "stringValue": minecraft_name
+            if is_valid_minecraft_name(minecraft_name)
+            else ""
+        },
+        "listed": {"booleanValue": bool(listed)},
     }
 
 
@@ -1286,13 +1381,25 @@ def parse_profile_document(
         return None
     if set(fields) - set(PROFILE_FIELDS):
         return None
-    if not set(PROFILE_FIELDS) - {"nick"} <= set(fields):
+    if not {
+        "displayName",
+        "bio",
+        "accentColor",
+        "tier",
+    } <= set(fields):
         return None
     display_name = _firestore_string(fields, "displayName")
     bio = _firestore_string(fields, "bio")
     accent_key = _firestore_string(fields, "accentColor")
     tier = _firestore_string(fields, "tier")
     nick = _firestore_string(fields, "nick")
+    minecraft_name = _firestore_string(fields, "minecraftName")
+    listed_field = fields.get("listed", {})
+    listed = (
+        listed_field.get("booleanValue", False)
+        if isinstance(listed_field, dict)
+        else None
+    )
     if not (
         PROFILE_DISPLAY_NAME_MIN <= len(display_name)
         <= PROFILE_DISPLAY_NAME_MAX
@@ -1306,12 +1413,18 @@ def parse_profile_document(
         return None
     if nick != "" and not is_valid_nick(nick):
         return None
+    if not is_valid_minecraft_name(minecraft_name):
+        return None
+    if not isinstance(listed, bool):
+        return None
     return {
         "displayName": display_name,
         "bio": bio,
         "accentColor": accent_key,
         "tier": tier,
         "nick": nick,
+        "minecraftName": minecraft_name,
+        "listed": listed,
     }
 
 

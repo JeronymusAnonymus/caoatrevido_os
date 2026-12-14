@@ -853,9 +853,13 @@ async function loadProfile() {
         ["free", "starter", "premium", "plus"].includes(data.tier) &&
         (data.nick === undefined ||
           data.nick === "" ||
-          isValidNick(data.nick))
+          isValidNick(data.nick)) &&
+        (data.minecraftName === undefined ||
+          data.minecraftName === "" ||
+          /^[A-Za-z0-9_]{3,16}$/.test(data.minecraftName)) &&
+        (data.listed === undefined || typeof data.listed === "boolean")
       ) {
-        userProfile = { nick: "", ...data };
+        userProfile = { nick: "", minecraftName: "", listed: false, ...data };
         selectedAccentKey = data.accentColor;
       }
     }
@@ -915,6 +919,8 @@ async function ensureOwnNick() {
   const accentColor =
     (userProfile && userProfile.accentColor) || DEFAULT_ACCENT_KEY;
   const tier = currentPremiumTier();
+  const minecraftName = (userProfile && userProfile.minecraftName) || "";
+  const listed = Boolean(userProfile && userProfile.listed);
   try {
     for (const candidate of nickCandidates(sanitizeNickBase(name))) {
       if (!(await claimNick(candidate))) continue;
@@ -924,6 +930,8 @@ async function ensureOwnNick() {
         accentColor,
         tier,
         nick: candidate,
+        minecraftName,
+        listed,
       });
       userProfile = {
         displayName: name.slice(0, 30),
@@ -931,6 +939,8 @@ async function ensureOwnNick() {
         accentColor,
         tier,
         nick: candidate,
+        minecraftName,
+        listed,
       };
       selectedAccentKey = accentColor;
       renderProfile();
@@ -1066,6 +1076,8 @@ async function saveProfile() {
       accentColor: selectedAccentKey,
       tier,
       nick,
+      minecraftName: (userProfile && userProfile.minecraftName) || "",
+      listed: Boolean(userProfile && userProfile.listed),
     });
     if (oldNick && nick !== oldNick) {
       try {
@@ -1081,6 +1093,8 @@ async function saveProfile() {
       accentColor: selectedAccentKey,
       tier,
       nick,
+      minecraftName: (userProfile && userProfile.minecraftName) || "",
+      listed: Boolean(userProfile && userProfile.listed),
     };
     if (statusEl) {
       statusEl.textContent = tSite("profile_saved", currentLanguage);
@@ -1865,6 +1879,7 @@ function openAccount(user) {
 // the read/write fails and the site stays in Portuguese — nothing
 // blocks, nothing crashes.
 let currentLanguage = "pt";
+let currentTheme = "auto";
 
 function setSiteLanguage(code) {
   currentLanguage = applyLanguage(code);
@@ -1876,8 +1891,14 @@ async function loadLanguagePreference() {
     const snapshot = await getDoc(
       doc(db, "users", currentUser.uid, "settings", "preferences")
     );
-    if (snapshot.exists() && typeof snapshot.data().language === "string") {
-      setSiteLanguage(snapshot.data().language);
+    if (snapshot.exists()) {
+      const data = snapshot.data();
+      if (typeof data.language === "string") {
+        setSiteLanguage(data.language);
+      }
+      if (["dark", "light", "auto"].includes(data.theme)) {
+        currentTheme = data.theme;
+      }
     }
   } catch (error) {
     // Unpublished rules / offline: stay in Portuguese, silently.
@@ -1891,7 +1912,7 @@ async function setLanguagePreference(code) {
   try {
     await setDoc(
       doc(db, "users", currentUser.uid, "settings", "preferences"),
-      { language, updatedAt: serverTimestamp() }
+      { language, theme: currentTheme, updatedAt: serverTimestamp() }
     );
     setSiteLanguage(language);
     if (statusEl) {
@@ -2528,11 +2549,16 @@ function watchNotifications(user) {
           ? "@" + entry.fromNick
           : tSite("notifications_someone", currentLanguage);
         const label =
-          entry.type === "message"
-            ? tSite("notifications_message", currentLanguage, { who })
-            : tSite("notifications_friend_request", currentLanguage, {
+          entry.type === "group_message"
+            ? tSite("notifications_group_message", currentLanguage, {
                 who,
-              });
+                group: entry.groupName || "grupo",
+              })
+            : entry.type === "message"
+              ? tSite("notifications_message", currentLanguage, { who })
+              : tSite("notifications_friend_request", currentLanguage, {
+                  who,
+                });
         const item = document.createElement("li");
         const text = document.createElement("p");
         text.textContent =

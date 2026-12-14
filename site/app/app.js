@@ -42,11 +42,14 @@ import {
   getDatabase,
   limitToLast as rtdbLimitToLast,
   onChildAdded,
+  onDisconnect,
   onValue,
   orderByKey,
   push as rtdbPush,
   query as rtdbQuery,
   ref as rtdbRef,
+  remove as rtdbRemove,
+  set as rtdbSet,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 // The browser Web Push sender the site uses (entry warnings),
 // shared so the notification test below sends a real push the
@@ -168,6 +171,23 @@ let lastReadByConversation = {};
 let openConversation = null;
 let threadUnsubscribe = null;
 let threadMessages = new Map();
+// Group chats (Batch A): metadata lives at groups/{groupId},
+// discovery at userGroups/{uid}/{groupId} (so groups are never
+// listed to non-members), messages at
+// chat/groups/{groupId}/messages. Reactions and typing are
+// parallel RTDB nodes, never fields on a message.
+let groups = new Map();
+let groupListeners = new Map();
+let localGroupIds = new Set();
+let userGroupsUnsubscribe = null;
+let threadReactions = new Map();
+let reactionsUnsubscribe = null;
+let typingUsers = new Map();
+let typingUnsubscribe = null;
+let typingExpiryTimer = null;
+let lastTypingSentAt = 0;
+let typingUid = null;
+let reactionTargetId = null;
 
 // ---------- Small helpers (mirroring site/app.js) ----------
 
@@ -292,9 +312,13 @@ async function loadProfile() {
         ["free", "starter", "premium", "plus"].includes(data.tier) &&
         (data.nick === undefined ||
           data.nick === "" ||
-          isValidNick(data.nick))
+          isValidNick(data.nick)) &&
+        (data.minecraftName === undefined ||
+          data.minecraftName === "" ||
+          /^[A-Za-z0-9_]{3,16}$/.test(data.minecraftName)) &&
+        (data.listed === undefined || typeof data.listed === "boolean")
       ) {
-        userProfile = { nick: "", ...data };
+        userProfile = { nick: "", minecraftName: "", listed: false, ...data };
         selectedAccentKey = data.accentColor;
       }
     }
@@ -346,6 +370,8 @@ async function ensureOwnNick() {
   const accentColor =
     (userProfile && userProfile.accentColor) || DEFAULT_ACCENT_KEY;
   const tier = currentPremiumTier();
+  const minecraftName = (userProfile && userProfile.minecraftName) || "";
+  const listed = Boolean(userProfile && userProfile.listed);
   try {
     for (const candidate of nickCandidates(sanitizeNickBase(name))) {
       if (!(await claimNick(candidate))) continue;
@@ -355,6 +381,8 @@ async function ensureOwnNick() {
         accentColor,
         tier,
         nick: candidate,
+        minecraftName,
+        listed,
       });
       userProfile = {
         displayName: name.slice(0, 30),
@@ -362,6 +390,8 @@ async function ensureOwnNick() {
         accentColor,
         tier,
         nick: candidate,
+        minecraftName,
+        listed,
       };
       selectedAccentKey = accentColor;
       renderProfile();
@@ -453,6 +483,10 @@ function updateAdminTerminalVisibility(user) {
 }
 
 function switchTab(name) {
+  if (name !== "mensagens") {
+    clearTyping();
+    hideReactionPicker();
+  }
   // The Terminal screen is admin-only even via #terminal.
   if (name === "terminal" && !isAdminUser(currentUser)) name = "inicio";
   for (const tabButton of document.querySelectorAll(".tab-button")) {
@@ -888,27 +922,38 @@ $("copy-nick").addEventListener("click", async () => {
   }
 });
 
-// ---------- Mensagens (conversas com amigos + canal geral) ----------
+// ---------- Mensagens (amigos, grupos + canal geral) ----------
 //
-// The same conversations the OS terminal chats in
-// (caoatrevido_os/chat.py): DMs at chat/dm/{conv}/messages and
-// the general channel at chat/general/messages in the Realtime
-// Database. A message is exactly {from, text, createdAt} —
-// text 1-500 characters, createdAt an ISO string, no email
-// anywhere. The conversation id is the two UIDs sorted and
-// joined with "_" (realtime.conversation_id), so both sides
-// compute the same id; the RTDB rules only let those two users
-// read or write it. DMs are friends-only: the list below is
-// built from accepted friendships, like the terminal checks
-// before reading or sending. Sending a DM also leaves the
-// message entry in the friend's notification inbox (preview
-// of the first 80 characters), exactly like the OS does, so
-// their app/OS notifies them. No editing, no deleting, no
-// attachments — the same limits as the terminal.
+// The same DM/general conversations the OS terminal chats in
+// (caoatrevido_os/chat.py), plus app-first group chats:
+// DMs at chat/dm/{conv}/messages, the general channel at
+// chat/general/messages and groups at
+// chat/groups/{groupId}/messages in the Realtime Database.
+// Group metadata is groups/{groupId} = {name, createdBy,
+// createdAt, members:{uid:true}} (max 20 members; only the
+// creator renames/adds/removes, members may leave, the creator
+// stays), discovered through userGroups/{uid}/{groupId} so a
+// group is never listed to non-members. A message is exactly
+// {from, text, createdAt} — text 1-500 characters, createdAt
+// an ISO string, no email anywhere. Reactions live beside the
+// messages (reactions/{msgId}/{emoji}/{uid}: true, fixed emoji
+// set, toggle your own) and typing beside that
+// (typing/{dm|general|groups}/.../{uid}: epoch ms, fresh for
+// 4 seconds) — neither is a field on a message, so the OS
+// terminal reads the same threads unchanged. Sending a DM or
+// group message also leaves the notification inbox entry
+// (message_{uid} / group_message_{groupId}, preview of the
+// first 80 characters), so recipients' app/OS notifies them.
+// No editing, no deleting, no attachments.
 
 const MAX_MESSAGE_LENGTH = 500;
 const THREAD_MESSAGES_SHOWN = 50;
 const GENERAL_CONVERSATION_KEY = "geral";
+const MAX_GROUP_MEMBERS = 20;
+const MAX_GROUP_NAME_LENGTH = 40;
+const REACTION_EMOJIS = ["❤️", "😂", "👍", "😮", "😢", "🙏"];
+const TYPING_FRESH_MS = 4000;
+const TYPING_SEND_THROTTLE_MS = 2000;
 
 function conversationId(uidA, uidB) {
   const [first, second] = [uidA, uidB].sort();
@@ -924,13 +969,40 @@ function dmMessagesPath(friendUid) {
 }
 
 function conversationPath(conversation) {
-  return conversation.kind === "geral"
-    ? "chat/general/messages"
-    : dmMessagesPath(conversation.friendUid);
+  if (conversation.kind === "geral") return "chat/general/messages";
+  if (conversation.kind === "group") {
+    return "chat/groups/" + conversation.groupId + "/messages";
+  }
+  return dmMessagesPath(conversation.friendUid);
 }
 
-function conversationKey(kind, friendUid) {
-  return kind === "geral" ? GENERAL_CONVERSATION_KEY : friendUid;
+function reactionsPath(conversation) {
+  if (conversation.kind === "geral") return "chat/general/reactions";
+  if (conversation.kind === "group") {
+    return "chat/groups/" + conversation.groupId + "/reactions";
+  }
+  return (
+    "chat/dm/" +
+    conversationId(currentUser.uid, conversation.friendUid) +
+    "/reactions"
+  );
+}
+
+function typingPath(conversation) {
+  if (conversation.kind === "geral") return "typing/general";
+  if (conversation.kind === "group") {
+    return "typing/groups/" + conversation.groupId;
+  }
+  return (
+    "typing/dm/" +
+    conversationId(currentUser.uid, conversation.friendUid)
+  );
+}
+
+function conversationKey(kind, id) {
+  if (kind === "geral") return GENERAL_CONVERSATION_KEY;
+  if (kind === "group") return "group:" + id;
+  return id;
 }
 
 // Last-read instants live on this phone only, per account:
@@ -1048,12 +1120,23 @@ function syncConversationListeners() {
     key: GENERAL_CONVERSATION_KEY,
     kind: "geral",
     friendUid: null,
+    groupId: null,
   });
   for (const friendUid of acceptedFriendUids()) {
     wanted.set(friendUid, {
       key: friendUid,
       kind: "dm",
       friendUid,
+      groupId: null,
+    });
+  }
+  for (const group of groups.values()) {
+    const key = conversationKey("group", group.id);
+    wanted.set(key, {
+      key,
+      kind: "group",
+      friendUid: null,
+      groupId: group.id,
     });
   }
   for (const [key, unsubscribe] of conversationListeners) {
@@ -1108,6 +1191,10 @@ function stopConversationListeners() {
 
 function conversationFallbackName(conversation) {
   if (conversation.kind === "geral") return "Canal geral";
+  if (conversation.kind === "group") {
+    const group = groups.get(conversation.groupId);
+    return group ? group.name : "Grupo";
+  }
   const item = friendships.find(
     (entry) =>
       entry.status === "accepted" &&
@@ -1118,6 +1205,419 @@ function conversationFallbackName(conversation) {
     (item && friendshipOtherEmail(item, currentUser.uid)) ||
     conversation.friendUid
   );
+}
+
+
+// ---------- Grupos ----------
+
+function parseGroup(groupId, data) {
+  if (!data || typeof data !== "object") return null;
+  if (
+    typeof data.name !== "string" ||
+    !data.name.trim() ||
+    data.name.length > MAX_GROUP_NAME_LENGTH ||
+    typeof data.createdBy !== "string" ||
+    !data.createdBy ||
+    typeof data.createdAt !== "string" ||
+    !data.members ||
+    typeof data.members !== "object"
+  ) {
+    return null;
+  }
+  const members = Object.entries(data.members)
+    .filter(([, value]) => value === true)
+    .map(([uid]) => uid);
+  if (members.length === 0 || members.length > MAX_GROUP_MEMBERS) {
+    return null;
+  }
+  return {
+    id: groupId,
+    name: data.name,
+    createdBy: data.createdBy,
+    createdAt: data.createdAt,
+    members,
+  };
+}
+
+function startGroupWatchers() {
+  stopGroupWatchers();
+  if (!currentUser) return;
+  userGroupsUnsubscribe = onValue(
+    rtdbRef(rtdb, "userGroups/" + currentUser.uid),
+    (snapshot) => {
+      const value = snapshot.val();
+      const ids =
+        value && typeof value === "object"
+          ? Object.entries(value)
+              .filter(([, enabled]) => enabled === true)
+              .map(([groupId]) => groupId)
+          : [];
+      syncGroupMetadataListeners(ids);
+    },
+    () => {
+      // Rules not republished yet / offline: DMs and the
+      // general channel keep working; groups appear once the
+      // RTDB rules land.
+      syncGroupMetadataListeners([]);
+    }
+  );
+}
+
+function syncGroupMetadataListeners(groupIds) {
+  const wanted = new Set([...groupIds, ...localGroupIds]);
+  for (const [groupId, unsubscribe] of groupListeners) {
+    if (!wanted.has(groupId)) {
+      unsubscribe();
+      groupListeners.delete(groupId);
+      groups.delete(groupId);
+      if (
+        openConversation &&
+        openConversation.kind === "group" &&
+        openConversation.groupId === groupId
+      ) {
+        backToConversations();
+        $("conversations-status").textContent =
+          "Já não fazes parte desse grupo.";
+      }
+    }
+  }
+  for (const groupId of wanted) {
+    if (groupListeners.has(groupId)) continue;
+    const unsubscribe = onValue(
+      rtdbRef(rtdb, "groups/" + groupId),
+      (snapshot) => {
+        const group = parseGroup(groupId, snapshot.val());
+        if (
+          !group ||
+          !currentUser ||
+          !group.members.includes(currentUser.uid)
+        ) {
+          groups.delete(groupId);
+          if (
+            openConversation &&
+            openConversation.kind === "group" &&
+            openConversation.groupId === groupId
+          ) {
+            backToConversations();
+            $("conversations-status").textContent =
+              "Já não fazes parte desse grupo.";
+          }
+        } else {
+          groups.set(groupId, group);
+          if (
+            openConversation &&
+            openConversation.kind === "group" &&
+            openConversation.groupId === groupId
+          ) {
+            updateThreadHeader();
+            renderGroupManage();
+          }
+        }
+        syncConversationListeners();
+        renderConversations();
+      },
+      () => {
+        groups.delete(groupId);
+        syncConversationListeners();
+        renderConversations();
+      }
+    );
+    groupListeners.set(groupId, unsubscribe);
+  }
+  syncConversationListeners();
+  renderConversations();
+}
+
+function stopGroupWatchers() {
+  if (userGroupsUnsubscribe) userGroupsUnsubscribe();
+  userGroupsUnsubscribe = null;
+  for (const unsubscribe of groupListeners.values()) unsubscribe();
+  groupListeners.clear();
+  groups.clear();
+  localGroupIds.clear();
+}
+
+function friendLabel(uid) {
+  const profile = friendProfiles.get(uid);
+  if (profile) return profileLabel(profile, uid);
+  void loadProfileCached(uid).then((loaded) => {
+    if (!loaded) return;
+    renderConversations();
+    if (openConversation) {
+      renderThreadMessages();
+      renderTyping();
+      renderGroupManage();
+    }
+    if (!$("group-create-view").hidden) renderGroupCreateFriends();
+  });
+  const item = friendships.find(
+    (entry) =>
+      entry.status === "accepted" &&
+      friendshipOther(entry, currentUser.uid) === uid
+  );
+  return (
+    (item && friendshipOtherEmail(item, currentUser.uid)) ||
+    (uid.length > 12 ? uid.slice(0, 12) + "…" : uid)
+  );
+}
+
+function groupFriendPicker(container, candidateUids) {
+  container.innerHTML = "";
+  if (candidateUids.length === 0) {
+    container.append(
+      el(
+        "p",
+        "muted small",
+        "Sem amigos disponíveis. Adiciona amigos pelo @nick no separador Amigos."
+      )
+    );
+    return;
+  }
+  for (const uid of candidateUids) {
+    const label = el("label", "group-friend-option");
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.value = uid;
+    const text = el("span", "", friendLabel(uid));
+    label.append(checkbox, text);
+    container.append(label);
+    void loadProfileCached(uid).then((profile) => {
+      if (profile && text.isConnected) {
+        text.textContent = profileLabel(profile, uid);
+      }
+    });
+  }
+}
+
+function selectedPickerUids(container) {
+  return [...container.querySelectorAll("input[type='checkbox']:checked")].map(
+    (input) => input.value
+  );
+}
+
+function renderGroupCreateFriends() {
+  groupFriendPicker($("group-create-friends"), acceptedFriendUids());
+}
+
+function openGroupCreate() {
+  closeThread();
+  $("messages-list-view").hidden = true;
+  $("messages-thread-view").hidden = true;
+  $("group-create-view").hidden = false;
+  $("group-create-status").textContent = "";
+  renderGroupCreateFriends();
+  $("group-create-name").focus();
+}
+
+function backFromGroupCreate() {
+  $("group-create-view").hidden = true;
+  $("messages-thread-view").hidden = true;
+  $("messages-list-view").hidden = false;
+  renderConversations();
+}
+
+async function writeGroupIndex(uid, groupId) {
+  await rtdbSet(rtdbRef(rtdb, `userGroups/${uid}/${groupId}`), true);
+}
+
+async function createGroup(event) {
+  event.preventDefault();
+  if (!currentUser) return;
+  const name = $("group-create-name").value.trim();
+  const selected = selectedPickerUids($("group-create-friends"));
+  const statusEl = $("group-create-status");
+  if (!name || name.length > MAX_GROUP_NAME_LENGTH) {
+    statusEl.textContent = "O nome do grupo precisa de 1 a 40 caracteres.";
+    return;
+  }
+  if (selected.length === 0) {
+    statusEl.textContent = "Escolhe pelo menos um amigo para o grupo.";
+    return;
+  }
+  if (selected.length + 1 > MAX_GROUP_MEMBERS) {
+    statusEl.textContent = `Um grupo pode ter no máximo ${MAX_GROUP_MEMBERS} membros.`;
+    return;
+  }
+  const submit = $("group-create-submit");
+  submit.disabled = true;
+  statusEl.textContent = "A criar grupo…";
+  try {
+    const groupRef = rtdbPush(rtdbRef(rtdb, "groups"));
+    const groupId = groupRef.key;
+    const members = { [currentUser.uid]: true };
+    for (const uid of selected) members[uid] = true;
+    const group = {
+      name,
+      createdBy: currentUser.uid,
+      createdAt: new Date().toISOString(),
+      members,
+    };
+    await rtdbSet(groupRef, group);
+    const indexResults = await Promise.allSettled(
+      Object.keys(members).map((uid) => writeGroupIndex(uid, groupId))
+    );
+    groups.set(groupId, parseGroup(groupId, group));
+    localGroupIds.add(groupId);
+    $("group-create-name").value = "";
+    syncConversationListeners();
+    await openThread("group", groupId);
+    if (indexResults.some((result) => result.status === "rejected")) {
+      $("thread-status").textContent =
+        "Grupo criado, mas nem todos os membros o vão ver na lista até as regras estarem publicadas.";
+    }
+  } catch (error) {
+    statusEl.textContent =
+      "Não foi possível criar o grupo. Verifica a ligação e se as regras da Realtime Database já foram publicadas.";
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+function openGroupManage() {
+  if (!openConversation || openConversation.kind !== "group") return;
+  $("group-manage-panel").hidden = false;
+  renderGroupManage();
+}
+
+function renderGroupManage() {
+  const panel = $("group-manage-panel");
+  if (!panel || panel.hidden) return;
+  if (!openConversation || openConversation.kind !== "group") {
+    panel.hidden = true;
+    return;
+  }
+  const group = groups.get(openConversation.groupId);
+  if (!group || !currentUser) return;
+  const creator = group.createdBy === currentUser.uid;
+  $("group-manage-summary").textContent =
+    `${group.members.length} membro(s) · ` +
+    (creator
+      ? "és o criador: podes renomear, adicionar e remover membros."
+      : "só o criador renomeia, adiciona e remove membros; podes sair quando quiseres.");
+  $("group-rename-form").hidden = !creator;
+  if (creator && document.activeElement !== $("group-rename-name")) {
+    $("group-rename-name").value = group.name;
+  }
+  const listEl = $("group-members-list");
+  listEl.innerHTML = "";
+  for (const uid of group.members) {
+    const li = el("li");
+    const suffix =
+      (uid === group.createdBy ? " · criador" : "") +
+      (uid === currentUser.uid ? " · tu" : "");
+    li.append(el("p", "row-name", friendLabel(uid) + suffix));
+    if (creator && uid !== group.createdBy) {
+      const actions = el("div", "row-actions");
+      actions.append(
+        button("Remover", "button", () => void removeGroupMember(uid))
+      );
+      li.append(actions);
+    }
+    listEl.append(li);
+  }
+  $("group-add-wrap").hidden = !creator;
+  if (creator) {
+    groupFriendPicker(
+      $("group-add-friends"),
+      acceptedFriendUids().filter((uid) => !group.members.includes(uid))
+    );
+  }
+  $("group-leave").hidden = creator;
+}
+
+async function renameGroup(event) {
+  event.preventDefault();
+  if (!openConversation || openConversation.kind !== "group") return;
+  const group = groups.get(openConversation.groupId);
+  const name = $("group-rename-name").value.trim();
+  const statusEl = $("group-manage-status");
+  if (!group || group.createdBy !== currentUser.uid) return;
+  if (!name || name.length > MAX_GROUP_NAME_LENGTH) {
+    statusEl.textContent = "O nome do grupo precisa de 1 a 40 caracteres.";
+    return;
+  }
+  try {
+    await rtdbSet(rtdbRef(rtdb, `groups/${group.id}/name`), name);
+    group.name = name;
+    updateThreadHeader();
+    renderConversations();
+    statusEl.textContent = "Grupo renomeado.";
+  } catch (error) {
+    statusEl.textContent = "Não foi possível renomear o grupo.";
+  }
+}
+
+async function addGroupMembers() {
+  if (!openConversation || openConversation.kind !== "group") return;
+  const group = groups.get(openConversation.groupId);
+  const statusEl = $("group-manage-status");
+  if (!group || group.createdBy !== currentUser.uid) return;
+  const selected = selectedPickerUids($("group-add-friends"));
+  if (selected.length === 0) {
+    statusEl.textContent = "Escolhe pelo menos um amigo para adicionar.";
+    return;
+  }
+  if (group.members.length + selected.length > MAX_GROUP_MEMBERS) {
+    statusEl.textContent = `Um grupo pode ter no máximo ${MAX_GROUP_MEMBERS} membros.`;
+    return;
+  }
+  const results = await Promise.allSettled(
+    selected.map(async (uid) => {
+      await rtdbSet(rtdbRef(rtdb, `groups/${group.id}/members/${uid}`), true);
+      await writeGroupIndex(uid, group.id);
+    })
+  );
+  statusEl.textContent = results.some(
+    (result) => result.status === "rejected"
+  )
+    ? "Nem todos os amigos foram adicionados. Tenta novamente."
+    : "Amigos adicionados ao grupo.";
+}
+
+async function removeGroupMember(uid) {
+  if (!openConversation || openConversation.kind !== "group") return;
+  const group = groups.get(openConversation.groupId);
+  const statusEl = $("group-manage-status");
+  if (!group || group.createdBy !== currentUser.uid) return;
+  if (!window.confirm(`Remover ${friendLabel(uid)} do grupo?`)) return;
+  try {
+    await rtdbRemove(rtdbRef(rtdb, `groups/${group.id}/members/${uid}`));
+    try {
+      await rtdbRemove(rtdbRef(rtdb, `userGroups/${uid}/${group.id}`));
+    } catch (error) {
+      // A stale index only points at a group they can no
+      // longer read; the app filters it out.
+    }
+    statusEl.textContent = "Membro removido.";
+  } catch (error) {
+    statusEl.textContent = "Não foi possível remover o membro.";
+  }
+}
+
+async function leaveGroup() {
+  if (!openConversation || openConversation.kind !== "group") return;
+  const group = groups.get(openConversation.groupId);
+  if (!group || group.createdBy === currentUser.uid) return;
+  if (!window.confirm(`Sair do grupo ${group.name}?`)) return;
+  try {
+    await rtdbRemove(
+      rtdbRef(rtdb, `groups/${group.id}/members/${currentUser.uid}`)
+    );
+    try {
+      await rtdbRemove(
+        rtdbRef(rtdb, `userGroups/${currentUser.uid}/${group.id}`)
+      );
+    } catch (error) {
+      // Stale index is filtered by the group read.
+    }
+    groups.delete(group.id);
+    localGroupIds.delete(group.id);
+    backToConversations();
+    $("conversations-status").textContent = "Saíste do grupo.";
+  } catch (error) {
+    $("group-manage-status").textContent =
+      "Não foi possível sair do grupo. Tenta novamente.";
+  }
 }
 
 // PAixel AI (pedido do Miguel): a pinned entry in the chats
@@ -1165,19 +1665,31 @@ function renderConversations() {
     return (timeB ? timeB.getTime() : 0) - (timeA ? timeA.getTime() : 0);
   });
   const hasFriends = entries.some((entry) => entry.kind === "dm");
-  $("conversations-empty").hidden = hasFriends;
-  $("conversations-status").textContent = hasFriends
-    ? ""
-    : "O canal geral está aberto a todos; as conversas diretas são só com amigos.";
+  const hasGroups = entries.some((entry) => entry.kind === "group");
+  $("conversations-empty").hidden = hasFriends || hasGroups;
+  $("conversations-status").textContent =
+    hasFriends || hasGroups
+      ? ""
+      : "O canal geral está aberto a todos; as conversas diretas e os grupos são só com amigos.";
   for (const conversation of entries) {
     const unread = conversationIsUnread(conversation);
     const li = el("li");
     const row = button(
       "",
       "conversation-row" + (unread ? " unread" : ""),
-      () => void openThread(conversation.kind, conversation.friendUid)
+      () =>
+        void openThread(
+          conversation.kind,
+          conversation.kind === "group"
+            ? conversation.groupId
+            : conversation.friendUid
+        )
     );
     const fallback = conversationFallbackName(conversation);
+    const group =
+      conversation.kind === "group"
+        ? groups.get(conversation.groupId)
+        : null;
     const avatar = el(
       "span",
       "conversation-avatar",
@@ -1196,7 +1708,9 @@ function renderConversations() {
         ? (last.from === currentUser.uid ? "Tu: " : "") + last.text
         : conversation.kind === "geral"
           ? "Conversa com todos os utilizadores"
-          : "Sem mensagens ainda — diz olá!"
+          : conversation.kind === "group" && group
+            ? `${group.members.length} membros · Sem mensagens ainda`
+            : "Sem mensagens ainda — diz olá!"
     );
     text.append(name, preview);
     const meta = el("span", "conversation-meta");
@@ -1234,30 +1748,24 @@ function renderConversations() {
   }
 }
 
-async function openThread(kind, friendUid) {
-  if (!currentUser) return;
-  if (kind === "dm" && !acceptedFriendUids().includes(friendUid)) {
-    $("conversations-status").textContent =
-      "As mensagens diretas são só para amigos: sem uma amizade aceite não há conversa.";
-    return;
-  }
-  closeThread();
-  const key = conversationKey(kind, friendUid);
-  openConversation = { key, kind, friendUid: friendUid || null };
-  threadMessages = new Map();
-  $("messages-list-view").hidden = true;
-  $("messages-thread-view").hidden = false;
-  $("thread-status").textContent = "";
-  $("thread-input").value = "";
-  updateThreadCounter();
+function updateThreadHeader() {
+  if (!openConversation) return;
   const fallback = conversationFallbackName(openConversation);
   $("thread-title").textContent = fallback;
   $("thread-title").style.color = "";
-  $("thread-subtitle").textContent =
-    kind === "geral"
-      ? "Todos os utilizadores com sessão iniciada"
-      : "Conversa direta";
-  if (kind === "dm") {
+  $("group-manage-open").hidden = openConversation.kind !== "group";
+  if (openConversation.kind === "geral") {
+    $("thread-subtitle").textContent =
+      "Todos os utilizadores com sessão iniciada";
+  } else if (openConversation.kind === "group") {
+    const group = groups.get(openConversation.groupId);
+    $("thread-subtitle").textContent = group
+      ? `Grupo · ${group.members.length} membros`
+      : "Grupo";
+  } else {
+    $("thread-subtitle").textContent = "Conversa direta";
+    const key = openConversation.key;
+    const friendUid = openConversation.friendUid;
     void loadProfileCached(friendUid).then((profile) => {
       if (!profile || !openConversation || openConversation.key !== key) {
         return;
@@ -1270,14 +1778,54 @@ async function openThread(kind, friendUid) {
           "Conversa direta · @" + profile.nick;
       }
     });
-    // Opening the thread answers the inbox entry, like
-    // dismissing it in the Shield.
-    void dismissFriendNotification("message_" + friendUid);
+  }
+}
+
+async function openThread(kind, id) {
+  if (!currentUser) return;
+  if (kind === "dm" && !acceptedFriendUids().includes(id)) {
+    $("conversations-status").textContent =
+      "As mensagens diretas são só para amigos: sem uma amizade aceite não há conversa.";
+    return;
+  }
+  if (kind === "group") {
+    const group = groups.get(id);
+    if (!group || !group.members.includes(currentUser.uid)) {
+      $("conversations-status").textContent =
+        "Esse grupo ainda não está disponível. Se acabaste de ser adicionado, espera um instante e tenta outra vez.";
+      return;
+    }
+  }
+  closeThread();
+  const key = conversationKey(kind, id);
+  openConversation = {
+    key,
+    kind,
+    friendUid: kind === "dm" ? id : null,
+    groupId: kind === "group" ? id : null,
+  };
+  threadMessages = new Map();
+  threadReactions = new Map();
+  typingUsers = new Map();
+  $("messages-list-view").hidden = true;
+  $("group-create-view").hidden = true;
+  $("messages-thread-view").hidden = false;
+  $("group-manage-panel").hidden = true;
+  $("thread-status").textContent = "";
+  $("thread-input").value = "";
+  updateThreadCounter();
+  updateThreadHeader();
+  if (kind === "dm") {
+    void dismissFriendNotification("message_" + id);
+  } else if (kind === "group") {
+    void dismissFriendNotification("group_message_" + id);
   }
   markConversationRead(key);
   renderThreadMessages();
+  renderTyping();
+  const conversation = openConversation;
   const threadQuery = rtdbQuery(
-    rtdbRef(rtdb, conversationPath(openConversation)),
+    rtdbRef(rtdb, conversationPath(conversation)),
     orderByKey(),
     rtdbLimitToLast(THREAD_MESSAGES_SHOWN)
   );
@@ -1297,33 +1845,221 @@ async function openThread(kind, friendUid) {
         "Não foi possível carregar as mensagens. Verifica a ligação e tenta outra vez.";
     }
   );
+  reactionsUnsubscribe = onValue(
+    rtdbRef(rtdb, reactionsPath(conversation)),
+    (snapshot) => {
+      threadReactions = parseReactions(snapshot.val());
+      renderThreadMessages();
+    },
+    () => {
+      // Reactions are an extra: without the new RTDB rules the
+      // thread still reads and sends exactly as before.
+    }
+  );
+  typingUnsubscribe = onValue(
+    rtdbRef(rtdb, typingPath(conversation)),
+    (snapshot) => {
+      typingUsers = parseTyping(snapshot.val());
+      renderTyping();
+    },
+    () => {
+      typingUsers = new Map();
+      renderTyping();
+    }
+  );
   $("thread-input").focus();
 }
 
 function closeThread() {
+  clearTyping();
+  hideReactionPicker();
   if (threadUnsubscribe) threadUnsubscribe();
+  if (reactionsUnsubscribe) reactionsUnsubscribe();
+  if (typingUnsubscribe) typingUnsubscribe();
   threadUnsubscribe = null;
+  reactionsUnsubscribe = null;
+  typingUnsubscribe = null;
   openConversation = null;
   threadMessages = new Map();
+  threadReactions = new Map();
+  typingUsers = new Map();
+  if (typingExpiryTimer) window.clearTimeout(typingExpiryTimer);
+  typingExpiryTimer = null;
+  const typingEl = $("thread-typing");
+  if (typingEl) typingEl.textContent = "";
+  const panel = $("group-manage-panel");
+  if (panel) panel.hidden = true;
 }
 
 function backToConversations() {
   closeThread();
   $("messages-thread-view").hidden = true;
+  $("group-create-view").hidden = true;
   $("messages-list-view").hidden = false;
   renderConversations();
   updateMessagesBadge();
 }
 
 function threadSenderLabel(message) {
-  const profile = friendProfiles.get(message.from);
-  if (profile) return profileLabel(profile, "");
-  void loadProfileCached(message.from).then((loaded) => {
-    if (loaded && openConversation) renderThreadMessages();
+  if (message.from === currentUser.uid) return "Tu";
+  return friendLabel(message.from);
+}
+
+// ---------- Reações ----------
+
+function parseReactions(value) {
+  const parsed = new Map();
+  if (!value || typeof value !== "object") return parsed;
+  for (const [messageId, byEmoji] of Object.entries(value)) {
+    if (!byEmoji || typeof byEmoji !== "object") continue;
+    const emojiMap = new Map();
+    for (const emoji of REACTION_EMOJIS) {
+      const users = byEmoji[emoji];
+      if (!users || typeof users !== "object") continue;
+      const uids = new Set(
+        Object.entries(users)
+          .filter(([, enabled]) => enabled === true)
+          .map(([uid]) => uid)
+      );
+      if (uids.size > 0) emojiMap.set(emoji, uids);
+    }
+    if (emojiMap.size > 0) parsed.set(messageId, emojiMap);
+  }
+  return parsed;
+}
+
+function reactionSummary(messageId) {
+  const byEmoji = threadReactions.get(messageId);
+  if (!byEmoji) return [];
+  return REACTION_EMOJIS.filter((emoji) => byEmoji.has(emoji)).map(
+    (emoji) => ({
+      emoji,
+      count: byEmoji.get(emoji).size,
+      mine: Boolean(
+        currentUser && byEmoji.get(emoji).has(currentUser.uid)
+      ),
+    })
+  );
+}
+
+function hideReactionPicker() {
+  reactionTargetId = null;
+  const picker = $("reaction-picker");
+  if (picker) picker.hidden = true;
+}
+
+function openReactionPicker(message) {
+  const picker = $("reaction-picker");
+  if (!picker) return;
+  reactionTargetId = message.pushId;
+  picker.innerHTML = "";
+  for (const emoji of REACTION_EMOJIS) {
+    const choice = button(emoji, "", () =>
+      void toggleReaction(message, emoji)
+    );
+    choice.setAttribute("aria-label", `Reagir com ${emoji}`);
+    picker.append(choice);
+  }
+  picker.hidden = false;
+}
+
+async function toggleReaction(message, emoji) {
+  if (!currentUser || !openConversation) return;
+  if (!REACTION_EMOJIS.includes(emoji)) return;
+  const mine = reactionSummary(message.pushId).some(
+    (entry) => entry.emoji === emoji && entry.mine
+  );
+  const path =
+    reactionsPath(openConversation) +
+    "/" +
+    message.pushId +
+    "/" +
+    emoji +
+    "/" +
+    currentUser.uid;
+  hideReactionPicker();
+  try {
+    if (mine) {
+      await rtdbRemove(rtdbRef(rtdb, path));
+    } else {
+      await rtdbSet(rtdbRef(rtdb, path), true);
+    }
+  } catch (error) {
+    $("thread-status").textContent =
+      "Não foi possível guardar a reação. As regras da Realtime Database podem ainda não estar publicadas.";
+  }
+}
+
+// ---------- Indicador de escrita ----------
+
+function parseTyping(value) {
+  const parsed = new Map();
+  if (!value || typeof value !== "object") return parsed;
+  for (const [uid, timestamp] of Object.entries(value)) {
+    if (typeof timestamp === "number" && timestamp > 0) {
+      parsed.set(uid, timestamp);
+    }
+  }
+  return parsed;
+}
+
+function freshTypingUids(now = Date.now()) {
+  return [...typingUsers.entries()]
+    .filter(
+      ([uid, timestamp]) =>
+        uid !== (currentUser && currentUser.uid) &&
+        now - timestamp < TYPING_FRESH_MS &&
+        timestamp <= now + 60000
+    )
+    .sort((a, b) => b[1] - a[1])
+    .map(([uid]) => uid);
+}
+
+function renderTyping() {
+  const typingEl = $("thread-typing");
+  if (!typingEl) return;
+  if (typingExpiryTimer) window.clearTimeout(typingExpiryTimer);
+  typingExpiryTimer = null;
+  const uids = freshTypingUids();
+  if (uids.length === 0) {
+    typingEl.textContent = "";
+    return;
+  }
+  const labels = uids.slice(0, 2).map((uid) => friendLabel(uid));
+  typingEl.textContent =
+    uids.length === 1
+      ? `${labels[0]} está a escrever…`
+      : uids.length === 2
+        ? `${labels[0]} e ${labels[1]} estão a escrever…`
+        : `${labels[0]}, ${labels[1]} e mais ${uids.length - 2} estão a escrever…`;
+  typingExpiryTimer = window.setTimeout(renderTyping, 1000);
+}
+
+function markTyping() {
+  if (!currentUser || !openConversation) return;
+  const now = Date.now();
+  if (now - lastTypingSentAt < TYPING_SEND_THROTTLE_MS) return;
+  lastTypingSentAt = now;
+  typingUid = currentUser.uid;
+  const typingRef = rtdbRef(
+    rtdb,
+    typingPath(openConversation) + "/" + currentUser.uid
+  );
+  try {
+    void onDisconnect(typingRef).remove();
+  } catch (error) {
+    // Freshness expiry covers a missing onDisconnect hook.
+  }
+  void rtdbSet(typingRef, now).catch(() => {
+    // Typing is ephemeral: rules/offline only lose the hint.
   });
-  return message.from.length > 12
-    ? message.from.slice(0, 12) + "…"
-    : message.from;
+}
+
+function clearTyping() {
+  if (!openConversation || !typingUid) return;
+  const path = typingPath(openConversation) + "/" + typingUid;
+  lastTypingSentAt = 0;
+  void rtdbRemove(rtdbRef(rtdb, path)).catch(() => {});
 }
 
 function renderThreadMessages() {
@@ -1342,7 +2078,9 @@ function renderThreadMessages() {
         "thread-empty",
         openConversation && openConversation.kind === "geral"
           ? "Ainda não há mensagens no canal geral. Escreve a primeira!"
-          : "Ainda não há mensagens nesta conversa. Diz olá!"
+          : openConversation && openConversation.kind === "group"
+            ? "Ainda não há mensagens neste grupo. Escreve a primeira!"
+            : "Ainda não há mensagens nesta conversa. Diz olá!"
       )
     );
     return;
@@ -1350,14 +2088,58 @@ function renderThreadMessages() {
   for (const message of messages) {
     const mine = message.from === currentUser.uid;
     const row = el("div", "msg-row " + (mine ? "mine" : "theirs"));
-    if (!mine && openConversation && openConversation.kind === "geral") {
+    if (!mine && openConversation && openConversation.kind !== "dm") {
       const sender = el("p", "msg-sender", threadSenderLabel(message));
       const profile = friendProfiles.get(message.from);
       const hex = profile ? profileAccentHex(profile) : null;
       if (hex) sender.style.color = hex;
       row.append(sender);
     }
-    row.append(el("div", "msg-bubble", message.text));
+    const bubble = el("div", "msg-bubble", message.text);
+    let longPressTimer = null;
+    bubble.addEventListener("pointerdown", () => {
+      longPressTimer = window.setTimeout(
+        () => openReactionPicker(message),
+        550
+      );
+    });
+    for (const eventName of ["pointerup", "pointerleave", "pointercancel"]) {
+      bubble.addEventListener(eventName, () => {
+        if (longPressTimer) window.clearTimeout(longPressTimer);
+        longPressTimer = null;
+      });
+    }
+    bubble.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      openReactionPicker(message);
+    });
+    const reactButton = button("☺", "msg-react-button", () =>
+      openReactionPicker(message)
+    );
+    reactButton.setAttribute("aria-label", "Reagir à mensagem");
+    const wrap = el("div", "msg-bubble-wrap");
+    wrap.append(bubble, reactButton);
+    row.append(wrap);
+
+    const reactions = reactionSummary(message.pushId);
+    if (reactions.length > 0) {
+      const reactionsEl = el("div", "msg-reactions");
+      for (const reaction of reactions) {
+        const chip = button(
+          `${reaction.emoji} ${reaction.count}`,
+          "reaction-chip" + (reaction.mine ? " mine" : ""),
+          () => void toggleReaction(message, reaction.emoji)
+        );
+        chip.setAttribute(
+          "aria-label",
+          `${reaction.count} reação(ões) ${reaction.emoji}` +
+            (reaction.mine ? ", incluindo a tua" : "")
+        );
+        reactionsEl.append(chip);
+      }
+      row.append(reactionsEl);
+    }
+
     const when = toDate(message.createdAt);
     row.append(
       el(
@@ -1412,6 +2194,41 @@ async function leaveMessageNotification(targetUid, text) {
   }
 }
 
+// One group_message entry per other member (group capped at
+// 20, so at most 19 writes), deterministic per group so a
+// burst overwrites instead of piling up. Best-effort.
+async function leaveGroupMessageNotifications(group, text) {
+  if (!currentUser || !group) return;
+  const targets = group.members.filter(
+    (uid) => uid !== currentUser.uid
+  );
+  await Promise.allSettled(
+    targets.map((targetUid) =>
+      setDoc(
+        doc(
+          db,
+          "users",
+          targetUid,
+          "notifications",
+          "group_message_" + group.id
+        ),
+        {
+          type: "group_message",
+          fromUid: currentUser.uid,
+          fromNick:
+            userProfile && isValidNick(userProfile.nick)
+              ? userProfile.nick
+              : "",
+          preview: text.slice(0, 80),
+          createdAt: serverTimestamp(),
+          groupId: group.id,
+          groupName: group.name.slice(0, MAX_GROUP_NAME_LENGTH),
+        }
+      )
+    )
+  );
+}
+
 async function sendThreadMessage(event) {
   event.preventDefault();
   if (!currentUser || !openConversation) return;
@@ -1431,6 +2248,18 @@ async function sendThreadMessage(event) {
       "As mensagens diretas são só para amigos: sem uma amizade aceite não há conversa.";
     return;
   }
+  const group =
+    conversation.kind === "group"
+      ? groups.get(conversation.groupId)
+      : null;
+  if (
+    conversation.kind === "group" &&
+    (!group || !group.members.includes(currentUser.uid))
+  ) {
+    $("thread-status").textContent =
+      "Já não fazes parte deste grupo.";
+    return;
+  }
   $("thread-send").disabled = true;
   $("thread-status").textContent = "";
   try {
@@ -1441,9 +2270,13 @@ async function sendThreadMessage(event) {
     });
     input.value = "";
     updateThreadCounter();
+    clearTyping();
+    hideReactionPicker();
     markConversationRead(conversation.key);
     if (conversation.kind === "dm") {
       void leaveMessageNotification(conversation.friendUid, text);
+    } else if (conversation.kind === "group") {
+      void leaveGroupMessageNotifications(group, text);
     }
   } catch (error) {
     $("thread-status").textContent =
@@ -1458,7 +2291,32 @@ $("thread-back").addEventListener("click", backToConversations);
 $("thread-form").addEventListener("submit", (event) => {
   void sendThreadMessage(event);
 });
-$("thread-input").addEventListener("input", updateThreadCounter);
+$("thread-input").addEventListener("input", () => {
+  updateThreadCounter();
+  if ($("thread-input").value.trim()) {
+    markTyping();
+  } else {
+    clearTyping();
+  }
+});
+$("thread-input").addEventListener("blur", clearTyping);
+$("group-create-open").addEventListener("click", openGroupCreate);
+$("group-create-back").addEventListener("click", backFromGroupCreate);
+$("group-create-form").addEventListener("submit", (event) => {
+  void createGroup(event);
+});
+$("group-manage-open").addEventListener("click", openGroupManage);
+$("group-manage-close").addEventListener("click", () => {
+  $("group-manage-panel").hidden = true;
+});
+$("group-rename-form").addEventListener("submit", (event) => {
+  void renameGroup(event);
+});
+$("group-add-submit").addEventListener("click", () => {
+  void addGroupMembers();
+});
+$("group-leave").addEventListener("click", () => void leaveGroup());
+window.addEventListener("beforeunload", clearTyping);
 
 // ---------- Apps ----------
 
@@ -1710,6 +2568,8 @@ async function saveProfile() {
       accentColor: selectedAccentKey,
       tier,
       nick,
+      minecraftName: (userProfile && userProfile.minecraftName) || "",
+      listed: Boolean(userProfile && userProfile.listed),
     });
     if (oldNick && nick !== oldNick) {
       try {
@@ -1724,6 +2584,8 @@ async function saveProfile() {
       accentColor: selectedAccentKey,
       tier,
       nick,
+      minecraftName: (userProfile && userProfile.minecraftName) || "",
+      listed: Boolean(userProfile && userProfile.listed),
     };
     statusEl.textContent = "Perfil guardado.";
   } catch (error) {
@@ -2207,6 +3069,8 @@ function notificationSignature(entry) {
     entry.fromUid || "",
     entry.fromNick || "",
     entry.preview || "",
+    entry.groupId || "",
+    entry.groupName || "",
     created ? created.getTime() : 0,
   ].join("|");
 }
@@ -2233,7 +3097,7 @@ function renderFriendNotifications(snapshot) {
     ...entryDoc.data(),
   }));
   messageNotificationCount = entries.filter(
-    (entry) => entry.type === "message"
+    (entry) => entry.type === "message" || entry.type === "group_message"
   ).length;
   renderHome();
   updateMessagesBadge();
@@ -2271,6 +3135,14 @@ function renderFriendNotifications(snapshot) {
           "mensagens",
           () => markNotificationNotified(entry.id)
         );
+      } else if (entry.type === "group_message") {
+        announceArrival(
+          "Mensagem em " + (entry.groupName || "grupo"),
+          who + ": " + (entry.preview || ""),
+          "notification-" + entry.id,
+          "mensagens",
+          () => markNotificationNotified(entry.id)
+        );
       }
     }
   }
@@ -2283,9 +3155,11 @@ function renderFriendNotifications(snapshot) {
       el(
         "p",
         "row-name",
-        entry.type === "message"
-          ? "Mensagem de " + who
-          : "Pedido de amizade de " + who
+        entry.type === "group_message"
+          ? `Mensagem em ${entry.groupName || "grupo"} de ${who}`
+          : entry.type === "message"
+            ? "Mensagem de " + who
+            : "Pedido de amizade de " + who
       ),
       el(
         "p",
@@ -2300,6 +3174,20 @@ function renderFriendNotifications(snapshot) {
         button("Abrir conversa", "button button-primary", () => {
           switchTab("mensagens");
           void openThread("dm", entry.fromUid);
+        })
+      );
+    }
+    if (entry.type === "group_message" && entry.groupId) {
+      actions.append(
+        button("Abrir grupo", "button button-primary", () => {
+          switchTab("mensagens");
+          void openThread("group", entry.groupId);
+          if (!groups.has(entry.groupId)) {
+            window.setTimeout(
+              () => void openThread("group", entry.groupId),
+              700
+            );
+          }
         })
       );
     }
@@ -2866,10 +3754,12 @@ onAuthStateChanged(auth, async (user) => {
   if (!user) {
     updateAdminTerminalVisibility(null);
     stopWatchers();
+    stopGroupWatchers();
     stopConversationListeners();
     closeThread();
     lastReadByConversation = {};
     $("messages-thread-view").hidden = true;
+    $("group-create-view").hidden = true;
     $("messages-list-view").hidden = false;
     devices = [];
     friendships = [];
@@ -2912,6 +3802,7 @@ onAuthStateChanged(auth, async (user) => {
   loadLastRead();
   renderApps();
   startWatchers(user);
+  startGroupWatchers();
   syncConversationListeners();
   renderConversations();
   await Promise.all([loadProfile(), refreshPremiumGrant()]);

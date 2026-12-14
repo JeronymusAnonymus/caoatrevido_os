@@ -447,10 +447,8 @@ class PremiumAndLinkedAccountsRulesTests(unittest.TestCase):
         self.assertIn("function validProfile()", rules)
         # The profile carries the @nick ('' until claimed).
         self.assertIn("'tier', 'nick'", rules)
-        self.assertIn(
-            "data.nick == '' || data.nick.matches('^[a-z0-9_]{3,20}$')",
-            rules,
-        )
+        self.assertIn("data.nick == ''", rules)
+        self.assertIn("data.nick.matches('^[a-z0-9_]{3,20}$')", rules)
         self.assertIn("function computedTier()", rules)
         self.assertIn("data.tier == computedTier()", rules)
         self.assertIn("function isVerifiedLink(provider)", rules)

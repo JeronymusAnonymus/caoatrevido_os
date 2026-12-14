@@ -1,37 +1,26 @@
 // C_A Shield Firestore rules.
 //
-// Miguel published the 699-line version of these rules in the
-// Firebase Console on 14 Dec 2026 (profile/main, friendships
-// get/list, the nicks registry). THIS revision (14 Dec 2026,
-// later the same day) still needs republishing (Firestore
-// Database > Rules) before its changes are enforced:
-// - users/{uid}/settings/push: the owner's Web Push subscription
-//   and per-user VAPID keypair, written by the app when the user
-//   enables notifications, read by the OS (same account) to send
-//   the push itself — no push server, no Blaze, no Functions.
-//   The private key lives in the owner's own document, readable
-//   only by that account, and can only push to that user's own
-//   subscription. There is no shared VAPID key anywhere.
-// - users/{uid}/securityAlerts/{id}: revoked-device attempt
-//   alerts the OS records in the owner's own area.
-// - users/{uid}/notifications/{type_fromUid}: friend-request
-//   and direct-message notifications other signed-in users
-//   leave in the recipient's inbox (see the anti-spam note
-//   below).
-// - users/{uid}/webDevices/{deviceId}: the owner's browser
-//   devices (name, created/last-seen, revoked, trusted), so a
-//   browser can be revoked or trusted like an OS device. Site
-//   sign-in registers the browser; with login approval on, an
-//   untrusted browser waits for approval (loginApprovals gain
-//   a source: 'os' or 'site'). Entry warnings for new/revoked
-//   web devices join securityAlerts. No IP address is stored
-//   or checked anywhere — revocation is per browser device.
-// Until Miguel republishes, the live rules keep refusing push
-// settings, security alerts, friend/message notifications and
-// web devices,
-// with honest messages in the OS, on the site and in the app.
-// Nothing else changes: every other entry below is exactly
-// what is already live.
+// Miguel published the 943-line version in the Firebase Console
+// on 14 Dec 2026. THIS revision is the single rules paste for
+// Batches A-C and still needs republishing before the new parts
+// are enforced:
+// - Batch A: group_message entries in the notification inbox
+//   (deterministic id group_message_{groupId}, with groupId and
+//   groupName). Friend-request and direct-message entries keep
+//   exactly their old five-field shape.
+// - Batch B: optional profile fields minecraftName ('' or a
+//   Minecraft name, for the skin-head avatar) and listed (bool,
+//   directory opt-in, default false when absent), plus the
+//   opt-in directory/{uid} collection below.
+// - Batch C: optional preferences field theme
+//   ('dark', 'light' or 'auto'; absent means the surface default).
+// Compatibility: minecraftName, listed and theme are OPTIONAL in
+// these rules, so profile/preference writers from before Batches
+// B/C still validate. Batch A also updates those writers to send
+// the defaults. Directory and group_message are new paths/types
+// current live code does not use. This file is therefore safe to
+// paste before Batch A is published; until it is pasted, only the
+// new group notifications and directory writes are refused.
 //
 // What lives here:
 // - Each user's own data (devices, sync, linked accounts): only that
@@ -102,28 +91,33 @@
 //   owner reads and dismisses (deletes) their own alerts in the
 //   app/site Shield tab. No update; not even the admin reads
 //   another user's alerts.
-// - Friend/message notifications
-//   (users/{uid}/notifications/{type_fromUid}): a sender cannot
+// - Friend/message/group notifications
+//   (users/{uid}/notifications/{id}): a sender cannot
 //   push straight to a recipient — the push subscription and
 //   per-user VAPID private key live in the recipient's own
 //   settings/push document, readable only by that account — so
 //   the sender leaves one inbox entry instead and the
 //   recipient's own app/OS delivers it. The deterministic id
-//   (friend_request_{fromUid} or message_{fromUid}) means one
-//   pending entry per sender and type: a repeat overwrites it
-//   instead of piling up. Fields are exactly type, fromUid,
-//   fromNick ('' or a valid @nick), preview ('' for a friend
-//   request, at most 80 characters for a message) and
-//   createdAt; the owner may later add only notifiedAt, when
+//   (friend_request_{fromUid}, message_{fromUid} or
+//   group_message_{groupId}) means one pending entry per sender
+//   and type — or per group: a repeat overwrites it instead of
+//   piling up. Fields are exactly type, fromUid, fromNick
+//   ('' or a valid @nick), preview ('' for a friend request,
+//   at most 80 characters for a message) and createdAt;
+//   group_message adds exactly groupId and groupName. The owner
+//   may later add only notifiedAt, when
 //   their app/OS has rung the phone, so the two never ring
 //   twice for the same entry. ANTI-SPAM NOTE (honest limit):
 //   any signed-in user can write one capped entry of each type
-//   into another user's inbox, naming only themselves as the
+//   (and one per group id they name) into another user's inbox,
+//   naming only themselves as the
 //   sender; the owner reads and dismisses (deletes) their own
 //   entries, nobody else can read them, and no other data is
 //   exposed by the write.
-// - Language preference (users/{uid}/settings/preferences): the
-//   per-account default language ('pt' or 'en', validated
+// - Language/theme preference
+//   (users/{uid}/settings/preferences): the per-account default
+//   language ('pt' or 'en') and optional theme ('dark', 'light'
+//   or 'auto', Batch C), validated
 //   below). The owner reads or writes it on the account page,
 //   with the `language` terminal command, or in the desktop
 //   Settings app; the OS reads it at every sign-in and every
@@ -171,7 +165,10 @@
 //   characters), bio (up to 200 characters), accent color (one
 //   key of the fixed palette), the tier the writer had when
 //   they wrote it, and the @nick ('' until claimed — see the
-//   nicks registry below). Any signed-in user may READ a
+//   nicks registry below). Batch B adds two OPTIONAL fields:
+//   minecraftName ('' or a Minecraft name for the skin-head
+//   avatar) and listed (directory opt-in; absent means false).
+//   Any signed-in user may READ a
 //   profile — friends see each other's names and colors — but
 //   only the owner writes it, and the tier must match the
 //   writer's real tier (computedTier() below, from the verified
@@ -335,15 +332,20 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // The per-account language preference: only the validated
-    // fields. language is 'pt' or 'en', updatedAt is a timestamp.
-    // Portuguese is the default when the document does not exist.
+    // The per-account language/theme preference: only the
+    // validated fields. language is 'pt' or 'en', updatedAt is
+    // a timestamp, and theme (Batch C) is OPTIONAL so older
+    // language writers still validate; when present it is
+    // 'dark', 'light' or 'auto'. Portuguese and the surface
+    // theme default apply when fields/document are absent.
     function validPreferences() {
       let data = request.resource.data;
-      return data.keys().hasOnly(['language', 'updatedAt'])
+      return data.keys().hasOnly(['language', 'updatedAt', 'theme'])
         && data.keys().hasAll(['language', 'updatedAt'])
         && data.language in ['pt', 'en']
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && (!('theme' in data)
+          || data.theme in ['dark', 'light', 'auto']);
     }
 
     // The owner's Web Push settings: only the validated fields.
@@ -418,23 +420,34 @@ service cloud.firestore {
         && data.trusted is bool;
     }
 
-    // A friend/message notification in the recipient's inbox:
-    // only the validated fields. type is 'friend_request' or
-    // 'message'; fromUid is the sender (checked against
-    // request.auth.uid in the match below, so nobody can sign
-    // another user's name); fromNick is '' or a valid @nick;
-    // preview is '' for a friend request and 1-80 characters
-    // for a message; createdAt is a timestamp. The document id
-    // must be type + '_' + fromUid (also checked in the match),
-    // so one sender can only ever hold one pending entry of
-    // each type in an inbox.
+    // A friend/message/group notification in the recipient's
+    // inbox: only the validated fields. friend_request and
+    // message keep the old five fields and id type_fromUid.
+    // group_message (Batch A) adds groupId + groupName and its
+    // id is group_message_{groupId}, so one pending entry per
+    // group overwrites instead of piling up. fromUid is the
+    // sender (checked against request.auth.uid in the match);
+    // fromNick is '' or a valid @nick; preview is '' for a
+    // friend request and 1-80 characters for messages.
     function validNotification() {
       let data = request.resource.data;
-      return data.keys().hasOnly(['type', 'fromUid', 'fromNick',
-          'preview', 'createdAt'])
-        && data.keys().hasAll(['type', 'fromUid', 'fromNick',
-          'preview', 'createdAt'])
-        && data.type in ['friend_request', 'message']
+      return ((data.type in ['friend_request', 'message']
+            && data.keys().hasOnly(['type', 'fromUid', 'fromNick',
+              'preview', 'createdAt'])
+            && data.keys().hasAll(['type', 'fromUid', 'fromNick',
+              'preview', 'createdAt']))
+          || (data.type == 'group_message'
+            && data.keys().hasOnly(['type', 'fromUid', 'fromNick',
+              'preview', 'createdAt', 'groupId', 'groupName'])
+            && data.keys().hasAll(['type', 'fromUid', 'fromNick',
+              'preview', 'createdAt', 'groupId', 'groupName'])
+            && data.groupId is string
+            && data.groupId.size() >= 1
+            && data.groupId.size() <= 128
+            && data.groupId.matches('^[A-Za-z0-9_-]+$')
+            && data.groupName is string
+            && data.groupName.size() >= 1
+            && data.groupName.size() <= 40))
         && data.fromUid is string
         && data.fromUid.size() >= 1 && data.fromUid.size() <= 128
         && data.fromNick is string
@@ -443,22 +456,33 @@ service cloud.firestore {
         && data.preview is string
         && data.preview.size() <= 80
         && (data.type != 'friend_request' || data.preview == '')
-        && (data.type != 'message' || data.preview.size() >= 1)
+        && (data.type == 'friend_request'
+          || data.preview.size() >= 1)
         && data.createdAt is timestamp;
     }
 
-    // The owner marking an inbox entry as rung: the same five
-    // fields, unchanged, plus notifiedAt. This is the only
-    // update the owner may make, and it is what stops the app
-    // and the OS ringing twice for the same entry. A sender
-    // overwriting the entry writes the five fields again, which
-    // clears notifiedAt and rings anew.
+    // The owner marking an inbox entry as rung: the same fields,
+    // unchanged, plus notifiedAt. This is the only update the
+    // owner may make, and it is what stops the app and the OS
+    // ringing twice for the same entry. A sender overwriting
+    // the entry writes the base fields again, which clears
+    // notifiedAt and rings anew.
     function validNotificationNotified() {
       let data = request.resource.data;
-      return data.keys().hasOnly(['type', 'fromUid', 'fromNick',
-          'preview', 'createdAt', 'notifiedAt'])
-        && data.keys().hasAll(['type', 'fromUid', 'fromNick',
-          'preview', 'createdAt', 'notifiedAt'])
+      return ((resource.data.type in ['friend_request', 'message']
+            && data.keys().hasOnly(['type', 'fromUid', 'fromNick',
+              'preview', 'createdAt', 'notifiedAt'])
+            && data.keys().hasAll(['type', 'fromUid', 'fromNick',
+              'preview', 'createdAt', 'notifiedAt']))
+          || (resource.data.type == 'group_message'
+            && data.keys().hasOnly(['type', 'fromUid', 'fromNick',
+              'preview', 'createdAt', 'groupId', 'groupName',
+              'notifiedAt'])
+            && data.keys().hasAll(['type', 'fromUid', 'fromNick',
+              'preview', 'createdAt', 'groupId', 'groupName',
+              'notifiedAt'])
+            && data.groupId == resource.data.groupId
+            && data.groupName == resource.data.groupName))
         && data.type == resource.data.type
         && data.fromUid == resource.data.fromUid
         && data.fromNick == resource.data.fromNick
@@ -473,20 +497,66 @@ service cloud.firestore {
     // must be the writer's real tier (computedTier() above) — so
     // nobody can write themselves a fake premium tier — and nick
     // is the @nick: '' until claimed, otherwise lowercase letters,
-    // digits and underscores, 3-20 characters (the same format
-    // the nicks registry enforces on its document ids).
+    // digits and underscores, 3-20 characters. Batch B fields are
+    // OPTIONAL for compatibility with older writers:
+    // minecraftName is '' or a Minecraft name (3-16 letters,
+    // digits, underscores) for the skin-head avatar, and listed
+    // is the directory opt-in bool (absent means false).
     function validProfile() {
       let data = request.resource.data;
-      return data.keys().hasOnly(['displayName', 'bio', 'accentColor', 'tier', 'nick'])
-        && data.keys().hasAll(['displayName', 'bio', 'accentColor', 'tier', 'nick'])
+      return data.keys().hasOnly(['displayName', 'bio',
+            'accentColor', 'tier', 'nick', 'minecraftName',
+            'listed'])
+        && data.keys().hasAll(['displayName', 'bio', 'accentColor',
+            'tier', 'nick'])
         && data.displayName is string
-        && data.displayName.size() >= 1 && data.displayName.size() <= 30
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 30
         && data.bio is string && data.bio.size() <= 200
         && data.accentColor is string
-        && data.accentColor in ['laranja', 'azul', 'verde', 'roxo', 'rosa', 'vermelho', 'amarelo', 'ciano']
+        && data.accentColor in ['laranja', 'azul', 'verde', 'roxo',
+            'rosa', 'vermelho', 'amarelo', 'ciano']
         && data.tier is string && data.tier == computedTier()
         && data.nick is string
-        && (data.nick == '' || data.nick.matches('^[a-z0-9_]{3,20}$'));
+        && (data.nick == ''
+          || data.nick.matches('^[a-z0-9_]{3,20}$'))
+        && (!('minecraftName' in data)
+          || (data.minecraftName is string
+            && (data.minecraftName == ''
+              || data.minecraftName.matches(
+                '^[A-Za-z0-9_]{3,16}$'))))
+        && (!('listed' in data) || data.listed is bool);
+    }
+
+    // One opt-in directory entry (Batch B): directory/{uid} is
+    // written only when the owner lists themselves, and deleted
+    // when they unlist. Exactly nick, displayName, tier,
+    // minecraftName and updatedAt. The nick must be claimed by
+    // this same account in nicks/{nick}, and tier must be the
+    // writer's real tier, so nobody can list themselves under
+    // another person's @nick or with a fake Premium badge.
+    // Keeping profile.listed and this document in sync is the
+    // client's job; either one alone never lists anyone in a
+    // search that reads only this collection.
+    function validDirectoryEntry(userId) {
+      let data = request.resource.data;
+      let nickPath = /databases/$(database)/documents/nicks/$(data.nick);
+      return data.keys().hasOnly(['nick', 'displayName', 'tier',
+            'minecraftName', 'updatedAt'])
+        && data.keys().hasAll(['nick', 'displayName', 'tier',
+            'minecraftName', 'updatedAt'])
+        && data.nick is string
+        && data.nick.matches('^[a-z0-9_]{3,20}$')
+        && exists(nickPath)
+        && get(nickPath).data.uid == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 30
+        && data.tier is string && data.tier == computedTier()
+        && data.minecraftName is string
+        && (data.minecraftName == ''
+          || data.minecraftName.matches('^[A-Za-z0-9_]{3,16}$'))
+        && data.updatedAt is timestamp;
     }
 
     // A nick claim: only the validated fields. uid is the
@@ -794,8 +864,12 @@ service cloud.firestore {
         allow create, update: if isSignedIn()
           && request.auth.uid != userId
           && request.resource.data.fromUid == request.auth.uid
-          && notificationId == request.resource.data.type + '_'
-            + request.resource.data.fromUid
+          && notificationId ==
+            (request.resource.data.type == 'group_message'
+              ? 'group_message_'
+                + request.resource.data.get('groupId', '')
+              : request.resource.data.type + '_'
+                + request.resource.data.fromUid)
           && validNotification();
         allow update: if isOwner(userId)
           && validNotificationNotified();
@@ -938,6 +1012,19 @@ service cloud.firestore {
         && validNickClaim();
       allow delete: if isSignedIn()
         && resource.data.uid == request.auth.uid;
+    }
+
+    // The opt-in @nick directory (Batch B): directory/{uid}
+    // exists only while the owner chooses to be findable.
+    // Any signed-in user may search/read it; only the owner
+    // creates, updates or deletes their own entry, and
+    // validDirectoryEntry ties it to their claimed @nick and
+    // real tier. Unlisting deletes the document.
+    match /directory/{userId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isOwner(userId)
+        && validDirectoryEntry(userId);
+      allow delete: if isOwner(userId);
     }
   }
 }
