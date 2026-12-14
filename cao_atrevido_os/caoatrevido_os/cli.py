@@ -1619,7 +1619,7 @@ class TerminalApp:
                         "body": str(entry.get("preview") or ""),
                         "tag": "notification-"
                         + str(entry.get("notificationId") or ""),
-                        "url": "./#shield",
+                        "url": "./#mensagens",
                     }
                 else:
                     continue

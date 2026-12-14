@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>C_A OS</title>
-  <meta name="description" content="A app do C_A OS: conta, amigos, aplicações, perfil e C_A Shield no teu telemóvel.">
+  <meta name="description" content="A app do C_A OS: conta, mensagens, amigos, aplicações, perfil e C_A Shield no teu telemóvel.">
   <meta name="theme-color" content="#0d0f14">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
@@ -103,6 +103,10 @@
 
         <h3 class="section-title">Ações rápidas</h3>
         <nav class="quick-actions" aria-label="Ações rápidas">
+          <button class="card quick-action" type="button" data-goto="mensagens">
+            <span class="quick-action-title">Mensagens</span>
+            <span class="muted small">Conversas com amigos e canal geral</span>
+          </button>
           <button class="card quick-action" type="button" data-goto="amigos">
             <span class="quick-action-title">Amigos</span>
             <span class="muted small">Pedidos e lista de amigos</span>
@@ -151,6 +155,44 @@
         <h3 class="section-title">Os teus amigos</h3>
         <p id="friends-status" class="muted" role="status"></p>
         <ul id="friends-list" class="row-list"></ul>
+      </section>
+
+      <!-- Mensagens: as mesmas conversas do terminal do C_A OS
+           (chat/dm + chat/general na Realtime Database). -->
+      <section id="screen-mensagens" class="screen" aria-label="Mensagens" hidden>
+        <div id="messages-list-view">
+          <h2 class="screen-title">Mensagens</h2>
+          <p class="muted">
+            As mesmas conversas do terminal do C_A OS: mensagens
+            diretas só com amigos, e o canal geral para todos.
+          </p>
+          <p id="conversations-status" class="muted" role="status"></p>
+          <ul id="conversations-list" class="row-list conversations-list"></ul>
+          <p id="conversations-empty" class="muted" hidden>
+            Ainda não tens amigos para conversar. Adiciona o
+            primeiro no separador Amigos, pelo @nick — depois a
+            conversa direta aparece aqui.
+          </p>
+        </div>
+
+        <div id="messages-thread-view" hidden>
+          <div class="thread-head">
+            <button id="thread-back" class="button button-ghost" type="button">‹ Voltar</button>
+            <div class="thread-head-text">
+              <p id="thread-title" class="thread-title">—</p>
+              <p id="thread-subtitle" class="muted small"></p>
+            </div>
+          </div>
+          <div id="thread-messages" class="thread-messages" role="log" aria-live="polite"></div>
+          <p id="thread-status" class="muted small" role="status"></p>
+          <form id="thread-form" class="thread-form">
+            <label class="visually-hidden" for="thread-input">Mensagem</label>
+            <input id="thread-input" type="text" maxlength="500" autocomplete="off"
+                   placeholder="Escreve uma mensagem…">
+            <button id="thread-send" class="button button-primary" type="submit">Enviar</button>
+          </form>
+          <p id="thread-counter" class="muted small thread-counter" aria-hidden="true"></p>
+        </div>
       </section>
 
       <!-- Apps -->
@@ -247,7 +289,11 @@
             <button id="notifications-disable" class="button" type="button" hidden>
               Desativar
             </button>
+            <button id="notifications-test" class="button" type="button" hidden>
+              Enviar notificação de teste
+            </button>
           </div>
+          <p id="notifications-test-status" class="muted small" role="status"></p>
           <p class="muted small">
             No iPhone, as notificações só funcionam com a app
             instalada no ecrã principal (iOS 16.4 ou mais recente).
@@ -317,6 +363,11 @@
       <button class="tab-button active" type="button" data-tab="inicio">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 8h-3v9a1 1 0 0 1-1 1h-4v-6h-2v6H7a1 1 0 0 1-1-1v-9H3z"/></svg>
         <span>Início</span>
+      </button>
+      <button class="tab-button" type="button" data-tab="mensagens">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4V5a2 2 0 0 1 2-2zm3 5v2h10V8zm0 4v2h7v-2z"/></svg>
+        <span>Mensagens</span>
+        <span id="tab-mensagens-badge" class="tab-badge" hidden></span>
       </button>
       <button class="tab-button" type="button" data-tab="amigos">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm8 0a4 4 0 1 1 0-8 4 4 0 0 1 0 8zM2 20c0-3.3 2.7-5 6-5s6 1.7 6 5v1H2zm14.2.9c.1-.3.1-.6.1-.9 0-2.4-1.4-4-3.4-4.8 1-.1 2-.2 3.1-.2 3.3 0 6 1.7 6 5v1h-5.8z"/></svg>

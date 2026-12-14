@@ -1,6 +1,8 @@
-// C_A OS app (PWA): conta, amigos, aplicações, perfil e C_A Shield
-// numa app instalável, separada do site caoos.
-// Firebase Web SDK v10+ via the official CDN (Auth + Firestore only).
+// C_A OS app (PWA): conta, mensagens, amigos, aplicações, perfil
+// e C_A Shield numa app instalável, separada do site caoos.
+// Firebase Web SDK v10+ via the official CDN (Auth + Firestore +
+// Realtime Database for the chat, the same conversations the OS
+// terminal uses).
 // The Firebase project config is imported from ../firebase-config.js
 // (the same committed public web identifiers the site uses; security
 // is enforced by Auth + Firestore rules, not by hiding them) and the
@@ -38,7 +40,18 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import {
   getDatabase,
+  limitToLast as rtdbLimitToLast,
+  onChildAdded,
+  onValue,
+  orderByKey,
+  push as rtdbPush,
+  query as rtdbQuery,
+  ref as rtdbRef,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+// The browser Web Push sender the site uses (entry warnings),
+// shared so the notification test below sends a real push the
+// same way. Pure module: the caller passes settings/push in.
+import { sendWebPush } from "../webpush.js";
 import firebaseConfig from "../firebase-config.js";
 // The admin terminal is the site's own module, shared: the app
 // supplies its session and output sink, the commands are the
@@ -144,6 +157,17 @@ let bannerTargetTab = "shield";
 // the local-notification fallback stays quiet (no doubles).
 let pushNotificationsActive = false;
 let alertBannerTimer = null;
+// Mensagens state: one entry per conversation (the general
+// channel plus one DM per accepted friend), the last message
+// seen in each (live RTDB listener, limitToLast 1) and the
+// last-read instant per conversation (localStorage, per user)
+// that drives the unread dots and the tab badge.
+let conversations = new Map();
+let conversationListeners = new Map();
+let lastReadByConversation = {};
+let openConversation = null;
+let threadUnsubscribe = null;
+let threadMessages = new Map();
 
 // ---------- Small helpers (mirroring site/app.js) ----------
 
@@ -422,6 +446,9 @@ function switchTab(name) {
   if (name === "amigos") {
     $("tab-amigos-badge").classList.remove("pulse");
   }
+  if (name === "mensagens") {
+    $("tab-mensagens-badge").classList.remove("pulse");
+  }
   try {
     // Keep the hash in step (#shield is where a tapped
     // notification lands) without piling up history entries.
@@ -491,10 +518,11 @@ function renderHome() {
       : accepted === 0
         ? "Adiciona o primeiro amigo."
         : "Sem pedidos pendentes.";
-  // Incoming requests plus unread message notifications; a
-  // friend-request notification is not counted twice — the
-  // pending request itself is already in `incoming`.
-  setTabBadge("tab-amigos-badge", incoming + messageNotificationCount);
+  // Incoming requests badge Amigos; unread conversations
+  // badge Mensagens (updateMessagesBadge also counts message
+  // inbox entries, so nothing is counted twice or missed).
+  setTabBadge("tab-amigos-badge", incoming);
+  updateMessagesBadge();
 }
 
 // ---------- Amigos ----------
@@ -507,17 +535,17 @@ function friendshipOtherEmail(item, me) {
   return item.userA === me ? item.emailB : item.emailA;
 }
 
-// Fill a friends row with the friend's profile name, badge and
-// accent color (best effort, cached), like the site.
-async function enrichFriendRow(element, item, me, suffix) {
-  const other = friendshipOther(item, me);
-  if (!other) return;
-  let profile = friendProfiles.get(other);
+// One user's profile document (or null), cached by UID — the
+// friends list and the conversations share it. Best effort:
+// a profile that cannot be read only loses the pretty name.
+async function loadProfileCached(uid) {
+  if (!uid) return null;
+  let profile = friendProfiles.get(uid);
   if (profile === undefined) {
     profile = null;
     try {
       const snapshot = await getDoc(
-        doc(db, "users", other, "profile", "main")
+        doc(db, "users", uid, "profile", "main")
       );
       if (snapshot.exists()) {
         const data = snapshot.data();
@@ -528,18 +556,29 @@ async function enrichFriendRow(element, item, me, suffix) {
     } catch (error) {
       profile = null;
     }
-    friendProfiles.set(other, profile);
+    friendProfiles.set(uid, profile);
   }
-  if (!profile) return;
+  return profile;
+}
+
+// "Nome (@nick) ★ Premium" from a profile, or the fallback.
+function profileLabel(profile, fallback) {
+  if (!profile) return fallback;
   const badge = profileBadgeText(profile.tier);
   const nickText = isValidNick(profile.nick)
     ? " (@" + profile.nick + ")"
     : "";
-  element.textContent =
-    profile.displayName +
-    nickText +
-    (badge ? " " + badge : "") +
-    (suffix || "");
+  return profile.displayName + nickText + (badge ? " " + badge : "");
+}
+
+// Fill a friends row with the friend's profile name, badge and
+// accent color (best effort, cached), like the site.
+async function enrichFriendRow(element, item, me, suffix) {
+  const other = friendshipOther(item, me);
+  if (!other) return;
+  const profile = await loadProfileCached(other);
+  if (!profile) return;
+  element.textContent = profileLabel(profile, "") + (suffix || "");
   const hex = profileAccentHex(profile);
   if (hex) element.style.color = hex;
 }
@@ -594,6 +633,10 @@ function renderFriendships() {
     void enrichFriendRow(who, item, me);
     const actions = el("div", "row-actions");
     actions.append(
+      button("Mensagem", "button button-primary", () => {
+        switchTab("mensagens");
+        void openThread("dm", friendshipOther(item, me));
+      }),
       button("Remover", "button", () => void removeFriendship(item.id))
     );
     li.append(who, actions);
@@ -615,6 +658,9 @@ function renderFriendships() {
     friendsList.append(li);
   }
   renderHome();
+  // The accepted set drives the DM conversations list.
+  syncConversationListeners();
+  renderConversations();
 }
 
 function mergeFriendships(docs) {
@@ -636,8 +682,8 @@ function mergeFriendships(docs) {
 // subscription and per-user VAPID private key live in the
 // recipient's own settings/push — so the recipient's app/OS
 // delivers this. Best-effort: the request itself has already
-// been sent. The app has no direct-message UI; message
-// entries are written by the OS terminal only.
+// been sent. Message entries (leaveMessageNotification below)
+// follow the same shape the OS terminal writes.
 async function leaveFriendRequestNotification(targetUid) {
   if (!currentUser || !targetUid || targetUid === currentUser.uid) {
     return;
@@ -817,6 +863,543 @@ $("copy-nick").addEventListener("click", async () => {
       "Não foi possível copiar — seleciona o @nick e copia manualmente.";
   }
 });
+
+// ---------- Mensagens (conversas com amigos + canal geral) ----------
+//
+// The same conversations the OS terminal chats in
+// (caoatrevido_os/chat.py): DMs at chat/dm/{conv}/messages and
+// the general channel at chat/general/messages in the Realtime
+// Database. A message is exactly {from, text, createdAt} —
+// text 1-500 characters, createdAt an ISO string, no email
+// anywhere. The conversation id is the two UIDs sorted and
+// joined with "_" (realtime.conversation_id), so both sides
+// compute the same id; the RTDB rules only let those two users
+// read or write it. DMs are friends-only: the list below is
+// built from accepted friendships, like the terminal checks
+// before reading or sending. Sending a DM also leaves the
+// message entry in the friend's notification inbox (preview
+// of the first 80 characters), exactly like the OS does, so
+// their app/OS notifies them. No editing, no deleting, no
+// attachments — the same limits as the terminal.
+
+const MAX_MESSAGE_LENGTH = 500;
+const THREAD_MESSAGES_SHOWN = 50;
+const GENERAL_CONVERSATION_KEY = "geral";
+
+function conversationId(uidA, uidB) {
+  const [first, second] = [uidA, uidB].sort();
+  return first + "_" + second;
+}
+
+function dmMessagesPath(friendUid) {
+  return (
+    "chat/dm/" +
+    conversationId(currentUser.uid, friendUid) +
+    "/messages"
+  );
+}
+
+function conversationPath(conversation) {
+  return conversation.kind === "geral"
+    ? "chat/general/messages"
+    : dmMessagesPath(conversation.friendUid);
+}
+
+function conversationKey(kind, friendUid) {
+  return kind === "geral" ? GENERAL_CONVERSATION_KEY : friendUid;
+}
+
+// Last-read instants live on this phone only, per account:
+// unread is a display state, not account data.
+function lastReadStorageKey() {
+  return currentUser
+    ? "cao-messages-last-read-" + currentUser.uid
+    : null;
+}
+
+function loadLastRead() {
+  lastReadByConversation = {};
+  const key = lastReadStorageKey();
+  if (!key) return;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || "{}");
+    if (parsed && typeof parsed === "object") {
+      lastReadByConversation = parsed;
+    }
+  } catch (error) {
+    lastReadByConversation = {};
+  }
+}
+
+function saveLastRead() {
+  const key = lastReadStorageKey();
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(lastReadByConversation));
+  } catch (error) {
+    // Unread dots are a nicety; losing them never blocks chat.
+  }
+}
+
+function markConversationRead(key, whenIso) {
+  lastReadByConversation[key] = whenIso || new Date().toISOString();
+  saveLastRead();
+  updateMessagesBadge();
+}
+
+function conversationIsUnread(conversation) {
+  const last = conversation.lastMessage;
+  if (!last || !currentUser || last.from === currentUser.uid) {
+    return false;
+  }
+  if (
+    openConversation &&
+    openConversation.key === conversation.key &&
+    !$("screen-mensagens").hidden
+  ) {
+    return false;
+  }
+  const lastRead = lastReadByConversation[conversation.key];
+  if (!lastRead) return true;
+  const lastTime = toDate(last.createdAt);
+  const readTime = toDate(lastRead);
+  return Boolean(
+    lastTime && readTime && lastTime.getTime() > readTime.getTime()
+  );
+}
+
+function updateMessagesBadge() {
+  let unread = 0;
+  for (const conversation of conversations.values()) {
+    if (conversationIsUnread(conversation)) unread += 1;
+  }
+  // Message inbox entries cover the gap before the RTDB
+  // listeners deliver (and a sender whose friendship was
+  // removed); whichever count is higher is the honest badge.
+  setTabBadge(
+    "tab-mensagens-badge",
+    Math.max(unread, messageNotificationCount)
+  );
+}
+
+function parseChatMessage(pushId, data) {
+  if (!data || typeof data !== "object") return null;
+  if (typeof data.from !== "string" || !data.from) return null;
+  if (typeof data.text !== "string" || !data.text.trim()) return null;
+  if (data.text.length > MAX_MESSAGE_LENGTH) return null;
+  if (typeof data.createdAt !== "string" || !data.createdAt) {
+    return null;
+  }
+  return {
+    pushId,
+    from: data.from,
+    text: data.text,
+    createdAt: data.createdAt,
+  };
+}
+
+function acceptedFriendUids() {
+  if (!currentUser) return [];
+  const me = currentUser.uid;
+  return friendships
+    .filter((item) => item.status === "accepted")
+    .map((item) => friendshipOther(item, me))
+    .filter(Boolean);
+}
+
+// One live last-message listener per conversation (general +
+// each accepted friend). Rebuilt whenever the accepted set
+// changes; listeners for removed friends are dropped.
+function syncConversationListeners() {
+  if (!currentUser) return;
+  // The general channel's history is not "unread" on a fresh
+  // install: seed its last-read once, then track normally.
+  if (!lastReadByConversation[GENERAL_CONVERSATION_KEY]) {
+    lastReadByConversation[GENERAL_CONVERSATION_KEY] =
+      new Date().toISOString();
+    saveLastRead();
+  }
+  const wanted = new Map();
+  wanted.set(GENERAL_CONVERSATION_KEY, {
+    key: GENERAL_CONVERSATION_KEY,
+    kind: "geral",
+    friendUid: null,
+  });
+  for (const friendUid of acceptedFriendUids()) {
+    wanted.set(friendUid, {
+      key: friendUid,
+      kind: "dm",
+      friendUid,
+    });
+  }
+  for (const [key, unsubscribe] of conversationListeners) {
+    if (!wanted.has(key)) {
+      unsubscribe();
+      conversationListeners.delete(key);
+      conversations.delete(key);
+    }
+  }
+  for (const [key, conversation] of wanted) {
+    if (!conversations.has(key)) {
+      conversations.set(key, { ...conversation, lastMessage: null });
+    }
+    if (conversationListeners.has(key)) continue;
+    const lastMessageQuery = rtdbQuery(
+      rtdbRef(rtdb, conversationPath(conversation)),
+      orderByKey(),
+      rtdbLimitToLast(1)
+    );
+    const unsubscribe = onValue(
+      lastMessageQuery,
+      (snapshot) => {
+        const value = snapshot.val();
+        let lastMessage = null;
+        if (value && typeof value === "object") {
+          for (const [pushId, data] of Object.entries(value)) {
+            lastMessage = parseChatMessage(pushId, data) || lastMessage;
+          }
+        }
+        const entry = conversations.get(key);
+        if (!entry) return;
+        entry.lastMessage = lastMessage;
+        renderConversations();
+        updateMessagesBadge();
+      },
+      () => {
+        // RTDB unreachable/rules: the list still shows the
+        // conversations, just without previews.
+      }
+    );
+    conversationListeners.set(key, unsubscribe);
+  }
+}
+
+function stopConversationListeners() {
+  for (const unsubscribe of conversationListeners.values()) {
+    unsubscribe();
+  }
+  conversationListeners.clear();
+  conversations.clear();
+}
+
+function conversationFallbackName(conversation) {
+  if (conversation.kind === "geral") return "Canal geral";
+  const item = friendships.find(
+    (entry) =>
+      entry.status === "accepted" &&
+      friendshipOther(entry, currentUser.uid) ===
+        conversation.friendUid
+  );
+  return (
+    (item && friendshipOtherEmail(item, currentUser.uid)) ||
+    conversation.friendUid
+  );
+}
+
+function renderConversations() {
+  const listEl = $("conversations-list");
+  if (!listEl) return;
+  listEl.innerHTML = "";
+  if (!currentUser) return;
+  const entries = [...conversations.values()].sort((a, b) => {
+    if (a.kind === "geral") return -1;
+    if (b.kind === "geral") return 1;
+    const timeA = a.lastMessage ? toDate(a.lastMessage.createdAt) : null;
+    const timeB = b.lastMessage ? toDate(b.lastMessage.createdAt) : null;
+    return (timeB ? timeB.getTime() : 0) - (timeA ? timeA.getTime() : 0);
+  });
+  const hasFriends = entries.some((entry) => entry.kind === "dm");
+  $("conversations-empty").hidden = hasFriends;
+  $("conversations-status").textContent = hasFriends
+    ? ""
+    : "O canal geral está aberto a todos; as conversas diretas são só com amigos.";
+  for (const conversation of entries) {
+    const unread = conversationIsUnread(conversation);
+    const li = el("li");
+    const row = button(
+      "",
+      "conversation-row" + (unread ? " unread" : ""),
+      () => void openThread(conversation.kind, conversation.friendUid)
+    );
+    const fallback = conversationFallbackName(conversation);
+    const avatar = el(
+      "span",
+      "conversation-avatar",
+      conversation.kind === "geral"
+        ? "#"
+        : fallback.slice(0, 1).toUpperCase()
+    );
+    avatar.setAttribute("aria-hidden", "true");
+    const text = el("span", "conversation-text");
+    const name = el("span", "conversation-name", fallback);
+    const last = conversation.lastMessage;
+    const preview = el(
+      "span",
+      "conversation-preview",
+      last
+        ? (last.from === currentUser.uid ? "Tu: " : "") + last.text
+        : conversation.kind === "geral"
+          ? "Conversa com todos os utilizadores"
+          : "Sem mensagens ainda — diz olá!"
+    );
+    text.append(name, preview);
+    const meta = el("span", "conversation-meta");
+    if (last) {
+      meta.append(
+        el(
+          "span",
+          "conversation-time",
+          formatRelativeTime(last.createdAt)
+        )
+      );
+    }
+    if (unread) {
+      const dot = el("span", "conversation-unread", "•");
+      dot.setAttribute("aria-label", "Mensagens por ler");
+      meta.append(dot);
+    }
+    row.append(avatar, text, meta);
+    li.append(row);
+    listEl.append(li);
+    if (conversation.kind === "dm") {
+      void loadProfileCached(conversation.friendUid).then((profile) => {
+        if (!profile || !name.isConnected) return;
+        name.textContent = profileLabel(profile, fallback);
+        avatar.textContent = profile.displayName
+          .slice(0, 1)
+          .toUpperCase();
+        const hex = profileAccentHex(profile);
+        if (hex) name.style.color = hex;
+      });
+    }
+  }
+}
+
+async function openThread(kind, friendUid) {
+  if (!currentUser) return;
+  if (kind === "dm" && !acceptedFriendUids().includes(friendUid)) {
+    $("conversations-status").textContent =
+      "As mensagens diretas são só para amigos: sem uma amizade aceite não há conversa.";
+    return;
+  }
+  closeThread();
+  const key = conversationKey(kind, friendUid);
+  openConversation = { key, kind, friendUid: friendUid || null };
+  threadMessages = new Map();
+  $("messages-list-view").hidden = true;
+  $("messages-thread-view").hidden = false;
+  $("thread-status").textContent = "";
+  $("thread-input").value = "";
+  updateThreadCounter();
+  const fallback = conversationFallbackName(openConversation);
+  $("thread-title").textContent = fallback;
+  $("thread-title").style.color = "";
+  $("thread-subtitle").textContent =
+    kind === "geral"
+      ? "Todos os utilizadores com sessão iniciada"
+      : "Conversa direta";
+  if (kind === "dm") {
+    void loadProfileCached(friendUid).then((profile) => {
+      if (!profile || !openConversation || openConversation.key !== key) {
+        return;
+      }
+      $("thread-title").textContent = profileLabel(profile, fallback);
+      const hex = profileAccentHex(profile);
+      if (hex) $("thread-title").style.color = hex;
+      if (isValidNick(profile.nick)) {
+        $("thread-subtitle").textContent =
+          "Conversa direta · @" + profile.nick;
+      }
+    });
+    // Opening the thread answers the inbox entry, like
+    // dismissing it in the Shield.
+    void dismissFriendNotification("message_" + friendUid);
+  }
+  markConversationRead(key);
+  renderThreadMessages();
+  const threadQuery = rtdbQuery(
+    rtdbRef(rtdb, conversationPath(openConversation)),
+    orderByKey(),
+    rtdbLimitToLast(THREAD_MESSAGES_SHOWN)
+  );
+  threadUnsubscribe = onChildAdded(
+    threadQuery,
+    (snapshot) => {
+      const message = parseChatMessage(snapshot.key, snapshot.val());
+      if (!message) return;
+      threadMessages.set(message.pushId, message);
+      renderThreadMessages();
+      if (message.from !== currentUser.uid) {
+        markConversationRead(key, message.createdAt);
+      }
+    },
+    () => {
+      $("thread-status").textContent =
+        "Não foi possível carregar as mensagens. Verifica a ligação e tenta outra vez.";
+    }
+  );
+  $("thread-input").focus();
+}
+
+function closeThread() {
+  if (threadUnsubscribe) threadUnsubscribe();
+  threadUnsubscribe = null;
+  openConversation = null;
+  threadMessages = new Map();
+}
+
+function backToConversations() {
+  closeThread();
+  $("messages-thread-view").hidden = true;
+  $("messages-list-view").hidden = false;
+  renderConversations();
+  updateMessagesBadge();
+}
+
+function threadSenderLabel(message) {
+  const profile = friendProfiles.get(message.from);
+  if (profile) return profileLabel(profile, "");
+  void loadProfileCached(message.from).then((loaded) => {
+    if (loaded && openConversation) renderThreadMessages();
+  });
+  return message.from.length > 12
+    ? message.from.slice(0, 12) + "…"
+    : message.from;
+}
+
+function renderThreadMessages() {
+  const logEl = $("thread-messages");
+  if (!logEl || !currentUser) return;
+  const nearBottom =
+    logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 120;
+  logEl.innerHTML = "";
+  const messages = [...threadMessages.values()].sort((a, b) =>
+    a.pushId < b.pushId ? -1 : a.pushId > b.pushId ? 1 : 0
+  );
+  if (messages.length === 0) {
+    logEl.append(
+      el(
+        "p",
+        "thread-empty",
+        openConversation && openConversation.kind === "geral"
+          ? "Ainda não há mensagens no canal geral. Escreve a primeira!"
+          : "Ainda não há mensagens nesta conversa. Diz olá!"
+      )
+    );
+    return;
+  }
+  for (const message of messages) {
+    const mine = message.from === currentUser.uid;
+    const row = el("div", "msg-row " + (mine ? "mine" : "theirs"));
+    if (!mine && openConversation && openConversation.kind === "geral") {
+      const sender = el("p", "msg-sender", threadSenderLabel(message));
+      const profile = friendProfiles.get(message.from);
+      const hex = profile ? profileAccentHex(profile) : null;
+      if (hex) sender.style.color = hex;
+      row.append(sender);
+    }
+    row.append(el("div", "msg-bubble", message.text));
+    const when = toDate(message.createdAt);
+    row.append(
+      el(
+        "p",
+        "msg-time",
+        when
+          ? when.toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            })
+          : ""
+      )
+    );
+    logEl.append(row);
+  }
+  if (nearBottom || messages[messages.length - 1].from === currentUser.uid) {
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+}
+
+function updateThreadCounter() {
+  const length = $("thread-input").value.length;
+  $("thread-counter").textContent =
+    length > 0 ? `${length}/${MAX_MESSAGE_LENGTH}` : "";
+}
+
+// The message inbox entry the OS terminal also writes
+// (users/{uid}/notifications/message_{myUid}, preview of the
+// first 80 characters): the recipient's app/OS delivers it.
+// Best-effort — the message itself has already been sent.
+async function leaveMessageNotification(targetUid, text) {
+  if (!currentUser || !targetUid || targetUid === currentUser.uid) {
+    return;
+  }
+  try {
+    await setDoc(
+      doc(db, "users", targetUid, "notifications", "message_" + currentUser.uid),
+      {
+        type: "message",
+        fromUid: currentUser.uid,
+        fromNick:
+          userProfile && isValidNick(userProfile.nick)
+            ? userProfile.nick
+            : "",
+        preview: text.slice(0, 80),
+        createdAt: serverTimestamp(),
+      }
+    );
+  } catch (error) {
+    // Rules not republished yet / offline: only the
+    // notification is missing, the message still stands.
+  }
+}
+
+async function sendThreadMessage(event) {
+  event.preventDefault();
+  if (!currentUser || !openConversation) return;
+  const input = $("thread-input");
+  const text = input.value.trim();
+  if (!text || text.length > MAX_MESSAGE_LENGTH) {
+    $("thread-status").textContent =
+      `A mensagem tem de ter 1 a ${MAX_MESSAGE_LENGTH} caracteres.`;
+    return;
+  }
+  const conversation = openConversation;
+  if (
+    conversation.kind === "dm" &&
+    !acceptedFriendUids().includes(conversation.friendUid)
+  ) {
+    $("thread-status").textContent =
+      "As mensagens diretas são só para amigos: sem uma amizade aceite não há conversa.";
+    return;
+  }
+  $("thread-send").disabled = true;
+  $("thread-status").textContent = "";
+  try {
+    await rtdbPush(rtdbRef(rtdb, conversationPath(conversation)), {
+      from: currentUser.uid,
+      text,
+      createdAt: new Date().toISOString(),
+    });
+    input.value = "";
+    updateThreadCounter();
+    markConversationRead(conversation.key);
+    if (conversation.kind === "dm") {
+      void leaveMessageNotification(conversation.friendUid, text);
+    }
+  } catch (error) {
+    $("thread-status").textContent =
+      "Não foi possível enviar a mensagem. Verifica a ligação e tenta outra vez.";
+  } finally {
+    $("thread-send").disabled = false;
+    input.focus();
+  }
+}
+
+$("thread-back").addEventListener("click", backToConversations);
+$("thread-form").addEventListener("submit", (event) => {
+  void sendThreadMessage(event);
+});
+$("thread-input").addEventListener("input", updateThreadCounter);
 
 // ---------- Apps ----------
 
@@ -1462,7 +2045,11 @@ function announceArrival(
 ) {
   showAlertBanner(title, body, targetTab);
   const badgeId =
-    targetTab === "amigos" ? "tab-amigos-badge" : "tab-shield-badge";
+    targetTab === "amigos"
+      ? "tab-amigos-badge"
+      : targetTab === "mensagens"
+        ? "tab-mensagens-badge"
+        : "tab-shield-badge";
   $(badgeId).classList.add("pulse");
   void showLocalNotification(title, body, tag, targetTab).then(
     (shown) => {
@@ -1590,6 +2177,7 @@ function renderFriendNotifications(snapshot) {
     (entry) => entry.type === "message"
   ).length;
   renderHome();
+  updateMessagesBadge();
   statusEl.textContent =
     entries.length === 0
       ? "Sem notificações. Pedidos de amizade e mensagens de amigos aparecem aqui."
@@ -1621,7 +2209,7 @@ function renderFriendNotifications(snapshot) {
           "Mensagem de " + who,
           entry.preview || "",
           "notification-" + entry.id,
-          "shield",
+          "mensagens",
           () => markNotificationNotified(entry.id)
         );
       }
@@ -1648,6 +2236,14 @@ function renderFriendNotifications(snapshot) {
       )
     );
     const actions = el("div", "row-actions");
+    if (entry.type === "message" && entry.fromUid) {
+      actions.append(
+        button("Abrir conversa", "button button-primary", () => {
+          switchTab("mensagens");
+          void openThread("dm", entry.fromUid);
+        })
+      );
+    }
     actions.append(
       button("Dispensar", "button", () =>
         void dismissFriendNotification(entry.id)
@@ -1699,8 +2295,12 @@ async function refreshNotificationsCard() {
   const statusEl = $("notifications-status");
   const enableButton = $("notifications-enable");
   const disableButton = $("notifications-disable");
+  const testButton = $("notifications-test");
   enableButton.hidden = true;
   disableButton.hidden = true;
+  // The test only means anything once notifications are
+  // active; before that the card points at activating first.
+  testButton.hidden = true;
   if (!pushSupported()) {
     pushNotificationsActive = false;
     statusEl.textContent = isIos && !isStandalone
@@ -1746,6 +2346,7 @@ async function refreshNotificationsCard() {
     statusEl.textContent =
       "Ativas neste telemóvel. Vais receber pedidos de aprovação, alertas, pedidos de amizade e mensagens na central de notificações, mesmo com a app fechada. Para pedidos de amizade e mensagens, quem envia o aviso é o teu C_A OS a correr.";
     disableButton.hidden = false;
+    testButton.hidden = false;
   } else {
     statusEl.textContent =
       "Ainda não estão ativas neste telemóvel. Ativa para receberes aprovações, alertas, pedidos de amizade e mensagens na central de notificações, mesmo com a app fechada.";
@@ -1839,6 +2440,93 @@ $("notifications-enable").addEventListener("click", () =>
 $("notifications-disable").addEventListener("click", () =>
   void disableNotifications()
 );
+
+// Notification test (pedido do Miguel: "teste de notificação
+// para quem quiser verificar"). Sends a real Web Push to this
+// phone with the shared browser sender (../webpush.js) and
+// the owner's own settings/push — the same path the site
+// uses for entry warnings. The result is reported honestly:
+// the push service accepting it is the real verification; if
+// the browser send is refused (push services may not answer
+// CORS), a local notification is shown instead and the copy
+// says that only proves permission, not background push —
+// to verify for real, close the app and check the phone's
+// notification centre. Rate-limited client-side (10s) so
+// the button cannot spam the phone.
+let lastNotificationTestAt = 0;
+
+async function sendTestNotification() {
+  const statusEl = $("notifications-test-status");
+  const testButton = $("notifications-test");
+  if (!currentUser || !pushNotificationsActive) {
+    statusEl.textContent =
+      "Ativa primeiro as notificações neste telemóvel e depois faz o teste.";
+    return;
+  }
+  const now = Date.now();
+  if (now - lastNotificationTestAt < 10000) {
+    statusEl.textContent =
+      "Espera uns segundos antes de enviar outro teste.";
+    return;
+  }
+  lastNotificationTestAt = now;
+  testButton.disabled = true;
+  statusEl.textContent = "A enviar a notificação de teste…";
+  const title = "Notificação de teste — C_A Shield";
+  const body =
+    "Se estás a ver isto na central de notificações, está tudo a funcionar.";
+  try {
+    const snapshot = await getDoc(
+      doc(db, "users", currentUser.uid, "settings", "push")
+    );
+    if (!snapshot.exists()) {
+      throw new Error("sem definições de notificações");
+    }
+    const status = await sendWebPush(snapshot.data(), {
+      title,
+      body,
+      tag: "notification-test",
+      url: "./#shield",
+    });
+    if (status >= 200 && status < 300) {
+      statusEl.textContent =
+        "Teste enviado e aceite pelo serviço de notificações. Fecha a app e confirma na central de notificações do telemóvel — é essa a verificação a sério.";
+    } else {
+      throw new Error("serviço recusou: " + status);
+    }
+  } catch (error) {
+    // Browser push-send refused (CORS is the usual suspect):
+    // fall back to a local notification and say plainly what
+    // it does and does not prove.
+    let shown = false;
+    try {
+      const registration = await swRegistrationPromise;
+      if (registration && registration.showNotification) {
+        await registration.showNotification(title, {
+          body,
+          tag: "notification-test",
+          icon: "icons/icon-192.png",
+          badge: "icons/icon-192.png",
+          data: { url: "./#shield" },
+        });
+        shown = true;
+      }
+    } catch (ignored) {
+      shown = false;
+    }
+    statusEl.textContent = shown
+      ? "O envio direto foi recusado neste navegador, por isso mostrei uma notificação local. Isto só prova a permissão, não o push com a app fechada — esse é enviado pelo teu C_A OS. Para verificares a sério, fecha a app e espera um pedido real, ou vê a central de notificações."
+      : "Não foi possível enviar o teste. Verifica a permissão de notificações e a ligação, e tenta outra vez.";
+  } finally {
+    setTimeout(() => {
+      testButton.disabled = false;
+    }, 10000);
+  }
+}
+
+$("notifications-test").addEventListener("click", () => {
+  void sendTestNotification();
+});
 
 // ---------- Dispositivos web (navegadores) ----------
 //
@@ -2118,6 +2806,11 @@ onAuthStateChanged(auth, async (user) => {
   $("app-shell").hidden = !user;
   if (!user) {
     stopWatchers();
+    stopConversationListeners();
+    closeThread();
+    lastReadByConversation = {};
+    $("messages-thread-view").hidden = true;
+    $("messages-list-view").hidden = false;
     devices = [];
     friendships = [];
     linkedAccounts = { usc: null, pixlet: null };
@@ -2139,19 +2832,25 @@ onAuthStateChanged(auth, async (user) => {
     return;
   }
   // A tapped notification lands on its tab (#shield for
-  // approvals, alerts and messages; #amigos for friend
-  // requests); anything else starts at Início as before.
+  // approvals and alerts; #amigos for friend requests;
+  // #mensagens for friend messages); anything else starts
+  // at Início as before.
   switchTab(
     location.hash === "#shield"
       ? "shield"
       : location.hash === "#amigos"
         ? "amigos"
-        : location.hash === "#terminal"
-          ? "terminal"
-          : "inicio"
+        : location.hash === "#mensagens"
+          ? "mensagens"
+          : location.hash === "#terminal"
+            ? "terminal"
+            : "inicio"
   );
+  loadLastRead();
   renderApps();
   startWatchers(user);
+  syncConversationListeners();
+  renderConversations();
   await Promise.all([loadProfile(), refreshPremiumGrant()]);
   renderProfile();
   applyAccent();
@@ -2206,7 +2905,11 @@ if ("serviceWorker" in navigator) {
     if (!event.data) return;
     if (event.data.type === "open-tab") {
       hideAlertBanner();
-      switchTab(event.data.tab === "amigos" ? "amigos" : "shield");
+      switchTab(
+        ["amigos", "mensagens", "shield"].includes(event.data.tab)
+          ? event.data.tab
+          : "shield"
+      );
     } else if (event.data.type === "open-shield") {
       hideAlertBanner();
       switchTab("shield");
@@ -2218,5 +2921,6 @@ window.addEventListener("hashchange", () => {
   if (!currentUser) return;
   if (location.hash === "#shield") switchTab("shield");
   if (location.hash === "#amigos") switchTab("amigos");
+  if (location.hash === "#mensagens") switchTab("mensagens");
   if (location.hash === "#terminal") switchTab("terminal");
 });

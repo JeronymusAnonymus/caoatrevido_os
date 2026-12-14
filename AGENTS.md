@@ -969,6 +969,44 @@ Três pedidos do Miguel no mesmo bundle, nada publicado:
   da branch) — sem isso, notificações/dispositivos web são recusados
   pelas regras antigas e a barreira do site falha aberta.
 
+## Mensagens na app + teste de notificação (14 dez 2026, branch `pwa-messages`)
+
+- Separador **Mensagens** na PWA (6 separadores para todos, 7 com o
+  Terminal do admin; CSS `.tab-bar` / `.admin-tabs` ajustado):
+  lista de conversas com o canal geral fixo no topo + uma DM por
+  amigo aceite, última mensagem ao vivo (listener RTDB
+  `limitToLast(1)` por conversa), não lidas via last-read em
+  localStorage por conta (`cao-messages-last-read-{uid}`; o geral
+  é semeado na primeira vez para o histórico não contar como não
+  lido), selo no separador = max(conversas não lidas, entradas
+  `message` na caixa). Amigos volta a contar só pedidos recebidos.
+- Fio: últimas 50 mensagens ao vivo (`onChildAdded` +
+  `limitToLast(50)`), balões próprios à direita na cor de
+  destaque, remetente com nome/@nick/selo no canal geral, hora,
+  auto-scroll, caixa de envio 1–500 com contador e Enter. Mesmas
+  conversas do terminal: `chat/dm/{conv}/messages` (conv = UIDs
+  ordenados unidos por `_`, como `realtime.conversation_id`) e
+  `chat/general/messages`; forma exata `{from, text, createdAt}`,
+  sem email. DMs só com amizade aceite (verificado na app, como
+  no terminal; as regras RTDB só impõem os dois participantes).
+  Enviar DM deixa `notifications/message_{uid}` (preview 80)
+  como o OS; abrir o fio dispensa essa entrada. Sem editar,
+  apagar ou anexos. Botão «Mensagem» em cada amigo e «Abrir
+  conversa» nas notificações do Shield. Push de mensagem do OS
+  e banner/local apontam agora para `#mensagens`.
+- **Teste de notificação** no cartão Shield (só com notificações
+  ativas): «Enviar notificação de teste» envia um Web Push real
+  para o próprio telemóvel via `../webpush.js` (importado pela
+  app; precache no SW) com `settings/push` do dono. Resultado
+  honesto na UI: aceite pelo serviço vs fallback local (CORS)
+  que só prova a permissão; verificar a sério = fechar a app e
+  ver a central de notificações. Rate-limit de 10 s no botão.
+- Sem alterações de regras: RTDB continua com 56 linhas, Firestore
+  com 943 (a republicação pendente da branch anterior cobre a
+  caixa de notificações). `sw.js`: cache `cao-app-v8`.
+- Estado: branch local, NADA publicado. Publicar só com
+  autorização do Miguel, com `[skip netlify]`.
+
 ## Limites obrigatórios
 
 - O utilizador não quer gastar dinheiro. Não atives o plano Firebase Blaze, não cries serviços pagos e não faças deploy de Firebase Functions.

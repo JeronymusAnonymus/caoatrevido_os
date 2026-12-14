@@ -2284,6 +2284,125 @@ class PwaAppTests(unittest.TestCase):
         ):
             self.assertIn(marker, wiki, marker)
 
+    def test_pwa_messages_tab_and_notification_test(self):
+        # Miguel: "adiciona msgs na app" + "teste de
+        # notificação para quem quiser verificar". The app
+        # chats in the same RTDB conversations as the OS
+        # terminal; the Shield card can send a real test push.
+        js = self._read("app.js")
+        for marker in (
+            # Same paths/shapes as caoatrevido_os/chat.py.
+            '"chat/dm/"',
+            '"chat/general/messages"',
+            "function conversationId(uidA, uidB)",
+            "[uidA, uidB].sort()",
+            'return first + "_" + second;',
+            "const MAX_MESSAGE_LENGTH = 500;",
+            "const THREAD_MESSAGES_SHOWN = 50;",
+            "onChildAdded",
+            "onValue",
+            "rtdbLimitToLast(THREAD_MESSAGES_SHOWN)",
+            "rtdbLimitToLast(1)",
+            "orderByKey()",
+            "new Date().toISOString()",
+            # DM send leaves the inbox entry, like the OS.
+            "leaveMessageNotification",
+            '"message_" + currentUser.uid',
+            "text.slice(0, 80)",
+            # Friends-only, unread tracking, badge.
+            "acceptedFriendUids",
+            "As mensagens diretas são só para amigos",
+            "cao-messages-last-read-",
+            "conversationIsUnread",
+            "updateMessagesBadge",
+            "tab-mensagens-badge",
+            '"#mensagens"',
+            # Notification test via the shared browser sender.
+            'from "../webpush.js"',
+            "sendTestNotification",
+            "Notificação de teste — C_A Shield",
+            "central de notificações",
+            "só prova a permissão",
+            "lastNotificationTestAt",
+        ):
+            self.assertIn(marker, js, marker)
+        # Message shape is exactly {from, text, createdAt}:
+        # the push call writes those three fields and no email.
+        send_block = js.split("await rtdbPush(")[1].split("});")[0]
+        for field in ("from: currentUser.uid", "text,", "createdAt:"):
+            self.assertIn(field, send_block, field)
+        self.assertNotIn("email", send_block)
+        # Conv id parity with chat.py / realtime.py: sorted
+        # UIDs joined with "_", DM path under chat/dm.
+        chat_py = (
+            OS_ROOT / "caoatrevido_os" / "chat.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn('"chat/dm/" + conversation_id', chat_py)
+        self.assertIn('GENERAL_PATH = "chat/general/messages"', chat_py)
+        self.assertIn("MAX_MESSAGE_LENGTH = 500", chat_py)
+        realtime_py = (
+            OS_ROOT / "caoatrevido_os" / "realtime.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn('return first + "_" + second', realtime_py)
+        html = self._read("index.html")
+        for marker in (
+            'data-tab="mensagens"',
+            'id="tab-mensagens-badge"',
+            'id="screen-mensagens"',
+            'id="conversations-list"',
+            'id="conversations-empty"',
+            'id="messages-thread-view"',
+            'id="thread-messages"',
+            'id="thread-form"',
+            'id="thread-input"',
+            'maxlength="500"',
+            'id="notifications-test"',
+            "Enviar notificação de teste",
+            'id="notifications-test-status"',
+        ):
+            self.assertIn(marker, html, marker)
+        css = self._read("app.css")
+        for marker in (
+            ".conversation-row",
+            ".conversation-unread",
+            ".msg-bubble",
+            ".msg-row.mine .msg-bubble",
+            ".thread-form",
+            "nth-child(6)",
+            "nth-child(7)",
+            "calc((100% - 12px) / 7)",
+        ):
+            self.assertIn(marker, css, marker)
+        sw = self._read("sw.js")
+        self.assertIn('"../webpush.js"', sw)
+        self.assertIn('"#mensagens"', sw)
+        version = int(
+            re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1)
+        )
+        self.assertGreaterEqual(version, 8)
+        # No rules change was needed: RTDB already lets the two
+        # participants (and any signed-in user in general) chat.
+        rtdb_rules = (
+            SITE_ROOT / "realtime-database.rules.json"
+        ).read_text(encoding="utf-8")
+        self.assertIn('"dm"', rtdb_rules)
+        self.assertIn('"general"', rtdb_rules)
+        # The OS push for a DM lands on the Mensagens tab now.
+        cli_py = (
+            OS_ROOT / "caoatrevido_os" / "cli.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn('"url": "./#mensagens"', cli_py)
+        wiki = (OS_ROOT / "caoatrevido_os" / "wiki.py").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "Conversas na app e no terminal",
+            "separador Mensagens",
+            "Enviar notificação de teste",
+        ):
+            self.assertIn(marker, wiki, marker)
+
+
 
 
 if __name__ == "__main__":

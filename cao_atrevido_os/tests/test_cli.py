@@ -2642,7 +2642,7 @@ class FriendNotificationTests(unittest.TestCase):
             self.assertEqual(payloads[0]["url"], "./#amigos")
             self.assertIn("Mensagem de @maria", payloads[1]["title"])
             self.assertEqual(payloads[1]["body"], "Olá!")
-            self.assertEqual(payloads[1]["url"], "./#shield")
+            self.assertEqual(payloads[1]["url"], "./#mensagens")
             self.assertEqual(
                 firebase.notifications_marked,
                 ["friend_request_guest-uid-2", "message_guest-uid-2"],

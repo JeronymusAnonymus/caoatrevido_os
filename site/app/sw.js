@@ -27,7 +27,7 @@
 // the app at the right tab — there are deliberately no action
 // buttons, because this worker has no Firebase session and
 // must never write anything.
-const CACHE_NAME = "cao-app-v7";
+const CACHE_NAME = "cao-app-v8";
 
 const SHELL_FILES = [
   "./",
@@ -44,6 +44,7 @@ const SHELL_FILES = [
   "../premium.js",
   "../firebase-config.js",
   "../admin-terminal.js",
+  "../webpush.js",
 ];
 
 self.addEventListener("install", (event) => {
@@ -142,7 +143,8 @@ self.addEventListener("push", (event) => {
 
 // Tapping the notification focuses an open app window (and asks
 // it for the notification's tab — Amigos for friend requests,
-// Shield for approvals, alerts and messages) or opens the app
+// Mensagens for friend messages, Shield for approvals and
+// alerts) or opens the app
 // at that tab. Click-to-open only: deciding happens in the
 // app, with a real session — never from here.
 self.addEventListener("notificationclick", (event) => {
@@ -152,7 +154,12 @@ self.addEventListener("notificationclick", (event) => {
       "./#shield",
     self.registration.scope
   );
-  const tab = targetUrl.hash === "#amigos" ? "amigos" : "shield";
+  const tab =
+    targetUrl.hash === "#amigos"
+      ? "amigos"
+      : targetUrl.hash === "#mensagens"
+        ? "mensagens"
+        : "shield";
   event.waitUntil(
     self.clients
       .matchAll({ type: "window", includeUncontrolled: true })

@@ -675,13 +675,17 @@ code {
 .tab-bar:has(> .tab-button:nth-child(3).active) { --active-index: 2; }
 .tab-bar:has(> .tab-button:nth-child(4).active) { --active-index: 3; }
 .tab-bar:has(> .tab-button:nth-child(5).active) { --active-index: 4; }
-/* Admin session: a sixth tab (Terminal) joins the bar. The
-   indicator narrows to a sixth and labels shrink a touch so
-   all six stay readable; everyone else keeps five tabs. */
-.tab-bar.admin-tabs:has(> .tab-button:nth-child(6).active) { --active-index: 5; }
-.tab-bar.admin-tabs::before { width: calc((100% - 12px) / 6); }
-.tab-bar.admin-tabs .tab-button { font-size: 0.64rem; }
-.tab-bar.admin-tabs .tab-button svg { width: 21px; height: 21px; }
+.tab-bar:has(> .tab-button:nth-child(6).active) { --active-index: 5; }
+/* Six tabs for everyone (Mensagens joined the bar): labels
+   shrink a touch so all six stay readable. Admin session: a
+   seventh tab (Terminal) joins — indicator narrows to a
+   seventh and labels shrink a little more. */
+.tab-bar .tab-button { font-size: 0.66rem; }
+.tab-bar .tab-button svg { width: 22px; height: 22px; }
+.tab-bar.admin-tabs:has(> .tab-button:nth-child(7).active) { --active-index: 6; }
+.tab-bar.admin-tabs::before { width: calc((100% - 12px) / 7); }
+.tab-bar.admin-tabs .tab-button { font-size: 0.6rem; letter-spacing: -0.02em; }
+.tab-bar.admin-tabs .tab-button svg { width: 20px; height: 20px; }
 
 /* Sliding accent pill behind the active icon + label. The tint
    follows --accent, so a Premium profile colour recolours it. */
@@ -691,7 +695,7 @@ code {
   top: 6px;
   bottom: 6px;
   left: 6px;
-  width: calc((100% - 12px) / 5);
+  width: calc((100% - 12px) / 6);
   border-radius: 999px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04)),
@@ -739,6 +743,7 @@ code {
 
 .tab-button > span:not(.tab-badge) {
   transition: transform 0.15s ease;
+  white-space: nowrap;
 }
 
 .tab-button.active {
@@ -959,4 +964,195 @@ code {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* ---------- Mensagens (conversas com amigos + canal geral) ---------- */
+
+#messages-list-view,
+#messages-thread-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.conversations-list { margin-top: 2px; }
+
+.conversation-row {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+}
+
+.conversation-avatar {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  font-weight: 800;
+  background: var(--surface-2);
+  color: var(--accent);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.conversation-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.conversation-name {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conversation-preview {
+  color: var(--muted);
+  font-size: 0.88rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conversation-meta {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.conversation-time {
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.conversation-unread {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.conversation-row.unread .conversation-preview {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.thread-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.thread-head-text {
+  min-width: 0;
+}
+
+.thread-title {
+  font-size: 1.15rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.thread-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 240px;
+  max-height: 56vh;
+  overflow-y: auto;
+  padding: 4px 2px;
+}
+
+.thread-empty {
+  color: var(--muted);
+  text-align: center;
+  margin: auto 0;
+  line-height: 1.5;
+}
+
+.msg-row {
+  display: flex;
+  flex-direction: column;
+  max-width: 82%;
+}
+
+.msg-row.mine {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.msg-row.theirs {
+  align-self: flex-start;
+  align-items: flex-start;
+}
+
+.msg-sender {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin: 2px 6px;
+}
+
+.msg-bubble {
+  padding: 9px 13px;
+  border-radius: 18px;
+  line-height: 1.4;
+  word-break: break-word;
+  white-space: pre-wrap;
+  background: var(--surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom-left-radius: 6px;
+}
+
+.msg-row.mine .msg-bubble {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+  border-bottom-left-radius: 18px;
+  border-bottom-right-radius: 6px;
+  font-weight: 600;
+}
+
+.msg-time {
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin: 2px 6px 0;
+}
+
+.thread-form {
+  display: flex;
+  gap: 8px;
+}
+
+.thread-form input {
+  flex: 1;
+  min-width: 0;
+  border-radius: 999px;
+}
+
+.thread-counter {
+  text-align: right;
+  margin-top: -8px;
 }

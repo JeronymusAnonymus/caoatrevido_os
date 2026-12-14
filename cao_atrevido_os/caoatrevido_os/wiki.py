@@ -235,7 +235,15 @@ GUIDE_PAGES = {
         "envia o aviso para o telemóvel — com o OS desligado, "
         "ficam à espera na app e no site. Sem "
         "notificações ativas, os pedidos continuam a aparecer no "
-        "Shield da app e no Centro de notificações do site.",
+        "Shield da app e no Centro de notificações do site. "
+        "Queres verificar se está tudo a funcionar? Com as "
+        "notificações ativas, o cartão no Shield tem um botão "
+        "«Enviar notificação de teste»: envia uma notificação "
+        "a sério para o teu telemóvel. Fecha a app e confirma "
+        "na central de notificações — é essa a verificação. "
+        "Se o navegador recusar o envio direto, a app mostra "
+        "uma notificação local e diz-te que isso só prova a "
+        "permissão, não o aviso com a app fechada.",
     ),
     "avisos-punicoes": (
         "Avisos de hack e punições",
@@ -329,9 +337,16 @@ GUIDE_PAGES = {
         "com erro de permissões e nada bloqueia.",
     ),
     "conversas": (
-        "Conversas no terminal",
-        "Conversa com os teus amigos no terminal, pela Realtime "
-        "Database do Firebase — não é o Firestore. chat geral "
+        "Conversas na app e no terminal",
+        "Conversa com os teus amigos na app do C_A OS "
+        "(separador Mensagens) ou no terminal — são as mesmas "
+        "conversas, guardadas na Realtime Database do "
+        "Firebase, não no Firestore. Na app vês a lista de "
+        "conversas (o canal geral fixo no topo e uma conversa "
+        "direta por amigo), com a última mensagem, selo de "
+        "não lidas e atualização ao vivo; abrir uma conversa "
+        "mostra as últimas 50 mensagens e limpa a notificação "
+        "desse amigo. No terminal, chat geral "
         "mostra as últimas 20 mensagens do canal geral, e chat "
         "geral <mensagem> escreve lá; chat @nick mostra a "
         "conversa direta com esse amigo, e chat @nick <mensagem> "
@@ -357,8 +372,11 @@ GUIDE_PAGES = {
         "não lhe pode tocar; com o OS desligado e a app fechada, "
         "a notificação fica à espera e aparece quando abrires a "
         "app ou o OS. O canal geral não notifica. "
-        "O terminal não atualiza sozinho: corre chat outra vez "
-        "para veres as mensagens novas. Limite honesto: a base "
+        "Na app as mensagens novas aparecem sozinhas; o "
+        "terminal não atualiza sozinho: corre chat outra vez "
+        "para veres as mensagens novas. Não há editar nem "
+        "apagar mensagens, nem anexos — nem na app nem no "
+        "terminal. Limite honesto: a base "
         "de dados tem de estar ativa no Console do Firebase, com "
         "o endereço (databaseURL) em firebase_config.json e as "
         "regras de site/realtime-database.rules.json publicadas "
