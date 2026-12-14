@@ -11,7 +11,12 @@ import struct
 import unittest
 from pathlib import Path
 
-from caoatrevido_os.admin import compute_premium_tier
+from caoatrevido_os.admin import (
+    compute_premium_tier,
+    is_valid_nick,
+    nick_candidates,
+    sanitize_nick_base,
+)
 from caoatrevido_os.themes import PALETTE as OS_PALETTE
 
 # Tests live in cao_atrevido_os/tests/, so the OS folder is parents[1]
@@ -794,10 +799,11 @@ class SiteTests(unittest.TestCase):
         reports = rules.split("match /reports/{reportId}")[1].split("}")[0]
         self.assertIn("allow read: if isOwner(userId) || isAdmin();", reports)
         self.assertNotIn("allow update", reports)
-        # The draft warning stays, and the rules now say the
-        # Firestore blocks cover only reports written before the
-        # migration to the Realtime Database.
-        self.assertIn("DRAFT", rules)
+        # The header says which revision is live and that this
+        # one needs republishing, and the rules say the Firestore
+        # blocks cover only reports written before the migration
+        # to the Realtime Database.
+        self.assertIn("still needs republishing", rules)
         self.assertIn("OLD DATA ONLY", rules)
         account_html = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
         for marker in (
@@ -871,9 +877,17 @@ class SiteTests(unittest.TestCase):
         ):
             self.assertIn(marker, rules, marker)
         # Only the two users in the record may read it; the admin
-        # gets no read here, and only the target may accept.
+        # gets no read here, and only the target may accept. Read
+        # is split into get/list: a get on a missing document is
+        # allowed (resource == null) so the clients' existence
+        # check works — dereferencing resource.data there denied
+        # every friend request before 14 Dec 2026.
         friends = rules.split("match /friendships/{friendshipId}")[1]
-        friends = friends[: friends.index("\n    }\n  }")]
+        friends = friends[: friends.index("\n    // The @nick registry")]
+        self.assertIn("allow get: if isSignedIn()", friends)
+        self.assertIn("resource == null", friends)
+        self.assertIn("allow list: if isSignedIn()", friends)
+        self.assertNotIn("allow read:", friends)
         self.assertIn(
             "request.auth.uid == resource.data.userA", friends
         )
@@ -906,7 +920,7 @@ class SiteTests(unittest.TestCase):
             encoding="utf-8"
         )
         for marker in (
-            '"friends [requests|add <uid>|accept <uid>|decline <uid>|remove <uid>]"',
+            '"friends [requests|add <@nick>|accept <@nick>|decline <@nick>|remove <@nick>]"',
             '"friends:list"',
             '"friends:requests"',
         ):
@@ -1085,7 +1099,7 @@ class SiteTests(unittest.TestCase):
             encoding="utf-8"
         )
         for marker in (
-            "accesslog <uid>",
+            "accesslog <uid|@nick>",
             "listAccessLog",
             '"accessLog"',
             "MAX_ACCESS_LOG",
@@ -1234,9 +1248,9 @@ class SiteTests(unittest.TestCase):
         )
         for marker in (
             "warnings — lista os avisos de hack",
-            "punish <uid> <warn|suspend|ban> <motivo>",
-            "unpunish <uid>",
-            "punishments [uid]",
+            "punish <uid|@nick> <warn|suspend|ban> <motivo>",
+            "unpunish <uid|@nick>",
+            "punishments [uid|@nick]",
             "listWarnings",
             "punishAccount",
             "unpunishAccount",
@@ -1508,6 +1522,8 @@ class PremiumSiteTests(unittest.TestCase):
             'id="profile-badge"',
             'id="profile-name"',
             'id="profile-bio"',
+            'id="profile-nick"',
+            'id="profile-nick-display"',
             'id="profile-colors"',
             'id="profile-save"',
             'id="profile-status"',
@@ -1516,6 +1532,7 @@ class PremiumSiteTests(unittest.TestCase):
             'data-i18n="profile_tier_label"',
             'data-i18n="profile_name_label"',
             'data-i18n="profile_bio_label"',
+            'data-i18n="profile_nick_label"',
             'data-i18n="profile_color_label"',
             'data-i18n="profile_color_premium_only"',
             'data-i18n="profile_save"',
@@ -1552,6 +1569,110 @@ class PremiumSiteTests(unittest.TestCase):
         self.assertIn("currentPremiumTier()", save_fn.group(1))
         self.assertIn("accentColor: selectedAccentKey", save_fn.group(1))
 
+    def test_profile_document_is_profile_main_everywhere(self):
+        # users/{uid}/profile has an odd number of segments and
+        # never named a document — profile saves always failed.
+        # Every site script must address profile/main.
+        for name in ("app.js", "admin-terminal.js"):
+            script = (SITE_ROOT / name).read_text(encoding="utf-8")
+            self.assertNotIn(
+                '"profile")', script, f"{name} still uses the old path"
+            )
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn('"profile", "main"', app_js)
+
+    def test_site_assigns_and_resolves_the_nick(self):
+        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "ensureOwnNick",
+            "claimNick",
+            "resolveNick",
+            'doc(db, "nicks", nick)',
+            "sanitizeNickBase",
+            "nickCandidates",
+            "profile_nick_taken",
+            "friends_nick_not_found",
+            'typed.startsWith("@")',
+        ):
+            self.assertIn(marker, app_js, marker)
+        # Friends are added by @nick; the label says so.
+        html = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        self.assertIn("@nick do amigo", html)
+        lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+        for key in (
+            "profile_nick_label",
+            "profile_nick_text",
+            "profile_nick_none",
+            "profile_nick_invalid",
+            "profile_nick_taken",
+            "friends_nick_not_found",
+        ):
+            self.assertEqual(lang_js.count(key + ":"), 2, key)
+
+    def test_admin_terminal_resolves_nicks(self):
+        terminal_js = (SITE_ROOT / "admin-terminal.js").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "resolveUidArg",
+            'doc(db, "nicks", nick)',
+            "premium grant <uid|@nick>",
+            "punish <uid|@nick>",
+            "accesslog <uid|@nick>",
+            "Não encontrei ninguém com o @nick",
+        ):
+            self.assertIn(marker, terminal_js, marker)
+
+    def test_site_nick_logic_agrees_with_the_os(self):
+        # The @nick format and generation must match the OS
+        # (admin.py) and the rules: run the site helpers in node
+        # over the same cases and compare.
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        names = ["Cao Atrevido", "José Ávila", "maria.silva", "", "!!!", "ab"]
+        script = (
+            "import { isValidNick, sanitizeNickBase, nickCandidates } from "
+            + json.dumps("file://" + str(SITE_ROOT / "premium.js"))
+            + ";\nconst names = "
+            + json.dumps(names)
+            + ";\nconsole.log(JSON.stringify({"
+            "bases: names.map((n) => sanitizeNickBase(n)),"
+            "valid: ['cao_atrevido', 'ab', 'Cao', 'cao!'].map(isValidNick),"
+            "candidates: nickCandidates('cao').slice(0, 3),"
+            "}));"
+        )
+        result = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        site = json.loads(result.stdout.strip())
+        self.assertEqual(
+            site["bases"], [sanitize_nick_base(name) for name in names]
+        )
+        self.assertEqual(
+            site["valid"],
+            [
+                is_valid_nick(nick)
+                for nick in ("cao_atrevido", "ab", "Cao", "cao!")
+            ],
+        )
+        candidates = nick_candidates("cao")
+        self.assertEqual(
+            site["candidates"], [next(candidates) for _ in range(3)]
+        )
+        # The format in premium.js is the format in the rules.
+        premium_js = (SITE_ROOT / "premium.js").read_text(encoding="utf-8")
+        self.assertIn("/^[a-z0-9_]{3,20}$/", premium_js)
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        self.assertIn("'^[a-z0-9_]{3,20}$'", rules)
+
     def test_premium_detail_lists_the_real_perks(self):
         app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
         for marker in (
@@ -1586,11 +1707,21 @@ class PremiumSiteTests(unittest.TestCase):
         self.assertIn("function validProfile()", rules)
         self.assertIn("function computedTier()", rules)
         self.assertIn("function isVerifiedLink(provider)", rules)
-        self.assertIn("match /profile", rules)
-        # Exactly the four profile fields, with the limits the OS
-        # parser enforces.
+        # The profile document is users/{uid}/profile/main: the
+        # old users/{uid}/profile path has an odd number of
+        # segments, never named a document, and profile saves
+        # always failed (found 14 Dec 2026).
+        self.assertIn("match /profile/main", rules)
+        self.assertNotIn("match /profile {", rules)
+        # Exactly the five profile fields, with the limits the OS
+        # parser enforces. nick is '' until claimed, otherwise
+        # the @nick format the registry enforces.
         self.assertIn(
-            "data.keys().hasOnly(['displayName', 'bio', 'accentColor', 'tier'])",
+            "data.keys().hasOnly(['displayName', 'bio', 'accentColor', 'tier', 'nick'])",
+            rules,
+        )
+        self.assertIn(
+            "data.nick == '' || data.nick.matches('^[a-z0-9_]{3,20}$')",
             rules,
         )
         self.assertIn("data.displayName.size() >= 1", rules)
@@ -1605,7 +1736,7 @@ class PremiumSiteTests(unittest.TestCase):
         # Any signed-in user may read a profile (friends see each
         # other's names and colors); only the owner writes it.
         block = re.search(
-            r"match /profile \{(.*?)\n      \}", rules, re.S
+            r"match /profile/main \{(.*?)\n      \}", rules, re.S
         )
         self.assertIsNotNone(block, "profile rule block not found")
         self.assertIn("allow read: if isSignedIn();", block.group(1))
@@ -1614,6 +1745,31 @@ class PremiumSiteTests(unittest.TestCase):
             block.group(1),
         )
         self.assertIn("allow delete: if isOwner(userId);", block.group(1))
+
+    def test_firestore_rules_nick_registry(self):
+        # The @nick registry: nicks/{nick} = {uid, createdAt}.
+        # Signed-in users read it (resolution + availability);
+        # claiming is a create naming your own UID with the nick
+        # format on the document id; there is no update, so a
+        # taken nick can never be overwritten; only the owner
+        # deletes (changing nicks frees the old one).
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        self.assertIn("match /nicks/{nick}", rules)
+        self.assertIn("function validNickClaim()", rules)
+        block = rules.split("match /nicks/{nick}")[1]
+        self.assertIn("allow get, list: if isSignedIn();", block)
+        self.assertIn("nick.matches('^[a-z0-9_]{3,20}$')", block)
+        self.assertIn(
+            "request.resource.data.uid == request.auth.uid", block
+        )
+        self.assertIn("validNickClaim()", block)
+        self.assertIn(
+            "allow delete: if isSignedIn()\n"
+            "        && resource.data.uid == request.auth.uid;",
+            block,
+        )
+        self.assertNotIn("allow update", block)
+        self.assertNotIn("allow write", block)
 
 
 class PwaAppTests(unittest.TestCase):
@@ -1725,8 +1881,8 @@ class PwaAppTests(unittest.TestCase):
         )
 
     def test_pwa_uses_the_existing_firestore_paths(self):
-        # No new collections or shapes: the app reads/writes exactly
-        # what the site and the OS already use.
+        # The app reads/writes what the site and the OS use, plus
+        # the nicks registry behind the @nick.
         js = self._read("app.js")
         for marker in (
             '"friendships"',
@@ -1735,12 +1891,45 @@ class PwaAppTests(unittest.TestCase):
             '"devices"',
             '"accessLog"',
             '"loginApprovals"',
-            '"profile"',
+            '"profile", "main"',
             '"premium"',
             '"linkedAccounts"',
             '"settings", "security"',
+            '"nicks"',
         ):
             self.assertIn(marker, js, marker)
+        # The old 3-segment profile path named a collection, not
+        # a document — it must never come back.
+        self.assertNotIn('"profile")', js)
+
+    def test_pwa_nick_display_claim_and_friends_add(self):
+        js = self._read("app.js")
+        for marker in (
+            "ensureOwnNick",
+            "claimNick",
+            "resolveNick",
+            'doc(db, "nicks", nick)',
+            "profile-nick-display",
+            "own-nick",
+            "copy-nick",
+            'typed.startsWith("@")',
+            "Não encontrei ninguém com o @nick",
+        ):
+            self.assertIn(marker, js, marker)
+        html = self._read("index.html")
+        for marker in (
+            'id="profile-nick"',
+            'id="profile-nick-display"',
+            'id="own-nick"',
+            "@nick do amigo",
+        ):
+            self.assertIn(marker, html, marker)
+        # The shell changed, so the service worker cache moved.
+        sw = self._read("sw.js")
+        version = int(
+            re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1)
+        )
+        self.assertGreaterEqual(version, 4)
 
     def test_pwa_tab_bar_is_liquid_glass(self):
         # The bottom tab bar floats as frosted glass (pedido do

@@ -164,6 +164,8 @@ class FakeFirebaseClient:
         self.devices: List[Dict[str, Any]] = []
         self.revoked_devices: List[str] = []
         self.premium_deleted: List[str] = []
+        # The @nick registry: nick -> owner UID.
+        self.nicks: Dict[str, str] = {}
 
     def realtime(self) -> FakeRealtimeDatabase:
         """The fake Realtime Database (configurable per test)."""
@@ -346,6 +348,7 @@ class FakeFirebaseClient:
         bio: str,
         accent_key: str,
         tier: str,
+        nick: str = "",
     ) -> None:
         if not hasattr(self, "profiles"):
             self.profiles = {}
@@ -356,10 +359,27 @@ class FakeFirebaseClient:
             "bio": bio,
             "accentColor": accent_key,
             "tier": tier,
+            "nick": nick,
         }
         self.profile_written.append(
-            (uid, display_name, bio, accent_key, tier)
+            (uid, display_name, bio, accent_key, tier, nick)
         )
+
+    def resolve_nick(self, nick: str) -> Optional[str]:
+        return self.nicks.get(nick)
+
+    def claim_nick(self, nick: str) -> bool:
+        # Create-only, like the rules: a taken nick is refused.
+        if nick in self.nicks:
+            return False
+        self.nicks[nick] = self.local_id
+        return True
+
+    def delete_nick(self, nick: str) -> bool:
+        if self.nicks.get(nick) != self.local_id:
+            return False
+        del self.nicks[nick]
+        return True
 
     def log_access(
         self, uid: str, device_id: str, method: str = "password"
@@ -2629,19 +2649,36 @@ class ProfileTerminalTests(unittest.TestCase):
             self.assertIn("Nome: Cao", output)
             self.assertIn("Bio: Olá!", output)
             self.assertIn("Nível: Premium Starter", output)
+            # No nick yet: one is assigned from the display name,
+            # claimed in the registry and shown.
+            self.assertTrue(
+                any("@nick: @cao" in line for line in output), output
+            )
+            self.assertEqual(firebase.nicks, {"cao": "firebase-uid-1"})
 
             result = app.engine.execute("perfil nome Novo Nome")
             app.perform_action(result, "firebase-uid-1")
+            # Two writes: the @nick assignment above, then the name
+            # change — which preserves the claimed nick.
             self.assertEqual(
                 firebase.profile_written,
                 [
+                    (
+                        "firebase-uid-1",
+                        "Cao",
+                        "Olá!",
+                        "laranja",
+                        "starter",
+                        "cao",
+                    ),
                     (
                         "firebase-uid-1",
                         "Novo Nome",
                         "Olá!",
                         "laranja",
                         "starter",
-                    )
+                        "cao",
+                    ),
                 ],
             )
             self.assertIn("Nome guardado: Novo Nome", output)
@@ -2678,7 +2715,7 @@ class ProfileTerminalTests(unittest.TestCase):
             app.perform_action(result, "firebase-uid-1")
             self.assertEqual(
                 firebase.profile_written,
-                [("firebase-uid-1", "Cao", "", "azul", "premium")],
+                [("firebase-uid-1", "Cao", "", "azul", "premium", "")],
             )
             self.assertEqual(app.premium_accent_hex(), "#3478f6")
             self.assertIn("Cor guardada: azul", output)
@@ -2696,7 +2733,7 @@ class ProfileTerminalTests(unittest.TestCase):
             # The name defaults to the email local part ("cloud").
             self.assertEqual(
                 firebase.profile_written,
-                [("firebase-uid-1", "cloud", "", "roxo", "premium")],
+                [("firebase-uid-1", "cloud", "", "roxo", "premium", "")],
             )
 
     def test_perfil_without_signin_is_refused(self):
@@ -2710,7 +2747,11 @@ class ProfileTerminalTests(unittest.TestCase):
             app.perform_action(result, "firebase-uid-1")
             self.assertIn("Precisas de sessão iniciada", output[-1])
 
-    def test_perfil_show_without_a_profile_says_so(self):
+    def test_perfil_show_without_a_profile_creates_one_with_a_nick(self):
+        # Showing the profile assigns the @nick ("dado pelo
+        # site"): with no profile yet, one is created with the
+        # default name and a generated nick, so the user is
+        # findable by @nick from the start.
         with tempfile.TemporaryDirectory() as directory:
             output: List[str] = []
             firebase = FakeFirebaseClient()
@@ -2720,7 +2761,71 @@ class ProfileTerminalTests(unittest.TestCase):
 
             result = app.engine.execute("perfil")
             app.perform_action(result, "firebase-uid-1")
-            self.assertIn("Ainda não tens perfil", output[-1])
+            self.assertIn("Nome: cloud", output)
+            self.assertTrue(
+                any("@nick: @cloud" in line for line in output), output
+            )
+            self.assertEqual(
+                firebase.nicks, {"cloud": "firebase-uid-1"}
+            )
+
+    def test_perfil_nick_command_parses_and_validates(self):
+        engine = CommandEngine(
+            is_admin=lambda: False,
+            language_fn=lambda key, **values: translate(key, "pt", **values),
+        )
+        self.assertEqual(
+            engine.execute("perfil nick maria_2").action,
+            "perfil:set:nick:maria_2",
+        )
+        self.assertEqual(
+            engine.execute("perfil nick @Maria").action,
+            "perfil:set:nick:maria",
+        )
+        result = engine.execute("perfil nick ab")
+        self.assertIsNone(result.action)
+        self.assertIn("Nick inválido", result.output)
+        self.assertIsNone(engine.execute("perfil nick").action)
+
+    def test_perfil_nick_change_claims_new_and_frees_old(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.nicks = {"cao": "firebase-uid-1", "maria": "uid-9"}
+            firebase.profiles = {
+                "firebase-uid-1": {
+                    "displayName": "Cao",
+                    "bio": "",
+                    "accentColor": "laranja",
+                    "tier": "free",
+                    "nick": "cao",
+                }
+            }
+            app = self._signed_in_app(directory, firebase, output)
+            app.profile = dict(firebase.profiles["firebase-uid-1"])
+
+            # A taken nick is refused and nothing changes.
+            result = app.engine.execute("perfil nick maria")
+            app.perform_action(result, "firebase-uid-1")
+            self.assertTrue(
+                any("já está ocupado" in line for line in output), output
+            )
+            self.assertEqual(app.profile["nick"], "cao")
+            self.assertEqual(firebase.nicks["cao"], "firebase-uid-1")
+
+            # A free nick is claimed, saved and the old one freed.
+            output.clear()
+            result = app.engine.execute("perfil nick cao_novo")
+            app.perform_action(result, "firebase-uid-1")
+            self.assertIn("@nick guardado: @cao_novo", output)
+            self.assertEqual(app.profile["nick"], "cao_novo")
+            self.assertNotIn("cao", firebase.nicks)
+            self.assertEqual(
+                firebase.nicks["cao_novo"], "firebase-uid-1"
+            )
+            self.assertEqual(
+                firebase.profile_written[-1][5], "cao_novo"
+            )
 
 
 class PptTerminalTests(unittest.TestCase):
@@ -3440,6 +3545,26 @@ class FriendsTerminalTests(unittest.TestCase):
             output.clear()
             self._run(app, "friends add guest-uid-2")
             self.assertTrue(any("Já existe" in line for line in output))
+            self.assertEqual(len(firebase.friendships), 1)
+
+    def test_add_by_nick_resolves_and_unknown_nick_is_honest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.nicks = {"maria": "guest-uid-2"}
+            app = self._make_app(directory, firebase, output)
+            self._run(app, "friends add @maria")
+            self.assertTrue(
+                any("Pedido de amizade enviado" in line for line in output)
+            )
+            self.assertIn(
+                "firebase-uid-1_guest-uid-2", firebase.friendships
+            )
+            output.clear()
+            self._run(app, "friends add @ninguem")
+            self.assertTrue(
+                any("Não encontrei ninguém" in line for line in output)
+            )
             self.assertEqual(len(firebase.friendships), 1)
 
     def test_add_self_is_refused(self):

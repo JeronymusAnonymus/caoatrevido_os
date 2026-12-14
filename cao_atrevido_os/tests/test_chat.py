@@ -271,6 +271,11 @@ class ChatCommandTests(unittest.TestCase):
         self.assertEqual(result.action, "chat:read:dm:guest-uid-2")
         result = self.engine.execute("chat guest-uid-2 olá!")
         self.assertEqual(result.action, "chat:send:dm:guest-uid-2:olá!")
+        # People are found by @nick; cli.py resolves it.
+        result = self.engine.execute("chat @maria")
+        self.assertEqual(result.action, "chat:read:dm:@maria")
+        result = self.engine.execute("chat @maria olá!")
+        self.assertEqual(result.action, "chat:send:dm:@maria:olá!")
 
     def test_chat_message_keeps_its_colons(self):
         result = self.engine.execute("chat guest-uid-2 olá: tudo bem?")
@@ -281,7 +286,7 @@ class ChatCommandTests(unittest.TestCase):
     def test_chat_rejects_bad_uids_and_bad_messages(self):
         result = self.engine.execute("chat bad-uid!")
         self.assertIsNone(result.action)
-        self.assertIn("UID inválido", result.output)
+        self.assertIn("@nick", result.output)
         result = self.engine.execute("chat geral " + "x" * 501)
         self.assertIsNone(result.action)
         self.assertIn("1 a 500 caracteres", result.output)

@@ -12,7 +12,7 @@
 // cache-first (they only change with a CACHE_NAME bump). Everything
 // else — Firestore/Auth API calls included — goes straight to the
 // network and is never cached: account data is never stored here.
-const CACHE_NAME = "cao-app-v3";
+const CACHE_NAME = "cao-app-v4";
 
 const SHELL_FILES = [
   "./",

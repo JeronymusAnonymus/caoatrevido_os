@@ -94,10 +94,13 @@
 
         <section id="profile-section" class="card" aria-label="Perfil">
           <h3 data-i18n="profile_title">Perfil</h3>
-          <p data-i18n="profile_text">O teu nome, bio e cor aparecem aos teus amigos no chat e na lista de amigos.</p>
+          <p data-i18n="profile_text">O teu nome, @nick, bio e cor aparecem aos teus amigos no chat e na lista de amigos. O @nick é dado pelo site — é assim que as pessoas te encontram.</p>
           <p><span data-i18n="profile_tier_label">Nível:</span> <span id="profile-tier">—</span> <span id="profile-badge" class="badge badge-premium" hidden></span></p>
+          <p id="profile-nick-display" role="status"></p>
           <label for="profile-name" data-i18n="profile_name_label">Nome a mostrar</label>
           <input id="profile-name" type="text" maxlength="30" autocomplete="off">
+          <label for="profile-nick" data-i18n="profile_nick_label">@nick</label>
+          <input id="profile-nick" type="text" maxlength="21" autocomplete="off" placeholder="@nick">
           <label for="profile-bio" data-i18n="profile_bio_label">Bio</label>
           <textarea id="profile-bio" maxlength="200" rows="2"></textarea>
           <div id="profile-colors-wrap">
@@ -243,15 +246,15 @@
 
         <section id="friends-section" class="card" aria-label="Amigos">
           <h3 data-i18n="friends_title">Amigos</h3>
-          <p data-i18n="friends_text">Os teus amigos do C_A OS. Envia um pedido com o UID Firebase
-          da outra conta (vês o teu UID em cima, na secção Conta) — a
+          <p data-i18n="friends_text">Os teus amigos do C_A OS. Envia um pedido com o @nick
+          da outra pessoa (vês o teu @nick no perfil, em cima) — a
           pessoa aceita ou recusa, e só depois de aceitar é que
           aparecem um ao outro. Os amigos podem conversar no terminal
           e jogar juntos em multijogador.</p>
           <form id="friend-request-form">
             <label>
-              <span data-i18n="friends_add_label">UID do amigo</span>
-              <input type="text" id="friend-request-uid" required autocomplete="off" />
+              <span data-i18n="friends_add_label">@nick do amigo</span>
+              <input type="text" id="friend-request-uid" required autocomplete="off" placeholder="@nick" />
             </label>
             <button type="submit" class="button button-primary" data-i18n="friends_add_button">Enviar pedido de amizade</button>
           </form>

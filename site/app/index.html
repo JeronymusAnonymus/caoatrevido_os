@@ -117,18 +117,18 @@
         <article class="card">
           <h3>Adicionar amigo</h3>
           <form id="friend-request-form">
-            <label for="friend-request-uid">UID do amigo</label>
+            <label for="friend-request-uid">@nick do amigo</label>
             <div class="inline-form">
               <input id="friend-request-uid" type="text" autocomplete="off"
-                     autocapitalize="none" spellcheck="false" placeholder="UID da conta C_A">
+                     autocapitalize="none" spellcheck="false" placeholder="@nick">
               <button class="button button-primary" type="submit">Pedir</button>
             </div>
           </form>
           <p id="friend-request-status" class="muted small" role="status"></p>
           <p class="muted small">
-            O teu UID:
-            <code id="own-uid">—</code>
-            <button id="copy-uid" class="button button-ghost button-small" type="button">Copiar</button>
+            O teu @nick:
+            <code id="own-nick">—</code>
+            <button id="copy-nick" class="button button-ghost button-small" type="button">Copiar</button>
           </p>
         </article>
 
@@ -163,6 +163,7 @@
             <span id="profile-badge" class="tier-badge" hidden></span>
           </p>
           <p id="profile-tier-detail" class="muted small"></p>
+          <p id="profile-nick-display" class="muted small" role="status"></p>
           <p id="profile-linked" class="muted small"></p>
         </article>
 
@@ -170,6 +171,9 @@
           <h3>Editar perfil</h3>
           <label for="profile-name">Nome a mostrar</label>
           <input id="profile-name" type="text" maxlength="30" autocomplete="nickname">
+          <label for="profile-nick">@nick</label>
+          <input id="profile-nick" type="text" maxlength="21" autocomplete="off"
+                 autocapitalize="none" spellcheck="false" placeholder="@nick">
           <label for="profile-bio">Bio</label>
           <textarea id="profile-bio" maxlength="200" rows="3"></textarea>
           <div id="profile-colors-wrap">

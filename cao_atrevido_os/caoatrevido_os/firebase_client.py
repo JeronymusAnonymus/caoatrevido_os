@@ -19,8 +19,10 @@ from .admin import (
     friendship_fields,
     installed_app_fields,
     installed_app_record_id,
+    is_valid_nick,
     language_fields,
     login_approval_fields,
+    nick_fields,
     profile_fields,
     parse_access_log_document,
     parse_friendship_document,
@@ -30,6 +32,7 @@ from .admin import (
     parse_linked_account_document,
     parse_login_approval_document,
     parse_login_approval_setting,
+    parse_nick_document,
     parse_premium_document,
     parse_profile_document,
     parse_punishment_document,
@@ -708,17 +711,20 @@ class FirebaseClient:
     def _profile_url(self, uid: str) -> str:
         if not self.is_authenticated:
             raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        # users/{uid}/profile/main — users/{uid}/profile alone has
+        # an odd number of segments and names a collection, not a
+        # document, which is why profile saves always failed.
         return (
             self.FIRESTORE_BASE
             + "/projects/"
             + urllib.parse.quote(str(self.project_id), safe="")
             + "/databases/(default)/documents/users/"
             + urllib.parse.quote(uid, safe="")
-            + "/profile"
+            + "/profile/main"
         )
 
     def get_profile(self, uid: str) -> Optional[Dict[str, Any]]:
-        """Read one users/{uid}/profile document as plain values.
+        """Read one users/{uid}/profile/main document as plain values.
 
         Returns None when there is no profile yet (404) or the
         document fails validation. Other Firebase errors are raised
@@ -743,30 +749,122 @@ class FirebaseClient:
         bio: str,
         accent_key: str,
         tier: str,
+        nick: str = "",
     ) -> None:
         """Create or replace the profile (own account).
 
-        Writes exactly the four fields the Firestore rules validate
-        (displayName, bio, accentColor, tier). The caller passes the
-        tier from compute_premium_tier; the rules refuse the write
-        when it does not match the writer's real tier, so a
-        self-asserted premium tier never lands.
+        Writes exactly the five fields the Firestore rules validate
+        (displayName, bio, accentColor, tier, nick) at
+        users/{uid}/profile/main. The caller passes the tier from
+        compute_premium_tier; the rules refuse the write when it
+        does not match the writer's real tier, so a self-asserted
+        premium tier never lands. The nick is "" until claimed.
         """
         base_url = self._profile_url(uid)
         update_mask = "&".join(
             "updateMask.fieldPaths=" + field
-            for field in ("displayName", "bio", "accentColor", "tier")
+            for field in (
+                "displayName",
+                "bio",
+                "accentColor",
+                "tier",
+                "nick",
+            )
         )
         self._request(
             base_url + "?" + update_mask,
             method="PATCH",
             payload={
                 "fields": profile_fields(
-                    display_name, bio, accent_key, tier
+                    display_name, bio, accent_key, tier, nick
                 )
             },
             authenticated=True,
         )
+
+    def _nicks_base_url(self) -> str:
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/nicks"
+        )
+
+    def resolve_nick(self, nick: str) -> Optional[str]:
+        """Resolve an @nick to its owner's UID, or None.
+
+        Reads nicks/{nick} (any signed-in user may read the
+        registry). None means the nick is not claimed — or the
+        read was refused, which with the current rules only
+        happens before Miguel republishes them; callers show the
+        honest "not found" either way and never invent a UID.
+        """
+        if not is_valid_nick(nick):
+            return None
+        try:
+            document = self._request(
+                self._nicks_base_url()
+                + "/"
+                + urllib.parse.quote(nick, safe=""),
+                authenticated=True,
+            )
+        except FirebaseError as error:
+            if str(error).startswith(("HTTP 404:", "HTTP 403:")):
+                return None
+            raise
+        parsed = parse_nick_document(document)
+        return parsed["uid"] if parsed is not None else None
+
+    def claim_nick(self, nick: str) -> bool:
+        """Claim an @nick for the signed-in user; True when claimed.
+
+        Create-only (POST with documentId): the rules refuse an
+        update, and creating over an existing document counts as
+        an update, so a taken nick is refused (409/403) and this
+        returns False — the caller retries with the next
+        candidate. Network and other errors raise.
+        """
+        if not is_valid_nick(nick):
+            return False
+        if self.local_id is None:
+            raise FirebaseError("Faça cloud.login email@example.com primeiro.")
+        try:
+            self._request(
+                self._nicks_base_url()
+                + "?documentId="
+                + urllib.parse.quote(nick, safe=""),
+                method="POST",
+                payload={"fields": nick_fields(self.local_id)},
+                authenticated=True,
+            )
+        except FirebaseError as error:
+            if str(error).startswith(("HTTP 409:", "HTTP 403:")):
+                return False
+            raise
+        return True
+
+    def delete_nick(self, nick: str) -> bool:
+        """Delete the signed-in user's own @nick; True when gone.
+
+        Only the owner may delete (the rules check the record's
+        UID), which is how changing nicks frees the old one. A
+        missing or refused delete returns False.
+        """
+        if not is_valid_nick(nick):
+            return False
+        try:
+            self._request(
+                self._nicks_base_url()
+                + "/"
+                + urllib.parse.quote(nick, safe=""),
+                method="DELETE",
+                authenticated=True,
+            )
+        except FirebaseError as error:
+            if str(error).startswith(("HTTP 404:", "HTTP 403:")):
+                return False
+            raise
+        return True
 
     def create_login_approval(
         self, uid: str, device_id: str, device_name: str
@@ -964,7 +1062,16 @@ class FirebaseClient:
 
     def friendship_exists(self, other_uid: str) -> bool:
         """True when a friendship (pending or accepted) already
-        exists with another user, in either direction."""
+        exists with another user, in either direction.
+
+        With the current rules a get on a missing friendship
+        returns 404 (the get rule allows resource == null). The
+        rules published before 14 Dec 2026 denied that get (403)
+        by dereferencing resource.data — that denial is what
+        broke adding friends — so a 403 here is treated as "no
+        record found" instead of failing the request; creating
+        the friendship then surfaces any real refusal honestly.
+        """
         if not self.is_authenticated or self.local_id is None:
             raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
         for friendship_id in (
@@ -978,7 +1085,7 @@ class FirebaseClient:
                 )
                 return True
             except FirebaseError as error:
-                if str(error).startswith("HTTP 404:"):
+                if str(error).startswith(("HTTP 404:", "HTTP 403:")):
                     continue
                 raise
         return False

@@ -12,12 +12,12 @@ from .admin import (
     PROFILE_DISPLAY_NAME_MIN,
     PUNISHMENT_TYPES,
     PREMIUM_LEVELS,
+    is_valid_nick,
     is_valid_premium_uid,
     is_valid_punishment_reason,
 )
 from .app_store import is_valid_app_id
 from .games import GAME_BY_SLUG, PPT_CHOICES
-from .admin import is_valid_premium_uid
 from .chat import GENERAL_CHANNEL, MAX_MESSAGE_LENGTH
 from .multiplayer import is_valid_session_code
 from .themes import PALETTE, is_valid_accent_key
@@ -40,6 +40,19 @@ class CommandResult:
     output: str
     action: Optional[str] = None
     safe_mode: Optional[bool] = None
+
+
+def is_valid_uid_or_nick(value: str) -> bool:
+    """True for a raw Firebase UID or an @nick argument.
+
+    People are found by the @nick the site assigns them
+    (``friends add @maria``); a raw UID still works everywhere
+    it did. The engine only checks the shape — resolving an
+    @nick to a UID needs the network, so cli.py does it.
+    """
+    if value.startswith("@"):
+        return is_valid_nick(value[1:].lower())
+    return is_valid_premium_uid(value)
 
 
 class CommandEngine:
@@ -120,7 +133,7 @@ class CommandEngine:
         "lock": "Bloqueia a sessão (pede a palavra-passe local para continuar).",
         "lock timeout <minutos>": "Mostra ou muda o tempo de bloqueio automático (0 a 480 minutos; 0 desativa).",
         "language [pt|en]": "Mostra ou muda o idioma da conta (pt ou en). O idioma segue a conta no site, no terminal e no ambiente de trabalho.",
-        "perfil [nome <nome>|bio <texto>|cor <cor>]": "Mostra ou edita o teu perfil (nome a mostrar, bio e cor de destaque; a cor é só para Premium e Premium Plus).",
+        "perfil [nome <nome>|bio <texto>|cor <cor>|nick <nick>]": "Mostra ou edita o teu perfil (nome a mostrar, bio, @nick e cor de destaque; a cor é só para Premium e Premium Plus).",
         "osaccess [normal|safety-mode]": "Consulta ou altera o modo de segurança.",
         "browse <URL>": "Abre um endereço HTTP ou HTTPS no browser predefinido.",
         "appstore [list|installed|install <id>|uninstall <id>]": (
@@ -132,8 +145,8 @@ class CommandEngine:
         "bbEditor": "Abre o editor de notas local.",
         "load [guess|math]": "Abre os jogos ou inicia um jogo disponível.",
         "multiplayer [host|open|join <código>|board <código>|play <código> <1-9>|leave <código>]": "Jogo do galo em multijogador com um amigo, pela Realtime Database.",
-        "friends [requests|add <uid>|accept <uid>|decline <uid>|remove <uid>]": "Lista os amigos e gere os pedidos de amizade (por UID Firebase).",
-        "chat [geral|<uid> [mensagem]]": "Conversa no terminal com os amigos (canal geral ou mensagem direta), pela Realtime Database.",
+        "friends [requests|add <@nick>|accept <@nick>|decline <@nick>|remove <@nick>]": "Lista os amigos e gere os pedidos de amizade (pelo @nick, ou pelo UID Firebase).",
+        "chat [geral|<@nick> [mensagem]]": "Conversa no terminal com os amigos (canal geral ou mensagem direta), pela Realtime Database.",
         "winaccess <comando Windows>": "Executa um comando Windows; bloqueado no modo de segurança.",
         "PAixel [pergunta]": "Abre o chat web oficial da PAixel.",
         "USCinfo [estado|jogadores|motd]": "Consulta a API pública da Uma Simples Casa.",
@@ -157,7 +170,8 @@ class CommandEngine:
     # "lock timeout", a harmless user preference. It stays
     # available in safety mode. "perfil" is safe for the same
     # reason: it only reads or writes the signed-in user's own
-    # profile (users/{uid}/profile). "ppt" is safe too: one local
+    # profile (users/{uid}/profile/main) and @nick claim. "ppt"
+    # is safe too: one local
     # round against the computer, no writes, no network.
     SAFE_COMMANDS = {"help", "logout", "off", "osaccess", "sos", "wiki", "lock", "language", "perfil", "ppt"}
 
@@ -179,15 +193,15 @@ class CommandEngine:
         "admin": "Terminal de administração (só o admin).",
         "admin help": "Mostra os comandos de administração.",
         "admin status": "Mostra a conta, o dispositivo e o premium.",
-        "admin premium grant <uid> <nível>": "Atribui premium (starter, premium ou plus) a uma conta.",
-        "admin premium revoke <uid>": "Remove o premium de uma conta.",
-        "admin premium show <uid>": "Mostra o premium de uma conta.",
+        "admin premium grant <uid|@nick> <nível>": "Atribui premium (starter, premium ou plus) a uma conta.",
+        "admin premium revoke <uid|@nick>": "Remove o premium de uma conta.",
+        "admin premium show <uid|@nick>": "Mostra o premium de uma conta.",
         "admin reports": "Lista os reports da wiki (os mais recentes primeiro).",
-        "admin accesslog <uid>": "Lista os inícios de sessão de uma conta (os mais recentes primeiro).",
+        "admin accesslog <uid|@nick>": "Lista os inícios de sessão de uma conta (os mais recentes primeiro).",
         "admin warnings": "Lista os avisos de hack (os mais recentes primeiro).",
-        "admin punish <uid> <warn|suspend|ban> <motivo>": "Pune uma conta: aviso, suspensão ou banimento.",
-        "admin unpunish <uid>": "Levanta a punição de uma conta.",
-        "admin punishments [uid]": "Lista as punições (todas, ou de uma conta).",
+        "admin punish <uid|@nick> <warn|suspend|ban> <motivo>": "Pune uma conta: aviso, suspensão ou banimento.",
+        "admin unpunish <uid|@nick>": "Levanta a punição de uma conta.",
+        "admin punishments [uid|@nick]": "Lista as punições (todas, ou de uma conta).",
         "accesslog": "Lista os inícios de sessão falhados neste computador (só o admin).",
     }
     ADMIN_HELP_TEXT = (
@@ -195,15 +209,15 @@ class CommandEngine:
         "  admin — mostra o estado (conta, dispositivo, premium)\n"
         "  admin help — mostra esta lista\n"
         "  admin status — mostra a conta, o dispositivo e o premium\n"
-        "  admin premium grant <uid> <starter|premium|plus> — atribui premium a uma conta\n"
-        "  admin premium revoke <uid> — remove o premium de uma conta\n"
-        "  admin premium show <uid> — mostra o premium de uma conta\n"
+        "  admin premium grant <uid|@nick> <starter|premium|plus> — atribui premium a uma conta\n"
+        "  admin premium revoke <uid|@nick> — remove o premium de uma conta\n"
+        "  admin premium show <uid|@nick> — mostra o premium de uma conta\n"
         "  admin reports — lista os reports da wiki\n"
-        "  admin accesslog <uid> — lista os inícios de sessão de uma conta\n"
+        "  admin accesslog <uid|@nick> — lista os inícios de sessão de uma conta\n"
         "  admin warnings — lista os avisos de hack\n"
-        "  admin punish <uid> <warn|suspend|ban> <motivo> — pune uma conta\n"
-        "  admin unpunish <uid> — levanta a punição de uma conta\n"
-        "  admin punishments [uid] — lista as punições\n"
+        "  admin punish <uid|@nick> <warn|suspend|ban> <motivo> — pune uma conta\n"
+        "  admin unpunish <uid|@nick> — levanta a punição de uma conta\n"
+        "  admin punishments [uid|@nick] — lista as punições\n"
         "  accesslog — lista os inícios de sessão falhados neste computador"
     )
 
@@ -398,12 +412,13 @@ class CommandEngine:
                 action="language:set:" + code,
             )
         if command_key == "perfil":
-            # The profile (users/{uid}/profile): show it, or set one
-            # field. The engine only parses and validates the shape
-            # (name 1-30, bio up to 200, color one of the fixed
-            # palette keys); the TerminalApp writes it and gates the
-            # color on the Premium tier. The action carries the value
-            # after the last colon, like chat messages do.
+            # The profile (users/{uid}/profile/main): show it, or
+            # set one field. The engine only parses and validates
+            # the shape (name 1-30, bio up to 200, color one of the
+            # fixed palette keys, nick in the registry format); the
+            # TerminalApp writes it and gates the color on the
+            # Premium tier. The action carries the value after the
+            # last colon, like chat messages do.
             if not arguments:
                 return CommandResult(
                     "A carregar o perfil...", action="perfil:show"
@@ -443,6 +458,16 @@ class CommandEngine:
                 return CommandResult(
                     "A guardar o perfil...",
                     action="perfil:set:color:" + key,
+                )
+            if subcommand == "nick":
+                if len(arguments) != 2:
+                    return CommandResult(self._t("perfil_usage"))
+                nick = arguments[1].lstrip("@").lower()
+                if not is_valid_nick(nick):
+                    return CommandResult(self._t("perfil_invalid_nick"))
+                return CommandResult(
+                    "A guardar o @nick...",
+                    action="perfil:set:nick:" + nick,
                 )
             return CommandResult(self._t("perfil_usage"))
         if command_key == "ppt":
@@ -619,7 +644,7 @@ class CommandEngine:
                 if len(arguments) != 2:
                     return CommandResult(self._t("friends_usage"))
                 uid = arguments[1]
-                if not is_valid_premium_uid(uid):
+                if not is_valid_uid_or_nick(uid):
                     return CommandResult(self._t("friends_invalid_uid"))
                 return CommandResult(
                     "A gerir o pedido de amizade...",
@@ -648,7 +673,7 @@ class CommandEngine:
                     action="chat:send:general:" + text,
                 )
             uid = arguments[0]
-            if not is_valid_premium_uid(uid):
+            if not is_valid_uid_or_nick(uid):
                 return CommandResult(self._t("friends_invalid_uid"))
             if len(arguments) == 1:
                 return CommandResult(
@@ -740,11 +765,11 @@ class CommandEngine:
                 )
             if subcommand == "accesslog":
                 if len(arguments) != 2:
-                    return CommandResult("Uso: admin accesslog <uid>")
+                    return CommandResult("Uso: admin accesslog <uid|@nick>")
                 uid = arguments[1]
-                if not is_valid_premium_uid(uid):
+                if not is_valid_uid_or_nick(uid):
                     return CommandResult(
-                        "UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado)."
+                        "Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta."
                     )
                 return CommandResult(
                     "A carregar o registo de acessos...",
@@ -759,13 +784,13 @@ class CommandEngine:
             if subcommand == "punish":
                 if len(arguments) < 4:
                     return CommandResult(
-                        "Uso: admin punish <uid> <warn|suspend|ban> <motivo>"
+                        "Uso: admin punish <uid|@nick> <warn|suspend|ban> <motivo>"
                     )
                 uid, punishment_type = arguments[1], arguments[2].casefold()
                 reason = " ".join(arguments[3:])
-                if not is_valid_premium_uid(uid):
+                if not is_valid_uid_or_nick(uid):
                     return CommandResult(
-                        "UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado)."
+                        "Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta."
                     )
                 if punishment_type not in PUNISHMENT_TYPES:
                     return CommandResult(
@@ -782,23 +807,23 @@ class CommandEngine:
                 )
             if subcommand == "unpunish":
                 if len(arguments) != 2:
-                    return CommandResult("Uso: admin unpunish <uid>")
+                    return CommandResult("Uso: admin unpunish <uid|@nick>")
                 uid = arguments[1]
-                if not is_valid_premium_uid(uid):
+                if not is_valid_uid_or_nick(uid):
                     return CommandResult(
-                        "UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado)."
+                        "Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta."
                     )
                 return CommandResult(
                     "A levantar a punição...", action="admin:unpunish:" + uid
                 )
             if subcommand == "punishments":
                 if len(arguments) > 2:
-                    return CommandResult("Uso: admin punishments [uid]")
+                    return CommandResult("Uso: admin punishments [uid|@nick]")
                 if len(arguments) == 2:
                     uid = arguments[1]
-                    if not is_valid_premium_uid(uid):
+                    if not is_valid_uid_or_nick(uid):
                         return CommandResult(
-                            "UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado)."
+                            "Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta."
                         )
                     return CommandResult(
                         "A carregar as punições...",
@@ -810,18 +835,18 @@ class CommandEngine:
             if subcommand == "premium":
                 if len(arguments) < 2:
                     return CommandResult(
-                        "Uso: admin premium <grant|revoke|show> <uid> [nível]"
+                        "Uso: admin premium <grant|revoke|show> <uid|@nick> [nível]"
                     )
                 premium_action = arguments[1].casefold()
                 if premium_action == "grant":
                     if len(arguments) != 4:
                         return CommandResult(
-                            "Uso: admin premium grant <uid> <starter|premium|plus>"
+                            "Uso: admin premium grant <uid|@nick> <starter|premium|plus>"
                         )
                     uid, level = arguments[2], arguments[3].casefold()
-                    if not is_valid_premium_uid(uid):
+                    if not is_valid_uid_or_nick(uid):
                         return CommandResult(
-                            "UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado)."
+                            "Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta."
                         )
                     if level not in PREMIUM_LEVELS:
                         return CommandResult(
@@ -834,19 +859,19 @@ class CommandEngine:
                 if premium_action in {"revoke", "show"}:
                     if len(arguments) != 3:
                         return CommandResult(
-                            "Uso: admin premium " + premium_action + " <uid>"
+                            "Uso: admin premium " + premium_action + " <uid|@nick>"
                         )
                     uid = arguments[2]
-                    if not is_valid_premium_uid(uid):
+                    if not is_valid_uid_or_nick(uid):
                         return CommandResult(
-                            "UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado)."
+                            "Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta."
                         )
                     return CommandResult(
                         "A consultar o premium...",
                         action="admin:premium:" + premium_action + ":" + uid,
                     )
                 return CommandResult(
-                    "Uso: admin premium <grant|revoke|show> <uid> [nível]"
+                    "Uso: admin premium <grant|revoke|show> <uid|@nick> [nível]"
                 )
             return CommandResult(
                 "Subcomando admin desconhecido. Escreve admin help."

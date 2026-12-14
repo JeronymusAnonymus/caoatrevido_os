@@ -946,11 +946,17 @@ def _check_site_files_and_rules() -> Check:
     # (computed from the verified links and the admin grant), so
     # nobody can write themselves a fake premium tier.
     for marker in (
-        "match /profile",
+        "match /profile/main",
         "function validProfile()",
         "function computedTier()",
         "data.tier == computedTier()",
         "allow read: if isSignedIn();",
+        # The @nick registry and the friendships existence check:
+        # claim is create-only for your own UID, and a get on a
+        # missing friendship must not dereference resource.data.
+        "match /nicks/{nick}",
+        "function validNickClaim()",
+        "resource == null",
     ):
         if marker not in rules:
             return (

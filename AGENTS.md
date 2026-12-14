@@ -643,7 +643,7 @@
 - Quatro commits, um por peça, sem push nem deploy das regras (tudo abaixo é rascunho até o Miguel publicar o branch e republicar as regras Firestore): `6058eee` nível/paleta/perfil+regras, `95e5d9e` edição do perfil/temas/nomes coloridos, `bdc9080` jogo pedra-papel-tesoura, e o commit de docs (wiki, README, esta secção, números da página inicial). O trabalho partiu de `1d36b85` (migração RTDB dos reports/avisos).
 - Nível (igual nos três sítios, com teste a falhar se divergirem): Plus é o UID do admin ou um registo `premium/{uid}` ativo de tipo `plus`; Premium é um registo ativo de tipo `premium`, ou 2 contas ligadas verificadas (USC + Pixlet); Starter é um registo ativo de tipo `starter`, ou 1 conta ligada; o resto é grátis. O SO calcula em `caoatrevido_os/caoatrevido_os/admin.py` (`compute_premium_tier`); o site em `site/premium.js` (`computeTier`); as regras em `site/firestore.rules` (`computedTier()`, com `isVerifiedLink()` e `activeGrantLevel()`). Um premium Pixlet ativo (`premiumUntil`) NÃO conta para o nível C_A — é um benefício Pixlet, e o SO não o consegue ler. Esta mudança apagou a regra antiga do site que contava o `premiumUntil` para o Premium C_A (o `premiumUntil` continua a aparecer como facto Pixlet nos detalhes da conta ligada).
 - Paleta fixa de 8 cores (`laranja` predefinida, `azul`, `verde`, `roxo`, `rosa`, `vermelho`, `amarelo`, `ciano`), iguais nos dois lados: `caoatrevido_os/caoatrevido_os/themes.py` (`PALETTE`, `ansi_256_code`, `ansi_fg_for_hex`) e `site/premium.js` (`PALETTE`). A cor guarda-se como CHAVE da paleta, nunca como hex livre. O teste em `tests/test_site.py` falha se as paletas divergirem (chaves e valores).
-- Perfil (`users/{uid}/profile`: `displayName` 1–30, `bio` 0–200, `accentColor`, `tier`): qualquer pessoa com sessão iniciada pode LER um perfil — é assim que os amigos veem o nome e a cor uns dos outros — mas só o dono escreve, e `validProfile()` nas regras exige que o `tier` escrito seja o nível real do autor (`data.tier == computedTier()`), por isso ninguém escreve a si próprio um nível Premium falso. Starter tem o perfil (nome + bio); a cor e o selo são só Premium/Plus. O SO lê o nível e o perfil no início de sessão (`TerminalApp._load_premium_profile`, best-effort, nunca bloqueia o login) e volta a lê-los em cada `cloud.refresh`; o cliente REST ganhou `get_linked_accounts`, `get_profile` e `set_profile` em `firebase_client.py` (o `set_profile` escreve exatamente os 4 campos validados).
+- Perfil (`users/{uid}/profile/main`: `displayName` 1–30, `bio` 0–200, `accentColor`, `tier`, `nick` — ver a secção do @nick abaixo; o caminho antigo sem `/main` nunca nomeou um documento): qualquer pessoa com sessão iniciada pode LER um perfil — é assim que os amigos veem o nome e a cor uns dos outros — mas só o dono escreve, e `validProfile()` nas regras exige que o `tier` escrito seja o nível real do autor (`data.tier == computedTier()`), por isso ninguém escreve a si próprio um nível Premium falso. Starter tem o perfil (nome + bio); a cor e o selo são só Premium/Plus. O SO lê o nível e o perfil no início de sessão (`TerminalApp._load_premium_profile`, best-effort, nunca bloqueia o login) e volta a lê-los em cada `cloud.refresh`; o cliente REST ganhou `get_linked_accounts`, `get_profile` e `set_profile` em `firebase_client.py` (o `set_profile` escreve exatamente os 5 campos validados).
 - Edição: site, na página Conta, secção Perfil (nome, bio, cores só quando o nível qualifica); terminal, comando `perfil` (mostra, `perfil nome <nome>`, `perfil bio <texto>`, `perfil cor <cor>`; está em `SAFE_COMMANDS`, como `language`); ambiente de trabalho, em Definições, na opção Cor de destaque (só Premium/Plus). Sem perfil, o nome é o início do email. A cor do ambiente de trabalho é a cor do perfil para Premium/Plus — o seletor de cor local antigo (qualquer hex, para todos) foi removido: quem não é Premium/Plus fica com o azul predefinido (`#3478f6`, NÃO laranja — o laranja é o predefinido do site; o do ambiente de trabalho continua azul). O site aplica a cor com um override `--accent` no `:root` (`applySiteAccent()` em `app.js`).
 - Nomes coloridos + selo: as mensagens do chat mantêm a forma `{from, text, createdAt}` — o perfil resolve-se ao mostrar (`chat.py: format_message/format_messages` com `sender_profiles` + `color_enabled`; `admin.py: format_friendship/format_friendships` com `other_profiles`). A cor ANSI só aparece quando `_ansi_enabled()` (terminal real, não Tk — o terminal Tk desliga as cores, por isso o selo é a única cor lá). No site, a lista de amigos enriquece cada linha com o perfil do amigo (`enrichFriendRow`, com cache, best-effort). Quem não é Premium mostra a cor predefinida e nenhum selo.
 - Jogo: `ppt <pedra|papel|tesoura>` no terminal, uma ronda contra o computador, com placar da sessão (`ppt` sem argumentos mostra-o). A lógica pura vive em `games.py` (`ppt_result`, `ppt_computer_choice`, `PPT_BEATS`); o placar vive na sessão (`TerminalApp._ppt_score`). Escondido como os comandos de admin: `PREMIUM_COMMAND_DESCRIPTIONS` no `CommandEngine` (parâmetro novo `is_premium`), fora da ajuda, das sugestões e do Tab para quem não é Premium/Plus; quem tenta jogar sem Premium recebe uma mensagem curta a dizer que é só para Premium e como ganhar Premium (ligar USC + Pixlet). Está em `SAFE_COMMANDS` (uma ronda local, sem escritas nem rede). Só terminal — não há app de ambiente de trabalho.
@@ -765,6 +765,69 @@
   `node --check` nos JS novos, site servido localmente com
   `/app/` e recursos a HTTP 200. NÃO testado: instalação real num
   telemóvel, sessão real no browser nem contra o Firebase ao vivo.
+
+## Perfil corrigido, amigos corrigidos e @nick (2026-12-14, branch `fix-profile-friends-nick`)
+
+- Dois bugs ao vivo corrigidos. (1) Guardar o perfil nunca funcionou:
+  o documento vivia em `users/{uid}/profile` — número ímpar de
+  segmentos, nomeia uma coleção e não um documento (`doc()` exige
+  segmentos pares; o `match /profile` nas regras nunca casava com
+  documento nenhum; o URL REST do SO endereçava a coleção). O perfil
+  vive agora em `users/{uid}/profile/main` em todo o lado (site, PWA,
+  SO, regras). Sem migração: nenhum perfil alguma vez foi guardado.
+  (2) Adicionar amigos falhava: a pré-verificação de existência fazia
+  `getDoc` em `friendships/{a}_{b}` e `{b}_{a}` e, com o documento
+  inexistente, o `allow read` dereferenciava `resource.data` sobre
+  `resource == null` e negava — o utilizador via o erro genérico.
+  As regras dividem agora `get`/`list`: `get` permite documento
+  inexistente (`resource == null`), `list` só devolve registos de
+  que o leitor faz parte. Os clientes (site, PWA, SO) também toleram
+  a negação das regras antigas na pré-verificação, para o pedido
+  deixar de falhar mesmo antes de republicar.
+- @nick (pedido do Miguel: «Em vez de UID, para o terminal admin e
+  isso as pessoas procuram pelo @nick dado pelo site»): registo
+  `nicks/{nick} = {uid, createdAt}`, formato `^[a-z0-9_]{3,20}$`
+  (minúsculas). Regras: leitura para quem tem sessão (resolução +
+  disponibilidade); `create` só para o próprio UID com o formato no
+  id do documento e campos exatos; `delete` só o dono; sem `update`
+  — criar sobre um documento existente conta como update nas regras
+  Firestore, por isso um @nick ocupado nunca pode ser roubado nem
+  sobrescrito. O perfil ganhou o campo `nick` (sempre presente, `''`
+  até ser reclamado; `validProfile()` valida o formato).
+- O site dá o @nick: na página Conta (e na PWA, e no `perfil` do
+  terminal), quem ainda não tem um recebe um gerado do nome a mostrar
+  ou do email (minúsculas, sem acentos, `_` nos inválidos), com
+  sufixo numérico se estiver ocupado e nova tentativa em caso de
+  corrida; reclamar cria `nicks/{nick}` e guarda o perfil (criando-o
+  com valores predefinidos se não existir). Falha graciosa se as
+  regras ainda não foram republicadas: tenta outra vez na visita
+  seguinte e nada parte. Mudar o @nick: reclamar o novo, guardar o
+  perfil, libertar o antigo (se o guardar falhar depois da reclamação,
+  a pessoa fica temporariamente com os dois; o próximo guardar
+  corrige). Helpers partilhados: `site/premium.js`
+  (`isValidNick`/`sanitizeNickBase`/`nickCandidates`) espelhados em
+  `admin.py` (`is_valid_nick`/`sanitize_nick_base`/`nick_candidates`/
+  `nick_fields`/`parse_nick_document`) e nas regras — testes impõem
+  o acordo (node corre os helpers do site contra os do SO).
+- Procurar por @nick em todo o lado: pedidos de amizade no site, na
+  PWA e no terminal (`friends add/accept/decline/remove @nick`), chat
+  direto (`chat @nick`), e todos os comandos admin que levavam
+  `<uid>` (site `admin-terminal.js` e SO: premium grant/revoke/show,
+  punish/unpunish, accesslog, punishments) aceitam `@nick` e resolvem
+  primeiro; UID cru continua a funcionar em todo o lado. Erro claro
+  quando ninguém tem esse @nick. Listas de amigos (site, PWA, SO)
+  mostram `(@nick)` ao lado do nome. O nível Premium não mudou e
+  nenhuma regra foi enfraquecida; o UID do admin fica como está.
+- Limite honesto: as regras verificam que uma reclamação nomeia o UID
+  do próprio, mas o `nick` no documento do perfil só é validado em
+  formato — manter perfil e registo em sincronia é trabalho dos
+  clientes (todos o fazem). Sem teste contra o Firebase ao vivo.
+- Estado: branch local, NADA publicado. Para publicar (com autorização
+  do Miguel): push com `[skip netlify]` (créditos Netlify esgotados;
+  o espelho GitHub Pages atualiza do mesmo push) e o Miguel republica
+  `site/firestore.rules` no Console (Firestore Database > Rules) —
+  sem isso, guardar perfil, pedidos de amizade e reclamações de @nick
+  continuam recusados pelas regras antigas. As regras RTDB não mudam.
 
 ## Limites obrigatórios
 

@@ -39,6 +39,7 @@ import {
   ref,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import firebaseConfig from "./firebase-config.js";
+import { isValidNick } from "./premium.js";
 
 // The admin account (Miguel). A UID is an identifier, not a secret —
 // the Firestore rules name it openly too (adminUid()). It is used
@@ -103,20 +104,43 @@ function isAdmin(user) {
   return Boolean(user && user.uid === ADMIN_UID);
 }
 
+// People are found by @nick in this terminal too: anywhere a
+// <uid> argument is taken, an @nick is resolved through the
+// nicks registry first. A raw UID still works. Returns the UID,
+// or null after printing the honest not-found message.
+async function resolveUidArg(value) {
+  if (!value.startsWith("@")) return value;
+  const nick = value.slice(1).toLowerCase();
+  if (!isValidNick(nick)) {
+    printLine("Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta.");
+    return null;
+  }
+  try {
+    const snapshot = await getDoc(doc(db, "nicks", nick));
+    if (snapshot.exists() && typeof snapshot.data().uid === "string") {
+      return snapshot.data().uid;
+    }
+  } catch (error) {
+    // Falls through to the not-found message.
+  }
+  printLine(`Não encontrei ninguém com o @nick @${nick}.`);
+  return null;
+}
+
 const HELP_TEXT = [
   "Comandos do terminal de administração:",
   "  help — mostra esta lista",
   "  whoami — mostra a conta com sessão iniciada",
   "  status — conta, admin e premium",
-  "  premium grant <uid> <starter|premium|plus> — atribui premium a uma conta",
-  "  premium revoke <uid> — remove o premium de uma conta",
-  "  premium show <uid> — mostra o premium de uma conta",
+  "  premium grant <uid|@nick> <starter|premium|plus> — atribui premium a uma conta",
+  "  premium revoke <uid|@nick> — remove o premium de uma conta",
+  "  premium show <uid|@nick> — mostra o premium de uma conta",
   "  reports — lista os reports da wiki (os mais recentes primeiro)",
-  "  accesslog <uid> — lista os inícios de sessão de uma conta (os mais recentes primeiro)",
+  "  accesslog <uid|@nick> — lista os inícios de sessão de uma conta (os mais recentes primeiro)",
   "  warnings — lista os avisos de hack (os mais recentes primeiro)",
-  "  punish <uid> <warn|suspend|ban> <motivo> — pune uma conta",
-  "  unpunish <uid> — levanta a punição de uma conta",
-  "  punishments [uid] — lista as punições",
+  "  punish <uid|@nick> <warn|suspend|ban> <motivo> — pune uma conta",
+  "  unpunish <uid|@nick> — levanta a punição de uma conta",
+  "  punishments [uid|@nick] — lista as punições",
   "  clear — limpa o terminal",
 ].join("\n");
 
@@ -399,10 +423,11 @@ async function runCommand(raw) {
   if (command === "premium") {
     const action = (parts[1] || "").toLowerCase();
     if (action === "grant") {
-      const uid = parts[2] || "";
+      const uid = await resolveUidArg(parts[2] || "");
+      if (uid === null) return;
       const level = (parts[3] || "").toLowerCase();
       if (!isValidUid(uid)) {
-        printLine("UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado).");
+        printLine("Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta.");
         return;
       }
       if (!PREMIUM_LEVELS.includes(level)) {
@@ -423,9 +448,10 @@ async function runCommand(raw) {
       return;
     }
     if (action === "revoke" || action === "show") {
-      const uid = parts[2] || "";
+      const uid = await resolveUidArg(parts[2] || "");
+      if (uid === null) return;
       if (!isValidUid(uid)) {
-        printLine("UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado).");
+        printLine("Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta.");
         return;
       }
       if (action === "show") {
@@ -445,7 +471,7 @@ async function runCommand(raw) {
       }
       return;
     }
-    printLine("Uso: premium <grant|revoke|show> <uid> [nível]");
+    printLine("Uso: premium <grant|revoke|show> <uid|@nick> [nível]");
     return;
   }
   if (command === "reports") {
@@ -453,9 +479,10 @@ async function runCommand(raw) {
     return;
   }
   if (command === "accesslog") {
-    const uid = parts[1] || "";
+    const uid = await resolveUidArg(parts[1] || "");
+    if (uid === null) return;
     if (!isValidUid(uid)) {
-      printLine("UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado).");
+      printLine("Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta.");
       return;
     }
     await listAccessLog(uid);
@@ -466,11 +493,12 @@ async function runCommand(raw) {
     return;
   }
   if (command === "punish") {
-    const uid = parts[1] || "";
+    const uid = await resolveUidArg(parts[1] || "");
+    if (uid === null) return;
     const type = (parts[2] || "").toLowerCase();
     const reason = parts.slice(3).join(" ");
     if (!isValidUid(uid)) {
-      printLine("UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado).");
+      printLine("Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta.");
       return;
     }
     if (!PUNISHMENT_TYPES.includes(type)) {
@@ -485,18 +513,20 @@ async function runCommand(raw) {
     return;
   }
   if (command === "unpunish") {
-    const uid = parts[1] || "";
+    const uid = await resolveUidArg(parts[1] || "");
+    if (uid === null) return;
     if (!isValidUid(uid)) {
-      printLine("UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado).");
+      printLine("Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta.");
       return;
     }
     await unpunishAccount(uid);
     return;
   }
   if (command === "punishments") {
-    const uid = parts[1] || "";
+    const uid = parts[1] ? await resolveUidArg(parts[1]) : "";
+    if (uid === null) return;
     if (uid && !isValidUid(uid)) {
-      printLine("UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado).");
+      printLine("Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta.");
       return;
     }
     await listPunishments(uid || null);

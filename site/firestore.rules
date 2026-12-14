@@ -1,17 +1,21 @@
-// C_A Shield Firestore rules — partly deployed, partly draft.
+// C_A Shield Firestore rules.
 //
-// Miguel published these rules in the Firebase Console on 11 Dec
-// 2026 (the version covering devices, sync, linked accounts,
-// premium, reports and pending installs). The entries added after
-// that date — the access log below, and later the login approvals,
-// punishments and the language preference — are DRAFT until he
-// publishes them again (Firestore Database > Rules). Until then,
-// those new entries are NOT enforced: reading another user's
-// access log fails, and writing an access-log entry is refused,
-// with an honest message in the OS and on the site. The language
-// preference fails the same way: until the rules are published,
-// the site and the OS cannot read or write it and stay in
-// Portuguese.
+// Miguel published the 625-line version of these rules in the
+// Firebase Console on 13 Dec 2026. THIS revision (14 Dec 2026)
+// still needs republishing (Firestore Database > Rules) before
+// its changes are enforced:
+// - the profile document moved to users/{uid}/profile/main (the
+//   old users/{uid}/profile path has an odd number of segments,
+//   so it never named a document and profile saves always
+//   failed), and the profile gained a `nick` field;
+// - friendships split read into get/list, so checking whether a
+//   friendship exists no longer dereferences a missing document
+//   (that denial broke adding friends);
+// - the nicks/{nick} registry behind the @nick people search by.
+// Until Miguel republishes, the live rules keep refusing profile
+// writes, friend requests and nick claims, with honest messages
+// in the OS, on the site and in the app. Nothing else changes:
+// every other entry below is exactly what is already live.
 //
 // What lives here:
 // - Each user's own data (devices, sync, linked accounts): only that
@@ -103,29 +107,43 @@
 //   only the target may accept it (pending -> accepted, filling
 //   in their own email and the decision time); either side may
 //   delete it (decline, or remove a friend). Nobody else —
-//   not even the admin — may read or write a friendship.
-// - Profile (users/{uid}/profile): the display name (1-30
+//   not even the admin — may read or write a friendship. One
+//   narrow exception: a signed-in user may `get` a friendship
+//   document that does not exist (resource == null), which is
+//   how the site, the app and the OS check "is there already a
+//   request between us?" before sending one; listing still only
+//   ever returns records the reader is part of.
+// - Profile (users/{uid}/profile/main): the display name (1-30
 //   characters), bio (up to 200 characters), accent color (one
-//   key of the fixed palette) and the tier the writer had when
-//   they wrote it. Any signed-in user may READ a profile —
-//   friends see each other's names and colors — but only the
-//   owner writes it, and the tier must match the writer's real
-//   tier (computedTier() below, from the verified linked
-//   accounts and the admin grant), so nobody can write
+//   key of the fixed palette), the tier the writer had when
+//   they wrote it, and the @nick ('' until claimed — see the
+//   nicks registry below). Any signed-in user may READ a
+//   profile — friends see each other's names and colors — but
+//   only the owner writes it, and the tier must match the
+//   writer's real tier (computedTier() below, from the verified
+//   linked accounts and the admin grant), so nobody can write
 //   themselves a fake premium tier. The color is only applied
 //   for Premium and Plus profiles; a Starter profile may name a
 //   color, but the site and the OS ignore it until the tier
 //   qualifies.
-//
-// IMPORTANT: the access-log, login-approval, settings and
-// language entries below (validAccessLog, validLoginApproval,
-// validLoginApprovalDecision, validSecuritySettings,
-// validPreferences and their matches) are DRAFT — they were added
-// after the 11 Dec 2026 publish, so they are not enforced until
-// Miguel publishes the rules again in the Firebase Console
-// (Firestore Database > Rules). The same applies to every entry
-// added after that date, including the friendships, the installed
-// apps, the pending-install targetDeviceId and the profile below.
+// - Nicks (nicks/{nick}): the @nick registry. People are found
+//   by @nick instead of UID — friend requests, the admin
+//   terminal and chat all resolve @nick through this collection.
+//   A nick is lowercase letters, digits and underscores, 3-20
+//   characters, and the document id IS the nick, so uniqueness
+//   is structural: claiming is a create, and creating over an
+//   existing document is an update, which these rules refuse —
+//   a taken nick can never be stolen or overwritten. The site
+//   assigns a nick when an account first shows its profile
+//   (generated from the display name or email, uniquified with
+//   a numeric suffix); the owner may later change it (claim the
+//   new one, delete the old). Any signed-in user may read the
+//   registry — resolving an @nick to a UID is its whole job —
+//   but only the owner may delete their own nick, and nobody
+//   may update a record. NOTE (honest limit): the rules check
+//   that a claim names the claimer's own UID, but the nick in
+//   the profile document is only format-checked — keeping the
+//   profile nick and the registry in sync is the clients' job.
 //
 // There is no activation-token document any more: the 12-token system
 // was removed, and activation is per-device under users/{uid}/devices.
@@ -276,20 +294,37 @@ service cloud.firestore {
 
     // A user profile: only the validated fields. displayName is
     // 1-30 characters, bio is up to 200 characters (may be empty),
-    // accentColor is one key of the fixed accent palette, and tier
+    // accentColor is one key of the fixed accent palette, tier
     // must be the writer's real tier (computedTier() above) — so
-    // nobody can write themselves a fake premium tier. A profile
-    // that claims a higher tier than the writer has is refused.
+    // nobody can write themselves a fake premium tier — and nick
+    // is the @nick: '' until claimed, otherwise lowercase letters,
+    // digits and underscores, 3-20 characters (the same format
+    // the nicks registry enforces on its document ids).
     function validProfile() {
       let data = request.resource.data;
-      return data.keys().hasOnly(['displayName', 'bio', 'accentColor', 'tier'])
-        && data.keys().hasAll(['displayName', 'bio', 'accentColor', 'tier'])
+      return data.keys().hasOnly(['displayName', 'bio', 'accentColor', 'tier', 'nick'])
+        && data.keys().hasAll(['displayName', 'bio', 'accentColor', 'tier', 'nick'])
         && data.displayName is string
         && data.displayName.size() >= 1 && data.displayName.size() <= 30
         && data.bio is string && data.bio.size() <= 200
         && data.accentColor is string
         && data.accentColor in ['laranja', 'azul', 'verde', 'roxo', 'rosa', 'vermelho', 'amarelo', 'ciano']
-        && data.tier is string && data.tier == computedTier();
+        && data.tier is string && data.tier == computedTier()
+        && data.nick is string
+        && (data.nick == '' || data.nick.matches('^[a-z0-9_]{3,20}$'));
+    }
+
+    // A nick claim: only the validated fields. uid is the
+    // claimer's own UID (checked in the match below, against
+    // request.auth.uid) and createdAt is a timestamp. The nick
+    // itself is the document id, format-checked in the match.
+    function validNickClaim() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['uid', 'createdAt'])
+        && data.keys().hasAll(['uid', 'createdAt'])
+        && data.uid is string
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.createdAt is timestamp;
     }
 
     // A pending login-approval request, as the OS creates it:
@@ -523,13 +558,17 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
-      // Profile (display name, bio, accent color, tier). Any
-      // signed-in user may read a profile — friends see each
-      // other's names and colors. Only the owner writes it, and
-      // the tier must match the writer's real tier (validProfile
-      // checks it against computedTier()), so a fake premium tier
-      // is refused. The owner may delete their own profile.
-      match /profile {
+      // Profile (display name, bio, accent color, tier, @nick),
+      // at users/{userId}/profile/main — the extra segment is
+      // what makes it a document at all (users/{userId}/profile
+      // alone names a collection, which is why profile saves
+      // always failed before 14 Dec 2026). Any signed-in user
+      // may read a profile — friends see each other's names and
+      // colors. Only the owner writes it, and the tier must
+      // match the writer's real tier (validProfile checks it
+      // against computedTier()), so a fake premium tier is
+      // refused. The owner may delete their own profile.
+      match /profile/main {
         allow read: if isSignedIn();
         allow create, update: if isOwner(userId) && validProfile();
         allow delete: if isOwner(userId);
@@ -604,8 +643,22 @@ service cloud.firestore {
     // may accept it, pending -> accepted; either side may delete
     // it. Nobody else — not even the admin — may read or write
     // a friendship.
+    //
+    // Read is split into get and list on purpose: before sending
+    // a request, the clients check whether a friendship already
+    // exists by getting both directions' documents. When the
+    // document does not exist, resource is null, and a single
+    // `allow read` dereferencing resource.data denied that check
+    // — adding friends always failed. So a signed-in user may
+    // get a friendship document that does not exist (learning
+    // only that it does not exist), while listing still only
+    // ever returns records the reader is part of.
     match /friendships/{friendshipId} {
-      allow read: if isSignedIn()
+      allow get: if isSignedIn()
+        && (resource == null
+            || request.auth.uid == resource.data.userA
+            || request.auth.uid == resource.data.userB);
+      allow list: if isSignedIn()
         && (request.auth.uid == resource.data.userA
             || request.auth.uid == resource.data.userB);
       allow create: if isSignedIn()
@@ -620,6 +673,27 @@ service cloud.firestore {
       allow delete: if isSignedIn()
         && (request.auth.uid == resource.data.userA
             || request.auth.uid == resource.data.userB);
+    }
+
+    // The @nick registry: nicks/{nick} = {uid, createdAt}. Any
+    // signed-in user may read it — resolving an @nick to a UID
+    // (friend requests, the admin terminal, chat) and checking
+    // whether a nick is free are its whole job. Claiming is a
+    // create naming your own UID, with the nick format enforced
+    // on the document id. There is deliberately NO update rule:
+    // creating over an existing document counts as an update in
+    // Firestore, so a taken nick can never be overwritten or
+    // stolen — the claim is simply refused. Only the owner may
+    // delete their nick (that is how changing nicks frees the
+    // old one).
+    match /nicks/{nick} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn()
+        && nick.matches('^[a-z0-9_]{3,20}$')
+        && request.resource.data.uid == request.auth.uid
+        && validNickClaim();
+      allow delete: if isSignedIn()
+        && resource.data.uid == request.auth.uid;
     }
   }
 }

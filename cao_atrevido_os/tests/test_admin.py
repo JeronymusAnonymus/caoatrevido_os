@@ -25,14 +25,18 @@ from caoatrevido_os.admin import (
     format_report,
     format_reports,
     is_admin_uid,
+    is_valid_nick,
     is_valid_premium_uid,
     is_valid_punishment_reason,
     login_approval_fields,
+    nick_candidates,
+    nick_fields,
     parse_access_log_document,
     parse_hack_warning_document,
     parse_linked_account_document,
     parse_login_approval_document,
     parse_login_approval_setting,
+    parse_nick_document,
     parse_premium_document,
     parse_profile_document,
     parse_punishment_document,
@@ -45,6 +49,7 @@ from caoatrevido_os.admin import (
     profile_display_name,
     profile_fields,
     punishment_fields,
+    sanitize_nick_base,
 )
 from caoatrevido_os.cli import TerminalApp
 from caoatrevido_os.commands import CommandEngine, CommandResult
@@ -218,15 +223,20 @@ class AdminModuleTests(unittest.TestCase):
         self.assertIsNone(parse_linked_account_document(None))
 
     def test_profile_fields_match_the_rules(self):
-        fields = profile_fields("Cao", "Olá!", "azul", "premium")
-        # Exactly the four fields validProfile() validates.
+        fields = profile_fields("Cao", "Olá!", "azul", "premium", "cao")
+        # Exactly the five fields validProfile() validates.
         self.assertEqual(
-            set(fields), {"displayName", "bio", "accentColor", "tier"}
+            set(fields),
+            {"displayName", "bio", "accentColor", "tier", "nick"},
         )
         self.assertEqual(fields["displayName"], {"stringValue": "Cao"})
         self.assertEqual(fields["bio"], {"stringValue": "Olá!"})
         self.assertEqual(fields["accentColor"], {"stringValue": "azul"})
         self.assertEqual(fields["tier"], {"stringValue": "premium"})
+        self.assertEqual(fields["nick"], {"stringValue": "cao"})
+        # Unclaimed: the nick is present and empty, never missing.
+        fields = profile_fields("Cao", "", "azul", "premium")
+        self.assertEqual(fields["nick"], {"stringValue": ""})
 
     def test_parse_profile_document(self):
         document = {
@@ -242,17 +252,27 @@ class AdminModuleTests(unittest.TestCase):
         self.assertEqual(parsed["bio"], "Olá!")
         self.assertEqual(parsed["accentColor"], "azul")
         self.assertEqual(parsed["tier"], "premium")
+        # A profile written before the @nick existed has no nick
+        # field and parses with nick "".
+        self.assertEqual(parsed["nick"], "")
+        with_nick = dict(document["fields"])
+        with_nick["nick"] = {"stringValue": "cao_atrevido"}
+        parsed = parse_profile_document({"fields": with_nick})
+        self.assertEqual(parsed["nick"], "cao_atrevido")
         self.assertIsNone(parse_profile_document(None))
         self.assertIsNone(parse_profile_document({"fields": {}}))
         # An empty name, a too-long name, a too-long bio, a color
-        # outside the fixed palette, an unknown tier, or an extra
-        # field all make the profile unusable — never half-valid.
+        # outside the fixed palette, an unknown tier, a nick
+        # outside the registry format, or an extra field all make
+        # the profile unusable — never half-valid.
         for bad in (
             {"displayName": {"stringValue": ""}},
             {"displayName": {"stringValue": "x" * 31}},
             {"bio": {"stringValue": "x" * 201}},
             {"accentColor": {"stringValue": "#ff0000"}},
             {"tier": {"stringValue": "mega"}},
+            {"nick": {"stringValue": "Cao!"}},
+            {"nick": {"stringValue": "ab"}},
             {"extra": {"stringValue": "nope"}},
         ):
             fields = dict(document["fields"])
@@ -260,6 +280,48 @@ class AdminModuleTests(unittest.TestCase):
             self.assertIsNone(
                 parse_profile_document({"fields": fields}), bad
             )
+
+    def test_nick_format_sanitize_and_candidates(self):
+        self.assertTrue(is_valid_nick("cao_atrevido"))
+        self.assertTrue(is_valid_nick("a1_"))
+        for bad in ("", "ab", "Cao", "cao!", "x" * 21, None, 3):
+            self.assertFalse(is_valid_nick(bad), bad)
+        # The site assigns the nick: generated from the display
+        # name or email, sanitized to the registry format.
+        self.assertEqual(sanitize_nick_base("Cao Atrevido"), "cao_atrevido")
+        self.assertEqual(sanitize_nick_base("José Ávila"), "jose_avila")
+        self.assertEqual(sanitize_nick_base("maria.silva"), "maria_silva")
+        self.assertEqual(sanitize_nick_base(""), "utilizador")
+        self.assertEqual(sanitize_nick_base("!!!"), "utilizador")
+        self.assertTrue(is_valid_nick(sanitize_nick_base("ab")))
+        self.assertTrue(is_valid_nick(sanitize_nick_base("x" * 40)))
+        # Uniquified with a numeric suffix, always in format.
+        candidates = nick_candidates("cao")
+        self.assertEqual(
+            [next(candidates) for _ in range(3)], ["cao", "cao2", "cao3"]
+        )
+        long_base = "x" * 20
+        candidates = nick_candidates(long_base)
+        next(candidates)
+        second = next(candidates)
+        self.assertTrue(is_valid_nick(second), second)
+        self.assertTrue(second.endswith("2"))
+
+    def test_nick_fields_and_parse(self):
+        fields = nick_fields("uid-9")
+        self.assertEqual(set(fields), {"uid", "createdAt"})
+        self.assertEqual(fields["uid"], {"stringValue": "uid-9"})
+        document = {
+            "name": "projects/p/databases/(default)/documents/nicks/cao",
+            "fields": {"uid": {"stringValue": "uid-9"}},
+        }
+        self.assertEqual(
+            parse_nick_document(document), {"nick": "cao", "uid": "uid-9"}
+        )
+        self.assertIsNone(parse_nick_document(None))
+        self.assertIsNone(parse_nick_document({"fields": {}}))
+        bad = dict(document, fields={"uid": {"stringValue": "bad/uid"}})
+        self.assertIsNone(parse_nick_document(bad))
 
     def test_profile_display_name_badge_and_accent(self):
         premium = {
@@ -659,6 +721,23 @@ class AdminEngineTests(unittest.TestCase):
             engine.execute("admin punishments uid-1").action,
             "admin:punishments:uid-1",
         )
+        # People are found by @nick in the admin terminal too; the
+        # engine passes it through and cli.py resolves it.
+        self.assertEqual(
+            engine.execute("admin premium grant @maria plus").action,
+            "admin:premium:grant:@maria:plus",
+        )
+        self.assertEqual(
+            engine.execute("admin punish @maria warn mau comportamento").action,
+            "admin:punish:@maria:warn:mau comportamento",
+        )
+        self.assertEqual(
+            engine.execute("admin accesslog @maria").action,
+            "admin:accesslog:@maria",
+        )
+        self.assertIsNone(
+            engine.execute("admin premium grant @ab plus").action
+        )
 
     def test_admin_punish_rejects_bad_type_reason_and_uid(self):
         engine = CommandEngine(is_admin=lambda: True)
@@ -666,7 +745,7 @@ class AdminEngineTests(unittest.TestCase):
         self.assertIn("Tipo inválido", result.output)
         self.assertIsNone(result.action)
         result = engine.execute("admin punish uid/1 warn motivo")
-        self.assertIn("UID inválido", result.output)
+        self.assertIn("@nick", result.output)
         self.assertIsNone(result.action)
         result = engine.execute("admin punish uid-1 warn ok")
         self.assertIn("3 a 500", result.output)
@@ -675,10 +754,10 @@ class AdminEngineTests(unittest.TestCase):
         self.assertIn("Uso:", result.output)
         self.assertIsNone(result.action)
         result = engine.execute("admin unpunish uid/1")
-        self.assertIn("UID inválido", result.output)
+        self.assertIn("@nick", result.output)
         self.assertIsNone(result.action)
         result = engine.execute("admin punishments uid/1")
-        self.assertIn("UID inválido", result.output)
+        self.assertIn("@nick", result.output)
         self.assertIsNone(result.action)
 
     def test_admin_rejects_bad_level_and_bad_uid_without_an_action(self):
@@ -687,10 +766,10 @@ class AdminEngineTests(unittest.TestCase):
         self.assertIn("Nível inválido", result.output)
         self.assertIsNone(result.action)
         result = engine.execute("admin premium grant uid/1 plus")
-        self.assertIn("UID inválido", result.output)
+        self.assertIn("@nick", result.output)
         self.assertIsNone(result.action)
         result = engine.execute("admin premium show uid/1")
-        self.assertIn("UID inválido", result.output)
+        self.assertIn("@nick", result.output)
         self.assertIsNone(result.action)
         result = engine.execute("admin premium grant uid-1")
         self.assertIn("Uso:", result.output)
@@ -719,6 +798,7 @@ class FakeAdminClient:
         self.set_calls = []
         self.deleted = []
         self.get_calls = []
+        self.nicks = {"maria": "uid-9"}
 
     def get_premium(self, uid):
         self.get_calls.append(uid)
@@ -746,6 +826,9 @@ class FakeAdminClient:
         if self.fail is not None:
             raise self.fail
         return list(self.reports)
+
+    def resolve_nick(self, nick):
+        return self.nicks.get(nick)
 
 
 class AdminTerminalAppTests(unittest.TestCase):
@@ -799,6 +882,23 @@ class AdminTerminalAppTests(unittest.TestCase):
         )
         self.assertEqual(client.deleted, ["uid-9"])
         self.assertIn("Premium removido de uid-9", "\n".join(output))
+
+    def test_admin_grant_by_nick_resolves_first(self):
+        client = FakeAdminClient(ADMIN_UID)
+        app, output = self._app(client)
+        app.perform_action(
+            CommandResult("", action="admin:premium:grant:@maria:plus"),
+            "user",
+        )
+        self.assertEqual(client.set_calls, [("uid-9", "plus", ADMIN_UID)])
+        # An unknown @nick is an honest not-found, never a guess.
+        output.clear()
+        app.perform_action(
+            CommandResult("", action="admin:premium:grant:@ninguem:plus"),
+            "user",
+        )
+        self.assertEqual(len(client.set_calls), 1)
+        self.assertIn("Não encontrei ninguém", "\n".join(output))
 
     def test_admin_show_without_a_grant_and_revoke_without_a_grant(self):
         client = FakeAdminClient(ADMIN_UID)
@@ -1039,8 +1139,11 @@ class PremiumClientTests(unittest.TestCase):
             profile = client.get_profile("uid-9")
             self.assertEqual(profile["displayName"], "Cao")
             self.assertEqual(profile["accentColor"], "azul")
+            # users/{uid}/profile/main — the old /profile path
+            # named a collection and saves always failed.
             self.assertIn(
-                "/users/uid-9/profile", urlopen.call_args.args[0].full_url
+                "/users/uid-9/profile/main",
+                urlopen.call_args.args[0].full_url,
             )
         urlopen.side_effect = urllib.error.HTTPError(
             "https://firestore.googleapis.com/v1/x",
@@ -1054,24 +1157,35 @@ class PremiumClientTests(unittest.TestCase):
             self.assertIsNone(client.get_profile("uid-9"))
 
     @patch("urllib.request.urlopen")
-    def test_set_profile_patches_exactly_the_four_rule_fields(
+    def test_set_profile_patches_exactly_the_five_rule_fields(
         self, urlopen
     ):
         urlopen.return_value = FakeResponse(b"{}")
         with tempfile.TemporaryDirectory() as directory:
             client = self._authed_client(directory)
-            client.set_profile("uid-9", "Cao", "Olá!", "azul", "premium")
+            client.set_profile(
+                "uid-9", "Cao", "Olá!", "azul", "premium", "cao"
+            )
             request = urlopen.call_args.args[0]
             self.assertEqual(request.get_method(), "PATCH")
-            self.assertIn("/users/uid-9/profile", request.full_url)
-            for field in ("displayName", "bio", "accentColor", "tier"):
+            self.assertIn("/users/uid-9/profile/main", request.full_url)
+            for field in (
+                "displayName",
+                "bio",
+                "accentColor",
+                "tier",
+                "nick",
+            ):
                 self.assertIn(
                     "updateMask.fieldPaths=" + field, request.full_url
                 )
             body = json.loads(request.data.decode("utf-8"))
             self.assertEqual(
                 set(body["fields"]),
-                {"displayName", "bio", "accentColor", "tier"},
+                {"displayName", "bio", "accentColor", "tier", "nick"},
+            )
+            self.assertEqual(
+                body["fields"]["nick"], {"stringValue": "cao"}
             )
             self.assertEqual(
                 body["fields"]["accentColor"], {"stringValue": "azul"}
@@ -1079,6 +1193,71 @@ class PremiumClientTests(unittest.TestCase):
             self.assertEqual(
                 body["fields"]["tier"], {"stringValue": "premium"}
             )
+
+    @patch("urllib.request.urlopen")
+    def test_nick_resolve_claim_and_delete(self, urlopen):
+        # Resolve: nicks/{nick} -> owner UID; 404/403 -> None.
+        urlopen.return_value = FakeResponse(
+            json.dumps(
+                {
+                    "name": "projects/test-project/databases/(default)"
+                    "/documents/nicks/maria",
+                    "fields": {"uid": {"stringValue": "uid-9"}},
+                }
+            ).encode("utf-8")
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._authed_client(directory)
+            self.assertEqual(client.resolve_nick("maria"), "uid-9")
+            self.assertIn(
+                "/documents/nicks/maria",
+                urlopen.call_args.args[0].full_url,
+            )
+            self.assertIsNone(client.resolve_nick("Bad Nick!"))
+        urlopen.side_effect = urllib.error.HTTPError(
+            "https://firestore.googleapis.com/v1/x",
+            404,
+            "NOT_FOUND",
+            {},
+            BytesIO(b"{}"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._authed_client(directory)
+            self.assertIsNone(client.resolve_nick("ninguem"))
+        # Claim: create-only POST with documentId; a taken nick
+        # (409/403 — create over an existing doc is an update the
+        # rules refuse) returns False so the caller retries.
+        urlopen.side_effect = None
+        urlopen.return_value = FakeResponse(b"{}")
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._authed_client(directory)
+            self.assertTrue(client.claim_nick("maria"))
+            request = urlopen.call_args.args[0]
+            self.assertEqual(request.get_method(), "POST")
+            self.assertIn(
+                "/documents/nicks?documentId=maria", request.full_url
+            )
+            body = json.loads(request.data.decode("utf-8"))
+            self.assertEqual(set(body["fields"]), {"uid", "createdAt"})
+        urlopen.side_effect = urllib.error.HTTPError(
+            "https://firestore.googleapis.com/v1/x",
+            409,
+            "ALREADY_EXISTS",
+            {},
+            BytesIO(b"{}"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._authed_client(directory)
+            self.assertFalse(client.claim_nick("maria"))
+        # Delete frees the nick; missing/refused returns False.
+        urlopen.side_effect = None
+        urlopen.return_value = FakeResponse(b"{}")
+        with tempfile.TemporaryDirectory() as directory:
+            client = self._authed_client(directory)
+            self.assertTrue(client.delete_nick("maria"))
+            request = urlopen.call_args.args[0]
+            self.assertEqual(request.get_method(), "DELETE")
+            self.assertIn("/documents/nicks/maria", request.full_url)
 
     def _rtdb_client(self, directory):
         config_path = Path(directory) / "firebase_config.json"

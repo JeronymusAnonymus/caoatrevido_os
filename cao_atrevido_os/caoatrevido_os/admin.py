@@ -13,8 +13,10 @@ the Firestore rules, which refuse premium writes and reports reads
 from anyone but the admin, even when the API is called directly.
 """
 
+import re
+import unicodedata
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 from .app_store import STORE_APP_BY_ID, is_valid_app_id
 from .themes import (
@@ -86,14 +88,109 @@ def compute_premium_tier(
     return "free"
 
 
-# A user profile (users/{uid}/profile): the display name, bio and
-# accent color shown to other users, plus the tier the writer had
+# A user profile (users/{uid}/profile/main): the display name, bio
+# and accent color shown to other users, the tier the writer had
 # when they wrote it — the rules check it matches the real tier, so
-# nobody can write themselves a fake premium tier.
+# nobody can write themselves a fake premium tier — and the @nick
+# ("" until claimed). The document lives at profile/main: the old
+# users/{uid}/profile path has an odd number of segments, never
+# named a document, and profile saves always failed.
 PROFILE_DISPLAY_NAME_MIN = 1
 PROFILE_DISPLAY_NAME_MAX = 30
 PROFILE_BIO_MAX = 200
-PROFILE_FIELDS = ("displayName", "bio", "accentColor", "tier")
+PROFILE_FIELDS = ("displayName", "bio", "accentColor", "tier", "nick")
+
+# The @nick people search by instead of UID (friend requests, the
+# admin terminal, chat). The registry document id IS the nick
+# (nicks/{nick}), so the format is a document-id format: lowercase
+# letters, digits and underscores, 3-20 characters. The same
+# pattern is enforced by site/firestore.rules (validProfile and
+# the nicks match) and mirrored in site/premium.js — a test fails
+# if they ever disagree.
+NICK_MIN = 3
+NICK_MAX = 20
+NICK_PATTERN = re.compile(r"^[a-z0-9_]{3,20}$")
+
+
+def is_valid_nick(nick: Any) -> bool:
+    """True for a nick the registry accepts (without the @)."""
+    return isinstance(nick, str) and NICK_PATTERN.match(nick) is not None
+
+
+def sanitize_nick_base(text: str) -> str:
+    """A nick-shaped base generated from a display name or email.
+
+    The site assigns the @nick ("dado pelo site"), so every
+    surface generates it the same way: lowercase, accents
+    stripped, anything outside [a-z0-9_] becomes an underscore,
+    repeated/edge underscores collapsed, capped at NICK_MAX and
+    padded with underscores when shorter than NICK_MIN. An empty
+    or unusable input falls back to "utilizador".
+    """
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    ascii_text = decomposed.encode("ascii", "ignore").decode("ascii")
+    base = re.sub(r"[^a-z0-9_]+", "_", ascii_text.lower())
+    base = re.sub(r"_+", "_", base).strip("_")
+    base = base[:NICK_MAX].strip("_")
+    if not base:
+        base = "utilizador"
+    while len(base) < NICK_MIN:
+        base += "_"
+    return base
+
+
+def nick_candidates(base: str) -> Iterator[str]:
+    """Nick candidates to try claiming, uniquified with a suffix.
+
+    The base first, then base2, base3, ... — the suffix replaces
+    trailing characters when needed so every candidate stays
+    within NICK_MAX and matches the nick format.
+    """
+    yield base
+    number = 2
+    while True:
+        suffix = str(number)
+        yield base[: NICK_MAX - len(suffix)].rstrip("_") + suffix
+        number += 1
+
+
+def nick_fields(uid: str) -> Dict[str, Any]:
+    """The Firestore REST fields for one nick claim.
+
+    Exactly the two fields the rules validate
+    (``validNickClaim``): the claimer's UID and the claim time.
+    The nick itself is the document id, never a field.
+    """
+    return {
+        "uid": {"stringValue": uid},
+        "createdAt": {
+            "timestampValue": datetime.now(timezone.utc).isoformat()
+        },
+    }
+
+
+def parse_nick_document(document: Any) -> Optional[Dict[str, Any]]:
+    """Parse a nicks/{nick} document into plain values, or None.
+
+    The nick comes from the document name (``.../nicks/{nick}``),
+    never from a field. Returns None for documents without a
+    usable owner UID.
+    """
+    if not isinstance(document, dict):
+        return None
+    name = document.get("name", "")
+    if not isinstance(name, str) or "/nicks/" not in name:
+        return None
+    nick = name.rsplit("/nicks/", 1)[-1].strip()
+    if not is_valid_nick(nick):
+        return None
+    fields = document.get("fields", {})
+    if not isinstance(fields, dict):
+        return None
+    uid = _firestore_string(fields, "uid")
+    if not is_valid_premium_uid(uid):
+        return None
+    return {"nick": nick, "uid": uid}
 
 # Reports shown by the admin terminals, newest first.
 MAX_REPORTS = 20
@@ -690,6 +787,9 @@ def format_friendship(
     email = friendship_other_email(friendship, own_uid) or "—"
     if isinstance(other_profile, dict):
         name = profile_display_name(other_profile, other)
+        nick = other_profile.get("nick")
+        if is_valid_nick(nick):
+            name = name + " (@" + nick + ")"
         badge = profile_badge(other_profile.get("tier"))
         if badge:
             name = name + " " + badge
@@ -931,43 +1031,51 @@ def profile_fields(
     bio: str,
     accent_key: str,
     tier: str,
+    nick: str = "",
 ) -> Dict[str, Any]:
     """The Firestore REST fields for one profile document.
 
-    Exactly the four fields the draft rules validate (``validProfile()``)
+    Exactly the five fields the rules validate (``validProfile()``)
     — no more, no less. Callers must pass the tier from
-    ``compute_premium_tier``; the rules refuse anything else.
+    ``compute_premium_tier``; the rules refuse anything else. The
+    nick is "" until claimed, otherwise a valid @nick.
     """
     return {
         "displayName": {"stringValue": display_name},
         "bio": {"stringValue": bio},
         "accentColor": {"stringValue": accent_key},
         "tier": {"stringValue": tier},
+        "nick": {"stringValue": nick},
     }
 
 
 def parse_profile_document(
     document: Optional[Dict[str, Any]],
 ) -> Optional[Dict[str, Any]]:
-    """Parse a users/{uid}/profile document into plain values.
+    """Parse a users/{uid}/profile/main document into plain values.
 
     Returns None for a missing document or one that fails validation
     (wrong fields, display name out of 1–30 characters, bio over 200
-    characters, accent color outside the fixed palette, or an unknown
-    tier). A profile that fails here is shown as no profile at all —
-    never a half-valid one.
+    characters, accent color outside the fixed palette, an unknown
+    tier, or a nick that is neither "" nor a valid @nick). A profile
+    written before the nick existed has no nick field and parses
+    with nick "" — the next save writes it. A profile that fails
+    here is shown as no profile at all — never a half-valid one.
     """
     if not isinstance(document, dict):
         return None
     fields = document.get("fields", {})
     if not isinstance(fields, dict):
         return None
-    if set(fields) != set(PROFILE_FIELDS):
+    if set(fields) - set(PROFILE_FIELDS):
+        return None
+    if not set(PROFILE_FIELDS) - {"nick"} <= set(fields):
         return None
     display_name = _firestore_string(fields, "displayName")
     bio = _firestore_string(fields, "bio")
     accent_key = _firestore_string(fields, "accentColor")
     tier = _firestore_string(fields, "tier")
+    nick = _firestore_string(fields, "nick")
     if not (
         PROFILE_DISPLAY_NAME_MIN <= len(display_name)
         <= PROFILE_DISPLAY_NAME_MAX
@@ -979,11 +1087,14 @@ def parse_profile_document(
         return None
     if tier not in TIERS:
         return None
+    if nick != "" and not is_valid_nick(nick):
+        return None
     return {
         "displayName": display_name,
         "bio": bio,
         "accentColor": accent_key,
         "tier": tier,
+        "nick": nick,
     }
 
 

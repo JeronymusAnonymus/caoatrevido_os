@@ -39,11 +39,14 @@ from .admin import (
     friendship_other_email,
     friendship_other_side,
     is_admin_uid,
+    is_valid_nick,
     is_valid_premium_uid,
     is_valid_punishment_reason,
+    nick_candidates,
     profile_accent_hex,
     profile_accent_key,
     profile_display_name,
+    sanitize_nick_base,
 )
 from .chat import (
     dm_path,
@@ -410,7 +413,7 @@ class TerminalApp:
         else:
             self.output_fn(self.t("language_not_saved"))
 
-    # --- Profile (users/{uid}/profile) ---
+    # --- Profile (users/{uid}/profile/main) and @nick ---
 
     def _default_profile_name(self) -> str:
         """The display name a new profile starts with: the email
@@ -449,6 +452,7 @@ class TerminalApp:
         profile = self.profile or {}
         name = profile.get("displayName") or self._default_profile_name()
         bio = profile.get("bio", "") if isinstance(profile, dict) else ""
+        nick = profile.get("nick", "") if isinstance(profile, dict) else ""
         client = self.firebase_client
         if client is None:
             return False
@@ -457,7 +461,12 @@ class TerminalApp:
             return False
         try:
             set_profile(
-                self.current_user_id, name, bio, key, self.premium_tier
+                self.current_user_id,
+                name,
+                bio,
+                key,
+                self.premium_tier,
+                nick,
             )
         except Exception:
             return False
@@ -466,8 +475,92 @@ class TerminalApp:
             "bio": bio,
             "accentColor": key,
             "tier": self.premium_tier,
+            "nick": nick,
         }
         return True
+
+    def _resolve_uid_arg(self, client, value: str) -> Optional[str]:
+        """A command's <uid|@nick> argument as a UID, or None.
+
+        A raw UID passes through unchanged (it always worked). An
+        @nick is resolved through the nicks registry; when nobody
+        has that nick, the honest not-found message is shown and
+        None comes back, so the caller simply stops. Resolution
+        needs the network, which is why it lives here and not in
+        the command engine.
+        """
+        if not value.startswith("@"):
+            return value
+        nick = value[1:].lower()
+        resolve = getattr(client, "resolve_nick", None)
+        uid = resolve(nick) if callable(resolve) else None
+        if not uid:
+            self.output_fn(self.t("nick_not_found", nick="@" + nick))
+            return None
+        return uid
+
+    def _claim_nick(self, client, nick: str) -> bool:
+        """Claim one exact @nick for the signed-in user.
+
+        True when the claim landed (or the nick is already ours);
+        False when somebody else has it. Network errors raise.
+        """
+        resolve = getattr(client, "resolve_nick", None)
+        if callable(resolve) and resolve(nick) == self.current_user_id:
+            return True
+        claim = getattr(client, "claim_nick", None)
+        if not callable(claim):
+            return False
+        return bool(claim(nick))
+
+    def _ensure_own_nick(self) -> None:
+        """Give the signed-in user an @nick if they have none.
+
+        The site assigns the nick ("dado pelo site"); the OS does
+        the same best-effort when the profile is shown, so a
+        terminal-only user is findable too. The nick is generated
+        from the display name (or the email) and uniquified with
+        a numeric suffix; a claim race just moves to the next
+        candidate. Any failure (no network, rules not republished
+        yet) leaves the profile as it was — the next visit tries
+        again, and nothing else breaks.
+        """
+        profile = self.profile if isinstance(self.profile, dict) else {}
+        if is_valid_nick(profile.get("nick")):
+            return
+        client = self.firebase_client
+        if client is None or not self.current_user_id:
+            return
+        name = profile.get("displayName") or self._default_profile_name()
+        bio = profile.get("bio", "")
+        color = profile_accent_key(profile)
+        base = sanitize_nick_base(name)
+        try:
+            # Capped: if every claim is refused (the rules are not
+            # republished yet), this must give up, not loop forever.
+            for attempt, candidate in enumerate(nick_candidates(base)):
+                if attempt >= 20:
+                    return
+                if not self._claim_nick(client, candidate):
+                    continue
+                client.set_profile(
+                    self.current_user_id,
+                    name,
+                    bio,
+                    color,
+                    self.premium_tier,
+                    candidate,
+                )
+                self.profile = {
+                    "displayName": name,
+                    "bio": bio,
+                    "accentColor": color,
+                    "tier": self.premium_tier,
+                    "nick": candidate,
+                }
+                return
+        except Exception:
+            return
 
     def _show_profile(self) -> None:
         """Show the signed-in user's profile, re-reading it first.
@@ -480,6 +573,7 @@ class TerminalApp:
             self.output_fn(self.t("perfil_no_session"))
             return
         self._load_premium_profile(self.current_user_id)
+        self._ensure_own_nick()
         profile = self.profile
         if profile is None:
             self.output_fn(self.t("perfil_no_profile"))
@@ -487,6 +581,11 @@ class TerminalApp:
         self.output_fn(
             self.t("perfil_name", name=profile.get("displayName", ""))
         )
+        nick = profile.get("nick", "")
+        if is_valid_nick(nick):
+            self.output_fn(self.t("perfil_nick", nick=nick))
+        else:
+            self.output_fn(self.t("perfil_nick_none"))
         bio = profile.get("bio", "")
         if bio:
             self.output_fn(self.t("perfil_bio", bio=bio))
@@ -528,12 +627,16 @@ class TerminalApp:
         name = profile.get("displayName") or self._default_profile_name()
         bio = profile.get("bio", "") if isinstance(profile, dict) else ""
         color = profile_accent_key(profile)
+        nick = profile.get("nick", "") if isinstance(profile, dict) else ""
+        old_nick = nick
         if field == "name":
             name = value
         elif field == "bio":
             bio = value
         elif field == "color":
             color = value
+        elif field == "nick":
+            nick = value
         else:
             self.output_fn(self.t("perfil_usage"))
             return
@@ -545,18 +648,47 @@ class TerminalApp:
         if not callable(set_profile):
             self.output_fn(self.t("perfil_save_failed"))
             return
+        if field == "nick" and nick != old_nick:
+            # Claim the new nick first (create-only in the
+            # registry, so a taken nick is refused), then save
+            # the profile, then free the old nick. If the profile
+            # save fails after the claim, the user briefly owns
+            # both nicks and the next save fixes it.
+            try:
+                claimed = self._claim_nick(client, nick)
+            except Exception:
+                self.output_fn(self.t("perfil_save_failed"))
+                return
+            if not claimed:
+                self.output_fn(
+                    self.t("perfil_nick_taken", nick="@" + nick)
+                )
+                return
         try:
             set_profile(
-                self.current_user_id, name, bio, color, self.premium_tier
+                self.current_user_id,
+                name,
+                bio,
+                color,
+                self.premium_tier,
+                nick,
             )
         except Exception:
             self.output_fn(self.t("perfil_save_failed"))
             return
+        if field == "nick" and old_nick and old_nick != nick:
+            delete_nick = getattr(client, "delete_nick", None)
+            if callable(delete_nick):
+                try:
+                    delete_nick(old_nick)
+                except Exception:
+                    pass
         self.profile = {
             "displayName": name,
             "bio": bio,
             "accentColor": color,
             "tier": self.premium_tier,
+            "nick": nick,
         }
         if field == "name":
             self.output_fn(self.t("perfil_name_saved", name=name))
@@ -564,6 +696,8 @@ class TerminalApp:
             self.output_fn(self.t("perfil_bio_saved"))
         elif field == "color":
             self.output_fn(self.t("perfil_color_saved", color=color))
+        elif field == "nick":
+            self.output_fn(self.t("perfil_nick_saved", nick=nick))
 
     def _load_profiles(self, uids) -> Dict[str, Dict[str, Any]]:
         """Read the profiles of the given users, best effort.
@@ -1738,7 +1872,7 @@ class TerminalApp:
         elif action.startswith("perfil:set:"):
             # Split with maxsplit, so colons inside a name or bio
             # survive: perfil:set:name:<name>, perfil:set:bio:<bio>,
-            # perfil:set:color:<key>.
+            # perfil:set:color:<key>, perfil:set:nick:<nick>.
             parts = action.split(":", 3)
             field = parts[2] if len(parts) > 2 else ""
             value = parts[3] if len(parts) > 3 else ""
@@ -1885,15 +2019,20 @@ class TerminalApp:
             fields = rest.split(":", 2)
             if len(fields) != 3:
                 self.output_fn(
-                    "Uso: admin punish <uid> <warn|suspend|ban> <motivo>"
+                    "Uso: admin punish <uid|@nick> <warn|suspend|ban> <motivo>"
                 )
                 return
-            self._admin_punish(fields[0], fields[1], fields[2])
+            uid = self._resolve_uid_arg(client, fields[0])
+            if uid is None:
+                return
+            self._admin_punish(uid, fields[1], fields[2])
             return
         if len(parts) == 3 and parts[1] == "unpunish":
-            uid = parts[2]
+            uid = self._resolve_uid_arg(client, parts[2])
+            if uid is None:
+                return
             if not is_valid_premium_uid(uid):
-                self.output_fn("Uso: admin unpunish <uid>")
+                self.output_fn("Uso: admin unpunish <uid|@nick>")
                 return
             self._admin_unpunish(uid)
             return
@@ -1901,16 +2040,20 @@ class TerminalApp:
             self._show_admin_punishments(None)
             return
         if len(parts) == 3 and parts[1] == "punishments":
-            uid = parts[2]
+            uid = self._resolve_uid_arg(client, parts[2])
+            if uid is None:
+                return
             if not is_valid_premium_uid(uid):
-                self.output_fn("Uso: admin punishments [uid]")
+                self.output_fn("Uso: admin punishments [uid|@nick]")
                 return
             self._show_admin_punishments(uid)
             return
         if len(parts) == 3 and parts[1] == "accesslog":
-            uid = parts[2]
+            uid = self._resolve_uid_arg(client, parts[2])
+            if uid is None:
+                return
             if not is_valid_premium_uid(uid):
-                self.output_fn("Uso: admin accesslog <uid>")
+                self.output_fn("Uso: admin accesslog <uid|@nick>")
                 return
             self._show_admin_access_log(uid)
             return
@@ -1919,10 +2062,13 @@ class TerminalApp:
             and parts[1] == "premium"
             and parts[2] == "grant"
         ):
-            uid, level = parts[3], parts[4]
+            uid = self._resolve_uid_arg(client, parts[3])
+            if uid is None:
+                return
+            level = parts[4]
             if not is_valid_premium_uid(uid) or level not in PREMIUM_LEVELS:
                 self.output_fn(
-                    "Uso: admin premium grant <uid> <starter|premium|plus>"
+                    "Uso: admin premium grant <uid|@nick> <starter|premium|plus>"
                 )
                 return
             try:
@@ -1939,9 +2085,13 @@ class TerminalApp:
             and parts[1] == "premium"
             and parts[2] in {"revoke", "show"}
         ):
-            uid = parts[3]
+            uid = self._resolve_uid_arg(client, parts[3])
+            if uid is None:
+                return
             if not is_valid_premium_uid(uid):
-                self.output_fn("Uso: admin premium " + parts[2] + " <uid>")
+                self.output_fn(
+                    "Uso: admin premium " + parts[2] + " <uid|@nick>"
+                )
                 return
             if parts[2] == "revoke":
                 try:
@@ -2094,7 +2244,7 @@ class TerminalApp:
             or not is_valid_punishment_reason(reason)
         ):
             self.output_fn(
-                "Uso: admin punish <uid> <warn|suspend|ban> <motivo (3 a 500 caracteres)>"
+                "Uso: admin punish <uid|@nick> <warn|suspend|ban> <motivo (3 a 500 caracteres)>"
             )
             return
         try:
@@ -3326,9 +3476,10 @@ class TerminalApp:
         """Run one friends action from the terminal.
 
         A Firebase error is reported and never crashes the
-        session; until the draft rules are published, reads and
-        writes are refused by the old live rules and the user
-        sees the permission message instead of a silent failure.
+        session; until Miguel republishes the Firestore rules,
+        @nick resolution and friend requests are refused by the
+        old live rules and the user sees the honest message
+        instead of a silent failure.
         """
         parts = action.split(":")
         kind = parts[1] if len(parts) > 1 else ""
@@ -3340,14 +3491,19 @@ class TerminalApp:
                 self._show_friends(client)
             elif kind == "requests":
                 self._show_friend_requests(client)
-            elif kind == "add":
-                self._friends_add(client, parts[2])
-            elif kind == "accept":
-                self._friends_accept(client, parts[2])
-            elif kind == "decline":
-                self._friends_decline(client, parts[2])
-            elif kind == "remove":
-                self._friends_remove(client, parts[2])
+            elif kind in ("add", "accept", "decline", "remove"):
+                # People are found by @nick; a raw UID still works.
+                target = self._resolve_uid_arg(client, parts[2])
+                if target is None:
+                    return
+                if kind == "add":
+                    self._friends_add(client, target)
+                elif kind == "accept":
+                    self._friends_accept(client, target)
+                elif kind == "decline":
+                    self._friends_decline(client, target)
+                else:
+                    self._friends_remove(client, target)
         except (FirebaseError, ValueError) as error:
             self.output_fn(self.t("friends_error", error=str(error)))
 
@@ -3462,12 +3618,19 @@ class TerminalApp:
         try:
             if kind == "read" and target == "general":
                 self._chat_read_general(database)
-            elif kind == "read" and target == "dm":
-                self._chat_read_dm(database, parts[3])
             elif kind == "send" and target == "general":
                 self._chat_send_general(database, parts[3])
-            elif kind == "send" and target == "dm":
-                self._chat_send_dm(database, parts[3], parts[4])
+            elif target == "dm" and kind in ("read", "send"):
+                # People are found by @nick; a raw UID still works.
+                friend_uid = self._resolve_uid_arg(
+                    self.firebase_client, parts[3]
+                )
+                if friend_uid is None:
+                    return
+                if kind == "read":
+                    self._chat_read_dm(database, friend_uid)
+                else:
+                    self._chat_send_dm(database, friend_uid, parts[4])
         except (RTDBError, FirebaseError, ValueError) as error:
             self.output_fn(self.t("chat_error", error=str(error)))
 

@@ -56,6 +56,16 @@ def http_404():
     )
 
 
+def http_403():
+    return urllib.error.HTTPError(
+        "https://example.invalid/x",
+        403,
+        "Forbidden",
+        None,
+        BytesIO(b'{"error":{"message":"permission denied"}}'),
+    )
+
+
 def friendship_document(friendship_id, **overrides):
     fields = {
         "userA": {"stringValue": "user-1"},
@@ -239,6 +249,10 @@ class FriendshipFieldsTests(unittest.TestCase):
                 [parsed], "user-1", {"user-2": premium}
             ),
         )
+        # The @nick shows next to the name when the profile has one.
+        with_nick = {**premium, "nick": "cao_atrevido"}
+        line = format_friendship(parsed, "user-1", with_nick)
+        self.assertIn("Cao (@cao_atrevido) ★ Premium", line)
 
 
 class FriendClientTests(unittest.TestCase):
@@ -317,6 +331,13 @@ class FriendClientTests(unittest.TestCase):
             urlopen.side_effect = None
             self.assertTrue(client.friendship_exists("user-2"))
             self.assertEqual(urlopen.call_count, 1)
+            # The rules published before 14 Dec 2026 denied the
+            # existence get itself (403, resource.data on a missing
+            # document) — that denial broke adding friends, so it
+            # reads as "no record found", never as a failure.
+            urlopen.reset_mock()
+            urlopen.side_effect = [http_403(), http_403()]
+            self.assertFalse(client.friendship_exists("user-2"))
 
     @patch("urllib.request.urlopen")
     def test_list_friendships_merges_both_queries_newest_first(
@@ -440,11 +461,19 @@ class FriendsCommandTests(unittest.TestCase):
             self.assertEqual(
                 result.action, f"friends:{subcommand}:user-2", subcommand
             )
+            # People are found by @nick; cli.py resolves it.
+            result = self.engine.execute(f"friends {subcommand} @maria")
+            self.assertEqual(
+                result.action, f"friends:{subcommand}:@maria", subcommand
+            )
 
     def test_friends_rejects_invalid_uids_and_bad_usage(self):
         result = self.engine.execute("friends add bad-uid!")
         self.assertIsNone(result.action)
-        self.assertIn("UID inválido", result.output)
+        self.assertIn("@nick", result.output)
+        result = self.engine.execute("friends add @ab")
+        self.assertIsNone(result.action)
+        self.assertIn("@nick", result.output)
         result = self.engine.execute("friends add bad uid")
         self.assertIsNone(result.action)
         self.assertIn("Uso:", result.output)

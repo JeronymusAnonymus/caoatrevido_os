@@ -38,6 +38,9 @@ import {
   PALETTE,
   DEFAULT_ACCENT_KEY,
   isValidAccentKey,
+  isValidNick,
+  nickCandidates,
+  sanitizeNickBase,
 } from "../premium.js";
 
 // The admin account (Miguel) holds the highest elevation: Premium
@@ -199,12 +202,20 @@ function displayName() {
   return (currentUser && currentUser.email || "").split("@")[0] || "utilizador";
 }
 
+// The profile document is users/{uid}/profile/main: the old
+// users/{uid}/profile path has an odd number of segments, never
+// named a document, and profile saves always failed. The @nick is
+// given by the site (and by this app, the same way): generated
+// from the display name or email, uniquified with a suffix,
+// claimed in the nicks/{nick} registry and saved on the profile.
 async function loadProfile() {
   userProfile = null;
   selectedAccentKey = DEFAULT_ACCENT_KEY;
   if (!currentUser) return;
   try {
-    const snapshot = await getDoc(doc(db, "users", currentUser.uid, "profile"));
+    const snapshot = await getDoc(
+      doc(db, "users", currentUser.uid, "profile", "main")
+    );
     if (snapshot.exists()) {
       const data = snapshot.data();
       if (
@@ -214,14 +225,88 @@ async function loadProfile() {
         typeof data.bio === "string" &&
         data.bio.length <= 200 &&
         isValidAccentKey(data.accentColor) &&
-        ["free", "starter", "premium", "plus"].includes(data.tier)
+        ["free", "starter", "premium", "plus"].includes(data.tier) &&
+        (data.nick === undefined ||
+          data.nick === "" ||
+          isValidNick(data.nick))
       ) {
-        userProfile = data;
+        userProfile = { nick: "", ...data };
         selectedAccentKey = data.accentColor;
       }
     }
   } catch (error) {
     userProfile = null;
+  }
+  void ensureOwnNick();
+}
+
+// Claim one exact @nick. True when the claim landed (or the nick
+// is already ours); false when somebody else has it. Claiming is
+// create-only in the registry — the rules refuse an update, and
+// creating over an existing document counts as an update — so a
+// taken nick can never be stolen.
+async function claimNick(nick) {
+  const existing = await getDoc(doc(db, "nicks", nick));
+  if (existing.exists()) {
+    return existing.data().uid === currentUser.uid;
+  }
+  try {
+    await setDoc(doc(db, "nicks", nick), {
+      uid: currentUser.uid,
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+// Resolve an @nick to its owner's UID, or null when nobody has it.
+async function resolveNick(nick) {
+  try {
+    const snapshot = await getDoc(doc(db, "nicks", nick));
+    if (snapshot.exists() && typeof snapshot.data().uid === "string") {
+      return snapshot.data().uid;
+    }
+  } catch (error) {
+    return null;
+  }
+  return null;
+}
+
+async function ensureOwnNick() {
+  if (!currentUser) return;
+  if (userProfile && isValidNick(userProfile.nick)) return;
+  const name = displayName();
+  const bio = (userProfile && userProfile.bio) || "";
+  const accentColor =
+    (userProfile && userProfile.accentColor) || DEFAULT_ACCENT_KEY;
+  const tier = currentPremiumTier();
+  try {
+    for (const candidate of nickCandidates(sanitizeNickBase(name))) {
+      if (!(await claimNick(candidate))) continue;
+      await setDoc(doc(db, "users", currentUser.uid, "profile", "main"), {
+        displayName: name.slice(0, 30),
+        bio,
+        accentColor,
+        tier,
+        nick: candidate,
+      });
+      userProfile = {
+        displayName: name.slice(0, 30),
+        bio,
+        accentColor,
+        tier,
+        nick: candidate,
+      };
+      selectedAccentKey = accentColor;
+      renderProfile();
+      applyAccent();
+      return;
+    }
+  } catch (error) {
+    // Best effort: the next visit tries again (e.g. after the
+    // Firestore rules are republished).
   }
 }
 
@@ -282,6 +367,11 @@ function renderHome() {
   const bio = userProfile && userProfile.bio ? userProfile.bio : "";
   $("home-bio").textContent = bio;
   $("home-bio").hidden = !bio;
+  const ownNick =
+    userProfile && isValidNick(userProfile.nick)
+      ? "@" + userProfile.nick
+      : "—";
+  $("own-nick").textContent = ownNick;
 
   const revoked = devices.filter((device) => device.revoked).length;
   $("home-devices-count").textContent = String(devices.length);
@@ -326,7 +416,9 @@ async function enrichFriendRow(element, item, me, suffix) {
   if (profile === undefined) {
     profile = null;
     try {
-      const snapshot = await getDoc(doc(db, "users", other, "profile"));
+      const snapshot = await getDoc(
+        doc(db, "users", other, "profile", "main")
+      );
       if (snapshot.exists()) {
         const data = snapshot.data();
         if (typeof data.displayName === "string" && data.displayName) {
@@ -340,8 +432,14 @@ async function enrichFriendRow(element, item, me, suffix) {
   }
   if (!profile) return;
   const badge = profileBadgeText(profile.tier);
+  const nickText = isValidNick(profile.nick)
+    ? " (@" + profile.nick + ")"
+    : "";
   element.textContent =
-    profile.displayName + (badge ? " " + badge : "") + (suffix || "");
+    profile.displayName +
+    nickText +
+    (badge ? " " + badge : "") +
+    (suffix || "");
   const hex = profileAccentHex(profile);
   if (hex) element.style.color = hex;
 }
@@ -437,21 +535,46 @@ async function submitFriendRequest(event) {
   const uidEl = $("friend-request-uid");
   const statusEl = $("friend-request-status");
   if (!currentUser) return;
-  const targetUid = uidEl.value.trim();
-  if (!isValidUid(targetUid)) {
+  const typed = uidEl.value.trim();
+  statusEl.textContent = "A enviar pedido…";
+  // People are found by @nick; a raw UID still works.
+  let targetUid = typed;
+  if (typed.startsWith("@")) {
+    const nick = typed.slice(1).toLowerCase();
+    if (!isValidNick(nick)) {
+      statusEl.textContent =
+        "Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta.";
+      return;
+    }
+    targetUid = await resolveNick(nick);
+    if (!targetUid) {
+      statusEl.textContent = `Não encontrei ninguém com o @nick @${nick}.`;
+      return;
+    }
+  } else if (!isValidUid(targetUid)) {
     statusEl.textContent =
-      "Esse UID não parece válido (1 a 128 caracteres: letras, números, hífen ou sublinhado).";
+      "Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta.";
     return;
   }
   if (targetUid === currentUser.uid) {
-    statusEl.textContent = "Esse é o teu próprio UID.";
+    statusEl.textContent = "Esse és tu próprio.";
     return;
   }
-  statusEl.textContent = "A enviar pedido…";
   try {
     for (const id of [`${currentUser.uid}_${targetUid}`, `${targetUid}_${currentUser.uid}`]) {
-      const existing = await getDoc(doc(db, "friendships", id));
-      if (existing.exists()) {
+      // With the current rules a get on a missing friendship
+      // simply reports "does not exist" (the get rule allows
+      // resource == null). The rules published before 14 Dec
+      // 2026 denied that get by dereferencing resource.data —
+      // that denial broke adding friends — so a refused check
+      // reads as "no record" here.
+      let existing = null;
+      try {
+        existing = await getDoc(doc(db, "friendships", id));
+      } catch (error) {
+        existing = null;
+      }
+      if (existing && existing.exists()) {
         statusEl.textContent = "Já existe uma amizade ou um pedido com essa conta.";
         return;
       }
@@ -502,14 +625,18 @@ async function removeFriendship(friendshipId) {
 }
 
 $("friend-request-form").addEventListener("submit", submitFriendRequest);
-$("copy-uid").addEventListener("click", async () => {
-  if (!currentUser) return;
+$("copy-nick").addEventListener("click", async () => {
+  if (!currentUser || !userProfile || !isValidNick(userProfile.nick)) {
+    $("friend-request-status").textContent =
+      "Ainda não tens @nick. Abre o Perfil e guarda-o para o site te atribuir um.";
+    return;
+  }
   try {
-    await navigator.clipboard.writeText(currentUser.uid);
-    $("friend-request-status").textContent = "UID copiado.";
+    await navigator.clipboard.writeText("@" + userProfile.nick);
+    $("friend-request-status").textContent = "@nick copiado.";
   } catch (error) {
     $("friend-request-status").textContent =
-      "Não foi possível copiar — seleciona o UID e copia manualmente.";
+      "Não foi possível copiar — seleciona o @nick e copia manualmente.";
   }
 });
 
@@ -691,6 +818,14 @@ function renderProfile() {
   if (document.activeElement !== bioEl) {
     bioEl.value = (userProfile && userProfile.bio) || "";
   }
+  const nick = (userProfile && userProfile.nick) || "";
+  $("profile-nick-display").textContent = isValidNick(nick)
+    ? `O teu @nick é @${nick} — é assim que as pessoas te encontram.`
+    : "Ainda não tens @nick. Guarda o perfil e o site atribui-te um.";
+  const nickEl = $("profile-nick");
+  if (document.activeElement !== nickEl) {
+    nickEl.value = isValidNick(nick) ? "@" + nick : "";
+  }
   // The color picker is only shown when the tier qualifies for
   // color (Premium and Plus); the rest see the note instead.
   const qualifies = tier === "premium" || tier === "plus";
@@ -726,17 +861,50 @@ async function saveProfile() {
     statusEl.textContent = "A bio pode ter no máximo 200 caracteres.";
     return;
   }
+  const oldNick = (userProfile && userProfile.nick) || "";
+  let nick = oldNick;
+  const wanted = $("profile-nick").value.trim().replace(/^@/, "").toLowerCase();
+  if (wanted && wanted !== oldNick) {
+    if (!isValidNick(wanted)) {
+      statusEl.textContent =
+        "Nick inválido. Usa 3 a 20 caracteres: letras minúsculas, números ou sublinhado.";
+      return;
+    }
+    nick = wanted;
+  }
   // The tier written is always the computed tier — the Firestore
   // rules refuse a profile whose tier is not the writer's real tier.
   const tier = currentPremiumTier();
   try {
-    await setDoc(doc(db, "users", currentUser.uid, "profile"), {
+    if (nick && nick !== oldNick) {
+      // Claim the new nick first (create-only, so a taken nick is
+      // refused), then save the profile, then free the old nick.
+      if (!(await claimNick(nick))) {
+        statusEl.textContent = "Esse @nick já está ocupado. Escolhe outro.";
+        return;
+      }
+    }
+    await setDoc(doc(db, "users", currentUser.uid, "profile", "main"), {
       displayName: name,
       bio,
       accentColor: selectedAccentKey,
       tier,
+      nick,
     });
-    userProfile = { displayName: name, bio, accentColor: selectedAccentKey, tier };
+    if (oldNick && nick !== oldNick) {
+      try {
+        await deleteDoc(doc(db, "nicks", oldNick));
+      } catch (error) {
+        // The old nick stays claimed; harmless.
+      }
+    }
+    userProfile = {
+      displayName: name,
+      bio,
+      accentColor: selectedAccentKey,
+      tier,
+      nick,
+    };
     statusEl.textContent = "Perfil guardado.";
   } catch (error) {
     statusEl.textContent = "Não foi possível guardar o perfil. Tenta novamente.";
@@ -744,6 +912,7 @@ async function saveProfile() {
   }
   renderProfile();
   applyAccent();
+  if (!isValidNick(nick)) void ensureOwnNick();
 }
 
 $("profile-save").addEventListener("click", () => void saveProfile());
@@ -1117,7 +1286,6 @@ onAuthStateChanged(auth, async (user) => {
     applyAccent();
     return;
   }
-  $("own-uid").textContent = user.uid;
   switchTab("inicio");
   renderApps();
   startWatchers(user);

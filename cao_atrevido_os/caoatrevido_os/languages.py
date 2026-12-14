@@ -598,8 +598,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
     },
     # --- Friends (commands.py, cli.py) ---
     "friends_usage": {
-        "pt": "Uso: friends | friends requests | friends add <uid> | friends accept <uid> | friends decline <uid> | friends remove <uid>",
-        "en": "Usage: friends | friends requests | friends add <uid> | friends accept <uid> | friends decline <uid> | friends remove <uid>",
+        "pt": "Uso: friends | friends requests | friends add <@nick|uid> | friends accept <@nick|uid> | friends decline <@nick|uid> | friends remove <@nick|uid>",
+        "en": "Usage: friends | friends requests | friends add <@nick|uid> | friends accept <@nick|uid> | friends decline <@nick|uid> | friends remove <@nick|uid>",
     },
     "friends_needs_signin": {
         "pt": "É preciso ter sessão iniciada no Firebase para gerir os amigos.",
@@ -610,8 +610,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "en": "Could not reach Firebase: {error}",
     },
     "friends_none": {
-        "pt": "Ainda não tens amigos. Envia um pedido com: friends add <uid>",
-        "en": "You have no friends yet. Send a request with: friends add <uid>",
+        "pt": "Ainda não tens amigos. Envia um pedido com: friends add <@nick>",
+        "en": "You have no friends yet. Send a request with: friends add <@nick>",
     },
     "friends_list_title": {
         "pt": "Os meus amigos:",
@@ -646,8 +646,12 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "en": "Friend removed.",
     },
     "friends_invalid_uid": {
-        "pt": "UID inválido. Usa o UID Firebase da conta (1 a 128 caracteres, letras, números, hífen ou sublinhado).",
-        "en": "Invalid UID. Use the account's Firebase UID (1 to 128 characters, letters, digits, hyphen or underscore).",
+        "pt": "Usa o @nick da pessoa (ex.: @maria) ou o UID Firebase da conta.",
+        "en": "Use the person's @nick (e.g. @maria) or the account's Firebase UID.",
+    },
+    "nick_not_found": {
+        "pt": "Não encontrei ninguém com o @nick {nick}.",
+        "en": "Nobody found with the @nick {nick}.",
     },
     "friends_cannot_add_self": {
         "pt": "Não podes enviar um pedido de amizade a ti próprio.",
@@ -663,8 +667,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
     },
     # --- Chat (commands.py, cli.py) ---
     "chat_usage": {
-        "pt": "Uso: chat geral [mensagem] | chat <uid> [mensagem] — sem mensagem, mostra as últimas 20 mensagens; com mensagem, envia-a (1 a 500 caracteres).",
-        "en": "Usage: chat geral [message] | chat <uid> [message] — without a message, shows the last 20 messages; with one, sends it (1 to 500 characters).",
+        "pt": "Uso: chat geral [mensagem] | chat <@nick|uid> [mensagem] — sem mensagem, mostra as últimas 20 mensagens; com mensagem, envia-a (1 a 500 caracteres).",
+        "en": "Usage: chat geral [message] | chat <@nick|uid> [message] — without a message, shows the last 20 messages; with one, sends it (1 to 500 characters).",
     },
     "chat_needs_signin": {
         "pt": "É preciso ter sessão iniciada no Firebase para conversar.",
@@ -679,8 +683,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "en": "Could not reach the Realtime Database: {error}",
     },
     "chat_friends_only": {
-        "pt": "Só podes conversar com amigos. Envia primeiro um pedido com: friends add <uid>",
-        "en": "You can only chat with friends. Send a request first with: friends add <uid>",
+        "pt": "Só podes conversar com amigos. Envia primeiro um pedido com: friends add <@nick>",
+        "en": "You can only chat with friends. Send a request first with: friends add <@nick>",
     },
     "chat_empty": {
         "pt": "Ainda não há mensagens. Escreve a primeira!",
@@ -703,8 +707,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "en": "General channel:",
     },
     "perfil_usage": {
-        "pt": "Uso: perfil [nome <nome> | bio <texto> | cor <cor>]",
-        "en": "Usage: perfil [nome <name> | bio <text> | cor <color>]",
+        "pt": "Uso: perfil [nome <nome> | bio <texto> | cor <cor> | nick <nick>]",
+        "en": "Usage: perfil [nome <name> | bio <text> | cor <color> | nick <nick>]",
     },
     "perfil_no_session": {
         "pt": "Precisas de sessão iniciada no Firebase para veres ou editares o perfil.",
@@ -805,6 +809,26 @@ STRINGS: Dict[str, Dict[str, str]] = {
     "perfil_invalid_color": {
         "pt": "Cor inválida. Cores: {colors}",
         "en": "Invalid color. Colors: {colors}",
+    },
+    "perfil_nick": {
+        "pt": "@nick: @{nick} — é assim que as pessoas te encontram (friends add @{nick}).",
+        "en": "@nick: @{nick} — this is how people find you (friends add @{nick}).",
+    },
+    "perfil_nick_none": {
+        "pt": "@nick: ainda não tens um. O site atribui-te um quando abrires a página da conta, ou usa «perfil nick <nick>».",
+        "en": "@nick: you don't have one yet. The site assigns you one when you open the account page, or use «perfil nick <nick>».",
+    },
+    "perfil_nick_saved": {
+        "pt": "@nick guardado: @{nick}",
+        "en": "@nick saved: @{nick}",
+    },
+    "perfil_nick_taken": {
+        "pt": "O @nick {nick} já está ocupado. Escolhe outro.",
+        "en": "The @nick {nick} is already taken. Pick another one.",
+    },
+    "perfil_invalid_nick": {
+        "pt": "Nick inválido. Usa 3 a 20 caracteres: letras minúsculas, números ou sublinhado (ex.: perfil nick maria_2).",
+        "en": "Invalid nick. Use 3 to 20 characters: lowercase letters, digits or underscore (e.g. perfil nick maria_2).",
     },
     "settings_accent_premium_only": {
         "pt": "Cor de destaque (só Premium e Premium Plus)",

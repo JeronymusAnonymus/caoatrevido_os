@@ -105,11 +105,15 @@ tem guardas, porque a maior parte deles só existe em `conta.html`.
   ainda cor de destaque à tua escolha (uma de 8 cores fixas), nome
   colorido com selo Premium no chat e na lista de amigos, e o jogo
   pedra-papel-tesoura no terminal do SO. O perfil vive em
-  `users/{uid}/profile` e qualquer utilizador com sessão iniciada pode
-  lê-lo; só o dono o escreve, e as regras recusam um nível que não
-  seja o nível real do autor. O premium que conta vive em registos
-  `premium/{uid}` que só o admin pode escrever (ver Regras do
-  Firestore).
+  `users/{uid}/profile/main` e qualquer utilizador com sessão iniciada
+  pode lê-lo; só o dono o escreve, e as regras recusam um nível que
+  não seja o nível real do autor. O perfil guarda também o @nick: o
+  site atribui um a quem ainda não tem (gerado do nome ou do email,
+  único no registo `nicks/{nick}`), mostra-o na secção Perfil e deixa
+  mudá-lo; é pelo @nick que as pessoas se encontram (pedidos de
+  amizade, terminal admin, chat), sem partilhar o UID. O premium que
+  conta vive em registos `premium/{uid}` que só o admin pode escrever
+  (ver Regras do Firestore).
 - **Contas ligadas:** liga a conta USC e a conta Pixlet por início de
   sessão verificado. A página inicializa as apps Firebase da USC
   (projeto `usc-site-2026`, config em `usc-config.js`) e da Pixlet

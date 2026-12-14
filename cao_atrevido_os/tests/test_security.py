@@ -440,8 +440,17 @@ class PremiumAndLinkedAccountsRulesTests(unittest.TestCase):
         # validProfile(), and the tier must be the writer's real
         # tier — computed from the verified links and the admin
         # grant — so nobody can write themselves a fake premium tier.
-        self.assertIn("match /profile", rules)
+        # users/{uid}/profile/main — the old /profile path named
+        # a collection, not a document, so saves always failed.
+        self.assertIn("match /profile/main", rules)
+        self.assertNotIn("match /profile {", rules)
         self.assertIn("function validProfile()", rules)
+        # The profile carries the @nick ('' until claimed).
+        self.assertIn("'tier', 'nick'", rules)
+        self.assertIn(
+            "data.nick == '' || data.nick.matches('^[a-z0-9_]{3,20}$')",
+            rules,
+        )
         self.assertIn("function computedTier()", rules)
         self.assertIn("data.tier == computedTier()", rules)
         self.assertIn("function isVerifiedLink(provider)", rules)
@@ -467,13 +476,39 @@ class PremiumAndLinkedAccountsRulesTests(unittest.TestCase):
         # Any signed-in user may read a profile (friends see each
         # other's names and colors); only the owner writes it.
         block = re.search(
-            r"match /profile \{(.*?)\n      \}", rules, re.S
+            r"match /profile/main \{(.*?)\n      \}", rules, re.S
         )
         self.assertIsNotNone(block, "profile rule block not found")
         self.assertIn("allow read: if isSignedIn();", block.group(1))
         self.assertNotIn(
             "allow read: if isOwner(userId);", block.group(1)
         )
+
+    def test_friendships_get_allows_missing_document_and_nicks(self):
+        rules = (REPO_ROOT / "site" / "firestore.rules").read_text(encoding="utf-8")
+        # Adding friends pre-checks existence with a get on both
+        # directions; a missing document must not be denied by
+        # dereferencing resource.data (the 14 Dec 2026 bug).
+        friends = rules.split("match /friendships/{friendshipId}")[1]
+        friends = friends[: friends.index("\n    // The @nick registry")]
+        self.assertIn("allow get: if isSignedIn()", friends)
+        self.assertIn("resource == null", friends)
+        self.assertIn("allow list: if isSignedIn()", friends)
+        self.assertNotIn("allow read:", friends)
+        self.assertNotIn("isAdmin()", friends)
+        # The @nick registry: claim is create-only naming your
+        # own UID, no update (a taken nick cannot be stolen),
+        # delete only your own, read for any signed-in user.
+        self.assertIn("match /nicks/{nick}", rules)
+        nicks = rules.split("match /nicks/{nick}")[1]
+        self.assertIn("allow get, list: if isSignedIn();", nicks)
+        self.assertIn("nick.matches('^[a-z0-9_]{3,20}$')", nicks)
+        self.assertIn(
+            "request.resource.data.uid == request.auth.uid", nicks
+        )
+        self.assertIn("resource.data.uid == request.auth.uid", nicks)
+        self.assertNotIn("allow update", nicks)
+        self.assertNotIn("allow write", nicks)
 
 
 class WikiReportsRulesTests(unittest.TestCase):
@@ -501,9 +536,10 @@ class WikiReportsRulesTests(unittest.TestCase):
         self.assertIn("allow delete: if isOwner(userId);", reports)
         self.assertNotIn("allow update", reports)
         self.assertNotIn("allow read: if request.auth != null;", reports)
-        # The rules are still a draft: the file says so, and the
-        # reports section says the index is a one-time console step.
-        self.assertIn("DRAFT", rules)
+        # The header says this revision still needs republishing
+        # in the Console, and the reports section says the index
+        # is a one-time console step.
+        self.assertIn("still needs republishing", rules)
         self.assertIn("collection-group index", rules)
 
 
