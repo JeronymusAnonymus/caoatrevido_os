@@ -1630,12 +1630,22 @@ class PwaAppTests(unittest.TestCase):
     def _read(self, name):
         return (self.APP_ROOT / name).read_text(encoding="utf-8")
 
+    def test_github_pages_mirror_workflow_deploys_the_site(self):
+        # The site is mirrored on GitHub Pages alongside Netlify, so
+        # publishing continues when Netlify credits run out. The
+        # workflow must deploy the site/ folder (which holds /app/).
+        workflow = REPO_ROOT / ".github" / "workflows" / "pages.yml"
+        self.assertTrue(workflow.is_file(), "pages.yml missing")
+        text = workflow.read_text(encoding="utf-8")
+        self.assertIn("actions/deploy-pages", text)
+        self.assertIn("path: site", text)
+
     def test_pwa_manifest_is_valid_and_installable(self):
         manifest = json.loads(self._read("manifest.webmanifest"))
         self.assertEqual(manifest["name"], "C_A OS")
         self.assertEqual(manifest["short_name"], "C_A OS")
-        self.assertEqual(manifest["start_url"], "/app/")
-        self.assertEqual(manifest["scope"], "/app/")
+        self.assertEqual(manifest["start_url"], "./")  # relative: Netlify root + GitHub Pages subpath
+        self.assertEqual(manifest["scope"], "./")
         self.assertEqual(manifest["display"], "standalone")
         self.assertEqual(manifest["theme_color"], "#0d0f14")
         self.assertEqual(manifest["background_color"], "#0d0f14")
@@ -1646,7 +1656,7 @@ class PwaAppTests(unittest.TestCase):
         # Every icon the manifest promises exists, is a PNG, and
         # really has the advertised pixel size (IHDR width/height).
         for icon in manifest["icons"]:
-            path = SITE_ROOT / icon["src"].lstrip("/")
+            path = self.APP_ROOT / icon["src"]  # relative to the manifest
             self.assertTrue(path.is_file(), icon["src"])
             header = path.read_bytes()[:24]
             self.assertEqual(header[:8], b"\x89PNG\r\n\x1a\n", icon["src"])
