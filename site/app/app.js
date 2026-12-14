@@ -9,7 +9,11 @@
 // copied into this file, and every web address here stays on the
 // Firebase CDN, like site/app.js. This app never shows, stores or
 // logs passwords, and user data is only ever written with textContent.
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import {
+  getApp,
+  getApps,
+  initializeApp,
+} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import {
   getAuth,
   onAuthStateChanged,
@@ -32,7 +36,17 @@ import {
   updateDoc,
   where,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import {
+  getDatabase,
+} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import firebaseConfig from "../firebase-config.js";
+// The admin terminal is the site's own module, shared: the app
+// supplies its session and output sink, the commands are the
+// same code admin.html runs (full parity by construction).
+import {
+  ADMIN_UID,
+  runAdminCommand,
+} from "../admin-terminal.js";
 import {
   computeTier,
   PALETTE,
@@ -44,10 +58,10 @@ import {
 } from "../premium.js";
 
 // The admin account (Miguel) holds the highest elevation: Premium
-// Plus. The UID is an identifier, not a secret — the Firestore rules
-// name it openly too. It is used here only for display and for the
-// tier written to the profile, exactly like site/app.js.
-const ADMIN_UID = "MMfPDwIF21Y7ikGsvHZ43meDVOI2";
+// Plus. ADMIN_UID is imported from ../admin-terminal.js (single
+// source); it is an identifier, not a secret — the Firestore rules
+// name it openly too. Here it drives display, the tier written to
+// the profile, and whether the Terminal tab exists at all.
 
 const TIER_LABEL = {
   free: "Sem Premium",
@@ -86,9 +100,12 @@ const STORE_APPS = [
   { id: "snake", name: "Cobra", description: "O clássico jogo da cobra no ambiente de trabalho." },
 ];
 
-const app = initializeApp(firebaseConfig);
+// admin-terminal.js initialises the default app at import time;
+// reuse it instead of initialising twice (same config either way).
+const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const rtdb = getDatabase(app);
 
 const $ = (id) => document.getElementById(id);
 
@@ -112,8 +129,16 @@ const friendProfiles = new Map();
 // active — a local notification.
 let seenApprovalIds = null;
 let seenAlertIds = null;
+// Friend/message inbox arrivals are keyed by entry id, but the
+// id is deterministic per sender+type and repeats overwrite
+// it — so what is remembered is the entry's signature (type,
+// sender, preview, createdAt), and a newer signature rings
+// again. The first snapshot only seeds, like approvals.
+let seenNotificationSignatures = null;
 let pendingApprovalCount = 0;
 let securityAlertCount = 0;
+let messageNotificationCount = 0;
+let bannerTargetTab = "shield";
 // True once this phone has a live push subscription saved in
 // settings/push: arrivals then ring through the push event, so
 // the local-notification fallback stays quiet (no doubles).
@@ -339,6 +364,49 @@ async function refreshPremiumGrant() {
 
 // ---------- Navigation ----------
 
+// ---------- Terminal de administração (só admin) ----------
+//
+// The Terminal tab exists only for the admin session: everyone
+// else never sees the button (the same pattern as the site nav
+// link). Hiding is presentation, not the security boundary —
+// runAdminCommand re-checks the admin UID and the Firestore /
+// RTDB rules refuse admin writes and reads from anyone else.
+let terminalHistory = [];
+let terminalHistoryIndex = -1;
+let terminalGreeted = false;
+
+function isAdminUser(user) {
+  return Boolean(user && user.uid === ADMIN_UID);
+}
+
+function printTerminalLine(text) {
+  const log = $("app-terminal-log");
+  if (!log) return;
+  const line = document.createElement("div");
+  line.textContent = text;
+  log.append(line);
+  log.scrollTop = log.scrollHeight;
+}
+
+function updateAdminTerminalVisibility(user) {
+  const admin = isAdminUser(user);
+  const button = $("tab-terminal-button");
+  if (button) button.hidden = !admin;
+  const bar = document.querySelector(".tab-bar");
+  if (bar) bar.classList.toggle("admin-tabs", admin);
+  if (admin && !terminalGreeted) {
+    terminalGreeted = true;
+    printTerminalLine(
+      "Terminal de administração — escreve help para ver os comandos."
+    );
+  }
+  if (!admin) {
+    terminalGreeted = false;
+    const screen = $("screen-terminal");
+    if (screen && !screen.hidden) switchTab("inicio");
+  }
+}
+
 function switchTab(name) {
   for (const tabButton of document.querySelectorAll(".tab-button")) {
     tabButton.classList.toggle("active", tabButton.dataset.tab === name);
@@ -350,6 +418,9 @@ function switchTab(name) {
   if (name === "shield") {
     // Opening the Shield tab answers the pulse.
     $("tab-shield-badge").classList.remove("pulse");
+  }
+  if (name === "amigos") {
+    $("tab-amigos-badge").classList.remove("pulse");
   }
   try {
     // Keep the hash in step (#shield is where a tapped
@@ -420,7 +491,10 @@ function renderHome() {
       : accepted === 0
         ? "Adiciona o primeiro amigo."
         : "Sem pedidos pendentes.";
-  setTabBadge("tab-amigos-badge", incoming);
+  // Incoming requests plus unread message notifications; a
+  // friend-request notification is not counted twice — the
+  // pending request itself is already in `incoming`.
+  setTabBadge("tab-amigos-badge", incoming + messageNotificationCount);
 }
 
 // ---------- Amigos ----------
@@ -556,6 +630,44 @@ function mergeFriendships(docs) {
   renderFriendships();
 }
 
+// Leave one friend-request entry in the target's notification
+// inbox (users/{uid}/notifications/friend_request_{myUid}).
+// A sender cannot push straight to a recipient — the push
+// subscription and per-user VAPID private key live in the
+// recipient's own settings/push — so the recipient's app/OS
+// delivers this. Best-effort: the request itself has already
+// been sent. The app has no direct-message UI; message
+// entries are written by the OS terminal only.
+async function leaveFriendRequestNotification(targetUid) {
+  if (!currentUser || !targetUid || targetUid === currentUser.uid) {
+    return;
+  }
+  try {
+    await setDoc(
+      doc(
+        db,
+        "users",
+        targetUid,
+        "notifications",
+        "friend_request_" + currentUser.uid
+      ),
+      {
+        type: "friend_request",
+        fromUid: currentUser.uid,
+        fromNick:
+          userProfile && isValidNick(userProfile.nick)
+            ? userProfile.nick
+            : "",
+        preview: "",
+        createdAt: serverTimestamp(),
+      }
+    );
+  } catch (error) {
+    // Rules not republished yet / offline: only the
+    // notification is missing, the request still stands.
+  }
+}
+
 async function submitFriendRequest(event) {
   event.preventDefault();
   const uidEl = $("friend-request-uid");
@@ -613,6 +725,7 @@ async function submitFriendRequest(event) {
       status: "pending",
       createdAt: serverTimestamp(),
     });
+    await leaveFriendRequestNotification(targetUid);
     uidEl.value = "";
     statusEl.textContent = "Pedido enviado.";
   } catch (error) {
@@ -651,6 +764,45 @@ async function removeFriendship(friendshipId) {
 }
 
 $("friend-request-form").addEventListener("submit", submitFriendRequest);
+
+$("app-terminal-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = $("app-terminal-input");
+  const value = input.value;
+  input.value = "";
+  if (value.trim()) {
+    terminalHistory.push(value);
+    terminalHistoryIndex = terminalHistory.length;
+  }
+  await runAdminCommand(value, {
+    db,
+    rtdb,
+    user: currentUser,
+    printLine: printTerminalLine,
+    clearLog: () => {
+      $("app-terminal-log").textContent = "";
+    },
+  });
+});
+
+// Command history with the arrow keys, where a keyboard exists.
+$("app-terminal-input").addEventListener("keydown", (event) => {
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  if (terminalHistory.length === 0) return;
+  event.preventDefault();
+  if (event.key === "ArrowUp") {
+    terminalHistoryIndex = Math.max(0, terminalHistoryIndex - 1);
+  } else {
+    terminalHistoryIndex = Math.min(
+      terminalHistory.length,
+      terminalHistoryIndex + 1
+    );
+  }
+  event.target.value =
+    terminalHistoryIndex < terminalHistory.length
+      ? terminalHistory[terminalHistoryIndex]
+      : "";
+});
 $("copy-nick").addEventListener("click", async () => {
   if (!currentUser || !userProfile || !isValidNick(userProfile.nick)) {
     $("friend-request-status").textContent =
@@ -1118,7 +1270,7 @@ function renderLoginApprovals(snapshot) {
       if (!seenApprovalIds.has(entry.id)) {
         announceArrival(
           "Pedido de login — C_A Shield",
-          `${entry.deviceName || entry.deviceId || "Um dispositivo"} quer entrar no C_A OS.`,
+          `${entry.deviceName || entry.deviceId || "Um dispositivo"} quer entrar ${entry.source === "site" ? "no site" : "no C_A OS"}.`,
           "login-approval-" + entry.id
         );
       }
@@ -1131,7 +1283,7 @@ function renderLoginApprovals(snapshot) {
       el(
         "p",
         "row-name",
-        `${entry.deviceName || entry.deviceId || "—"} · ${formatDate(entry.createdAt)}`
+        `${entry.source === "site" ? "Site (navegador)" : "C_A OS"} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(entry.createdAt)}`
       )
     );
     const actions = el("div", "row-actions");
@@ -1150,7 +1302,7 @@ function renderLoginApprovals(snapshot) {
       el(
         "li",
         "",
-        `${label} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(entry.decidedAt || entry.createdAt)}`
+        `${label} · ${entry.source === "site" ? "Site (navegador)" : "C_A OS"} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(entry.decidedAt || entry.createdAt)}`
       )
     );
   }
@@ -1233,7 +1385,8 @@ function hideAlertBanner() {
   }
 }
 
-function showAlertBanner(title, body) {
+function showAlertBanner(title, body, targetTab = "shield") {
+  bannerTargetTab = targetTab;
   $("alert-banner-title").textContent = title;
   $("alert-banner-body").textContent = body;
   $("alert-banner").hidden = false;
@@ -1243,7 +1396,7 @@ function showAlertBanner(title, body) {
 
 $("alert-banner-open").addEventListener("click", () => {
   hideAlertBanner();
-  switchTab("shield");
+  switchTab(bannerTargetTab);
 });
 $("alert-banner-dismiss").addEventListener("click", hideAlertBanner);
 
@@ -1252,11 +1405,16 @@ $("alert-banner-dismiss").addEventListener("click", hideAlertBanner);
 // push event, and two notifications for one request would be
 // noise), permission is granted and the user has not turned
 // notifications off here.
-async function showLocalNotification(title, body, tag) {
-  if (pushNotificationsActive) return;
-  if (!notificationsLocallyEnabled()) return;
+async function showLocalNotification(
+  title,
+  body,
+  tag,
+  targetTab = "shield"
+) {
+  if (pushNotificationsActive) return false;
+  if (!notificationsLocallyEnabled()) return false;
   if (!("Notification" in window) || Notification.permission !== "granted") {
-    return;
+    return false;
   }
   const options = {
     body,
@@ -1265,13 +1423,13 @@ async function showLocalNotification(title, body, tag) {
     badge: "icons/icon-192.png",
     requireInteraction: true,
     vibrate: [200, 100, 200],
-    data: { url: "./#shield" },
+    data: { url: "./#" + targetTab },
   };
   try {
     const registration = await swRegistrationPromise;
     if (registration && registration.showNotification) {
       await registration.showNotification(title, options);
-      return;
+      return true;
     }
     throw new Error("sem service worker");
   } catch (error) {
@@ -1279,26 +1437,45 @@ async function showLocalNotification(title, body, tag) {
       const notification = new Notification(title, options);
       notification.onclick = () => {
         window.focus();
-        switchTab("shield");
+        switchTab(targetTab);
         notification.close();
       };
+      return true;
     } catch (ignored) {
       // The banner + badge already announced it in the app.
+      return false;
     }
   }
 }
 
-// One arrival, every surface: banner in the app, pulsing Shield
-// badge, and the local notification when push is not doing it.
-function announceArrival(title, body, tag) {
-  showAlertBanner(title, body);
-  $("tab-shield-badge").classList.add("pulse");
-  void showLocalNotification(title, body, tag);
+// One arrival, every surface: banner in the app, pulsing tab
+// badge, and the local notification when push is not doing
+// it. onLocalShown runs only when a local notification really
+// rang — friend/message entries use it to mark notifiedAt, so
+// the OS does not ring the same entry again later.
+function announceArrival(
+  title,
+  body,
+  tag,
+  targetTab = "shield",
+  onLocalShown = null
+) {
+  showAlertBanner(title, body, targetTab);
+  const badgeId =
+    targetTab === "amigos" ? "tab-amigos-badge" : "tab-shield-badge";
+  $(badgeId).classList.add("pulse");
+  void showLocalNotification(title, body, tag, targetTab).then(
+    (shown) => {
+      if (shown && onLocalShown) void onLocalShown();
+    }
+  );
 }
 
 const SECURITY_ALERT_LABEL = {
   revoked_device_login: "Tentativa de entrada em dispositivo revogado",
   revoked_device_session_ended: "Sessão terminada — dispositivo revogado",
+  site_login_new_device: "Novo dispositivo web entrou",
+  revoked_web_device_login: "Tentativa de entrada em navegador revogado",
 };
 
 function renderSecurityAlerts(snapshot) {
@@ -1340,7 +1517,7 @@ function renderSecurityAlerts(snapshot) {
       el(
         "p",
         "muted small",
-        `${entry.deviceName || entry.deviceId || "—"} · ${formatDate(entry.createdAt)}`
+        `${entry.source === "site" ? "Site (navegador)" : "C_A OS"} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(entry.createdAt)}`
       )
     );
     const actions = el("div", "row-actions");
@@ -1361,6 +1538,135 @@ async function dismissSecurityAlert(alertId) {
   } catch (error) {
     $("security-alerts-status").textContent =
       "Não foi possível dispensar o alerta. Tenta novamente.";
+  }
+}
+
+// ---------- Notificações de amigos e mensagens ----------
+//
+// Senders leave one entry per type in this inbox
+// (users/{uid}/notifications/{type_fromUid}); they cannot push
+// here directly, because the subscription and VAPID private
+// key in settings/push are owner-only. This app announces
+// arrivals live (banner + badge + local notification when
+// push is not active) and the running C_A OS polls the same
+// inbox and sends the Web Push. notifiedAt is the shared
+// "already rung" mark: whichever surface rings first sets it,
+// so the phone never rings twice for one entry. With the OS
+// off and the app closed, entries simply wait here.
+
+function notificationSignature(entry) {
+  const created = toDate(entry.createdAt);
+  return [
+    entry.type || "",
+    entry.fromUid || "",
+    entry.fromNick || "",
+    entry.preview || "",
+    created ? created.getTime() : 0,
+  ].join("|");
+}
+
+async function markNotificationNotified(notificationId) {
+  if (!currentUser) return;
+  try {
+    await updateDoc(
+      doc(db, "users", currentUser.uid, "notifications", notificationId),
+      { notifiedAt: serverTimestamp() }
+    );
+  } catch (error) {
+    // The phone already rang; a failed mark can only mean one
+    // repeat from the OS poll later.
+  }
+}
+
+function renderFriendNotifications(snapshot) {
+  const listEl = $("friend-notifications-list");
+  const statusEl = $("friend-notifications-status");
+  listEl.innerHTML = "";
+  const entries = snapshot.docs.map((entryDoc) => ({
+    id: entryDoc.id,
+    ...entryDoc.data(),
+  }));
+  messageNotificationCount = entries.filter(
+    (entry) => entry.type === "message"
+  ).length;
+  renderHome();
+  statusEl.textContent =
+    entries.length === 0
+      ? "Sem notificações. Pedidos de amizade e mensagens de amigos aparecem aqui."
+      : `${entries.length} notificação(ões) por ver.`;
+  if (seenNotificationSignatures === null) {
+    seenNotificationSignatures = new Map(
+      entries.map((entry) => [entry.id, notificationSignature(entry)])
+    );
+  } else {
+    for (const entry of entries) {
+      const signature = notificationSignature(entry);
+      if (seenNotificationSignatures.get(entry.id) === signature) {
+        continue;
+      }
+      seenNotificationSignatures.set(entry.id, signature);
+      const who = isValidNick(entry.fromNick)
+        ? "@" + entry.fromNick
+        : "Alguém";
+      if (entry.type === "friend_request") {
+        announceArrival(
+          "Pedido de amizade — " + who,
+          who + " enviou-te um pedido de amizade.",
+          "notification-" + entry.id,
+          "amigos",
+          () => markNotificationNotified(entry.id)
+        );
+      } else if (entry.type === "message") {
+        announceArrival(
+          "Mensagem de " + who,
+          entry.preview || "",
+          "notification-" + entry.id,
+          "shield",
+          () => markNotificationNotified(entry.id)
+        );
+      }
+    }
+  }
+  for (const entry of entries) {
+    const who = isValidNick(entry.fromNick)
+      ? "@" + entry.fromNick
+      : "Alguém";
+    const item = el("li");
+    item.append(
+      el(
+        "p",
+        "row-name",
+        entry.type === "message"
+          ? "Mensagem de " + who
+          : "Pedido de amizade de " + who
+      ),
+      el(
+        "p",
+        "muted small",
+        (entry.preview ? entry.preview + " · " : "") +
+          formatDate(entry.createdAt)
+      )
+    );
+    const actions = el("div", "row-actions");
+    actions.append(
+      button("Dispensar", "button", () =>
+        void dismissFriendNotification(entry.id)
+      )
+    );
+    item.append(actions);
+    listEl.append(item);
+  }
+}
+
+async function dismissFriendNotification(notificationId) {
+  if (!currentUser) return;
+  try {
+    await deleteDoc(
+      doc(db, "users", currentUser.uid, "notifications", notificationId)
+    );
+  } catch (error) {
+    $("friend-notifications-status").textContent =
+      "Não foi possível dispensar a notificação. Tenta novamente.";
   }
 }
 
@@ -1438,11 +1744,11 @@ async function refreshNotificationsCard() {
   pushNotificationsActive = active;
   if (active) {
     statusEl.textContent =
-      "Ativas neste telemóvel. Vais receber os pedidos de aprovação e os alertas na central de notificações, mesmo com a app fechada.";
+      "Ativas neste telemóvel. Vais receber pedidos de aprovação, alertas, pedidos de amizade e mensagens na central de notificações, mesmo com a app fechada. Para pedidos de amizade e mensagens, quem envia o aviso é o teu C_A OS a correr.";
     disableButton.hidden = false;
   } else {
     statusEl.textContent =
-      "Ainda não estão ativas neste telemóvel. Ativa para receberes os pedidos na central de notificações, mesmo com a app fechada.";
+      "Ainda não estão ativas neste telemóvel. Ativa para receberes aprovações, alertas, pedidos de amizade e mensagens na central de notificações, mesmo com a app fechada.";
     enableButton.hidden = false;
   }
 }
@@ -1492,7 +1798,7 @@ async function enableNotifications() {
     });
     setNotificationsLocallyEnabled(true);
     statusEl.textContent =
-      "Ativas neste telemóvel. Vais receber os pedidos de aprovação e os alertas na central de notificações, mesmo com a app fechada.";
+      "Ativas neste telemóvel. Vais receber pedidos de aprovação, alertas, pedidos de amizade e mensagens na central de notificações, mesmo com a app fechada. Para pedidos de amizade e mensagens, quem envia o aviso é o teu C_A OS a correr.";
   } catch (error) {
     statusEl.textContent =
       "Não foi possível ativar as notificações. Tenta novamente — se as regras novas do Firebase ainda não foram publicadas, é preciso publicá-las primeiro.";
@@ -1533,6 +1839,98 @@ $("notifications-enable").addEventListener("click", () =>
 $("notifications-disable").addEventListener("click", () =>
   void disableNotifications()
 );
+
+// ---------- Dispositivos web (navegadores) ----------
+//
+// Browsers registered at site sign-in
+// (users/{uid}/webDevices/{deviceId}), managed here alongside
+// OS devices: revoke/un-revoke, trust, rename, remove. A
+// revoked browser is refused at site sign-in; a trusted one
+// skips the approval wait. The app itself is not gated — it
+// is where approvals are decided.
+function renderWebDevices(snapshot) {
+  const listEl = $("web-devices-list");
+  const statusEl = $("web-devices-status");
+  if (!listEl || !statusEl) return;
+  listEl.innerHTML = "";
+  const entries = snapshot.docs.map((entryDoc) => ({
+    id: entryDoc.id,
+    ...entryDoc.data(),
+  }));
+  statusEl.textContent = entries.length
+    ? `${entries.length} navegador(es) registado(s).`
+    : "Ainda não há navegadores registados. Entra no site e o navegador aparece aqui.";
+  for (const entry of entries) {
+    const item = el("li");
+    const marks = [];
+    if (entry.trusted) marks.push("de confiança");
+    if (entry.revoked) marks.push("revogado");
+    item.append(
+      el(
+        "p",
+        "row-name",
+        `${entry.name || "Navegador"}${marks.length ? ` (${marks.join(", ")})` : ""}`
+      ),
+      el(
+        "p",
+        "muted small",
+        `Navegador · visto pela última vez ${formatDate(entry.lastSeenAt)}`
+      )
+    );
+    const actions = el("div", "row-actions");
+    actions.append(
+      button(
+        entry.revoked ? "Des-revogar" : "Revogar",
+        "button",
+        () => void updateWebDevice(entry.id, { revoked: !entry.revoked })
+      ),
+      button(
+        entry.trusted ? "Deixar de confiar" : "Confiar",
+        "button",
+        () => void updateWebDevice(entry.id, { trusted: !entry.trusted })
+      ),
+      button("Renomear", "button", () => {
+        const name = window.prompt(
+          "Nome deste navegador:",
+          entry.name || ""
+        );
+        if (name && name.trim()) {
+          void updateWebDevice(entry.id, {
+            name: name.trim().slice(0, 60),
+          });
+        }
+      }),
+      button("Remover", "button", () => void removeWebDevice(entry.id))
+    );
+    item.append(actions);
+    listEl.append(item);
+  }
+}
+
+async function updateWebDevice(deviceId, patch) {
+  if (!currentUser) return;
+  try {
+    await updateDoc(
+      doc(db, "users", currentUser.uid, "webDevices", deviceId),
+      patch
+    );
+  } catch (error) {
+    $("web-devices-status").textContent =
+      "Não foi possível guardar a alteração. Tenta novamente.";
+  }
+}
+
+async function removeWebDevice(deviceId) {
+  if (!currentUser) return;
+  try {
+    await deleteDoc(
+      doc(db, "users", currentUser.uid, "webDevices", deviceId)
+    );
+  } catch (error) {
+    $("web-devices-status").textContent =
+      "Não foi possível remover o navegador. Tenta novamente.";
+  }
+}
 
 // ---------- Watchers (same paths/shapes as the site) ----------
 
@@ -1640,6 +2038,30 @@ function startWatchers(user) {
         $("security-alerts-status").textContent =
           "Não foi possível carregar os alertas de segurança.";
       }
+    ),
+    onSnapshot(
+      query(
+        collection(db, "users", user.uid, "webDevices"),
+        orderBy("lastSeenAt", "desc"),
+        limit(20)
+      ),
+      renderWebDevices,
+      () => {
+        $("web-devices-status").textContent =
+          "Não foi possível carregar os dispositivos web.";
+      }
+    ),
+    onSnapshot(
+      query(
+        collection(db, "users", user.uid, "notifications"),
+        orderBy("createdAt", "desc"),
+        limit(20)
+      ),
+      renderFriendNotifications,
+      () => {
+        $("friend-notifications-status").textContent =
+          "Não foi possível carregar as notificações de amigos e mensagens.";
+      }
     )
   );
 }
@@ -1706,17 +2128,28 @@ onAuthStateChanged(auth, async (user) => {
     friendProfiles.clear();
     seenApprovalIds = null;
     seenAlertIds = null;
+    seenNotificationSignatures = null;
     pendingApprovalCount = 0;
     securityAlertCount = 0;
+    messageNotificationCount = 0;
     pushNotificationsActive = false;
     hideAlertBanner();
     updateShieldBadge();
     applyAccent();
     return;
   }
-  // A tapped notification lands on #shield; anything else
-  // starts at Início as before.
-  switchTab(location.hash === "#shield" ? "shield" : "inicio");
+  // A tapped notification lands on its tab (#shield for
+  // approvals, alerts and messages; #amigos for friend
+  // requests); anything else starts at Início as before.
+  switchTab(
+    location.hash === "#shield"
+      ? "shield"
+      : location.hash === "#amigos"
+        ? "amigos"
+        : location.hash === "#terminal"
+          ? "terminal"
+          : "inicio"
+  );
   renderApps();
   startWatchers(user);
   await Promise.all([loadProfile(), refreshPremiumGrant()]);
@@ -1767,10 +2200,14 @@ const swRegistrationPromise =
     : Promise.resolve(null);
 
 if ("serviceWorker" in navigator) {
-  // Tapping a notification focuses this window and asks for the
-  // Shield tab (see notificationclick in sw.js).
+  // Tapping a notification focuses this window and asks for
+  // its tab (see notificationclick in sw.js).
   navigator.serviceWorker.addEventListener("message", (event) => {
-    if (event.data && event.data.type === "open-shield") {
+    if (!event.data) return;
+    if (event.data.type === "open-tab") {
+      hideAlertBanner();
+      switchTab(event.data.tab === "amigos" ? "amigos" : "shield");
+    } else if (event.data.type === "open-shield") {
       hideAlertBanner();
       switchTab("shield");
     }
@@ -1778,7 +2215,8 @@ if ("serviceWorker" in navigator) {
 }
 
 window.addEventListener("hashchange", () => {
-  if (currentUser && location.hash === "#shield") {
-    switchTab("shield");
-  }
+  if (!currentUser) return;
+  if (location.hash === "#shield") switchTab("shield");
+  if (location.hash === "#amigos") switchTab("amigos");
+  if (location.hash === "#terminal") switchTab("terminal");
 });

@@ -913,6 +913,62 @@
   o Miguel o pode confirmar no telemóvel dele, depois de publicar +
   regras + ativar as notificações na app instalada.
 
+## Notificações de amigos/mensagens + terminal na app + 2FA no site (14 dez 2026, branch `friend-notifications`)
+
+Três pedidos do Miguel no mesmo bundle, nada publicado:
+
+- **Notificações de amigos/mensagens:** quem envia não pode fazer push
+  direto (subscrição + chave VAPID privada são só do dono em
+  `settings/push`), por isso deixa uma entrada determinística na
+  caixa do recetor `users/{uid}/notifications/{type_fromUid}`
+  (`friend_request`/`message`, preview ≤80 só em mensagens, regras:
+  `fromUid == auth.uid`, id determinístico, dono lê/dispensa e marca
+  `notifiedAt`). Anti-spam honesto: qualquer utilizador com sessão
+  pode deixar uma entrada de cada tipo na caixa de outro, nomeando
+  só a si próprio; o dono dispensa. Emissores best-effort: pedido de
+  amizade no site/app/OS, DM só no OS (site/app não têm UI de DM).
+  Recetor: app anuncia ao vivo (banner, badge Amigos = pedidos
+  pendentes + notificações de mensagem, lista no Shield, dispensar
+  apaga, toque abre Amigos/Shield); site mostra no Centro de
+  notificações; o OS a correr faz poll a cada 45s e envia o push
+  para o telemóvel, marcando `notifiedAt` para app/OS não tocarem
+  duas vezes. Limite: push de amigos/mensagens só com o OS do
+  recetor a correr; desligado, espera na caixa.
+- **Terminal na app só para o Miguel:** separador Terminal visível só
+  com a sessão do admin (6 separadores admin / 5 restantes, indicador
+  deslizante ajustado). Comandos partilhados: `site/app/app.js`
+  importa `runAdminCommand` de `../admin-terminal.js` (mesmo código
+  do terminal remoto do site, paridade total incl. @nick, histórico
+  ↑/↓, textContent). Esconder é apresentação; impõem a verificação
+  do UID e as regras. O UID do admin nunca é impresso.
+- **2FA no site + dispositivos web + avisos** (IP explicitamente
+  rejeitado, nunca guardado): cada navegador regista-se em
+  `users/{uid}/webDevices/{deviceId}` (nome editável, revoked,
+  trusted; nasce não-confiável). Revogado = recusado logo + alerta;
+  navegador novo = aviso de entrada sempre, mesmo com aprovação
+  desligada; aprovação ligada + navegador não confiável = ecrã de
+  espera, pedido `loginApprovals` com `source: 'site'` (OS escreve
+  `'os'`, regras aceitam ausência por compatibilidade), aprovar na
+  app/outra sessão marca trusted, recusar/expirar (5 min) desliga a
+  sessão. Barreira na interface: a sessão Firebase existe, a conta
+  fica bloqueada, regras só do dono. Recuperação: aprovar na app,
+  desligar a aprovação noutra sessão/app, ou apagar
+  `settings/security` no Console. Alertas novos
+  `site_login_new_device`/`revoked_web_device_login`; push do
+  browser via `site/webpush.js` (port WebCrypto de `webpush.py`,
+  best-effort — CORS pode recusar) com fallback do poller do OS
+  (alertas novos + pedidos `source: 'site'` pendentes, mesma tag).
+  Listas de dispositivos web no site (Dispositivos) e na app
+  (Shield) com revogar/des-revogar/confiar/renomear/remover;
+  aprovações mostram origem + nome.
+- `sw.js`: cache `cao-app-v7`, precache inclui `../admin-terminal.js`,
+  clique abre o separador certo (`open-tab`).
+- Estado: branch local, NADA publicado. Publicar só com autorização
+  do Miguel, com `[skip netlify]`; depois ele republica
+  `site/firestore.rules` uma única vez (contagem final no relatório
+  da branch) — sem isso, notificações/dispositivos web são recusados
+  pelas regras antigas e a barreira do site falha aberta.
+
 ## Limites obrigatórios
 
 - O utilizador não quer gastar dinheiro. Não atives o plano Firebase Blaze, não cries serviços pagos e não faças deploy de Firebase Functions.

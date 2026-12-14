@@ -302,14 +302,15 @@ APPROVAL_STATUSES = ("pending", "approved", "denied")
 def login_approval_fields(device_id: str, device_name: str) -> Dict[str, Any]:
     """The Firestore REST fields for a pending approval request.
 
-    Exactly the four fields the draft rules validate
-    (``validLoginApproval``): deviceId, deviceName, createdAt and
-    status ("pending"). No passwords, tokens or codes are ever
-    written here.
+    Exactly the fields the rules validate
+    (``validLoginApproval``): deviceId, deviceName, createdAt,
+    status ("pending") and source ("os" — a site sign-in writes
+    "site"). No passwords, tokens or codes are ever written here.
     """
     return {
         "deviceId": {"stringValue": device_id},
         "deviceName": {"stringValue": device_name},
+        "source": {"stringValue": "os"},
         "createdAt": {
             "timestampValue": datetime.now(timezone.utc).isoformat()
         },
@@ -350,6 +351,8 @@ def parse_login_approval_document(document: Any) -> Optional[Dict[str, Any]]:
         "requestId": request_id,
         "deviceId": _firestore_string(fields, "deviceId"),
         "deviceName": _firestore_string(fields, "deviceName"),
+        # Requests from an older OS carry no source; they are OS.
+        "source": _firestore_string(fields, "source") or "os",
         "status": status,
         "createdAt": _firestore_string(fields, "createdAt"),
         "decidedAt": _firestore_string(fields, "decidedAt"),
@@ -366,6 +369,10 @@ def parse_login_approval_document(document: Any) -> Optional[Dict[str, Any]]:
 SECURITY_ALERT_TYPES = (
     "revoked_device_login",
     "revoked_device_session_ended",
+    # Written by the site (web devices): a new browser signed
+    # in, or a revoked browser tried to.
+    "site_login_new_device",
+    "revoked_web_device_login",
 )
 
 
@@ -387,6 +394,182 @@ def security_alert_fields(
         "createdAt": {
             "timestampValue": datetime.now(timezone.utc).isoformat()
         },
+    }
+
+
+def parse_security_alert_document(
+    document: Any,
+) -> Optional[Dict[str, Any]]:
+    """Parse one securityAlerts/{id} document, or None.
+
+    The OS poller reads these to push entry warnings the site
+    recorded (browser push-send can be refused by CORS, so the
+    alert document is the reliable record and the running OS
+    is the fallback sender). Malformed entries are skipped.
+    """
+    if not isinstance(document, dict):
+        return None
+    name = document.get("name", "")
+    if not isinstance(name, str) or "/securityAlerts/" not in name:
+        return None
+    parts = name.split("/")
+    try:
+        users_index = parts.index("users")
+        uid = parts[users_index + 1]
+        alert_id = parts[-1]
+    except (ValueError, IndexError):
+        return None
+    fields = document.get("fields", {})
+    if not uid or not alert_id or not isinstance(fields, dict):
+        return None
+    alert_type = _firestore_string(fields, "type")
+    if alert_type not in SECURITY_ALERT_TYPES:
+        return None
+    return {
+        "uid": uid,
+        "alertId": alert_id,
+        "type": alert_type,
+        "deviceId": _firestore_string(fields, "deviceId"),
+        "deviceName": _firestore_string(fields, "deviceName"),
+        "createdAt": _firestore_string(fields, "createdAt"),
+    }
+
+
+# Friend/message notifications: a sender cannot push straight
+# to a recipient (the push subscription and per-user VAPID
+# private key live in the recipient's owner-only settings/push
+# document), so the sender leaves one entry in the recipient's
+# inbox (users/{uid}/notifications/{type_fromUid}) and the
+# recipient's own app/OS delivers it. The deterministic id
+# keeps one pending entry per sender and type; a repeat
+# overwrites it. The owner may add notifiedAt once their
+# app/OS has rung the phone, so the two never ring twice.
+NOTIFICATION_TYPES = ("friend_request", "message")
+MAX_NOTIFICATION_PREVIEW = 80
+MAX_NOTIFICATIONS = 50
+
+
+def notification_id(notification_type: str, from_uid: str) -> str:
+    """The deterministic inbox id for one sender and type."""
+    if notification_type not in NOTIFICATION_TYPES:
+        raise ValueError("Tipo de notificação desconhecido.")
+    if not is_valid_premium_uid(from_uid):
+        raise ValueError("notification sender must be a valid Firebase UID")
+    return notification_type + "_" + from_uid
+
+
+def notification_fields(
+    notification_type: str,
+    from_uid: str,
+    from_nick: str = "",
+    preview: str = "",
+) -> Dict[str, Any]:
+    """The Firestore REST fields for one inbox notification.
+
+    Exactly the five fields the rules validate
+    (``validNotification``): type, fromUid, fromNick ("" or a
+    valid @nick), preview ("" for a friend request, capped at
+    80 characters for a message) and createdAt. Writing these
+    five fields over an existing entry also clears any
+    notifiedAt the owner had added, so a repeat rings anew.
+    """
+    notification_id(notification_type, from_uid)
+    nick = from_nick if is_valid_nick(from_nick) else ""
+    text = preview if isinstance(preview, str) else ""
+    if notification_type == "friend_request":
+        text = ""
+    else:
+        text = text.strip()[:MAX_NOTIFICATION_PREVIEW]
+        if not text:
+            raise ValueError("a message notification needs a preview")
+    return {
+        "type": {"stringValue": notification_type},
+        "fromUid": {"stringValue": from_uid},
+        "fromNick": {"stringValue": nick},
+        "preview": {"stringValue": text},
+        "createdAt": {
+            "timestampValue": datetime.now(timezone.utc).isoformat()
+        },
+    }
+
+
+def parse_notification_document(
+    document: Any,
+) -> Optional[Dict[str, Any]]:
+    """Parse one notifications/{id} document, or None.
+
+    The document name is
+    ``.../documents/users/{uid}/notifications/{type_fromUid}``;
+    the owner UID and entry id come from that path, and the id
+    must match the type/fromUid fields (the rules enforce the
+    same), so a malformed entry is skipped, never shown or
+    rung. notifiedAt is present only once the owner's app/OS
+    has rung the phone for this entry.
+    """
+    if not isinstance(document, dict):
+        return None
+    name = document.get("name", "")
+    if not isinstance(name, str) or "/notifications/" not in name:
+        return None
+    parts = name.split("/")
+    try:
+        users_index = parts.index("users")
+        uid = parts[users_index + 1]
+        entry_id = parts[-1]
+    except (ValueError, IndexError):
+        return None
+    if not uid or not entry_id:
+        return None
+    fields = document.get("fields", {})
+    if not isinstance(fields, dict):
+        return None
+    if set(fields) - {
+        "type",
+        "fromUid",
+        "fromNick",
+        "preview",
+        "createdAt",
+        "notifiedAt",
+    }:
+        return None
+    notification_type = _firestore_string(fields, "type")
+    from_uid = _firestore_string(fields, "fromUid")
+    from_nick = _firestore_string(fields, "fromNick")
+    preview = _firestore_string(fields, "preview")
+    created_at = fields.get("createdAt")
+    notified_at = fields.get("notifiedAt")
+    if notification_type not in NOTIFICATION_TYPES:
+        return None
+    if not is_valid_premium_uid(from_uid):
+        return None
+    if entry_id != notification_type + "_" + from_uid:
+        return None
+    if from_nick and not is_valid_nick(from_nick):
+        return None
+    if len(preview) > MAX_NOTIFICATION_PREVIEW:
+        return None
+    if notification_type == "friend_request" and preview:
+        return None
+    if notification_type == "message" and not preview:
+        return None
+    if not isinstance(created_at, dict) or "timestampValue" not in created_at:
+        return None
+    if notified_at is not None and (
+        not isinstance(notified_at, dict)
+        or "timestampValue" not in notified_at
+    ):
+        return None
+    return {
+        "uid": uid,
+        "notificationId": entry_id,
+        "type": notification_type,
+        "fromUid": from_uid,
+        "fromNick": from_nick,
+        "preview": preview,
+        "createdAt": created_at["timestampValue"],
+        "notifiedAt": (
+            notified_at["timestampValue"] if notified_at else None
+        ),
     }
 
 

@@ -14,10 +14,24 @@
 //   subscription. There is no shared VAPID key anywhere.
 // - users/{uid}/securityAlerts/{id}: revoked-device attempt
 //   alerts the OS records in the owner's own area.
+// - users/{uid}/notifications/{type_fromUid}: friend-request
+//   and direct-message notifications other signed-in users
+//   leave in the recipient's inbox (see the anti-spam note
+//   below).
+// - users/{uid}/webDevices/{deviceId}: the owner's browser
+//   devices (name, created/last-seen, revoked, trusted), so a
+//   browser can be revoked or trusted like an OS device. Site
+//   sign-in registers the browser; with login approval on, an
+//   untrusted browser waits for approval (loginApprovals gain
+//   a source: 'os' or 'site'). Entry warnings for new/revoked
+//   web devices join securityAlerts. No IP address is stored
+//   or checked anywhere — revocation is per browser device.
 // Until Miguel republishes, the live rules keep refusing push
-// settings and security alerts, with honest messages in the OS,
-// on the site and in the app. Nothing else changes: every other
-// entry below is exactly what is already live.
+// settings, security alerts, friend/message notifications and
+// web devices,
+// with honest messages in the OS, on the site and in the app.
+// Nothing else changes: every other entry below is exactly
+// what is already live.
 //
 // What lives here:
 // - Each user's own data (devices, sync, linked accounts): only that
@@ -88,6 +102,26 @@
 //   owner reads and dismisses (deletes) their own alerts in the
 //   app/site Shield tab. No update; not even the admin reads
 //   another user's alerts.
+// - Friend/message notifications
+//   (users/{uid}/notifications/{type_fromUid}): a sender cannot
+//   push straight to a recipient — the push subscription and
+//   per-user VAPID private key live in the recipient's own
+//   settings/push document, readable only by that account — so
+//   the sender leaves one inbox entry instead and the
+//   recipient's own app/OS delivers it. The deterministic id
+//   (friend_request_{fromUid} or message_{fromUid}) means one
+//   pending entry per sender and type: a repeat overwrites it
+//   instead of piling up. Fields are exactly type, fromUid,
+//   fromNick ('' or a valid @nick), preview ('' for a friend
+//   request, at most 80 characters for a message) and
+//   createdAt; the owner may later add only notifiedAt, when
+//   their app/OS has rung the phone, so the two never ring
+//   twice for the same entry. ANTI-SPAM NOTE (honest limit):
+//   any signed-in user can write one capped entry of each type
+//   into another user's inbox, naming only themselves as the
+//   sender; the owner reads and dismisses (deletes) their own
+//   entries, nobody else can read them, and no other data is
+//   exposed by the write.
 // - Language preference (users/{uid}/settings/preferences): the
 //   per-account default language ('pt' or 'en', validated
 //   below). The owner reads or writes it on the account page,
@@ -355,12 +389,82 @@ service cloud.firestore {
         && data.keys().hasAll(['type', 'deviceId', 'deviceName',
           'createdAt'])
         && data.type in ['revoked_device_login',
-          'revoked_device_session_ended']
+          'revoked_device_session_ended', 'site_login_new_device',
+          'revoked_web_device_login']
         && data.deviceId is string
         && data.deviceId.size() >= 1 && data.deviceId.size() <= 128
         && data.deviceName is string
         && data.deviceName.size() >= 1 && data.deviceName.size() <= 128
         && data.createdAt is timestamp;
+    }
+
+    // A web (browser) device in the owner's registry: exactly
+    // the five fields. name is the friendly browser name
+    // (editable, 1-60 chars); revoked refuses this browser at
+    // site sign-in; trusted skips the site login-approval wait.
+    // Owner-only like OS devices — not even the admin reads or
+    // revokes another user's browsers.
+    function validWebDevice() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['name', 'createdAt', 'lastSeenAt',
+          'revoked', 'trusted'])
+        && data.keys().hasAll(['name', 'createdAt', 'lastSeenAt',
+          'revoked', 'trusted'])
+        && data.name is string
+        && data.name.size() >= 1 && data.name.size() <= 60
+        && data.createdAt is timestamp
+        && data.lastSeenAt is timestamp
+        && data.revoked is bool
+        && data.trusted is bool;
+    }
+
+    // A friend/message notification in the recipient's inbox:
+    // only the validated fields. type is 'friend_request' or
+    // 'message'; fromUid is the sender (checked against
+    // request.auth.uid in the match below, so nobody can sign
+    // another user's name); fromNick is '' or a valid @nick;
+    // preview is '' for a friend request and 1-80 characters
+    // for a message; createdAt is a timestamp. The document id
+    // must be type + '_' + fromUid (also checked in the match),
+    // so one sender can only ever hold one pending entry of
+    // each type in an inbox.
+    function validNotification() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['type', 'fromUid', 'fromNick',
+          'preview', 'createdAt'])
+        && data.keys().hasAll(['type', 'fromUid', 'fromNick',
+          'preview', 'createdAt'])
+        && data.type in ['friend_request', 'message']
+        && data.fromUid is string
+        && data.fromUid.size() >= 1 && data.fromUid.size() <= 128
+        && data.fromNick is string
+        && (data.fromNick == ''
+          || data.fromNick.matches('^[a-z0-9_]{3,20}$'))
+        && data.preview is string
+        && data.preview.size() <= 80
+        && (data.type != 'friend_request' || data.preview == '')
+        && (data.type != 'message' || data.preview.size() >= 1)
+        && data.createdAt is timestamp;
+    }
+
+    // The owner marking an inbox entry as rung: the same five
+    // fields, unchanged, plus notifiedAt. This is the only
+    // update the owner may make, and it is what stops the app
+    // and the OS ringing twice for the same entry. A sender
+    // overwriting the entry writes the five fields again, which
+    // clears notifiedAt and rings anew.
+    function validNotificationNotified() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['type', 'fromUid', 'fromNick',
+          'preview', 'createdAt', 'notifiedAt'])
+        && data.keys().hasAll(['type', 'fromUid', 'fromNick',
+          'preview', 'createdAt', 'notifiedAt'])
+        && data.type == resource.data.type
+        && data.fromUid == resource.data.fromUid
+        && data.fromNick == resource.data.fromNick
+        && data.preview == resource.data.preview
+        && data.createdAt == resource.data.createdAt
+        && data.notifiedAt is timestamp;
     }
 
     // A user profile: only the validated fields. displayName is
@@ -402,14 +506,20 @@ service cloud.firestore {
     // device id + name, timestamp, status "pending".
     function validLoginApproval() {
       let data = request.resource.data;
-      return data.keys().hasOnly(['deviceId', 'deviceName', 'createdAt', 'status'])
-        && data.keys().hasAll(['deviceId', 'deviceName', 'createdAt', 'status'])
+      // source says where the sign-in waits: 'os' (the C_A OS)
+      // or 'site' (an untrusted browser). Optional so requests
+      // from an older OS still validate; absent means 'os'.
+      return data.keys().hasOnly(['deviceId', 'deviceName', 'createdAt',
+          'status', 'source'])
+        && data.keys().hasAll(['deviceId', 'deviceName', 'createdAt',
+          'status'])
         && data.deviceId is string
         && data.deviceId.size() >= 1 && data.deviceId.size() <= 128
         && data.deviceName is string
         && data.deviceName.size() >= 1 && data.deviceName.size() <= 128
         && data.createdAt is timestamp
-        && data.status == 'pending';
+        && data.status == 'pending'
+        && (!('source' in data) || data.source in ['os', 'site']);
     }
 
     // A decision on a login-approval request, as the site writes
@@ -418,11 +528,16 @@ service cloud.firestore {
     // unchanged — only the decision changes.
     function validLoginApprovalDecision() {
       let data = request.resource.data;
-      return data.keys().hasOnly(['deviceId', 'deviceName', 'createdAt', 'status', 'decidedAt'])
-        && data.keys().hasAll(['deviceId', 'deviceName', 'createdAt', 'status', 'decidedAt'])
+      return data.keys().hasOnly(['deviceId', 'deviceName', 'createdAt',
+          'status', 'decidedAt', 'source'])
+        && data.keys().hasAll(['deviceId', 'deviceName', 'createdAt',
+          'status', 'decidedAt'])
         && data.deviceId == resource.data.deviceId
         && data.deviceName == resource.data.deviceName
         && data.createdAt == resource.data.createdAt
+        && (('source' in data) == ('source' in resource.data))
+        && (!('source' in data)
+          || data.source == resource.data.source)
         && data.status in ['approved', 'denied']
         && data.decidedAt is timestamp;
     }
@@ -561,6 +676,23 @@ service cloud.firestore {
         allow read, write: if isOwner(userId);
       }
 
+      // Web (browser) devices: the owner's browsers, registered
+      // at site sign-in. Owner-only, exact validated shape. A
+      // new browser always starts unrevoked and untrusted — the
+      // create rule refuses a device born trusted/revoked, so
+      // trust only ever comes from an approval or the owner's
+      // own Shield action. (Honest limit: the site gate is an
+      // interface gate — the Firebase session exists behind it;
+      // these rules stay owner-only either way.)
+      match /webDevices/{deviceId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && validWebDevice()
+          && request.resource.data.revoked == false
+          && request.resource.data.trusted == false;
+        allow update: if isOwner(userId) && validWebDevice();
+        allow delete: if isOwner(userId);
+      }
+
       match /sync/{documentId} {
         allow read, write: if isOwner(userId);
       }
@@ -647,6 +779,26 @@ service cloud.firestore {
       match /securityAlerts/{alertId} {
         allow read: if isOwner(userId);
         allow create: if isOwner(userId) && validSecurityAlert();
+        allow delete: if isOwner(userId);
+      }
+
+      // Friend/message notification inbox. The sender (signed
+      // in, naming only themselves, never writing into their
+      // own inbox) creates or overwrites the one deterministic
+      // entry for their type; the owner reads, dismisses
+      // (deletes) and marks entries rung (notifiedAt only).
+      // Nobody else reads an inbox — not even the admin. See
+      // the anti-spam note at the top of this file.
+      match /notifications/{notificationId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isSignedIn()
+          && request.auth.uid != userId
+          && request.resource.data.fromUid == request.auth.uid
+          && notificationId == request.resource.data.type + '_'
+            + request.resource.data.fromUid
+          && validNotification();
+        allow update: if isOwner(userId)
+          && validNotificationNotified();
         allow delete: if isOwner(userId);
       }
 

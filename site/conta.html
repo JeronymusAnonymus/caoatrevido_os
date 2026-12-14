@@ -65,6 +65,25 @@
       <p id="auth-error" class="error" role="alert" hidden></p>
     </section>
 
+    <!-- Espera de aprovação (2FA no site): com a aprovação
+         ligada, um navegador ainda não confiável fica aqui até
+         ser aprovado na app ou noutra sessão; a conta fica
+         escondida. Barreira na interface — a sessão Firebase
+         existe, as regras continuam só do dono. -->
+    <section id="approval-gate" class="auth-panel" aria-label="A aguardar aprovação" hidden>
+      <h2 data-i18n="gate_title">A aguardar aprovação</h2>
+      <p data-i18n="gate_text">A aprovação de início de sessão está ligada e este navegador
+      ainda não é de confiança. Aprova este pedido na app C_A OS
+      (separador Shield) ou noutra sessão do site já aprovada. O
+      pedido expira ao fim de 5 minutos.</p>
+      <p class="honest-note" data-i18n="gate_honest">Isto é uma barreira na interface: a
+      sessão Firebase existe, mas a conta fica bloqueada até
+      aprovares. As regras Firestore continuam a ser só do dono
+      da conta.</p>
+      <p id="approval-gate-status" role="status"></p>
+      <button type="button" id="approval-gate-cancel" class="button" data-i18n="gate_cancel">Cancelar e sair</button>
+    </section>
+
     <div id="app" hidden>
       <nav class="tabs" aria-label="Secções">
         <button type="button" data-tab="account" class="tab-button active" data-i18n="tab_account">Conta</button>
@@ -233,6 +252,12 @@
           <code>users/{uid}/settings/security</code><span data-i18n="approvals_honest_tail"> no Console do
           Firebase. A aprovação só funciona com ligação ao site.</span></p>
         </section>
+        <section id="friend-notifications" aria-label="Notificações de amigos e mensagens" hidden>
+          <h3 data-i18n="notifications_title">Notificações de amigos e mensagens</h3>
+          <p data-i18n="notifications_text">Pedidos de amizade e mensagens diretas de amigos aparecem aqui e na app. Com as notificações ativas na app, também chegam à central de notificações do telemóvel — para pedidos e mensagens, quem envia esse aviso é o teu C_A OS a correr; com o OS desligado, ficam à espera aqui e na app.</p>
+          <p id="friend-notifications-status" role="status"></p>
+          <ul id="friend-notifications-list"></ul>
+        </section>
         <section id="language-section" class="card" aria-label="Idioma">
           <h3 data-i18n="language_title">Idioma</h3>
           <p data-i18n="language_text">O idioma segue a tua conta: muda aqui e o terminal e o ambiente de trabalho seguem. O idioma predefinido é o português.</p>
@@ -283,6 +308,18 @@
         <p id="devices-no-match" hidden data-i18n="devices_no_match">Nenhum dispositivo corresponde à procura.</p>
         <ul id="devices-list"></ul>
         <p id="devices-error" class="error" role="alert" hidden></p>
+
+        <div id="web-devices" hidden>
+          <h3 data-i18n="webdevices_title">Dispositivos web (navegadores)</h3>
+          <p data-i18n="webdevices_text">Cada navegador onde entras no site fica registado
+          aqui. Um navegador revogado é recusado ao entrar; um
+          navegador de confiança não espera por aprovação. Um
+          navegador novo gera sempre um aviso de entrada, mesmo
+          com a aprovação desligada. Nunca guardamos endereços
+          IP.</p>
+          <p id="web-devices-status" role="status"></p>
+          <ul id="web-devices-list"></ul>
+        </div>
       </section>
 
       <section id="tab-shield" class="tab" aria-label="C_A Shield" hidden>

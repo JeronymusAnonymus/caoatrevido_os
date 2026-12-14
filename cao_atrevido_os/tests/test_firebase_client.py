@@ -380,7 +380,7 @@ class LoginApprovalClientTests(unittest.TestCase):
             payload = json.loads(request.data.decode("utf-8"))
             self.assertEqual(
                 set(payload["fields"]),
-                {"deviceId", "deviceName", "createdAt", "status"},
+                {"deviceId", "deviceName", "source", "createdAt", "status"},
             )
             self.assertEqual(
                 payload["fields"]["status"], {"stringValue": "pending"}

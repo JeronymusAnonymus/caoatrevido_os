@@ -460,9 +460,10 @@ class AdminModuleTests(unittest.TestCase):
     def test_login_approval_fields_match_the_rules(self):
         fields = login_approval_fields("device-1", "Test PC (Linux)")
         self.assertEqual(
-            set(fields), {"deviceId", "deviceName", "createdAt", "status"}
+            set(fields), {"deviceId", "deviceName", "source", "createdAt", "status"}
         )
         self.assertEqual(fields["status"], {"stringValue": "pending"})
+        self.assertEqual(fields["source"], {"stringValue": "os"})
         self.assertEqual(
             fields["deviceName"], {"stringValue": "Test PC (Linux)"}
         )

@@ -675,6 +675,13 @@ code {
 .tab-bar:has(> .tab-button:nth-child(3).active) { --active-index: 2; }
 .tab-bar:has(> .tab-button:nth-child(4).active) { --active-index: 3; }
 .tab-bar:has(> .tab-button:nth-child(5).active) { --active-index: 4; }
+/* Admin session: a sixth tab (Terminal) joins the bar. The
+   indicator narrows to a sixth and labels shrink a touch so
+   all six stay readable; everyone else keeps five tabs. */
+.tab-bar.admin-tabs:has(> .tab-button:nth-child(6).active) { --active-index: 5; }
+.tab-bar.admin-tabs::before { width: calc((100% - 12px) / 6); }
+.tab-bar.admin-tabs .tab-button { font-size: 0.64rem; }
+.tab-bar.admin-tabs .tab-button svg { width: 21px; height: 21px; }
 
 /* Sliding accent pill behind the active icon + label. The tint
    follows --accent, so a Premium profile colour recolours it. */
@@ -913,4 +920,43 @@ code {
   select {
     background: var(--surface-2);
   }
+}
+
+/* ---------- Terminal de administração (só admin) ---------- */
+
+.app-terminal-log {
+  margin-top: 12px;
+  padding: 12px;
+  min-height: 240px;
+  max-height: 52vh;
+  overflow-y: auto;
+  border-radius: 14px;
+  background: rgba(8, 10, 15, 0.82);
+  border: 1px solid var(--glass-border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.app-terminal-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.app-terminal-form input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }

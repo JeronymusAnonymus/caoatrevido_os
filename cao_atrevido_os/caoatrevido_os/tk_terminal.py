@@ -98,6 +98,18 @@ class TkTerminal:
                 target=self._revocation_check_worker, daemon=True
             )
             worker.start()
+        # Friend/message notifications: the recipient's running
+        # OS is the push sender, so this idle poll is what rings
+        # the phone while the user is in the desktop. The check
+        # itself pauses in safety mode and while locked.
+        if (
+            backend.firebase_session_active()
+            and backend.notification_check_due()
+        ):
+            worker = threading.Thread(
+                target=backend.maybe_check_notifications, daemon=True
+            )
+            worker.start()
         # Auto-lock: the backend thread is blocked waiting for
         # input while the user is in the desktop, so this UI poll
         # is what notices the idle timeout and shows the overlay.

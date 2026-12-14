@@ -171,8 +171,17 @@ class FakeFirebaseClient:
         # security alerts it records.
         self.push_settings: Optional[Dict[str, Any]] = None
         self.push_settings_error: Optional[Exception] = None
+        # Friend/message notification inbox: entries other users
+        # left for me (list_notifications), entries I left for
+        # others (write_notification), and notifiedAt marks.
+        self.notifications: List[Dict[str, Any]] = []
+        self.notifications_written: List[Dict[str, Any]] = []
+        self.notifications_error: Optional[Exception] = None
+        self.notifications_marked: List[str] = []
         self.security_alerts: List[Dict[str, Any]] = []
         self.security_alert_error: Optional[Exception] = None
+        self.alert_documents: List[Dict[str, Any]] = []
+        self.approval_documents: List[Dict[str, Any]] = []
 
     def realtime(self) -> FakeRealtimeDatabase:
         """The fake Realtime Database (configurable per test)."""
@@ -188,6 +197,53 @@ class FakeFirebaseClient:
         if self.push_settings_error is not None:
             raise self.push_settings_error
         return self.push_settings
+
+    def write_notification(
+        self,
+        target_uid: str,
+        notification_type: str,
+        from_nick: str = "",
+        preview: str = "",
+    ) -> str:
+        if self.notifications_error is not None:
+            raise self.notifications_error
+        entry_id = notification_type + "_" + self.local_id
+        self.notifications_written.append(
+            {
+                "targetUid": target_uid,
+                "notificationId": entry_id,
+                "type": notification_type,
+                "fromUid": self.local_id,
+                "fromNick": from_nick,
+                "preview": preview[:80],
+            }
+        )
+        return entry_id
+
+    def list_notifications(
+        self, uid: str, limit: int = 50
+    ) -> List[Dict[str, Any]]:
+        if self.notifications_error is not None:
+            raise self.notifications_error
+        return list(self.notifications)[:limit]
+
+    def mark_notification_notified(
+        self, uid: str, entry: Dict[str, Any]
+    ) -> None:
+        self.notifications_marked.append(entry["notificationId"])
+        for item in self.notifications:
+            if item["notificationId"] == entry["notificationId"]:
+                item["notifiedAt"] = "2026-12-14T16:10:00+00:00"
+
+    def list_security_alerts(
+        self, uid: str, limit: int = 20
+    ) -> List[Dict[str, Any]]:
+        return list(self.alert_documents)
+
+    def list_login_approvals(
+        self, uid: str, limit: int = 20
+    ) -> List[Dict[str, Any]]:
+        return list(self.approval_documents)
 
     def create_security_alert(
         self, uid: str, alert_type: str, device_id: str, device_name: str
@@ -2514,6 +2570,272 @@ class PushNotificationTests(unittest.TestCase):
             send.assert_called_once()
             payload = send.call_args[0][1]
             self.assertIn("Sessão terminada", payload["title"])
+
+
+class FriendNotificationTests(unittest.TestCase):
+    """Friend-request / DM inbox: senders leave entries, the
+    recipient's running OS rings the phone and marks them rung.
+    """
+
+    PUSH_SETTINGS = PushNotificationTests.PUSH_SETTINGS
+
+    def _signed_in_app(self, directory, firebase, output):
+        app = TerminalApp(
+            project_root=Path(directory),
+            input_fn=lambda _prompt: "logout",
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.current_user_id = "firebase-uid-1"
+        app.current_user_email = "cloud@example.com"
+        app.profile = {"nick": "miguel"}
+        app._monotonic = lambda: 1000.0
+        app._last_notification_check = 0.0
+        return app
+
+    @staticmethod
+    def _entry(entry_id, entry_type, **overrides):
+        entry = {
+            "uid": "firebase-uid-1",
+            "notificationId": entry_id,
+            "type": entry_type,
+            "fromUid": "guest-uid-2",
+            "fromNick": "maria",
+            "preview": "Olá!" if entry_type == "message" else "",
+            "createdAt": "2026-12-14T16:09:00+00:00",
+            "notifiedAt": None,
+        }
+        entry.update(overrides)
+        return entry
+
+    def test_poll_pushes_new_entries_once_and_marks_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.push_settings = dict(self.PUSH_SETTINGS)
+            # Newest first, as list_notifications returns them.
+            firebase.notifications = [
+                self._entry(
+                    "message_guest-uid-2",
+                    "message",
+                    createdAt="2026-12-14T16:09:30+00:00",
+                ),
+                self._entry("friend_request_guest-uid-2", "friend_request"),
+            ]
+            app = self._signed_in_app(directory, firebase, output)
+
+            with patch(
+                "caoatrevido_os.webpush.send_web_push", return_value=201
+            ) as send:
+                self.assertEqual(
+                    app.maybe_check_notifications(force=True), 2
+                )
+                # Already rung (notifiedAt set): never again.
+                self.assertEqual(
+                    app.maybe_check_notifications(force=True), 0
+                )
+
+            self.assertEqual(send.call_count, 2)
+            payloads = [call[0][1] for call in send.call_args_list]
+            # Oldest first: the friend request rings before the DM.
+            self.assertIn("Pedido de amizade — @maria", payloads[0]["title"])
+            self.assertEqual(payloads[0]["url"], "./#amigos")
+            self.assertIn("Mensagem de @maria", payloads[1]["title"])
+            self.assertEqual(payloads[1]["body"], "Olá!")
+            self.assertEqual(payloads[1]["url"], "./#shield")
+            self.assertEqual(
+                firebase.notifications_marked,
+                ["friend_request_guest-uid-2", "message_guest-uid-2"],
+            )
+
+    def test_already_notified_entry_is_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.push_settings = dict(self.PUSH_SETTINGS)
+            firebase.notifications = [
+                self._entry(
+                    "message_guest-uid-2",
+                    "message",
+                    notifiedAt="2026-12-14T16:09:40+00:00",
+                )
+            ]
+            app = self._signed_in_app(directory, firebase, output)
+
+            with patch("caoatrevido_os.webpush.send_web_push") as send:
+                self.assertEqual(
+                    app.maybe_check_notifications(force=True), 0
+                )
+            send.assert_not_called()
+            self.assertEqual(firebase.notifications_marked, [])
+
+    def test_push_failure_does_not_crash_or_mark(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.push_settings = dict(self.PUSH_SETTINGS)
+            firebase.notifications = [
+                self._entry("message_guest-uid-2", "message")
+            ]
+            app = self._signed_in_app(directory, firebase, output)
+
+            with patch(
+                "caoatrevido_os.webpush.send_web_push",
+                side_effect=RuntimeError("push service down"),
+            ):
+                self.assertEqual(
+                    app.maybe_check_notifications(force=True), 0
+                )
+            self.assertEqual(firebase.notifications_marked, [])
+            # The next poll retries and rings.
+            with patch(
+                "caoatrevido_os.webpush.send_web_push", return_value=201
+            ) as send:
+                self.assertEqual(
+                    app.maybe_check_notifications(force=True), 1
+                )
+            send.assert_called_once()
+            self.assertEqual(
+                firebase.notifications_marked, ["message_guest-uid-2"]
+            )
+
+    def test_poll_pauses_in_safety_mode_and_while_locked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.push_settings = dict(self.PUSH_SETTINGS)
+            firebase.notifications = [
+                self._entry("message_guest-uid-2", "message")
+            ]
+            app = self._signed_in_app(directory, firebase, output)
+
+            with patch("caoatrevido_os.webpush.send_web_push") as send:
+                app.safe_mode = True
+                self.assertEqual(
+                    app.maybe_check_notifications(force=True), 0
+                )
+                app.safe_mode = False
+                app._locked = True
+                self.assertEqual(
+                    app.maybe_check_notifications(force=True), 0
+                )
+            send.assert_not_called()
+
+    def test_friends_add_leaves_a_notification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            app = self._signed_in_app(directory, firebase, output)
+
+            app._friends_add(firebase, "guest-uid-2")
+
+            self.assertEqual(len(firebase.notifications_written), 1)
+            written = firebase.notifications_written[0]
+            self.assertEqual(written["targetUid"], "guest-uid-2")
+            self.assertEqual(
+                written["notificationId"],
+                "friend_request_firebase-uid-1",
+            )
+            self.assertEqual(written["fromNick"], "miguel")
+            self.assertEqual(written["preview"], "")
+
+    def test_dm_leaves_a_capped_preview_notification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.friendships["firebase-uid-1_guest-uid-2"] = {
+                "friendshipId": "firebase-uid-1_guest-uid-2",
+                "userA": "firebase-uid-1",
+                "userB": "guest-uid-2",
+                "emailA": "cloud@example.com",
+                "emailB": "maria@example.com",
+                "status": "accepted",
+                "createdAt": "2026-12-11T10:00:00+00:00",
+                "decidedAt": None,
+            }
+            app = self._signed_in_app(directory, firebase, output)
+
+            app._chat_send_dm(
+                firebase.realtime(), "guest-uid-2", "x" * 200
+            )
+
+            self.assertEqual(len(firebase.notifications_written), 1)
+            written = firebase.notifications_written[0]
+            self.assertEqual(written["type"], "message")
+            self.assertEqual(len(written["preview"]), 80)
+
+    def test_notification_write_failure_never_blocks_the_action(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.notifications_error = FirebaseError(
+                "HTTP 403: Firestore recusou o pedido."
+            )
+            app = self._signed_in_app(directory, firebase, output)
+
+            # The request is sent; only the notification is missing.
+            app._friends_add(firebase, "guest-uid-2")
+            self.assertIn(
+                "firebase-uid-1_guest-uid-2", firebase.friendships
+            )
+
+
+    def test_entry_warnings_and_site_approvals_ring_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.push_settings = dict(self.PUSH_SETTINGS)
+            app = self._signed_in_app(directory, firebase, output)
+
+            with patch(
+                "caoatrevido_os.webpush.send_web_push", return_value=201
+            ) as send:
+                # First poll seeds existing alerts; a pending
+                # site approval rings straight away.
+                firebase.alert_documents = [
+                    {
+                        "alertId": "old-alert",
+                        "type": "site_login_new_device",
+                        "deviceName": "Chrome · Windows",
+                    }
+                ]
+                firebase.approval_documents = [
+                    {
+                        "requestId": "req-site",
+                        "status": "pending",
+                        "source": "site",
+                        "deviceName": "Chrome · Windows",
+                    },
+                    {
+                        "requestId": "req-os",
+                        "status": "pending",
+                        "source": "os",
+                        "deviceName": "PC",
+                    },
+                ]
+                self.assertEqual(
+                    app.maybe_check_notifications(force=True), 1
+                )
+                # A new entry warning rings; nothing repeats.
+                firebase.alert_documents.insert(
+                    0,
+                    {
+                        "alertId": "new-alert",
+                        "type": "revoked_web_device_login",
+                        "deviceName": "Safari · iPhone",
+                    },
+                )
+                self.assertEqual(
+                    app.maybe_check_notifications(force=True), 1
+                )
+                self.assertEqual(
+                    app.maybe_check_notifications(force=True), 0
+                )
+            payloads = [call[0][1] for call in send.call_args_list]
+            self.assertEqual(payloads[0]["tag"], "approval-req-site")
+            self.assertIn("quer entrar no site", payloads[0]["body"])
+            self.assertEqual(payloads[1]["tag"], "alert-new-alert")
+            self.assertIn("revogado", payloads[1]["title"])
 
 
 class LanguageTests(unittest.TestCase):

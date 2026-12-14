@@ -13,18 +13,21 @@
 // else — Firestore/Auth API calls included — goes straight to the
 // network and is never cached: account data is never stored here.
 //
-// Push (2026-12-14, pedido do Miguel): login-approval requests
-// and revoked-device alerts must appear in the phone's
-// notification centre even with the app closed. There is no
-// push server (no Blaze/Functions/paid sender): the app
-// generates a per-user VAPID keypair, stores the subscription in
-// the owner's Firestore area, and the C_A OS sends the Web Push
-// itself when it creates the approval request. The push event
-// below is what lands in the notification centre. Tapping the
-// notification only opens the app at the Shield tab — there are
-// deliberately no approve/deny action buttons, because this
-// worker has no Firebase session and must never write anything.
-const CACHE_NAME = "cao-app-v5";
+// Push (2026-12-14, pedido do Miguel): login-approval requests,
+// revoked-device alerts, friend requests and friend messages
+// must appear in the phone's notification centre even with the
+// app closed. There is no push server (no Blaze/Functions/paid
+// sender): the app generates a per-user VAPID keypair, stores
+// the subscription in the owner's Firestore area, and the
+// recipient's own C_A OS sends the Web Push itself — at login
+// approval / revocation time, and by polling the owner's
+// notification inbox for friend/message entries senders left
+// there. The push event below is what lands in the
+// notification centre. Tapping the notification only opens
+// the app at the right tab — there are deliberately no action
+// buttons, because this worker has no Firebase session and
+// must never write anything.
+const CACHE_NAME = "cao-app-v7";
 
 const SHELL_FILES = [
   "./",
@@ -40,6 +43,7 @@ const SHELL_FILES = [
   // from pages it controls — the /app/ pages.)
   "../premium.js",
   "../firebase-config.js",
+  "../admin-terminal.js",
 ];
 
 self.addEventListener("install", (event) => {
@@ -108,8 +112,9 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-// A push from the OS (login approval or revoked-device alert):
-// show it in the phone's notification centre. The payload is
+// A push from the OS (login approval, revoked-device alert,
+// friend request or friend message): show it in the phone's
+// notification centre. The payload is
 // small JSON ({title, body, tag, url}); anything unreadable
 // still shows a generic alert rather than nothing, because a
 // silent push can get the subscription revoked by the browser.
@@ -124,7 +129,7 @@ self.addEventListener("push", (event) => {
   const options = {
     body:
       payload.body ||
-      "Há um pedido ou alerta à tua espera no C_A Shield.",
+      "Há uma notificação à tua espera na app do C_A OS.",
     tag: payload.tag || "cao-shield",
     icon: "./icons/icon-192.png",
     badge: "./icons/icon-192.png",
@@ -136,27 +141,29 @@ self.addEventListener("push", (event) => {
 });
 
 // Tapping the notification focuses an open app window (and asks
-// it for the Shield tab) or opens the app at the Shield tab.
-// Click-to-open only: deciding happens in the app, with a real
-// session — never from here.
+// it for the notification's tab — Amigos for friend requests,
+// Shield for approvals, alerts and messages) or opens the app
+// at that tab. Click-to-open only: deciding happens in the
+// app, with a real session — never from here.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL(
+  const targetUrl = new URL(
     (event.notification.data && event.notification.data.url) ||
       "./#shield",
     self.registration.scope
-  ).href;
+  );
+  const tab = targetUrl.hash === "#amigos" ? "amigos" : "shield";
   event.waitUntil(
     self.clients
       .matchAll({ type: "window", includeUncontrolled: true })
       .then((windowClients) => {
         for (const client of windowClients) {
           if (client.url.startsWith(self.registration.scope)) {
-            client.postMessage({ type: "open-shield" });
+            client.postMessage({ type: "open-tab", tab });
             return client.focus();
           }
         }
-        return self.clients.openWindow(target);
+        return self.clients.openWindow(targetUrl.href);
       })
   );
 });

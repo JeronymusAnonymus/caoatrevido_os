@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, cast
 from .admin import (
     MAX_ACCESS_LOG,
     MAX_FRIENDS,
+    MAX_NOTIFICATIONS,
     MAX_PUNISHMENTS,
     MAX_REPORTS,
     MAX_WARNINGS,
@@ -23,6 +24,8 @@ from .admin import (
     language_fields,
     login_approval_fields,
     nick_fields,
+    notification_fields,
+    notification_id,
     profile_fields,
     parse_access_log_document,
     parse_friendship_document,
@@ -32,7 +35,9 @@ from .admin import (
     parse_linked_account_document,
     parse_login_approval_document,
     parse_login_approval_setting,
+    parse_security_alert_document,
     parse_nick_document,
+    parse_notification_document,
     parse_premium_document,
     parse_profile_document,
     parse_punishment_document,
@@ -1002,6 +1007,158 @@ class FirebaseClient:
                 "O Firestore não devolveu o alerta de segurança."
             )
         return alert_id
+
+    def list_security_alerts(
+        self, uid: str, limit: int = 20
+    ) -> List[Dict[str, Any]]:
+        """The owner's security alerts, newest first (capped)."""
+        query = urllib.parse.urlencode(
+            {"orderBy": "createdAt desc", "pageSize": max(1, min(limit, 50))}
+        )
+        result = self._request(
+            self._security_alerts_url(uid) + "?" + query,
+            authenticated=True,
+        )
+        documents = result.get("documents", [])
+        if not isinstance(documents, list):
+            return []
+        entries: List[Dict[str, Any]] = []
+        for document in documents:
+            parsed = parse_security_alert_document(document)
+            if parsed is not None and parsed["uid"] == uid:
+                entries.append(parsed)
+        return entries
+
+    def list_login_approvals(
+        self, uid: str, limit: int = 20
+    ) -> List[Dict[str, Any]]:
+        """The owner's login-approval requests, newest first."""
+        query = urllib.parse.urlencode(
+            {"orderBy": "createdAt desc", "pageSize": max(1, min(limit, 50))}
+        )
+        result = self._request(
+            self._login_approvals_url(uid) + "?" + query,
+            authenticated=True,
+        )
+        documents = result.get("documents", [])
+        if not isinstance(documents, list):
+            return []
+        entries: List[Dict[str, Any]] = []
+        for document in documents:
+            parsed = parse_login_approval_document(document)
+            if parsed is not None and parsed["uid"] == uid:
+                entries.append(parsed)
+        return entries
+
+    def _notifications_url(self, uid: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + urllib.parse.quote(uid, safe="")
+            + "/notifications"
+        )
+
+    def _notification_document_url(
+        self, uid: str, entry_id: str
+    ) -> str:
+        return (
+            self._notifications_url(uid)
+            + "/"
+            + urllib.parse.quote(entry_id, safe="")
+        )
+
+    def write_notification(
+        self,
+        target_uid: str,
+        notification_type: str,
+        from_nick: str = "",
+        preview: str = "",
+    ) -> str:
+        """Leave one friend/message notification in an inbox.
+
+        Writes users/{target}/notifications/{type_ownUid} with
+        exactly the five rule-validated fields. The PATCH has
+        no update mask, so it replaces the whole entry — a
+        repeat from the same sender overwrites the pending
+        entry and clears any notifiedAt, ringing anew instead
+        of piling up. Callers treat this as best-effort: the
+        friend request / message itself has already happened.
+        """
+        if not self.is_authenticated or self.local_id is None:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        entry_id = notification_id(notification_type, self.local_id)
+        self._request(
+            self._notification_document_url(target_uid, entry_id),
+            method="PATCH",
+            payload={
+                "fields": notification_fields(
+                    notification_type,
+                    self.local_id,
+                    from_nick,
+                    preview,
+                )
+            },
+            authenticated=True,
+        )
+        return entry_id
+
+    def list_notifications(
+        self, uid: str, limit: int = MAX_NOTIFICATIONS
+    ) -> List[Dict[str, Any]]:
+        """My inbox entries, newest first (owner only).
+
+        A plain collection list (no orderBy, so no extra index
+        is needed); entries are parsed strictly, sorted here by
+        createdAt and capped. Malformed entries are skipped.
+        """
+        result = self._request(
+            self._notifications_url(uid), authenticated=True
+        )
+        documents = result.get("documents", [])
+        if not isinstance(documents, list):
+            return []
+        entries: List[Dict[str, Any]] = []
+        for document in documents:
+            parsed = parse_notification_document(document)
+            if parsed is not None and parsed.get("uid") == uid:
+                entries.append(parsed)
+        entries.sort(
+            key=lambda item: item.get("createdAt", ""), reverse=True
+        )
+        return entries[: max(1, min(limit, MAX_NOTIFICATIONS))]
+
+    def mark_notification_notified(
+        self, uid: str, entry: Dict[str, Any]
+    ) -> None:
+        """Add notifiedAt to one of my entries, changing nothing else.
+
+        The update mask names only notifiedAt, so the five
+        sender fields stay exactly as written — the shape
+        validNotificationNotified enforces. This is what stops
+        the app and the OS ringing twice for the same entry.
+        """
+        entry_id = str(entry.get("notificationId") or "")
+        if not entry_id:
+            raise FirebaseError("Notificação sem identificador.")
+        self._request(
+            self._notification_document_url(uid, entry_id)
+            + "?updateMask.fieldPaths=notifiedAt",
+            method="PATCH",
+            payload={
+                "fields": {
+                    "notifiedAt": {
+                        "timestampValue": datetime.now(
+                            timezone.utc
+                        ).isoformat()
+                    }
+                }
+            },
+            authenticated=True,
+        )
 
     def _punishment_document_url(self, uid: str) -> str:
         if not self.is_authenticated:

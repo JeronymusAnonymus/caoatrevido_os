@@ -1,6 +1,10 @@
 // Remote admin terminal: the same command language as the OS
 // `admin` commands, running in the browser with the admin's own
-// Firebase session. Only the admin UID may use it — everyone else
+// Firebase session. This module is shared by admin.html (the
+// site page, wired up at the bottom) and the installable app
+// (site/app/app.js imports runAdminCommand and supplies its own
+// db/rtdb/user/output), so both terminals run exactly the same
+// commands. Only the admin UID may use it — everyone else
 // sees a plain "not available" message. The Firestore rules refuse
 // premium writes from anyone else, and the Realtime Database rules
 // refuse reports and warnings reads from anyone else, so this page
@@ -44,7 +48,7 @@ import { isValidNick } from "./premium.js";
 // The admin account (Miguel). A UID is an identifier, not a secret —
 // the Firestore rules name it openly too (adminUid()). It is used
 // here only to decide whether this terminal may run.
-const ADMIN_UID = "MMfPDwIF21Y7ikGsvHZ43meDVOI2";
+export const ADMIN_UID = "MMfPDwIF21Y7ikGsvHZ43meDVOI2";
 
 const PREMIUM_LEVELS = ["starter", "premium", "plus"];
 const PREMIUM_LABELS = {
@@ -60,8 +64,12 @@ const MAX_REPORT_MESSAGE_SHOWN = 200;
 // instead of initialising twice.
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = getFirestore(app);
-const rtdb = getDatabase(app);
+// The command implementations read these three; runAdminCommand
+// points them at the caller's session (the site page's own by
+// default, the app's when imported there). One terminal runs
+// per page, so there is never a second context to clash with.
+let db = getFirestore(app);
+let rtdb = getDatabase(app);
 
 const $ = (id) => document.getElementById(id);
 const logEl = $("admin-terminal-log");
@@ -70,13 +78,33 @@ const unavailableEl = $("admin-terminal-unavailable");
 const statusEl = $("admin-terminal-status");
 
 let currentUser = null;
+// Output sink for the running command: the site page's log by
+// default, the app's terminal log when imported there. Always
+// textContent — command output is never HTML.
+let activePrintLine = null;
+let activeClearLog = null;
 
 function printLine(text) {
+  // The admin UID is never printed — not in results, not in a
+  // report's text, not even in the echo of a typed command.
+  const safe = String(text)
+    .split(ADMIN_UID)
+    .join("a tua conta (admin)");
+  if (activePrintLine) {
+    activePrintLine(safe);
+    return;
+  }
   if (!logEl) return;
   const line = document.createElement("div");
-  line.textContent = text;
+  line.textContent = safe;
   logEl.append(line);
   logEl.scrollTop = logEl.scrollHeight;
+}
+
+// The admin UID itself is never printed: a command aimed at
+// the admin's own account names it, not the identifier.
+function displayUid(uid) {
+  return uid === ADMIN_UID ? "a tua conta (admin)" : uid;
 }
 
 function toDate(value) {
@@ -127,7 +155,7 @@ async function resolveUidArg(value) {
   return null;
 }
 
-const HELP_TEXT = [
+export const HELP_TEXT = [
   "Comandos do terminal de administração:",
   "  help — mostra esta lista",
   "  whoami — mostra a conta com sessão iniciada",
@@ -144,16 +172,35 @@ const HELP_TEXT = [
   "  clear — limpa o terminal",
 ].join("\n");
 
+// Every command this terminal understands, in help order. The
+// app terminal imports runAdminCommand from here, so parity is
+// structural; the test still pins this list against HELP_TEXT.
+export const ADMIN_COMMANDS = [
+  "help",
+  "whoami",
+  "status",
+  "premium grant",
+  "premium revoke",
+  "premium show",
+  "reports",
+  "accesslog",
+  "warnings",
+  "punish",
+  "unpunish",
+  "punishments",
+  "clear",
+];
+
 async function showPremium(uid) {
   try {
     const snapshot = await getDoc(doc(db, "premium", uid));
     if (!snapshot.exists()) {
-      printLine(`Sem registo premium para ${uid}.`);
+      printLine(`Sem registo premium para ${displayUid(uid)}.`);
       return;
     }
     const grant = snapshot.data();
     const state = grant.active ? "ativo" : "inativo";
-    let line = `Premium de ${uid}: ${PREMIUM_LABELS[grant.level] || grant.level}, ${state}`;
+    let line = `Premium de ${displayUid(uid)}: ${PREMIUM_LABELS[grant.level] || grant.level}, ${state}`;
     if (grant.grantedAt) line += `, concedido em ${formatDate(grant.grantedAt)}`;
     printLine(line + ".");
   } catch (error) {
@@ -208,10 +255,10 @@ async function listAccessLog(uid) {
       )
     );
     if (snapshot.empty) {
-      printLine(`Ainda não há inícios de sessão registados para ${uid}.`);
+      printLine(`Ainda não há inícios de sessão registados para ${displayUid(uid)}.`);
       return;
     }
-    printLine(`Registo de acessos de ${uid} (${snapshot.size}):`);
+    printLine(`Registo de acessos de ${displayUid(uid)} (${snapshot.size}):`);
     for (const entryDoc of snapshot.docs) {
       const entry = entryDoc.data();
       const device = (entry.deviceId || "—").slice(0, 12);
@@ -290,11 +337,11 @@ async function punishAccount(uid, type, reason) {
     return;
   }
   if (type === "warn") {
-    printLine(`Aviso registado para ${uid}.`);
+    printLine(`Aviso registado para ${displayUid(uid)}.`);
     return;
   }
   if (type === "suspend") {
-    printLine(`Conta ${uid} suspensa.`);
+    printLine(`Conta ${displayUid(uid)} suspensa.`);
     return;
   }
   // Ban: revoke every device of the account, then remove premium.
@@ -323,7 +370,7 @@ async function punishAccount(uid, type, reason) {
     printLine("Não foi possível remover o premium.");
   }
   printLine(
-    `Conta ${uid} banida. Dispositivos revogados: ${revoked}. Premium: ${premiumRemoved ? "removido." : "não havia registo."}`
+    `Conta ${displayUid(uid)} banida. Dispositivos revogados: ${revoked}. Premium: ${premiumRemoved ? "removido." : "não havia registo."}`
   );
 }
 
@@ -331,11 +378,11 @@ async function unpunishAccount(uid) {
   try {
     const snapshot = await getDoc(doc(db, "punishments", uid));
     if (!snapshot.exists()) {
-      printLine(`Não havia punição para ${uid}.`);
+      printLine(`Não havia punição para ${displayUid(uid)}.`);
       return;
     }
     await deleteDoc(doc(db, "punishments", uid));
-    printLine(`Punição de ${uid} levantada.`);
+    printLine(`Punição de ${displayUid(uid)} levantada.`);
   } catch (error) {
     printLine("Não foi possível levantar a punição. Verifica a sessão e as regras Firestore.");
   }
@@ -362,14 +409,14 @@ async function listPunishments(uid) {
       records = records.slice(0, 20);
     }
     if (records.length === 0) {
-      printLine(uid ? `Não há punição para ${uid}.` : "Ainda não há punições.");
+      printLine(uid ? `Não há punição para ${displayUid(uid)}.` : "Ainda não há punições.");
       return;
     }
     printLine(`Punições (${records.length}):`);
     for (const record of records) {
       const label = PUNISHMENT_LABELS[record.type] || record.type;
       const state = record.active ? "ativa" : "inativa";
-      printLine(`${record.uid} · ${label} (${state}) · ${formatDate(record.issuedAt)}`);
+      printLine(`${displayUid(record.uid)} · ${label} (${state}) · ${formatDate(record.issuedAt)}`);
       let reason = record.reason || "";
       if (reason.length > MAX_REPORT_MESSAGE_SHOWN) {
         reason = reason.slice(0, MAX_REPORT_MESSAGE_SHOWN) + "…";
@@ -396,7 +443,8 @@ async function runCommand(raw) {
     return;
   }
   if (command === "clear") {
-    if (logEl) logEl.textContent = "";
+    if (activeClearLog) activeClearLog();
+    else if (logEl) logEl.textContent = "";
     return;
   }
   if (command === "whoami") {
@@ -441,7 +489,7 @@ async function runCommand(raw) {
           grantedBy: currentUser.uid,
           grantedAt: serverTimestamp(),
         });
-        printLine(`Premium ${PREMIUM_LABELS[level]} atribuído a ${uid}.`);
+        printLine(`Premium ${PREMIUM_LABELS[level]} atribuído a ${displayUid(uid)}.`);
       } catch (error) {
         printLine("Não foi possível atribuir premium. Verifica a sessão e as regras Firestore.");
       }
@@ -461,11 +509,11 @@ async function runCommand(raw) {
       try {
         const snapshot = await getDoc(doc(db, "premium", uid));
         if (!snapshot.exists()) {
-          printLine(`Não havia registo premium para ${uid}.`);
+          printLine(`Não havia registo premium para ${displayUid(uid)}.`);
           return;
         }
         await deleteDoc(doc(db, "premium", uid));
-        printLine(`Premium removido de ${uid}.`);
+        printLine(`Premium removido de ${displayUid(uid)}.`);
       } catch (error) {
         printLine("Não foi possível remover o premium. Verifica a sessão e as regras Firestore.");
       }
@@ -535,7 +583,33 @@ async function runCommand(raw) {
   printLine("Comando desconhecido. Escreve help para ver os comandos.");
 }
 
-onAuthStateChanged(auth, (user) => {
+// Run one command in a caller-supplied context (the app
+// terminal): its Firestore/RTDB handles, its signed-in user and
+// its output sink. The admin check inside runCommand and the
+// Firestore/RTDB rules are the enforcement — hiding the tab in
+// the app is only presentation.
+export async function runAdminCommand(raw, context) {
+  const previous = { db, rtdb, currentUser, activePrintLine, activeClearLog };
+  db = context.db;
+  rtdb = context.rtdb;
+  currentUser = context.user;
+  activePrintLine = context.printLine;
+  activeClearLog = context.clearLog || null;
+  try {
+    await runCommand(raw);
+  } finally {
+    db = previous.db;
+    rtdb = previous.rtdb;
+    currentUser = previous.currentUser;
+    activePrintLine = previous.activePrintLine;
+    activeClearLog = previous.activeClearLog;
+  }
+}
+
+// Site page wiring (admin.html only): when this module is
+// imported by the app, none of these elements exist and
+// nothing here runs.
+if (terminalEl || unavailableEl) onAuthStateChanged(auth, (user) => {
   currentUser = user;
   const admin = isAdmin(user);
   if (terminalEl) terminalEl.hidden = !admin;

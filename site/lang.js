@@ -129,7 +129,7 @@ export const STRINGS = {
     // Notification centre — login approval (account tab).
     approvals_title: "Centro de notificações — aprovação de início de sessão",
     approvals_text:
-      "Quando ligas a aprovação, cada início de sessão no C_A OS precisa da tua aprovação aqui antes de entrar. O pedido expira ao fim de 5 minutos sem resposta.",
+      "Quando ligas a aprovação, cada início de sessão no C_A OS — e em navegadores ainda não confiáveis — precisa da tua aprovação aqui ou na app antes de entrar. O pedido expira ao fim de 5 minutos sem resposta.",
     approvals_toggle: "Exigir aprovação no site para cada início de sessão",
     approvals_pending: "Pedidos pendentes",
     approvals_history: "Decisões recentes",
@@ -162,6 +162,52 @@ export const STRINGS = {
     alerts_error:
       "Não foi possível carregar os alertas. Se as regras Firestore ainda não foram publicadas, publica-as no Console do Firebase.",
     alerts_dismiss_error: "Não foi possível dispensar o alerta. Tenta novamente.",
+    // Friend/message notifications (notification centre).
+    notifications_title: "Notificações de amigos e mensagens",
+    notifications_text:
+      "Pedidos de amizade e mensagens diretas de amigos aparecem aqui e na app. Com as notificações ativas na app, também chegam à central de notificações do telemóvel — para pedidos e mensagens, quem envia esse aviso é o teu C_A OS a correr; com o OS desligado, ficam à espera aqui e na app.",
+    notifications_none: "Sem notificações.",
+    notifications_count: "{count} notificação(ões) por ver.",
+    notifications_friend_request: "Pedido de amizade de {who}",
+    notifications_message: "Mensagem de {who}",
+    notifications_someone: "Alguém",
+    notifications_dismiss: "Dispensar",
+    notifications_error:
+      "Não foi possível carregar as notificações. Se as regras Firestore ainda não foram publicadas, publica-as no Console do Firebase.",
+    notifications_dismiss_error: "Não foi possível dispensar a notificação. Tenta novamente.",
+    approvals_source_os: "C_A OS",
+    approvals_source_site: "Site (navegador)",
+    alerts_new_web_device: "Novo dispositivo web entrou",
+    alerts_revoked_web_login: "Tentativa de entrada em navegador revogado",
+    // Web devices + site sign-in gate.
+    webdevices_title: "Dispositivos web (navegadores)",
+    webdevices_text:
+      "Cada navegador onde entras no site fica registado aqui. Um navegador revogado é recusado ao entrar; um navegador de confiança não espera por aprovação. Um navegador novo gera sempre um aviso de entrada, mesmo com a aprovação desligada. Nunca guardamos endereços IP.",
+    webdevices_none: "Ainda não há navegadores registados.",
+    webdevices_count: "{count} navegador(es) registado(s).",
+    webdevices_this: "este navegador",
+    webdevices_trusted: "de confiança",
+    webdevices_revoked: "revogado",
+    webdevices_last_seen: "visto pela última vez",
+    webdevices_revoke: "Revogar",
+    webdevices_unrevoke: "Des-revogar",
+    webdevices_trust: "Confiar",
+    webdevices_untrust: "Deixar de confiar",
+    webdevices_rename: "Renomear",
+    webdevices_remove: "Remover",
+    webdevices_name_prompt: "Nome deste navegador:",
+    webdevices_error:
+      "Não foi possível carregar os dispositivos web. Se as regras Firestore ainda não foram publicadas, publica-as no Console do Firebase.",
+    webdevices_action_error: "Não foi possível guardar a alteração. Tenta novamente.",
+    gate_title: "A aguardar aprovação",
+    gate_text:
+      "A aprovação de início de sessão está ligada e este navegador ainda não é de confiança. Aprova este pedido na app C_A OS (separador Shield) ou noutra sessão do site já aprovada. O pedido expira ao fim de 5 minutos.",
+    gate_honest:
+      "Isto é uma barreira na interface: a sessão Firebase existe, mas a conta fica bloqueada até aprovares. As regras Firestore continuam a ser só do dono da conta.",
+    gate_cancel: "Cancelar e sair",
+    gate_denied: "Início de sessão recusado. Se não foste tu, muda a tua palavra-passe.",
+    gate_timeout: "O pedido de aprovação expirou. Entra outra vez para tentar de novo.",
+    gate_revoked: "Este navegador foi revogado e não pode entrar. Des-revoga-o noutra sessão ou na app.",
     // Language (account tab, next to the notification centre).
     language_title: "Idioma",
     language_text:
@@ -333,7 +379,7 @@ export const STRINGS = {
     // Notification centre — login approval (account tab).
     approvals_title: "Notification centre — sign-in approval",
     approvals_text:
-      "When you turn approval on, every C_A OS sign-in needs your approval here before it signs in. The request expires after 5 minutes without an answer.",
+      "When you turn approval on, every C_A OS sign-in — and sign-ins from browsers that are not trusted yet — need your approval here or in the app before proceeding. The request expires after 5 minutes without an answer.",
     approvals_toggle: "Require approval on the site for every sign-in",
     approvals_pending: "Pending requests",
     approvals_history: "Recent decisions",
@@ -366,6 +412,52 @@ export const STRINGS = {
     alerts_error:
       "Could not load the alerts. If the Firestore rules have not been published yet, publish them in the Firebase Console.",
     alerts_dismiss_error: "Could not dismiss the alert. Try again.",
+    // Friend/message notifications (notification centre).
+    notifications_title: "Friend and message notifications",
+    notifications_text:
+      "Friend requests and direct messages from friends appear here and in the app. With notifications enabled in the app, they also reach the phone's notification centre — for requests and messages, your running C_A OS sends that alert; with the OS off, they wait here and in the app.",
+    notifications_none: "No notifications.",
+    notifications_count: "{count} notification(s) to review.",
+    notifications_friend_request: "Friend request from {who}",
+    notifications_message: "Message from {who}",
+    notifications_someone: "Someone",
+    notifications_dismiss: "Dismiss",
+    notifications_error:
+      "Could not load the notifications. If the Firestore rules have not been published yet, publish them in the Firebase Console.",
+    notifications_dismiss_error: "Could not dismiss the notification. Try again.",
+    approvals_source_os: "C_A OS",
+    approvals_source_site: "Site (browser)",
+    alerts_new_web_device: "New web device signed in",
+    alerts_revoked_web_login: "Sign-in attempt from a revoked browser",
+    // Web devices + site sign-in gate.
+    webdevices_title: "Web devices (browsers)",
+    webdevices_text:
+      "Every browser you sign in from is registered here. A revoked browser is refused at sign-in; a trusted browser skips the approval wait. A new browser always raises an entry warning, even with approval off. We never store IP addresses.",
+    webdevices_none: "No browsers registered yet.",
+    webdevices_count: "{count} browser(s) registered.",
+    webdevices_this: "this browser",
+    webdevices_trusted: "trusted",
+    webdevices_revoked: "revoked",
+    webdevices_last_seen: "last seen",
+    webdevices_revoke: "Revoke",
+    webdevices_unrevoke: "Un-revoke",
+    webdevices_trust: "Trust",
+    webdevices_untrust: "Stop trusting",
+    webdevices_rename: "Rename",
+    webdevices_remove: "Remove",
+    webdevices_name_prompt: "Name for this browser:",
+    webdevices_error:
+      "Could not load web devices. If the Firestore rules are not published yet, publish them in the Firebase Console.",
+    webdevices_action_error: "Could not save the change. Try again.",
+    gate_title: "Waiting for approval",
+    gate_text:
+      "Sign-in approval is on and this browser is not trusted yet. Approve this request in the C_A OS app (Shield tab) or in another already-approved site session. The request expires after 5 minutes.",
+    gate_honest:
+      "This is an interface gate: the Firebase session exists, but the account stays blocked until you approve. The Firestore rules remain owner-only.",
+    gate_cancel: "Cancel and sign out",
+    gate_denied: "Sign-in denied. If this was not you, change your password.",
+    gate_timeout: "The approval request expired. Sign in again to retry.",
+    gate_revoked: "This browser has been revoked and cannot sign in. Un-revoke it from another session or the app.",
     // Language (account tab, next to the notification centre).
     language_title: "Language",
     language_text:

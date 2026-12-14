@@ -612,7 +612,7 @@ class SiteTests(unittest.TestCase):
         self.assertIn("<dd>19</dd>", status)
         self.assertIn(f"<dd>{len(wiki_pages)}</dd>", status)
         self.assertIn("testes a passar", status)
-        self.assertIn("12 dez 2026", status)
+        self.assertIn("14 dez 2026", status)
         self.assertIn("Netlify", status)
         # No invented numbers: no download counts, user counts or
         # uptime figures anywhere on the landing page.
@@ -1874,9 +1874,17 @@ class PwaAppTests(unittest.TestCase):
             re.findall(pattern, app_js), re.findall(pattern, site_js)
         )
         self.assertEqual(len(re.findall(pattern, app_js)), 19)
+        # The app imports ADMIN_UID from the shared admin
+        # terminal module (single source); the site keeps its
+        # own copy, and both must name the same admin.
+        self.assertIn('from "../admin-terminal.js"', app_js)
+        self.assertIn("ADMIN_UID,", app_js)
         admin_pattern = r'ADMIN_UID = "([^"]+)"'
+        terminal_js = (SITE_ROOT / "admin-terminal.js").read_text(
+            encoding="utf-8"
+        )
         self.assertEqual(
-            re.search(admin_pattern, app_js).group(1),
+            re.search(admin_pattern, terminal_js).group(1),
             re.search(admin_pattern, site_js).group(1),
         )
 
@@ -2003,7 +2011,7 @@ class PwaAppTests(unittest.TestCase):
             'addEventListener("push"',
             'addEventListener("notificationclick"',
             "showNotification",
-            "open-shield",
+            "open-tab",
         ):
             self.assertIn(marker, sw, marker)
         self.assertNotIn("actions:", sw)
@@ -2036,7 +2044,7 @@ class PwaAppTests(unittest.TestCase):
         for marker in (
             "watchSecurityAlerts",
             '"securityAlerts"',
-            'tSite("alerts_revoked_login"',
+            '"alerts_revoked_login"',
             'tSite("alerts_dismiss"',
         ):
             self.assertIn(marker, site_js, marker)
@@ -2069,6 +2077,213 @@ class PwaAppTests(unittest.TestCase):
         self.assertIn("clients.claim", sw)
         for forbidden in FORBIDDEN_SUBSTRINGS:
             self.assertNotIn(forbidden, sw)
+
+    def test_friend_message_notifications_everywhere(self):
+        # Miguel: notify on friend requests and friend DMs.
+        # Senders leave one deterministic inbox entry; the
+        # recipient's app/site show it and the running OS pushes.
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        for marker in (
+            "match /notifications/{notificationId}",
+            "function validNotification()",
+            "function validNotificationNotified()",
+            "request.resource.data.fromUid == request.auth.uid",
+            "notificationId == request.resource.data.type + '_'",
+            "data.preview.size() <= 80",
+            "'friend_request'",
+            "'message'",
+        ):
+            self.assertIn(marker, rules, marker)
+        block = rules.split("match /notifications/{notificationId}")[1]
+        block = block.split("match /profile")[0]
+        self.assertIn("allow read: if isOwner(userId)", block)
+        self.assertIn("allow delete: if isOwner(userId)", block)
+        self.assertNotIn("isAdmin", block)
+        site_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "leaveFriendRequestNotification",
+            "watchNotifications",
+            "dismissNotification",
+            '"notifications"',
+            "friend_request_",
+        ):
+            self.assertIn(marker, site_js, marker)
+        conta = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        self.assertIn('id="friend-notifications"', conta)
+        self.assertIn('id="friend-notifications-list"', conta)
+        lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+        self.assertEqual(lang_js.count("notifications_title:"), 2)
+        js = self._read("app.js")
+        for marker in (
+            "leaveFriendRequestNotification",
+            "renderFriendNotifications",
+            "seenNotificationSignatures",
+            "messageNotificationCount",
+            "notifiedAt",
+            '"#amigos"',
+            "open-tab",
+        ):
+            self.assertIn(marker, js, marker)
+        html = self._read("index.html")
+        self.assertIn('id="friend-notifications-list"', html)
+        self.assertIn("Notificações de amigos e mensagens", html)
+        sw = self._read("sw.js")
+        self.assertIn("open-tab", sw)
+        self.assertIn('"amigos"', sw)
+        version = int(
+            re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1)
+        )
+        self.assertGreaterEqual(version, 7)
+        wiki = (OS_ROOT / "caoatrevido_os" / "wiki.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("users/{uid}/notifications", wiki)
+        self.assertIn("primeiros 80", wiki)
+
+    def test_pwa_admin_terminal_only_for_admin(self):
+        # Miguel: "terminal para a app só para mim". The tab is
+        # hidden unless the admin session is signed in; the
+        # commands are the site terminal's own module (parity
+        # by construction, pinned here).
+        js = self._read("app.js")
+        for marker in (
+            'from "../admin-terminal.js"',
+            "runAdminCommand",
+            "updateAdminTerminalVisibility",
+            "isAdminUser",
+            "admin-tabs",
+            "terminalHistory",
+            "ArrowUp",
+            "ArrowDown",
+        ):
+            self.assertIn(marker, js, marker)
+        html = self._read("index.html")
+        self.assertIn('id="tab-terminal-button"', html)
+        self.assertIn('data-tab="terminal" hidden', html)
+        self.assertIn('id="screen-terminal"', html)
+        self.assertIn('id="app-terminal-log"', html)
+        self.assertIn('id="app-terminal-form"', html)
+        css = self._read("app.css")
+        self.assertIn(".tab-bar.admin-tabs::before", css)
+        self.assertIn("nth-child(6)", css)
+        self.assertIn(".app-terminal-log", css)
+        terminal_js = (SITE_ROOT / "admin-terminal.js").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "export async function runAdminCommand",
+            "export const ADMIN_COMMANDS",
+            "export const HELP_TEXT",
+            "displayUid",
+        ):
+            self.assertIn(marker, terminal_js, marker)
+        # Parity: every exported command name appears in the
+        # help text both terminals show.
+        commands_block = terminal_js.split("ADMIN_COMMANDS = [")[1].split(
+            "]"
+        )[0]
+        commands = re.findall(r'"([^"]+)"', commands_block)
+        self.assertGreaterEqual(len(commands), 13)
+        for command in commands:
+            self.assertIn(command, terminal_js.split("HELP_TEXT")[1], command)
+        # The admin UID value still appears exactly once.
+        self.assertEqual(
+            terminal_js.count("MMfPDwIF21Y7ikGsvHZ43meDVOI2"), 1
+        )
+        sw = self._read("sw.js")
+        self.assertIn("../admin-terminal.js", sw)
+        wiki = (OS_ROOT / "caoatrevido_os" / "wiki.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("separador Terminal, só para o", wiki)
+
+    def test_site_2fa_web_devices_and_entry_warnings(self):
+        # Miguel approved: "2FA no site + dispositivos web
+        # revogáveis + avisos" — no IP blocking/logging.
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        for marker in (
+            "match /webDevices/{deviceId}",
+            "function validWebDevice()",
+            "'site_login_new_device'",
+            "'revoked_web_device_login'",
+            "data.source in ['os', 'site']",
+        ):
+            self.assertIn(marker, rules, marker)
+        block = rules.split("match /webDevices/{deviceId}")[1].split(
+            "match /sync"
+        )[0]
+        self.assertIn("allow read: if isOwner(userId)", block)
+        self.assertIn("request.resource.data.trusted == false", block)
+        self.assertNotIn("isAdmin", block)
+        site_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "runSiteGate",
+            "webDeviceId",
+            "webDeviceName",
+            "watchWebDevices",
+            "writeEntryAlert",
+            "sendOwnPush",
+            'from "./webpush.js"',
+            'source: "site"',
+            "gate_revoked",
+            "GATE_TIMEOUT_MS",
+        ):
+            self.assertIn(marker, site_js, marker)
+        # No IP is read or stored by the gate.
+        self.assertNotIn("ipAddress", site_js)
+        conta = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="approval-gate"',
+            'id="approval-gate-cancel"',
+            'id="web-devices"',
+            'id="web-devices-list"',
+        ):
+            self.assertIn(marker, conta, marker)
+        lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+        for key in (
+            "webdevices_title:",
+            "gate_title:",
+            "gate_revoked:",
+            "alerts_new_web_device:",
+            "approvals_source_site:",
+        ):
+            self.assertEqual(lang_js.count(key), 2, key)
+        webpush_js = (SITE_ROOT / "webpush.js").read_text(encoding="utf-8")
+        for marker in (
+            "export async function sendWebPush",
+            "export async function buildVapidJwt",
+            "aes128gcm",
+            "crypto.subtle",
+        ):
+            self.assertIn(marker, webpush_js, marker)
+        urls = re.findall(r"https?://[^\s\"'<>]+", webpush_js)
+        for url in urls:
+            self.assertTrue(
+                url.startswith("https://caoos.netlify.app"), url
+            )
+        js = self._read("app.js")
+        for marker in (
+            "renderWebDevices",
+            '"webDevices"',
+            "site_login_new_device",
+            "revoked_web_device_login",
+            "Site (navegador)",
+        ):
+            self.assertIn(marker, js, marker)
+        html = self._read("index.html")
+        self.assertIn('id="web-devices-list"', html)
+        self.assertIn("Dispositivos web (navegadores)", html)
+        wiki = (OS_ROOT / "caoatrevido_os" / "wiki.py").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "dispositivos web",
+            "Não usamos endereços IP",
+            "barreira na",
+            "users/{uid}/webDevices",
+        ):
+            self.assertIn(marker, wiki, marker)
+
 
 
 if __name__ == "__main__":

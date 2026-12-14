@@ -41,6 +41,7 @@ import {
   updatePassword,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
+  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -69,6 +70,11 @@ import firebaseConfig from "./firebase-config.js";
 import uscConfig from "./usc-config.js";
 import pixletConfig from "./pixlet-config.js";
 import { applyLanguage, normalizeLanguage, t as tSite } from "./lang.js";
+// Browser-side Web Push sender (WebCrypto port of the OS
+// webpush.py): the site sends entry warnings and site-approval
+// requests to the owner's own phone subscription. Relative
+// import only — every web address here stays on the Firebase CDN.
+import { sendWebPush } from "./webpush.js";
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -151,6 +157,9 @@ let deviceFilter = "";
 let unsubscribeDevices = null;
 let unsubscribeLoginApprovals = null;
 let unsubscribeSecurityAlerts = null;
+let unsubscribeNotifications = null;
+let unsubscribeWebDevices = null;
+let webDevices = [];
 let unsubscribeLinked = null;
 let friendships = [];
 let unsubscribeFriendshipsA = null;
@@ -1314,11 +1323,455 @@ function updateAdminNav(user) {
   if (link) link.hidden = !(user && user.uid === ADMIN_UID);
 }
 
+// ---------- Web devices + site sign-in gate (2FA no site) ----------
+//
+// Every browser gets a persistent device id (localStorage) and
+// a friendly name from the user agent, registered in
+// users/{uid}/webDevices/{deviceId} at sign-in — the browser
+// counterpart of OS devices, listed and revocable in the
+// Shield/devices UI here and in the app. A revoked browser is
+// refused immediately; a new browser always raises an entry
+// warning (securityAlerts + best-effort push to the owner's
+// phone), even with approval off. With login approval ON, an
+// untrusted browser waits on the approval screen: a
+// loginApprovals request (source "site") is created and the
+// account stays hidden until the owner approves in the app or
+// another trusted session (5-minute timeout, like the OS).
+// Approving marks this browser trusted. Honest limit: this is
+// an interface gate — the Firebase session exists behind it,
+// the account UI and data stay blocked until approval, and
+// the Firestore rules remain owner-only. No IP address is
+// stored or checked anywhere: revocation is per browser.
+const WEB_DEVICE_ID_KEY = "cao-web-device-id";
+const GATE_TIMEOUT_MS = 5 * 60 * 1000;
+let gatePassedUid = null;
+let gateUnsubscribe = null;
+let gateTimer = null;
+
+function webDeviceId() {
+  try {
+    let id = window.localStorage.getItem(WEB_DEVICE_ID_KEY);
+    if (!id) {
+      id =
+        window.crypto && typeof window.crypto.randomUUID === "function"
+          ? window.crypto.randomUUID()
+          : "web-" + Date.now().toString(36) + "-" +
+            Math.random().toString(36).slice(2, 10);
+      window.localStorage.setItem(WEB_DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch (error) {
+    return "web-ephemeral";
+  }
+}
+
+function webDeviceName() {
+  const ua = navigator.userAgent || "";
+  const browser = /Edg\//.test(ua)
+    ? "Edge"
+    : /OPR\//.test(ua)
+      ? "Opera"
+      : /Firefox\//.test(ua)
+        ? "Firefox"
+        : /Chrome\//.test(ua)
+          ? "Chrome"
+          : /Safari\//.test(ua)
+            ? "Safari"
+            : "Navegador";
+  const system = /Windows/.test(ua)
+    ? "Windows"
+    : /iPhone/.test(ua)
+      ? "iPhone"
+      : /iPad/.test(ua)
+        ? "iPad"
+        : /Android/.test(ua)
+          ? "Android"
+          : /Macintosh|Mac OS/.test(ua)
+            ? "Mac"
+            : /Linux/.test(ua)
+              ? "Linux"
+              : "";
+  return system ? `${browser} · ${system}` : browser;
+}
+
+function showAuthMessage(key) {
+  if (!authErrorEl) return;
+  authErrorEl.textContent = tSite(key, currentLanguage);
+  authErrorEl.hidden = false;
+}
+
+// Best-effort push to the owner's own phone subscription
+// (settings/push, owner-only). Browser push-send can be
+// refused by CORS; the alert/request document is the reliable
+// record, the app announces it live, and the running OS is
+// the fallback sender. Never blocks the sign-in flow.
+async function sendOwnPush(payload) {
+  try {
+    if (!currentUser) return;
+    const snapshot = await getDoc(
+      doc(db, "users", currentUser.uid, "settings", "push")
+    );
+    if (!snapshot.exists()) return;
+    await sendWebPush(snapshot.data(), payload);
+  } catch (error) {
+    // Best-effort only.
+  }
+}
+
+async function writeEntryAlert(user, type, deviceId, deviceName, title) {
+  let alertId = "";
+  try {
+    const ref = await addDoc(
+      collection(db, "users", user.uid, "securityAlerts"),
+      {
+        type,
+        deviceId,
+        deviceName,
+        createdAt: serverTimestamp(),
+      }
+    );
+    alertId = ref.id;
+  } catch (error) {
+    // Rules unpublished/offline: the warning is best-effort.
+  }
+  void sendOwnPush({
+    title,
+    body: deviceName,
+    tag: alertId ? `alert-${alertId}` : `alert-${type}-${deviceId}`,
+    url: "./#shield",
+  });
+}
+
+function cleanupGate() {
+  if (gateUnsubscribe) gateUnsubscribe();
+  gateUnsubscribe = null;
+  if (gateTimer) window.clearTimeout(gateTimer);
+  gateTimer = null;
+  const gate = $("approval-gate");
+  if (gate) gate.hidden = true;
+}
+
+function ensureGateElement() {
+  let gate = $("approval-gate");
+  if (gate) return gate;
+  // Pages other than conta.html have no gate markup; build the
+  // same waiting screen so the account stays blocked anywhere.
+  gate = document.createElement("section");
+  gate.id = "approval-gate";
+  gate.className = "auth-panel";
+  const title = document.createElement("h2");
+  title.textContent = tSite("gate_title", currentLanguage);
+  const text = document.createElement("p");
+  text.textContent = tSite("gate_text", currentLanguage);
+  const honest = document.createElement("p");
+  honest.className = "honest-note";
+  honest.textContent = tSite("gate_honest", currentLanguage);
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "button";
+  cancel.textContent = tSite("gate_cancel", currentLanguage);
+  cancel.addEventListener("click", () => void signOut(auth));
+  gate.append(title, text, honest, cancel);
+  document.querySelector("main")?.append(gate);
+  return gate;
+}
+
+async function runSiteGate(user, openAccount) {
+  if (gatePassedUid === user.uid) {
+    openAccount(user);
+    return;
+  }
+  if (authSection) authSection.hidden = true;
+  if (appSection) appSection.hidden = true;
+  const deviceId = webDeviceId();
+  const deviceRef = doc(db, "users", user.uid, "webDevices", deviceId);
+  try {
+    const snapshot = await getDoc(deviceRef);
+    let device;
+    if (snapshot.exists()) {
+      device = snapshot.data();
+      if (device.revoked === true) {
+        await writeEntryAlert(
+          user,
+          "revoked_web_device_login",
+          deviceId,
+          device.name || webDeviceName(),
+          "Navegador revogado tentou entrar — C_A Shield"
+        );
+        showAuthMessage("gate_revoked");
+        await signOut(auth);
+        return;
+      }
+      updateDoc(deviceRef, { lastSeenAt: serverTimestamp() }).catch(
+        () => {}
+      );
+    } else {
+      device = { name: webDeviceName(), revoked: false, trusted: false };
+      await setDoc(deviceRef, {
+        name: device.name,
+        createdAt: serverTimestamp(),
+        lastSeenAt: serverTimestamp(),
+        revoked: false,
+        trusted: false,
+      });
+      // Entry warning for a new browser: always on, even with
+      // approval off, so a sign-in somewhere new is never silent.
+      await writeEntryAlert(
+        user,
+        "site_login_new_device",
+        deviceId,
+        device.name,
+        "Novo dispositivo web — C_A Shield"
+      );
+    }
+    let approvalOn = false;
+    try {
+      const setting = await getDoc(
+        doc(db, "users", user.uid, "settings", "security")
+      );
+      approvalOn = Boolean(
+        setting.exists() && setting.data().loginApproval === true
+      );
+    } catch (error) {
+      approvalOn = false;
+    }
+    if (!approvalOn || device.trusted === true) {
+      gatePassedUid = user.uid;
+      openAccount(user);
+      return;
+    }
+    // Untrusted browser + approval on: wait for the owner.
+    const gate = ensureGateElement();
+    gate.hidden = false;
+    const sessionKey = `cao-gate-request-${user.uid}`;
+    let requestRef = null;
+    try {
+      const existingId = window.sessionStorage.getItem(sessionKey);
+      if (existingId) {
+        const existing = await getDoc(
+          doc(db, "users", user.uid, "loginApprovals", existingId)
+        );
+        if (existing.exists() && existing.data().status === "pending") {
+          requestRef = existing.ref;
+        }
+      }
+    } catch (error) {
+      requestRef = null;
+    }
+    if (!requestRef) {
+      requestRef = await addDoc(
+        collection(db, "users", user.uid, "loginApprovals"),
+        {
+          deviceId,
+          deviceName: device.name || webDeviceName(),
+          source: "site",
+          createdAt: serverTimestamp(),
+          status: "pending",
+        }
+      );
+      try {
+        window.sessionStorage.setItem(sessionKey, requestRef.id);
+      } catch (error) {
+        // Session storage unavailable: a fresh request per page.
+      }
+      void sendOwnPush({
+        title: "Pedido de login — C_A Shield",
+        body: `${device.name || webDeviceName()} quer entrar no site. Aprova na app.`,
+        tag: `approval-${requestRef.id}`,
+        url: "./#shield",
+      });
+    }
+    gateTimer = window.setTimeout(async () => {
+      cleanupGate();
+      showAuthMessage("gate_timeout");
+      await signOut(auth);
+    }, GATE_TIMEOUT_MS);
+    gateUnsubscribe = onSnapshot(requestRef, async (decision) => {
+      if (!decision.exists()) return;
+      const status = decision.data().status;
+      if (status === "approved") {
+        cleanupGate();
+        try {
+          window.sessionStorage.removeItem(sessionKey);
+        } catch (error) {}
+        updateDoc(deviceRef, {
+          trusted: true,
+          lastSeenAt: serverTimestamp(),
+        }).catch(() => {});
+        gatePassedUid = user.uid;
+        openAccount(user);
+      } else if (status === "denied") {
+        cleanupGate();
+        try {
+          window.sessionStorage.removeItem(sessionKey);
+        } catch (error) {}
+        showAuthMessage("gate_denied");
+        await signOut(auth);
+      }
+    });
+  } catch (error) {
+    // Rules unpublished or offline: the gate cannot run, so
+    // sign-in proceeds as before (fail-open, like the OS when
+    // the approval setting is unreadable) rather than locking
+    // the owner out of their own account.
+    cleanupGate();
+    gatePassedUid = user.uid;
+    openAccount(user);
+  }
+}
+
+on("approval-gate-cancel", "click", () => void signOut(auth));
+
+// Web devices list (devices tab): browsers alongside OS
+// devices, clearly labelled, with revoke/un-revoke, trust,
+// rename and remove. Revoking the browser you are using ends
+// this session too.
+function watchWebDevices(user) {
+  if (unsubscribeWebDevices) unsubscribeWebDevices();
+  const section = $("web-devices");
+  if (!section) return;
+  section.hidden = false;
+  const listEl = $("web-devices-list");
+  const statusEl = $("web-devices-status");
+  if (!listEl || !statusEl) return;
+  unsubscribeWebDevices = onSnapshot(
+    query(
+      collection(db, "users", user.uid, "webDevices"),
+      orderBy("lastSeenAt", "desc"),
+      limit(20)
+    ),
+    (snapshot) => {
+      webDevices = snapshot.docs.map((entryDoc) => ({
+        id: entryDoc.id,
+        ...entryDoc.data(),
+      }));
+      const own = webDevices.find((entry) => entry.id === webDeviceId());
+      if (own && own.revoked === true && gatePassedUid === user.uid) {
+        showAuthMessage("gate_revoked");
+        void signOut(auth);
+        return;
+      }
+      listEl.innerHTML = "";
+      statusEl.textContent = webDevices.length
+        ? tSite("webdevices_count", currentLanguage, {
+            count: webDevices.length,
+          })
+        : tSite("webdevices_none", currentLanguage);
+      for (const entry of webDevices) {
+        const item = document.createElement("li");
+        const text = document.createElement("p");
+        const marks = [];
+        if (entry.id === webDeviceId()) {
+          marks.push(tSite("webdevices_this", currentLanguage));
+        }
+        if (entry.trusted) {
+          marks.push(tSite("webdevices_trusted", currentLanguage));
+        }
+        if (entry.revoked) {
+          marks.push(tSite("webdevices_revoked", currentLanguage));
+        }
+        text.textContent =
+          `${entry.name || "Navegador"}` +
+          (marks.length ? ` (${marks.join(", ")})` : "") +
+          ` · ${tSite("webdevices_last_seen", currentLanguage)} ` +
+          formatDate(toDate(entry.lastSeenAt));
+        item.append(text);
+        const actions = [
+          [
+            entry.revoked ? "webdevices_unrevoke" : "webdevices_revoke",
+            { revoked: !entry.revoked },
+          ],
+          [
+            entry.trusted ? "webdevices_untrust" : "webdevices_trust",
+            { trusted: !entry.trusted },
+          ],
+        ];
+        for (const [key, patch] of actions) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button";
+          button.textContent = tSite(key, currentLanguage);
+          button.addEventListener("click", () =>
+            void updateWebDevice(entry.id, patch)
+          );
+          item.append(button);
+        }
+        const rename = document.createElement("button");
+        rename.type = "button";
+        rename.className = "button";
+        rename.textContent = tSite("webdevices_rename", currentLanguage);
+        rename.addEventListener("click", () => {
+          const name = window.prompt(
+            tSite("webdevices_name_prompt", currentLanguage),
+            entry.name || ""
+          );
+          if (name && name.trim()) {
+            void updateWebDevice(entry.id, {
+              name: name.trim().slice(0, 60),
+            });
+          }
+        });
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "button";
+        remove.textContent = tSite("webdevices_remove", currentLanguage);
+        remove.addEventListener("click", () =>
+          void removeWebDevice(entry.id)
+        );
+        item.append(rename, remove);
+        listEl.append(item);
+      }
+    },
+    (error) => {
+      statusEl.textContent = tSite("webdevices_error", currentLanguage);
+    }
+  );
+}
+
+async function updateWebDevice(deviceId, patch) {
+  const statusEl = $("web-devices-status");
+  if (!currentUser) return;
+  try {
+    await updateDoc(
+      doc(db, "users", currentUser.uid, "webDevices", deviceId),
+      patch
+    );
+  } catch (error) {
+    if (statusEl) {
+      statusEl.textContent = tSite(
+        "webdevices_action_error",
+        currentLanguage
+      );
+    }
+  }
+}
+
+async function removeWebDevice(deviceId) {
+  const statusEl = $("web-devices-status");
+  if (!currentUser) return;
+  try {
+    await deleteDoc(
+      doc(db, "users", currentUser.uid, "webDevices", deviceId)
+    );
+  } catch (error) {
+    if (statusEl) {
+      statusEl.textContent = tSite(
+        "webdevices_action_error",
+        currentLanguage
+      );
+    }
+  }
+}
+
 onAuthStateChanged(auth, (user) => {
   currentUser = user;
   updateAdminNav(user);
-  if (authSection) authSection.hidden = Boolean(user);
-  if (appSection) appSection.hidden = !user;
+  if (!user) {
+    if (authSection) authSection.hidden = false;
+    if (appSection) appSection.hidden = true;
+    cleanupGate();
+    gatePassedUid = null;
+  }
   if (!user) {
     if (unsubscribeDevices) unsubscribeDevices();
     unsubscribeDevices = null;
@@ -1347,6 +1800,15 @@ onAuthStateChanged(auth, (user) => {
     unsubscribeSecurityAlerts = null;
     const securityAlertsSection = $("security-alerts");
     if (securityAlertsSection) securityAlertsSection.hidden = true;
+    if (unsubscribeNotifications) unsubscribeNotifications();
+    unsubscribeNotifications = null;
+    if (unsubscribeWebDevices) unsubscribeWebDevices();
+    unsubscribeWebDevices = null;
+    webDevices = [];
+    const webDevicesSection = $("web-devices");
+    if (webDevicesSection) webDevicesSection.hidden = true;
+    const notificationsSection = $("friend-notifications");
+    if (notificationsSection) notificationsSection.hidden = true;
     if (unsubscribeFriendshipsA) unsubscribeFriendshipsA();
     unsubscribeFriendshipsA = null;
     if (unsubscribeFriendshipsB) unsubscribeFriendshipsB();
@@ -1361,6 +1823,12 @@ onAuthStateChanged(auth, (user) => {
     setSiteLanguage("pt");
     return;
   }
+  void runSiteGate(user, openAccount);
+});
+
+function openAccount(user) {
+  if (authSection) authSection.hidden = true;
+  if (appSection) appSection.hidden = false;
   if (appSection) {
     renderAccount(user);
     watchLinkedAccounts(user);
@@ -1381,10 +1849,12 @@ onAuthStateChanged(auth, (user) => {
   void loadPunishmentNotice();
   watchLoginApprovals(user);
   watchSecurityAlerts(user);
+  watchNotifications(user);
   watchPendingInstalls(user);
   watchInstalledApps(user);
   watchFriendships(user);
-});
+  watchWebDevices(user);
+}
 
 // ---------- Language ----------
 // The account's language (Portuguese by default) follows the user
@@ -1848,7 +2318,13 @@ function watchLoginApprovals(user) {
       for (const entry of pending) {
         const item = document.createElement("li");
         const text = document.createElement("p");
-        text.textContent = `${entry.deviceName || entry.deviceId || "—"} · ${formatDate(toDate(entry.createdAt))}`;
+        const source = tSite(
+          entry.source === "site"
+            ? "approvals_source_site"
+            : "approvals_source_os",
+          currentLanguage
+        );
+        text.textContent = `${source} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(toDate(entry.createdAt))}`;
         const approve = document.createElement("button");
         approve.type = "button";
         approve.className = "button button-primary";
@@ -1867,7 +2343,13 @@ function watchLoginApprovals(user) {
         const label = entry.status === "approved"
           ? tSite("approvals_approved", currentLanguage)
           : tSite("approvals_denied", currentLanguage);
-        item.textContent = `${label} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(toDate(entry.decidedAt || entry.createdAt))}`;
+        const source = tSite(
+          entry.source === "site"
+            ? "approvals_source_site"
+            : "approvals_source_os",
+          currentLanguage
+        );
+        item.textContent = `${label} · ${source} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(toDate(entry.decidedAt || entry.createdAt))}`;
         historyEl.append(item);
       }
     },
@@ -1926,10 +2408,16 @@ function watchSecurityAlerts(user) {
       });
       for (const entryDoc of snapshot.docs) {
         const entry = { id: entryDoc.id, ...entryDoc.data() };
-        const label =
+        const label = tSite(
           entry.type === "revoked_device_session_ended"
-            ? tSite("alerts_revoked_session", currentLanguage)
-            : tSite("alerts_revoked_login", currentLanguage);
+            ? "alerts_revoked_session"
+            : entry.type === "site_login_new_device"
+              ? "alerts_new_web_device"
+              : entry.type === "revoked_web_device_login"
+                ? "alerts_revoked_web_login"
+                : "alerts_revoked_login",
+          currentLanguage
+        );
         const item = document.createElement("li");
         const text = document.createElement("p");
         text.textContent = `${label} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(toDate(entry.createdAt))}`;
@@ -1960,6 +2448,134 @@ async function dismissSecurityAlert(alertId) {
   } catch (error) {
     if (statusEl) {
       statusEl.textContent = tSite("alerts_dismiss_error", currentLanguage);
+    }
+  }
+}
+
+// Friend/message notifications (notification centre): a sender
+// cannot push straight to a recipient — the subscription and
+// per-user VAPID private key live in the recipient's own
+// settings/push, readable only by that account — so sending a
+// friend request leaves one deterministic entry in the
+// recipient's inbox (users/{uid}/notifications/
+// friend_request_{myUid}) and the recipient's own app/OS
+// delivers it. Best-effort: the request itself has already
+// been sent, so a refused inbox write never turns it into an
+// error. The site has no direct-message UI, so message
+// entries are written by the OS terminal only; they are shown
+// and dismissed here all the same.
+async function leaveFriendRequestNotification(targetUid) {
+  if (!currentUser || !targetUid || targetUid === currentUser.uid) {
+    return;
+  }
+  try {
+    await setDoc(
+      doc(
+        db,
+        "users",
+        targetUid,
+        "notifications",
+        "friend_request_" + currentUser.uid,
+      ),
+      {
+        type: "friend_request",
+        fromUid: currentUser.uid,
+        fromNick:
+          userProfile && isValidNick(userProfile.nick)
+            ? userProfile.nick
+            : "",
+        preview: "",
+        createdAt: serverTimestamp(),
+      },
+    );
+  } catch (error) {
+    // Rules not republished yet / offline: the friend request
+    // still stands; only the notification is missing.
+  }
+}
+
+function watchNotifications(user) {
+  if (unsubscribeNotifications) unsubscribeNotifications();
+  const section = $("friend-notifications");
+  if (!section) return;
+  section.hidden = false;
+  const listEl = $("friend-notifications-list");
+  const statusEl = $("friend-notifications-status");
+  if (!listEl || !statusEl) return;
+  unsubscribeNotifications = onSnapshot(
+    query(
+      collection(db, "users", user.uid, "notifications"),
+      orderBy("createdAt", "desc"),
+      limit(20),
+    ),
+    (snapshot) => {
+      listEl.innerHTML = "";
+      if (snapshot.empty) {
+        statusEl.textContent = tSite(
+          "notifications_none",
+          currentLanguage,
+        );
+        return;
+      }
+      statusEl.textContent = tSite(
+        "notifications_count",
+        currentLanguage,
+        { count: snapshot.size },
+      );
+      for (const entryDoc of snapshot.docs) {
+        const entry = { id: entryDoc.id, ...entryDoc.data() };
+        const who = isValidNick(entry.fromNick)
+          ? "@" + entry.fromNick
+          : tSite("notifications_someone", currentLanguage);
+        const label =
+          entry.type === "message"
+            ? tSite("notifications_message", currentLanguage, { who })
+            : tSite("notifications_friend_request", currentLanguage, {
+                who,
+              });
+        const item = document.createElement("li");
+        const text = document.createElement("p");
+        text.textContent =
+          label +
+          (entry.preview ? " · " + entry.preview : "") +
+          " · " +
+          formatDate(toDate(entry.createdAt));
+        const dismiss = document.createElement("button");
+        dismiss.type = "button";
+        dismiss.className = "button";
+        dismiss.textContent = tSite(
+          "notifications_dismiss",
+          currentLanguage,
+        );
+        dismiss.addEventListener("click", () =>
+          void dismissNotification(entry.id),
+        );
+        item.append(text, dismiss);
+        listEl.append(item);
+      }
+    },
+    (error) => {
+      statusEl.textContent = tSite(
+        "notifications_error",
+        currentLanguage,
+      );
+    },
+  );
+}
+
+async function dismissNotification(notificationId) {
+  const statusEl = $("friend-notifications-status");
+  if (!currentUser) return;
+  try {
+    await deleteDoc(
+      doc(db, "users", currentUser.uid, "notifications", notificationId),
+    );
+  } catch (error) {
+    if (statusEl) {
+      statusEl.textContent = tSite(
+        "notifications_dismiss_error",
+        currentLanguage,
+      );
     }
   }
 }
@@ -2314,6 +2930,8 @@ async function submitFriendRequest(event) {
       status: "pending",
       createdAt: serverTimestamp(),
     });
+    // Best-effort inbox entry so the target is notified.
+    await leaveFriendRequestNotification(targetUid);
     uidEl.value = "";
     statusEl.textContent = tSite("friends_request_sent", currentLanguage);
   } catch (error) {

@@ -228,13 +228,16 @@
         </article>
 
         <article class="card" id="notifications-card">
-          <h3>Notificações de aprovação de login</h3>
+          <h3>Notificações no telemóvel</h3>
           <p class="muted small">
-            Quando chegar um pedido de aprovação de login — ou um
-            dispositivo revogado tentar entrar — recebes uma
+            Quando chegar um pedido de aprovação de login, um
+            dispositivo revogado tentar entrar, um amigo te pedir
+            amizade ou te enviar uma mensagem, recebes uma
             notificação na central de notificações do telemóvel,
-            mesmo com a app fechada. Tocar na notificação abre o
-            C_A Shield aqui, onde aprovas ou recusas.
+            mesmo com a app fechada. Para pedidos de amizade e
+            mensagens, quem envia o aviso é o teu C_A OS a
+            correr; com o OS desligado, ficam à espera aqui na
+            app. Tocar na notificação abre o separador certo.
           </p>
           <p id="notifications-status" class="muted small" role="status"></p>
           <div class="row-actions">
@@ -254,6 +257,10 @@
           </p>
         </article>
 
+        <h3 class="section-title">Notificações de amigos e mensagens</h3>
+        <p id="friend-notifications-status" class="muted" role="status"></p>
+        <ul id="friend-notifications-list" class="row-list"></ul>
+
         <h3 class="section-title">Alertas de segurança</h3>
         <p id="security-alerts-status" class="muted" role="status"></p>
         <ul id="security-alerts-list" class="row-list"></ul>
@@ -266,9 +273,43 @@
         </p>
         <ul id="devices-list" class="row-list"></ul>
 
+        <h3 class="section-title">Dispositivos web (navegadores)</h3>
+        <p class="muted small">
+          Navegadores onde entraste no site. Um navegador
+          revogado é recusado ao entrar; um de confiança não
+          espera por aprovação. Um navegador novo gera sempre
+          um aviso de entrada.
+        </p>
+        <p id="web-devices-status" class="muted" role="status"></p>
+        <ul id="web-devices-list" class="row-list"></ul>
+
         <h3 class="section-title">Registo de acessos</h3>
         <p id="access-log-status" class="muted" role="status"></p>
         <ul id="access-log-list" class="row-list muted-list"></ul>
+      </section>
+
+      <!-- Terminal de administração: só existe para a sessão do
+           admin (o botão fica escondido para todos os outros).
+           Esconder é apresentação; quem impõe é a verificação do
+           UID no comando e as regras Firestore/RTDB. -->
+      <section id="screen-terminal" class="screen" aria-label="Terminal de administração" hidden>
+        <h2 class="screen-title">Terminal</h2>
+        <article class="card">
+          <p class="muted small">
+            Terminal de administração do C_A OS — os mesmos
+            comandos do terminal remoto do site, com a tua sessão.
+            Escreve <code>help</code> para ver os comandos; as
+            setas ↑ ↓ percorrem o histórico.
+          </p>
+          <div id="app-terminal-log" class="app-terminal-log" role="log" aria-live="polite"></div>
+          <form id="app-terminal-form" class="app-terminal-form">
+            <label class="visually-hidden" for="app-terminal-input">Comando</label>
+            <input id="app-terminal-input" type="text" autocomplete="off"
+              autocapitalize="none" autocorrect="off" spellcheck="false"
+              placeholder="Escreve help para ver os comandos…">
+            <button class="button button-primary" type="submit">Executar</button>
+          </form>
+        </article>
       </section>
     </main>
 
@@ -294,6 +335,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5zm-1.2 13.6l6-6-1.4-1.4-4.6 4.6-2.2-2.2-1.4 1.4z"/></svg>
         <span>Shield</span>
         <span id="tab-shield-badge" class="tab-badge" hidden></span>
+      </button>
+      <button id="tab-terminal-button" class="tab-button" type="button" data-tab="terminal" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm2 4.6L10.6 12 6 16.4 7.4 17.8 13.4 12 7.4 6.2zm7 8.4h5v2h-5z"/></svg>
+        <span>Terminal</span>
       </button>
     </nav>
   </div>

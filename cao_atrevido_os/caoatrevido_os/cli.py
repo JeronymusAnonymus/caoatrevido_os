@@ -127,6 +127,13 @@ LOCK_TIMEOUT_MAX_MINUTES = 480
 # asking again every few seconds. Ctrl+C cancels the wait.
 LOGIN_APPROVAL_TIMEOUT_SECONDS = 300
 LOGIN_APPROVAL_POLL_SECONDS = 5
+# Friend/message notifications (see maybe_check_notifications):
+# while signed in, the OS polls its own notification inbox this
+# often and pushes new entries to the owner's phone itself. A
+# sender cannot push to a recipient (the subscription and VAPID
+# private key are owner-only), so the recipient's running OS is
+# the sender — with the OS off, entries wait in the inbox.
+NOTIFICATION_CHECK_INTERVAL_SECONDS = 45
 
 
 def _marks_busy(method):
@@ -258,6 +265,16 @@ class TerminalApp:
         self._session_punishment: Optional[Dict[str, Any]] = None
         self._last_warn_shown: Optional[str] = None
         self._login_warning: Optional[str] = None
+        # Friend/message inbox polling (maybe_check_notifications):
+        # the last poll time and the lock that keeps the session
+        # loop and the Tk UI poll from ringing the same entry.
+        self._last_notification_check: float = 0.0
+        self._notification_lock = threading.Lock()
+        # Entry warnings / site approval requests already rung
+        # by this session (see _ring_entry_warnings). Alerts
+        # seed on the first poll so old ones never re-ring.
+        self._seen_alert_ids: Optional[set] = None
+        self._seen_site_approval_ids: set = set()
         # Auto-lock (see _lock_session): the inactivity clock, the
         # busy counter that pauses it while a long operation the
         # user started is running, and the unlock handshake with
@@ -1030,6 +1047,12 @@ class TerminalApp:
             # The 5-minute revocation clock starts at sign-in.
             self._last_revocation_check = self._monotonic()
             self._last_punishment_check = self._monotonic()
+            # The notification inbox is checked right away, so
+            # entries that arrived while the OS was off ring at
+            # sign-in instead of waiting out the poll interval.
+            self._last_notification_check = 0.0
+            self._seen_alert_ids = None
+            self._seen_site_approval_ids = set()
             # A successful sign-in is written to the user's Firestore
             # access log (when, from which device, with which method).
             # Best-effort: a log failure never refuses a sign-in that
@@ -1385,7 +1408,7 @@ class TerminalApp:
 
     def _send_push_notification(
         self, user_id: str, payload: Dict[str, Any]
-    ) -> None:
+    ) -> bool:
         """Best-effort Web Push to the owner's phone. Never raises.
 
         The PWA stores the subscription and a per-user VAPID
@@ -1395,23 +1418,27 @@ class TerminalApp:
         Functions. A missing/disabled subscription, a gone
         subscription (404/410) or any network failure is simply
         dropped: notifications must never block a login, an
-        approval wait or a revocation refusal.
+        approval wait or a revocation refusal. Returns True
+        only when the push service accepted the message, so
+        inbox polling can mark an entry rung (notifiedAt) only
+        after a real ring and retry on a later poll otherwise.
         """
         client = self.firebase_client
         if client is None or not user_id:
-            return
+            return False
         get_settings = getattr(client, "get_push_settings", None)
         if not callable(get_settings):
-            return
+            return False
         try:
             settings = get_settings(user_id)
             if not settings:
-                return
+                return False
             from .webpush import send_web_push
 
-            send_web_push(settings, payload)
+            status = send_web_push(settings, payload)
+            return status in (200, 201, 202)
         except Exception:
-            pass
+            return False
 
     def _notify_login_approval(
         self, user_id: str, request_id: str, device_name: str
@@ -1479,6 +1506,229 @@ class TerminalApp:
                 "url": "./#shield",
             },
         )
+
+    def _own_nick(self) -> str:
+        """My @nick from the loaded profile, or "" when unknown."""
+        profile = self.profile if isinstance(self.profile, dict) else {}
+        nick = profile.get("nick")
+        return nick if is_valid_nick(nick) else ""
+
+    def _leave_notification(
+        self,
+        client,
+        target_uid: str,
+        notification_type: str,
+        preview: str = "",
+    ) -> None:
+        """Leave a friend/message entry in the target's inbox.
+
+        Best-effort and never raises: the friend request or
+        message has already happened, so a refused or failed
+        inbox write (rules not republished yet, offline) must
+        not turn a success into an error. The recipient's own
+        app/OS delivers the entry — a sender cannot push to a
+        recipient, whose subscription and VAPID private key
+        are owner-only.
+        """
+        write = getattr(client, "write_notification", None)
+        if not callable(write) or not target_uid:
+            return
+        if target_uid == self.current_user_id:
+            return
+        try:
+            write(
+                target_uid,
+                notification_type,
+                self._own_nick(),
+                preview,
+            )
+        except Exception:
+            pass
+
+    def notification_check_due(self) -> bool:
+        """True when the inbox poll interval has elapsed."""
+        return (
+            self._monotonic() - self._last_notification_check
+            >= NOTIFICATION_CHECK_INTERVAL_SECONDS
+        )
+
+    def maybe_check_notifications(self, force: bool = False) -> int:
+        """Ring the phone for new friend/message inbox entries.
+
+        Polls users/{uid}/notifications while signed in (every
+        NOTIFICATION_CHECK_INTERVAL_SECONDS from the session
+        loop and the Tk UI poll; paused in safety mode and
+        while the session is locked, like the other periodic
+        checks' spirit). Entries without notifiedAt are new:
+        each is pushed to the owner's phone and then marked
+        notifiedAt, so the app and the OS never ring twice for
+        the same entry — and an entry the app already rang
+        locally is skipped here. A failed push leaves the
+        entry unmarked for the next poll. Returns how many
+        entries rang. Never raises.
+        """
+        if self.safe_mode or self._locked or self._session_revoked:
+            return 0
+        client = self.firebase_client
+        if client is None or not client.is_authenticated:
+            return 0
+        uid = self.current_user_id or client.local_id
+        if not uid or uid in {"", "offline", "offline-exit"}:
+            return 0
+        list_notifications = getattr(client, "list_notifications", None)
+        if not callable(list_notifications):
+            return 0
+        with self._notification_lock:
+            if not force and not self.notification_check_due():
+                return 0
+            self._last_notification_check = self._monotonic()
+            try:
+                entries = list_notifications(uid)
+            except Exception:
+                entries = []
+            rung = 0
+            # Oldest first, so a backlog rings in arrival order.
+            for entry in reversed(entries):
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get("notifiedAt"):
+                    continue
+                if entry.get("fromUid") == uid:
+                    continue
+                nick = entry.get("fromNick")
+                who = (
+                    "@" + nick
+                    if is_valid_nick(nick)
+                    else "Alguém"
+                )
+                if entry.get("type") == "friend_request":
+                    payload = {
+                        "title": "Pedido de amizade — " + who,
+                        "body": (
+                            who
+                            + " enviou-te um pedido de amizade. "
+                            "Toca para responderes."
+                        ),
+                        "tag": "notification-"
+                        + str(entry.get("notificationId") or ""),
+                        "url": "./#amigos",
+                    }
+                elif entry.get("type") == "message":
+                    payload = {
+                        "title": "Mensagem de " + who,
+                        "body": str(entry.get("preview") or ""),
+                        "tag": "notification-"
+                        + str(entry.get("notificationId") or ""),
+                        "url": "./#shield",
+                    }
+                else:
+                    continue
+                if not self._send_push_notification(uid, payload):
+                    continue
+                rung += 1
+                mark = getattr(
+                    client, "mark_notification_notified", None
+                )
+                if callable(mark):
+                    try:
+                        mark(uid, entry)
+                    except Exception:
+                        # The phone already rang; a failed mark
+                        # can only mean one repeat next poll.
+                        pass
+            rung += self._ring_entry_warnings(client, uid)
+            return rung
+
+    # Titles for the security alerts the site records (web
+    # devices). The OS's own revoked-device alerts are pushed
+    # at creation time and seeded here, never re-rung.
+    _ALERT_PUSH_TITLES = {
+        "site_login_new_device": "Novo dispositivo web — C_A Shield",
+        "revoked_web_device_login": (
+            "Navegador revogado tentou entrar — C_A Shield"
+        ),
+    }
+
+    def _ring_entry_warnings(self, client: Any, uid: str) -> int:
+        """Push site entry warnings + site approval requests.
+
+        The site tries to push these itself from the browser,
+        but push services may refuse the cross-origin POST
+        (CORS), so the alert/request document is the reliable
+        record and this running OS is the fallback sender —
+        same tag as the browser attempt, so the phone shows
+        one notification either way. Alerts already present
+        at the first poll only seed (they were announced when
+        they happened); a pending site approval always rings
+        once, because somebody is waiting on it. Never raises.
+        """
+        rung = 0
+        list_alerts = getattr(client, "list_security_alerts", None)
+        if callable(list_alerts):
+            try:
+                alerts = list_alerts(uid)
+            except Exception:
+                alerts = []
+            if self._seen_alert_ids is None:
+                self._seen_alert_ids = {
+                    str(alert.get("alertId"))
+                    for alert in alerts
+                    if isinstance(alert, dict)
+                }
+            else:
+                for alert in reversed(alerts):
+                    if not isinstance(alert, dict):
+                        continue
+                    alert_id = str(alert.get("alertId") or "")
+                    if not alert_id or alert_id in self._seen_alert_ids:
+                        continue
+                    title = self._ALERT_PUSH_TITLES.get(
+                        str(alert.get("type") or "")
+                    )
+                    if title is None:
+                        self._seen_alert_ids.add(alert_id)
+                        continue
+                    payload = {
+                        "title": title,
+                        "body": str(alert.get("deviceName") or "Navegador"),
+                        "tag": "alert-" + alert_id,
+                        "url": "./#shield",
+                    }
+                    if self._send_push_notification(uid, payload):
+                        rung += 1
+                        self._seen_alert_ids.add(alert_id)
+        list_approvals = getattr(client, "list_login_approvals", None)
+        if callable(list_approvals):
+            try:
+                approvals = list_approvals(uid)
+            except Exception:
+                approvals = []
+            for entry in reversed(approvals):
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get("status") != "pending":
+                    continue
+                if entry.get("source") != "site":
+                    continue
+                request_id = str(entry.get("requestId") or "")
+                if (
+                    not request_id
+                    or request_id in self._seen_site_approval_ids
+                ):
+                    continue
+                payload = {
+                    "title": "Pedido de login — C_A Shield",
+                    "body": (
+                        str(entry.get("deviceName") or "Navegador")
+                        + " quer entrar no site. Aprova na app."
+                    ),
+                    "tag": "approval-" + request_id,
+                    "url": "./#shield",
+                }
+                if self._send_push_notification(uid, payload):
+                    rung += 1
+                    self._seen_site_approval_ids.add(request_id)
+        return rung
 
     def _require_login_approval(self, user_id: str) -> Optional[str]:
         """Enforce login-approval 2FA when the user turned it on.
@@ -1789,6 +2039,11 @@ class TerminalApp:
                         self.output_fn(
                             "Aviso do administrador: " + reason
                         )
+            # Friend/message notifications: ring the phone for
+            # inbox entries that arrived since the last poll.
+            # Paused in safety mode / while locked (inside the
+            # check); the Tk UI poll covers idle desktop time.
+            self.maybe_check_notifications()
             # Auto-lock: after the timeout without input (or when
             # the user locked manually) the session asks for the
             # local password before any command runs.
@@ -3076,6 +3331,9 @@ class TerminalApp:
         # its session at the next loop iteration.
         self.maybe_check_revocation(force=True)
         self.maybe_check_punishment(force=True)
+        # And rings the phone for friend/message notifications
+        # that arrived while the OS was busy or off.
+        self.maybe_check_notifications(force=True)
         # The normal sync also picks up installs queued on the site.
         self.process_pending_installs()
         # And a language change made on the site: the next
@@ -3674,6 +3932,9 @@ class TerminalApp:
             self.output_fn(self.t("friends_request_exists"))
             return
         client.send_friend_request(target_uid)
+        # Best-effort inbox entry so the target is notified;
+        # the request itself has already been sent.
+        self._leave_notification(client, target_uid, "friend_request")
         self.output_fn(self.t("friends_request_sent"))
 
     def _friends_accept(self, client, requester_uid: str) -> None:
@@ -3841,5 +4102,10 @@ class TerminalApp:
         database.post(
             dm_path(self.current_user_id, friend_uid),
             fields,
+        )
+        # Best-effort inbox entry (short preview only) so the
+        # friend is notified; the message itself is sent.
+        self._leave_notification(
+            client, friend_uid, "message", fields.get("text", "")
         )
         self.output_fn(self.t("chat_sent"))
