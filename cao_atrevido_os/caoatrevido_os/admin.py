@@ -356,6 +356,40 @@ def parse_login_approval_document(document: Any) -> Optional[Dict[str, Any]]:
     }
 
 
+# Security alerts: when a revoked device tries to sign in (or a
+# running session is ended by a revocation), the OS records one
+# alert in the owner's own area and pushes it to their phone.
+# Exactly what happened and which device — never an IP address,
+# never a credential. The owner reads and dismisses (deletes)
+# their own alerts in the app/site Shield tab; nobody else, not
+# even the admin, may read them.
+SECURITY_ALERT_TYPES = (
+    "revoked_device_login",
+    "revoked_device_session_ended",
+)
+
+
+def security_alert_fields(
+    alert_type: str, device_id: str, device_name: str
+) -> Dict[str, Any]:
+    """The Firestore REST fields for one security alert.
+
+    Exactly the four fields the rules validate
+    (``validSecurityAlert``): type, deviceId, deviceName and
+    createdAt.
+    """
+    if alert_type not in SECURITY_ALERT_TYPES:
+        raise ValueError("Tipo de alerta de segurança desconhecido.")
+    return {
+        "type": {"stringValue": alert_type},
+        "deviceId": {"stringValue": device_id},
+        "deviceName": {"stringValue": device_name},
+        "createdAt": {
+            "timestampValue": datetime.now(timezone.utc).isoformat()
+        },
+    }
+
+
 def parse_login_approval_setting(document: Any) -> Optional[bool]:
     """Parse the users/{uid}/settings/security document.
 

@@ -44,6 +44,18 @@
       <span id="header-tier" class="tier-badge"></span>
     </header>
 
+    <!-- Aviso dentro da app quando chega um pedido de aprovação ou
+         um alerta de segurança com a app aberta (funciona mesmo sem
+         permissão de notificações). -->
+    <div id="alert-banner" class="alert-banner" role="alert" hidden>
+      <div class="alert-banner-text">
+        <p id="alert-banner-title" class="alert-banner-title"></p>
+        <p id="alert-banner-body" class="muted small"></p>
+      </div>
+      <button id="alert-banner-open" class="button button-primary button-small" type="button">Ver</button>
+      <button id="alert-banner-dismiss" class="button button-ghost button-small" type="button" aria-label="Fechar aviso">✕</button>
+    </div>
+
     <main id="app-main" class="app-main">
       <!-- Início -->
       <section id="screen-inicio" class="screen" aria-label="Início">
@@ -214,6 +226,37 @@
           <ul id="login-approvals-list" class="row-list"></ul>
           <ul id="login-approvals-history" class="row-list muted-list"></ul>
         </article>
+
+        <article class="card" id="notifications-card">
+          <h3>Notificações de aprovação de login</h3>
+          <p class="muted small">
+            Quando chegar um pedido de aprovação de login — ou um
+            dispositivo revogado tentar entrar — recebes uma
+            notificação na central de notificações do telemóvel,
+            mesmo com a app fechada. Tocar na notificação abre o
+            C_A Shield aqui, onde aprovas ou recusas.
+          </p>
+          <p id="notifications-status" class="muted small" role="status"></p>
+          <div class="row-actions">
+            <button id="notifications-enable" class="button button-primary" type="button" hidden>
+              Ativar notificações
+            </button>
+            <button id="notifications-disable" class="button" type="button" hidden>
+              Desativar
+            </button>
+          </div>
+          <p class="muted small">
+            No iPhone, as notificações só funcionam com a app
+            instalada no ecrã principal (iOS 16.4 ou mais recente).
+            No Android, funciona com a app instalada. Sem instalar,
+            os pedidos continuam a aparecer aqui no Shield quando
+            abrires a app.
+          </p>
+        </article>
+
+        <h3 class="section-title">Alertas de segurança</h3>
+        <p id="security-alerts-status" class="muted" role="status"></p>
+        <ul id="security-alerts-list" class="row-list"></ul>
 
         <h3 class="section-title">Dispositivos</h3>
         <p id="devices-error" class="error" role="alert" hidden></p>

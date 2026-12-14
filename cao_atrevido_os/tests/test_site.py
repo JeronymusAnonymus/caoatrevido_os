@@ -1948,6 +1948,111 @@ class PwaAppTests(unittest.TestCase):
         version = int(re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1))
         self.assertGreaterEqual(version, 2)
 
+    def test_pwa_push_notifications_and_security_alerts(self):
+        # Miguel: the approval request must appear in the phone's
+        # notification centre, even with the app closed — and so
+        # must revoked-device attempts. No push server: the app
+        # generates a per-user VAPID keypair, stores the
+        # subscription in settings/push (owner-only), and the OS
+        # sends the push itself. These markers guard the pieces.
+        js = self._read("app.js")
+        for marker in (
+            "pushManager.subscribe",
+            "userVisibleOnly: true",
+            "Notification.requestPermission",
+            "generateKey",
+            '"settings", "push"',
+            "vapidPrivateKey",
+            "enableNotifications",
+            "disableNotifications",
+            "refreshNotificationsCard",
+            # Live arrivals: seen-id tracking, banner, badge pulse.
+            "seenApprovalIds",
+            "seenAlertIds",
+            "announceArrival",
+            "showAlertBanner",
+            "alert-banner",
+            '"securityAlerts"',
+            "renderSecurityAlerts",
+            "dismissSecurityAlert",
+            "updateShieldBadge",
+            # Tapping a notification lands on the Shield tab.
+            '"#shield"',
+            "open-shield",
+        ):
+            self.assertIn(marker, js, marker)
+        html = self._read("index.html")
+        for marker in (
+            'id="notifications-card"',
+            'id="notifications-enable"',
+            'id="notifications-disable"',
+            'id="notifications-status"',
+            "central de notificações do telemóvel",
+            'id="security-alerts-list"',
+            'id="alert-banner"',
+        ):
+            self.assertIn(marker, html, marker)
+        css = self._read("app.css")
+        self.assertIn(".alert-banner", css)
+        self.assertIn(".tab-badge.pulse", css)
+        # The worker shows pushes and routes taps to the Shield
+        # tab — click-to-open only, no approve/deny actions (the
+        # worker has no session and must never write).
+        sw = self._read("sw.js")
+        for marker in (
+            'addEventListener("push"',
+            'addEventListener("notificationclick"',
+            "showNotification",
+            "open-shield",
+        ):
+            self.assertIn(marker, sw, marker)
+        self.assertNotIn("actions:", sw)
+        version = int(
+            re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1)
+        )
+        self.assertGreaterEqual(version, 5)
+        # Rules: push settings + security alerts are owner-only
+        # with exact-field validation; not even the admin reads
+        # another user's private VAPID key or alerts.
+        rules = (SITE_ROOT / "firestore.rules").read_text(encoding="utf-8")
+        for marker in (
+            "match /settings/push",
+            "function validPushSettings()",
+            "match /securityAlerts/{alertId}",
+            "function validSecurityAlert()",
+            "'revoked_device_login'",
+            "'revoked_device_session_ended'",
+        ):
+            self.assertIn(marker, rules, marker)
+        push_block = rules.split("match /settings/push")[1].split("}")[0]
+        self.assertNotIn("isAdmin", push_block)
+        alerts_block = rules.split("match /securityAlerts/{alertId}")[1].split(
+            "}"
+        )[0]
+        self.assertNotIn("isAdmin", alerts_block)
+        self.assertNotIn("allow update", alerts_block)
+        # Site parity: alerts list in the Shield tab, pt/en keys.
+        site_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "watchSecurityAlerts",
+            '"securityAlerts"',
+            'tSite("alerts_revoked_login"',
+            'tSite("alerts_dismiss"',
+        ):
+            self.assertIn(marker, site_js, marker)
+        account_html = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        self.assertIn('id="security-alerts-list"', account_html)
+        lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+        self.assertEqual(lang_js.count("alerts_title:"), 2)  # pt + en
+        # Wiki tells the honest story on both security pages.
+        wiki = (
+            OS_ROOT / "caoatrevido_os" / "wiki.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("Notificações no telemóvel", wiki)
+        self.assertIn("Alertas de tentativa", wiki)
+        self.assertIn("settings/push", wiki)
+        self.assertIn("securityAlerts", wiki)
+
     def test_pwa_service_worker_is_versioned_and_scoped_to_the_shell(self):
         sw = self._read("sw.js")
         self.assertRegex(sw, r'CACHE_NAME = "cao-app-v\d+"')

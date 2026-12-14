@@ -41,8 +41,10 @@ from .admin import (
     parse_rtdb_report,
     premium_grant_fields,
     punishment_fields,
+    security_alert_fields,
 )
 from .realtime import RealtimeDatabase
+from .webpush import parse_push_settings
 from .wiki import (
     ERROR_FIREBASE_CONFIG,
     ERROR_FIRESTORE_PERMISSION_DENIED,
@@ -923,6 +925,83 @@ class FirebaseClient:
             if str(error).startswith("HTTP 404:"):
                 return
             raise
+
+    def _push_settings_url(self, uid: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + urllib.parse.quote(uid, safe="")
+            + "/settings/push"
+        )
+
+    def get_push_settings(self, uid: str) -> Optional[Dict[str, Any]]:
+        """Read the owner's Web Push settings, or None.
+
+        The PWA writes users/{uid}/settings/push when the user
+        enables notifications (subscription + per-user VAPID
+        keypair, owner-only in the rules). None means "do not
+        push": never enabled, disabled, missing or malformed.
+        Other Firebase errors are raised; push callers are
+        best-effort and catch everything anyway.
+        """
+        try:
+            document = self._request(
+                self._push_settings_url(uid), authenticated=True
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return None
+            raise
+        return parse_push_settings(document)
+
+    def _security_alerts_url(self, uid: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (
+            self.FIRESTORE_BASE
+            + "/projects/"
+            + urllib.parse.quote(str(self.project_id), safe="")
+            + "/databases/(default)/documents/users/"
+            + urllib.parse.quote(uid, safe="")
+            + "/securityAlerts"
+        )
+
+    def create_security_alert(
+        self,
+        uid: str,
+        alert_type: str,
+        device_id: str,
+        device_name: str,
+    ) -> str:
+        """Record one security alert in the owner's own area.
+
+        Written when a revoked device tries to sign in or a
+        running session is ended by a revocation. Exactly the
+        fields the rules validate (type, deviceId, deviceName,
+        createdAt) — never an IP, never a credential. Returns
+        the alert id (Firestore's random auto-id).
+        """
+        document = self._request(
+            self._security_alerts_url(uid),
+            method="POST",
+            payload={
+                "fields": security_alert_fields(
+                    alert_type, device_id, device_name
+                )
+            },
+            authenticated=True,
+        )
+        name = document.get("name", "")
+        alert_id = name.rsplit("/", 1)[-1] if isinstance(name, str) else ""
+        if not alert_id:
+            raise FirebaseError(
+                "O Firestore não devolveu o alerta de segurança."
+            )
+        return alert_id
 
     def _punishment_document_url(self, uid: str) -> str:
         if not self.is_authenticated:

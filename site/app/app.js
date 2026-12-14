@@ -104,6 +104,21 @@ let installedApps = {};
 let unsubscribers = [];
 // Friends' profiles, cached by UID (profile doc or null), like the site.
 const friendProfiles = new Map();
+// Login-approval / security-alert arrivals: the first snapshot
+// only seeds the seen ids (requests already waiting when the app
+// opens are shown by the badge, not announced again); a pending
+// request or alert whose id was not seen is a new arrival and
+// gets the banner, the badge pulse and — when push is not
+// active — a local notification.
+let seenApprovalIds = null;
+let seenAlertIds = null;
+let pendingApprovalCount = 0;
+let securityAlertCount = 0;
+// True once this phone has a live push subscription saved in
+// settings/push: arrivals then ring through the push event, so
+// the local-notification fallback stays quiet (no doubles).
+let pushNotificationsActive = false;
+let alertBannerTimer = null;
 
 // ---------- Small helpers (mirroring site/app.js) ----------
 
@@ -332,6 +347,17 @@ function switchTab(name) {
     screen.hidden = screen.id !== `screen-${name}`;
   }
   $("app-main").scrollTop = 0;
+  if (name === "shield") {
+    // Opening the Shield tab answers the pulse.
+    $("tab-shield-badge").classList.remove("pulse");
+  }
+  try {
+    // Keep the hash in step (#shield is where a tapped
+    // notification lands) without piling up history entries.
+    history.replaceState(null, "", "#" + name);
+  } catch (error) {
+    // A hash that cannot be written never blocks navigation.
+  }
 }
 
 for (const tabButton of document.querySelectorAll(".tab-button")) {
@@ -1080,7 +1106,25 @@ function renderLoginApprovals(snapshot) {
     pending.length === 0
       ? "Sem pedidos de aprovação pendentes."
       : `${pending.length} pedido(s) à espera da tua decisão.`;
-  setTabBadge("tab-shield-badge", pending.length);
+  pendingApprovalCount = pending.length;
+  updateShieldBadge();
+  // Announce only arrivals after the first snapshot: a request
+  // that was already waiting when the app opened is the badge's
+  // job, not a new ring.
+  if (seenApprovalIds === null) {
+    seenApprovalIds = new Set(snapshot.docs.map((entryDoc) => entryDoc.id));
+  } else {
+    for (const entry of pending) {
+      if (!seenApprovalIds.has(entry.id)) {
+        announceArrival(
+          "Pedido de login — C_A Shield",
+          `${entry.deviceName || entry.deviceId || "Um dispositivo"} quer entrar no C_A OS.`,
+          "login-approval-" + entry.id
+        );
+      }
+    }
+    for (const entryDoc of snapshot.docs) seenApprovalIds.add(entryDoc.id);
+  }
   for (const entry of pending) {
     const item = el("li");
     item.append(
@@ -1124,6 +1168,371 @@ async function decideLoginApproval(requestId, status) {
       "Não foi possível registar a decisão. Tenta novamente.";
   }
 }
+
+// ---------- Notificações push + alertas de segurança ----------
+//
+// Miguel pediu que o pedido de aprovação apareça na central de
+// notificações do telemóvel, mesmo com a app fechada. Sem
+// servidor de push (nada de Blaze/Functions/serviços pagos), o
+// desenho é: esta app gera um par de chaves VAPID próprio de
+// cada utilizador no browser, subscreve com o PushManager e
+// guarda a subscrição + chaves em users/{uid}/settings/push
+// (só o dono lê/escreve, ver validPushSettings nas regras). O
+// C_A OS, com sessão do mesmo utilizador, lê esse documento e
+// envia o Web Push ele próprio (webpush.py). A chave privada
+// vive na área do próprio dono e só consegue enviar pushes para
+// a subscrição desse utilizador — não há nenhuma chave VAPID
+// partilhada no repositório. Tocar na notificação abre o Shield
+// aqui; aprovar continua a ser aqui dentro (o service worker
+// não tem sessão Firebase, por isso nunca escreve nada).
+//
+// Limites honestos: no iPhone isto só funciona com a app
+// instalada no ecrã principal (iOS 16.4+); no Android, com a app
+// instalada. Sem push, os pedidos e alertas continuam a
+// aparecer aqui (banner + selo) quando a app está aberta.
+
+const NOTIFICATIONS_PREF_KEY = "cao-2fa-notifications";
+
+function notificationsLocallyEnabled() {
+  try {
+    return localStorage.getItem(NOTIFICATIONS_PREF_KEY) !== "off";
+  } catch (error) {
+    return true;
+  }
+}
+
+function setNotificationsLocallyEnabled(enabled) {
+  try {
+    localStorage.setItem(NOTIFICATIONS_PREF_KEY, enabled ? "on" : "off");
+  } catch (error) {
+    // The browser permission + Firestore doc are the real state;
+    // this preference only gates the local fallback.
+  }
+}
+
+function pushSupported() {
+  return (
+    "Notification" in window &&
+    "serviceWorker" in navigator &&
+    "PushManager" in window
+  );
+}
+
+function updateShieldBadge() {
+  setTabBadge(
+    "tab-shield-badge",
+    pendingApprovalCount + securityAlertCount
+  );
+}
+
+function hideAlertBanner() {
+  $("alert-banner").hidden = true;
+  if (alertBannerTimer !== null) {
+    clearTimeout(alertBannerTimer);
+    alertBannerTimer = null;
+  }
+}
+
+function showAlertBanner(title, body) {
+  $("alert-banner-title").textContent = title;
+  $("alert-banner-body").textContent = body;
+  $("alert-banner").hidden = false;
+  if (alertBannerTimer !== null) clearTimeout(alertBannerTimer);
+  alertBannerTimer = setTimeout(hideAlertBanner, 20000);
+}
+
+$("alert-banner-open").addEventListener("click", () => {
+  hideAlertBanner();
+  switchTab("shield");
+});
+$("alert-banner-dismiss").addEventListener("click", hideAlertBanner);
+
+// Local notification fallback: only when push is NOT active (a
+// live subscription already rings through the service worker's
+// push event, and two notifications for one request would be
+// noise), permission is granted and the user has not turned
+// notifications off here.
+async function showLocalNotification(title, body, tag) {
+  if (pushNotificationsActive) return;
+  if (!notificationsLocallyEnabled()) return;
+  if (!("Notification" in window) || Notification.permission !== "granted") {
+    return;
+  }
+  const options = {
+    body,
+    tag,
+    icon: "icons/icon-192.png",
+    badge: "icons/icon-192.png",
+    requireInteraction: true,
+    vibrate: [200, 100, 200],
+    data: { url: "./#shield" },
+  };
+  try {
+    const registration = await swRegistrationPromise;
+    if (registration && registration.showNotification) {
+      await registration.showNotification(title, options);
+      return;
+    }
+    throw new Error("sem service worker");
+  } catch (error) {
+    try {
+      const notification = new Notification(title, options);
+      notification.onclick = () => {
+        window.focus();
+        switchTab("shield");
+        notification.close();
+      };
+    } catch (ignored) {
+      // The banner + badge already announced it in the app.
+    }
+  }
+}
+
+// One arrival, every surface: banner in the app, pulsing Shield
+// badge, and the local notification when push is not doing it.
+function announceArrival(title, body, tag) {
+  showAlertBanner(title, body);
+  $("tab-shield-badge").classList.add("pulse");
+  void showLocalNotification(title, body, tag);
+}
+
+const SECURITY_ALERT_LABEL = {
+  revoked_device_login: "Tentativa de entrada em dispositivo revogado",
+  revoked_device_session_ended: "Sessão terminada — dispositivo revogado",
+};
+
+function renderSecurityAlerts(snapshot) {
+  const listEl = $("security-alerts-list");
+  const statusEl = $("security-alerts-status");
+  listEl.innerHTML = "";
+  const alerts = snapshot.docs.map((entryDoc) => ({
+    id: entryDoc.id,
+    ...entryDoc.data(),
+  }));
+  securityAlertCount = alerts.length;
+  updateShieldBadge();
+  statusEl.textContent =
+    alerts.length === 0
+      ? "Sem alertas. Se um dispositivo revogado tentar entrar, o aviso aparece aqui."
+      : `${alerts.length} alerta(s) por ver.`;
+  if (seenAlertIds === null) {
+    seenAlertIds = new Set(alerts.map((entry) => entry.id));
+  } else {
+    for (const entry of alerts) {
+      if (!seenAlertIds.has(entry.id)) {
+        announceArrival(
+          SECURITY_ALERT_LABEL[entry.type] || "Alerta de segurança",
+          `${entry.deviceName || entry.deviceId || "Um dispositivo"} · ${formatDate(entry.createdAt)}`,
+          "revoked-device-" + (entry.deviceId || entry.id)
+        );
+      }
+    }
+    for (const entry of alerts) seenAlertIds.add(entry.id);
+  }
+  for (const entry of alerts) {
+    const item = el("li");
+    item.append(
+      el(
+        "p",
+        "row-name",
+        SECURITY_ALERT_LABEL[entry.type] || "Alerta de segurança"
+      ),
+      el(
+        "p",
+        "muted small",
+        `${entry.deviceName || entry.deviceId || "—"} · ${formatDate(entry.createdAt)}`
+      )
+    );
+    const actions = el("div", "row-actions");
+    actions.append(
+      button("Dispensar", "button", () => void dismissSecurityAlert(entry.id))
+    );
+    item.append(actions);
+    listEl.append(item);
+  }
+}
+
+async function dismissSecurityAlert(alertId) {
+  if (!currentUser) return;
+  try {
+    await deleteDoc(
+      doc(db, "users", currentUser.uid, "securityAlerts", alertId)
+    );
+  } catch (error) {
+    $("security-alerts-status").textContent =
+      "Não foi possível dispensar o alerta. Tenta novamente.";
+  }
+}
+
+// ---------- Ativar/desativar notificações push ----------
+
+function arrayBufferToBase64Url(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+function base64UrlToUint8Array(text) {
+  const padded = text + "=".repeat((4 - (text.length % 4)) % 4);
+  const binary = atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+// The card's honest states: unsupported browser, iPhone without
+// the home-screen install (push cannot work there), permission
+// blocked, active on this phone, or ready to enable.
+async function refreshNotificationsCard() {
+  const statusEl = $("notifications-status");
+  const enableButton = $("notifications-enable");
+  const disableButton = $("notifications-disable");
+  enableButton.hidden = true;
+  disableButton.hidden = true;
+  if (!pushSupported()) {
+    pushNotificationsActive = false;
+    statusEl.textContent = isIos && !isStandalone
+      ? "No iPhone, instala primeiro a app no ecrã principal (Partilhar → «Adicionar ao ecrã principal») e abre-a de lá para ativares as notificações."
+      : "Este navegador não suporta notificações push. Os pedidos continuam a aparecer aqui no Shield quando abrires a app.";
+    return;
+  }
+  if (Notification.permission === "denied") {
+    pushNotificationsActive = false;
+    statusEl.textContent =
+      "As notificações estão bloqueadas para esta app. Ativa-as nas definições do telemóvel ou do navegador e volta aqui.";
+    return;
+  }
+  let subscription = null;
+  try {
+    const registration = await swRegistrationPromise;
+    if (registration) {
+      subscription = await registration.pushManager.getSubscription();
+    }
+  } catch (error) {
+    subscription = null;
+  }
+  let saved = null;
+  if (currentUser) {
+    try {
+      const snapshot = await getDoc(
+        doc(db, "users", currentUser.uid, "settings", "push")
+      );
+      if (snapshot.exists()) saved = snapshot.data();
+    } catch (error) {
+      saved = null;
+    }
+  }
+  const active = Boolean(
+    subscription &&
+      saved &&
+      saved.enabled === true &&
+      saved.endpoint === subscription.endpoint &&
+      Notification.permission === "granted"
+  );
+  pushNotificationsActive = active;
+  if (active) {
+    statusEl.textContent =
+      "Ativas neste telemóvel. Vais receber os pedidos de aprovação e os alertas na central de notificações, mesmo com a app fechada.";
+    disableButton.hidden = false;
+  } else {
+    statusEl.textContent =
+      "Ainda não estão ativas neste telemóvel. Ativa para receberes os pedidos na central de notificações, mesmo com a app fechada.";
+    enableButton.hidden = false;
+  }
+}
+
+async function enableNotifications() {
+  const statusEl = $("notifications-status");
+  if (!currentUser || !pushSupported()) return;
+  $("notifications-enable").disabled = true;
+  statusEl.textContent = "A ativar…";
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      statusEl.textContent =
+        "Sem permissão não há notificações. Os pedidos continuam a aparecer aqui no Shield.";
+      return;
+    }
+    const registration = await swRegistrationPromise;
+    if (!registration) throw new Error("sem service worker");
+    // Per-user VAPID keypair, generated here in the browser.
+    // Only this account can read it back (owner-only document),
+    // and it can only push to this user's own subscription.
+    const keyPair = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" },
+      true,
+      ["sign", "verify"]
+    );
+    const publicRaw = await crypto.subtle.exportKey("raw", keyPair.publicKey);
+    const privateJwk = await crypto.subtle.exportKey("jwk", keyPair.privateKey);
+    const vapidPublicKey = arrayBufferToBase64Url(publicRaw);
+    // A previous subscription belongs to the old keypair: drop
+    // it before subscribing with the new one.
+    const existing = await registration.pushManager.getSubscription();
+    if (existing) await existing.unsubscribe();
+    const subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: base64UrlToUint8Array(vapidPublicKey),
+    });
+    const subscriptionJson = subscription.toJSON();
+    await setDoc(doc(db, "users", currentUser.uid, "settings", "push"), {
+      endpoint: subscription.endpoint,
+      p256dh: subscriptionJson.keys.p256dh,
+      auth: subscriptionJson.keys.auth,
+      vapidPublicKey,
+      vapidPrivateKey: privateJwk.d,
+      enabled: true,
+      updatedAt: serverTimestamp(),
+    });
+    setNotificationsLocallyEnabled(true);
+    statusEl.textContent =
+      "Ativas neste telemóvel. Vais receber os pedidos de aprovação e os alertas na central de notificações, mesmo com a app fechada.";
+  } catch (error) {
+    statusEl.textContent =
+      "Não foi possível ativar as notificações. Tenta novamente — se as regras novas do Firebase ainda não foram publicadas, é preciso publicá-las primeiro.";
+  } finally {
+    $("notifications-enable").disabled = false;
+    void refreshNotificationsCard();
+  }
+}
+
+async function disableNotifications() {
+  const statusEl = $("notifications-status");
+  if (!currentUser) return;
+  $("notifications-disable").disabled = true;
+  try {
+    const registration = await swRegistrationPromise;
+    if (registration) {
+      const subscription =
+        await registration.pushManager.getSubscription();
+      if (subscription) await subscription.unsubscribe();
+    }
+    await deleteDoc(doc(db, "users", currentUser.uid, "settings", "push"));
+    setNotificationsLocallyEnabled(false);
+    pushNotificationsActive = false;
+    statusEl.textContent =
+      "Notificações desativadas neste telemóvel. Os pedidos continuam a aparecer aqui no Shield.";
+  } catch (error) {
+    statusEl.textContent =
+      "Não foi possível desativar. Tenta novamente.";
+  } finally {
+    $("notifications-disable").disabled = false;
+    void refreshNotificationsCard();
+  }
+}
+
+$("notifications-enable").addEventListener("click", () =>
+  void enableNotifications()
+);
+$("notifications-disable").addEventListener("click", () =>
+  void disableNotifications()
+);
 
 // ---------- Watchers (same paths/shapes as the site) ----------
 
@@ -1219,6 +1628,18 @@ function startWatchers(user) {
         $("login-approvals-status").textContent =
           "Não foi possível carregar os pedidos de aprovação.";
       }
+    ),
+    onSnapshot(
+      query(
+        collection(db, "users", user.uid, "securityAlerts"),
+        orderBy("createdAt", "desc"),
+        limit(20)
+      ),
+      renderSecurityAlerts,
+      () => {
+        $("security-alerts-status").textContent =
+          "Não foi possível carregar os alertas de segurança.";
+      }
     )
   );
 }
@@ -1283,10 +1704,19 @@ onAuthStateChanged(auth, async (user) => {
     pendingInstalls = {};
     installedApps = {};
     friendProfiles.clear();
+    seenApprovalIds = null;
+    seenAlertIds = null;
+    pendingApprovalCount = 0;
+    securityAlertCount = 0;
+    pushNotificationsActive = false;
+    hideAlertBanner();
+    updateShieldBadge();
     applyAccent();
     return;
   }
-  switchTab("inicio");
+  // A tapped notification lands on #shield; anything else
+  // starts at Início as before.
+  switchTab(location.hash === "#shield" ? "shield" : "inicio");
   renderApps();
   startWatchers(user);
   await Promise.all([loadProfile(), refreshPremiumGrant()]);
@@ -1294,6 +1724,7 @@ onAuthStateChanged(auth, async (user) => {
   applyAccent();
   void loadAccessLog();
   void loadLoginApprovalSetting();
+  void refreshNotificationsCard();
 });
 
 // ---------- Install prompt + service worker ----------
@@ -1325,10 +1756,29 @@ if (!isStandalone && isIos) {
   $("install-ios-hint").hidden = false;
 }
 
+// Scoped to /app/ by the script's own location: it only controls
+// this app, never the caoos website around it. The registration
+// is also how notifications are shown/subscribed, so keep the
+// promise around; without a service worker the app still works
+// online (just without push or local notifications).
+const swRegistrationPromise =
+  "serviceWorker" in navigator
+    ? navigator.serviceWorker.register("./sw.js").catch(() => null)
+    : Promise.resolve(null);
+
 if ("serviceWorker" in navigator) {
-  // Scoped to /app/ by the script's own location: it only controls
-  // this app, never the caoos website around it.
-  navigator.serviceWorker.register("./sw.js").catch(() => {
-    // Without the service worker the app still works online.
+  // Tapping a notification focuses this window and asks for the
+  // Shield tab (see notificationclick in sw.js).
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    if (event.data && event.data.type === "open-shield") {
+      hideAlertBanner();
+      switchTab("shield");
+    }
   });
 }
+
+window.addEventListener("hashchange", () => {
+  if (currentUser && location.hash === "#shield") {
+    switchTab("shield");
+  }
+});

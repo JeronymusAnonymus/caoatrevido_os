@@ -122,7 +122,18 @@ GUIDE_PAGES = {
         "sessão. Se o servidor não puder ser contactado, a sessão continua "
         "— só uma revogação explícita do servidor termina a sessão. "
         "Limite honesto: a credencial Firebase em si continua válida até "
-        "expirar; o que termina é a sessão do SO, que se desliga sozinha.",
+        "expirar; o que termina é a sessão do SO, que se desliga sozinha. "
+        "Alertas de tentativa: se um dispositivo revogado tentar entrar, "
+        "ou se uma sessão a correr for terminada por uma revogação, o SO "
+        "regista um alerta na tua área (users/{uid}/securityAlerts: o "
+        "tipo de alerta, o dispositivo e a hora — nunca um endereço IP "
+        "nem nenhuma credencial) e, com as notificações ativas na app, "
+        "envia-te uma notificação para a central de notificações do "
+        "telemóvel. Os alertas veem-se e dispensam-se no separador "
+        "Shield da app e do site; só tu os vês, nem o admin. A recusa "
+        "não muda: o dispositivo revogado continua sem entrar, e o "
+        "alerta é só um aviso — se o SO estiver sem ligação, o alerta "
+        "pode não chegar.",
     ),
     "registo-acessos": (
         "Registo de acessos",
@@ -175,7 +186,21 @@ GUIDE_PAGES = {
         "Limite honesto: a aprovação precisa do site ao alcance — "
         "sem ligação ao site, o pedido expira e o início de sessão "
         "falha; e se as regras Firestore ainda não foram publicadas, "
-        "o OS não consegue ler a definição e entra sem aprovação.",
+        "o OS não consegue ler a definição e entra sem aprovação. "
+        "Notificações no telemóvel: na app do C_A OS, no separador "
+        "Shield, podes ativar as notificações de aprovação de login. "
+        "Quando um pedido chegar, recebes uma notificação na central "
+        "de notificações do telemóvel, mesmo com a app fechada; tocar "
+        "nela abre o Shield na app, onde aprovas ou recusas (a "
+        "notificação em si nunca aprova nada). Não há nenhum servidor "
+        "de notificações pago: a app gera um par de chaves próprio da "
+        "tua conta, guarda a subscrição na tua área do Firestore "
+        "(users/{uid}/settings/push, só tu a lês) e o próprio C_A OS "
+        "envia a notificação quando cria o pedido. No iPhone, isto só "
+        "funciona com a app instalada no ecrã principal (iOS 16.4 ou "
+        "mais recente); no Android, com a app instalada. Sem "
+        "notificações ativas, os pedidos continuam a aparecer no "
+        "Shield da app e no Centro de notificações do site.",
     ),
     "avisos-punicoes": (
         "Avisos de hack e punições",

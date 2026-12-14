@@ -150,6 +150,18 @@ export const STRINGS = {
     approvals_requests_error:
       "Não foi possível carregar os pedidos. Se as regras Firestore ainda não foram publicadas, publica-as no Console do Firebase.",
     approvals_decision_error: "Não foi possível registar a decisão. Tenta novamente.",
+    // Security alerts (Shield tab): revoked-device attempts.
+    alerts_title: "Alertas de segurança",
+    alerts_text:
+      "Se um dispositivo revogado tentar entrar no C_A OS, o aviso aparece aqui e — com as notificações ativas na app — na central de notificações do telemóvel. Fica registado o dispositivo e a hora, nunca um endereço IP nem nenhuma credencial.",
+    alerts_none: "Sem alertas.",
+    alerts_count: "{count} alerta(s) por ver.",
+    alerts_revoked_login: "Tentativa de entrada em dispositivo revogado",
+    alerts_revoked_session: "Sessão terminada — dispositivo revogado",
+    alerts_dismiss: "Dispensar",
+    alerts_error:
+      "Não foi possível carregar os alertas. Se as regras Firestore ainda não foram publicadas, publica-as no Console do Firebase.",
+    alerts_dismiss_error: "Não foi possível dispensar o alerta. Tenta novamente.",
     // Language (account tab, next to the notification centre).
     language_title: "Idioma",
     language_text:
@@ -342,6 +354,18 @@ export const STRINGS = {
     approvals_requests_error:
       "Could not load the requests. If the Firestore rules have not been published yet, publish them in the Firebase Console.",
     approvals_decision_error: "Could not record the decision. Try again.",
+    // Security alerts (Shield tab): revoked-device attempts.
+    alerts_title: "Security alerts",
+    alerts_text:
+      "If a revoked device tries to sign in to C_A OS, the warning appears here and — with notifications enabled in the app — in the phone's notification centre. The device and the time are recorded, never an IP address or any credential.",
+    alerts_none: "No alerts.",
+    alerts_count: "{count} alert(s) to review.",
+    alerts_revoked_login: "Sign-in attempt on a revoked device",
+    alerts_revoked_session: "Session ended — revoked device",
+    alerts_dismiss: "Dismiss",
+    alerts_error:
+      "Could not load the alerts. If the Firestore rules have not been published yet, publish them in the Firebase Console.",
+    alerts_dismiss_error: "Could not dismiss the alert. Try again.",
     // Language (account tab, next to the notification centre).
     language_title: "Language",
     language_text:

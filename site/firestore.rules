@@ -1,21 +1,23 @@
 // C_A Shield Firestore rules.
 //
-// Miguel published the 625-line version of these rules in the
-// Firebase Console on 13 Dec 2026. THIS revision (14 Dec 2026)
-// still needs republishing (Firestore Database > Rules) before
-// its changes are enforced:
-// - the profile document moved to users/{uid}/profile/main (the
-//   old users/{uid}/profile path has an odd number of segments,
-//   so it never named a document and profile saves always
-//   failed), and the profile gained a `nick` field;
-// - friendships split read into get/list, so checking whether a
-//   friendship exists no longer dereferences a missing document
-//   (that denial broke adding friends);
-// - the nicks/{nick} registry behind the @nick people search by.
-// Until Miguel republishes, the live rules keep refusing profile
-// writes, friend requests and nick claims, with honest messages
-// in the OS, on the site and in the app. Nothing else changes:
-// every other entry below is exactly what is already live.
+// Miguel published the 699-line version of these rules in the
+// Firebase Console on 14 Dec 2026 (profile/main, friendships
+// get/list, the nicks registry). THIS revision (14 Dec 2026,
+// later the same day) still needs republishing (Firestore
+// Database > Rules) before its changes are enforced:
+// - users/{uid}/settings/push: the owner's Web Push subscription
+//   and per-user VAPID keypair, written by the app when the user
+//   enables notifications, read by the OS (same account) to send
+//   the push itself — no push server, no Blaze, no Functions.
+//   The private key lives in the owner's own document, readable
+//   only by that account, and can only push to that user's own
+//   subscription. There is no shared VAPID key anywhere.
+// - users/{uid}/securityAlerts/{id}: revoked-device attempt
+//   alerts the OS records in the owner's own area.
+// Until Miguel republishes, the live rules keep refusing push
+// settings and security alerts, with honest messages in the OS,
+// on the site and in the app. Nothing else changes: every other
+// entry below is exactly what is already live.
 //
 // What lives here:
 // - Each user's own data (devices, sync, linked accounts): only that
@@ -68,6 +70,24 @@
 //   user's requests. A request that times out or is cancelled is
 //   deleted by the OS; a denied request stays as history.
 //   (No TOTP, no authenticator app, no 6-digit codes anywhere.)
+// - Push notifications (users/{uid}/settings/push): when the
+//   owner enables notifications in the app, the app generates a
+//   per-user VAPID keypair in the browser, subscribes with
+//   PushManager, and stores the subscription (endpoint + keys)
+//   and the keypair here. The OS, signed in as the same user,
+//   reads it and sends the Web Push itself when a login approval
+//   is requested or a revoked device tries to sign in — that is
+//   how the alert reaches the phone's notification centre with
+//   the app closed, without a push server. Only the owner reads
+//   or writes it — not even the admin. The private key can only
+//   send pushes to this user's own subscription.
+// - Security alerts (users/{uid}/securityAlerts/{id}): the OS
+//   records one alert when a revoked device tries to sign in or
+//   a running session is ended by a revocation (type, device id
+//   and name, timestamp — never an IP, never a credential). The
+//   owner reads and dismisses (deletes) their own alerts in the
+//   app/site Shield tab. No update; not even the admin reads
+//   another user's alerts.
 // - Language preference (users/{uid}/settings/preferences): the
 //   per-account default language ('pt' or 'en', validated
 //   below). The owner reads or writes it on the account page,
@@ -290,6 +310,57 @@ service cloud.firestore {
         && data.keys().hasAll(['language', 'updatedAt'])
         && data.language in ['pt', 'en']
         && data.updatedAt is timestamp;
+    }
+
+    // The owner's Web Push settings: only the validated fields.
+    // endpoint is the push service URL (https, capped); p256dh
+    // and vapidPublicKey are uncompressed P-256 public keys in
+    // base64url (65 bytes, 87 characters); auth is the
+    // subscription auth secret (16 bytes, 22 characters);
+    // vapidPrivateKey is the JWK "d" of the per-user VAPID
+    // keypair the app generated (32 bytes, 43 characters). The
+    // size windows leave a little room for padding differences
+    // between browsers. enabled is a bool, updatedAt a timestamp.
+    function validPushSettings() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['endpoint', 'p256dh', 'auth',
+          'vapidPublicKey', 'vapidPrivateKey', 'enabled', 'updatedAt'])
+        && data.keys().hasAll(['endpoint', 'p256dh', 'auth',
+          'vapidPublicKey', 'vapidPrivateKey', 'enabled', 'updatedAt'])
+        && data.endpoint is string
+        && data.endpoint.size() >= 12 && data.endpoint.size() <= 2048
+        && data.endpoint.matches('https://.*')
+        && data.p256dh is string
+        && data.p256dh.size() >= 80 && data.p256dh.size() <= 100
+        && data.auth is string
+        && data.auth.size() >= 16 && data.auth.size() <= 32
+        && data.vapidPublicKey is string
+        && data.vapidPublicKey.size() >= 80
+        && data.vapidPublicKey.size() <= 100
+        && data.vapidPrivateKey is string
+        && data.vapidPrivateKey.size() >= 40
+        && data.vapidPrivateKey.size() <= 48
+        && data.enabled is bool
+        && data.updatedAt is timestamp;
+    }
+
+    // A security alert: only the validated fields. type is one
+    // of the two revoked-device events, deviceId/deviceName are
+    // capped strings (the same caps as login approvals),
+    // createdAt is a timestamp. Never an IP or a credential.
+    function validSecurityAlert() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['type', 'deviceId', 'deviceName',
+          'createdAt'])
+        && data.keys().hasAll(['type', 'deviceId', 'deviceName',
+          'createdAt'])
+        && data.type in ['revoked_device_login',
+          'revoked_device_session_ended']
+        && data.deviceId is string
+        && data.deviceId.size() >= 1 && data.deviceId.size() <= 128
+        && data.deviceName is string
+        && data.deviceName.size() >= 1 && data.deviceName.size() <= 128
+        && data.createdAt is timestamp;
     }
 
     // A user profile: only the validated fields. displayName is
@@ -555,6 +626,27 @@ service cloud.firestore {
       match /settings/preferences {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && validPreferences();
+        allow delete: if isOwner(userId);
+      }
+
+      // Web Push settings (subscription + per-user VAPID
+      // keypair). Only the owner reads or writes it — not even
+      // the admin: the private key inside must never be readable
+      // by another account. The OS reads it signed in as the
+      // owner to send the push itself.
+      match /settings/push {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && validPushSettings();
+        allow delete: if isOwner(userId);
+      }
+
+      // Security alerts (revoked-device attempts). The OS
+      // creates them signed in as the owner; the owner reads and
+      // dismisses (deletes) their own. No update, and not even
+      // the admin reads another user's alerts.
+      match /securityAlerts/{alertId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && validSecurityAlert();
         allow delete: if isOwner(userId);
       }
 

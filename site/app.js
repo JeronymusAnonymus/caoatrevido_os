@@ -150,6 +150,7 @@ let devices = [];
 let deviceFilter = "";
 let unsubscribeDevices = null;
 let unsubscribeLoginApprovals = null;
+let unsubscribeSecurityAlerts = null;
 let unsubscribeLinked = null;
 let friendships = [];
 let unsubscribeFriendshipsA = null;
@@ -1342,6 +1343,10 @@ onAuthStateChanged(auth, (user) => {
     unsubscribeLoginApprovals = null;
     const loginApprovalsSection = $("login-approvals");
     if (loginApprovalsSection) loginApprovalsSection.hidden = true;
+    if (unsubscribeSecurityAlerts) unsubscribeSecurityAlerts();
+    unsubscribeSecurityAlerts = null;
+    const securityAlertsSection = $("security-alerts");
+    if (securityAlertsSection) securityAlertsSection.hidden = true;
     if (unsubscribeFriendshipsA) unsubscribeFriendshipsA();
     unsubscribeFriendshipsA = null;
     if (unsubscribeFriendshipsB) unsubscribeFriendshipsB();
@@ -1375,6 +1380,7 @@ onAuthStateChanged(auth, (user) => {
   void loadLoginApprovalSetting();
   void loadPunishmentNotice();
   watchLoginApprovals(user);
+  watchSecurityAlerts(user);
   watchPendingInstalls(user);
   watchInstalledApps(user);
   watchFriendships(user);
@@ -1889,6 +1895,74 @@ async function decideLoginApproval(requestId, status) {
 on("login-approval-toggle", "change", (event) => {
   void setLoginApprovalSetting(event.target.checked);
 });
+
+// Security alerts (Shield tab): the OS records one alert in
+// users/{uid}/securityAlerts when a revoked device tries to
+// sign in or a running session is ended by a revocation, and
+// pushes it to the phone (settings/push). The owner reads and
+// dismisses (deletes) their own here, same as in the app.
+function watchSecurityAlerts(user) {
+  if (unsubscribeSecurityAlerts) unsubscribeSecurityAlerts();
+  const section = $("security-alerts");
+  if (!section) return;
+  section.hidden = false;
+  const listEl = $("security-alerts-list");
+  const statusEl = $("security-alerts-status");
+  if (!listEl || !statusEl) return;
+  unsubscribeSecurityAlerts = onSnapshot(
+    query(
+      collection(db, "users", user.uid, "securityAlerts"),
+      orderBy("createdAt", "desc"),
+      limit(20)
+    ),
+    (snapshot) => {
+      listEl.innerHTML = "";
+      if (snapshot.empty) {
+        statusEl.textContent = tSite("alerts_none", currentLanguage);
+        return;
+      }
+      statusEl.textContent = tSite("alerts_count", currentLanguage, {
+        count: snapshot.size,
+      });
+      for (const entryDoc of snapshot.docs) {
+        const entry = { id: entryDoc.id, ...entryDoc.data() };
+        const label =
+          entry.type === "revoked_device_session_ended"
+            ? tSite("alerts_revoked_session", currentLanguage)
+            : tSite("alerts_revoked_login", currentLanguage);
+        const item = document.createElement("li");
+        const text = document.createElement("p");
+        text.textContent = `${label} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(toDate(entry.createdAt))}`;
+        const dismiss = document.createElement("button");
+        dismiss.type = "button";
+        dismiss.className = "button";
+        dismiss.textContent = tSite("alerts_dismiss", currentLanguage);
+        dismiss.addEventListener("click", () =>
+          void dismissSecurityAlert(entry.id)
+        );
+        item.append(text, dismiss);
+        listEl.append(item);
+      }
+    },
+    (error) => {
+      statusEl.textContent = tSite("alerts_error", currentLanguage);
+    }
+  );
+}
+
+async function dismissSecurityAlert(alertId) {
+  const statusEl = $("security-alerts-status");
+  if (!currentUser) return;
+  try {
+    await deleteDoc(
+      doc(db, "users", currentUser.uid, "securityAlerts", alertId)
+    );
+  } catch (error) {
+    if (statusEl) {
+      statusEl.textContent = tSite("alerts_dismiss_error", currentLanguage);
+    }
+  }
+}
 
 // Hack warnings: a signed-in user sends a warning about their own
 // account (or another account's UID) to the admin. The warning is

@@ -961,6 +961,11 @@ class TerminalApp:
             self._failed_firebase_logins = 0
             self._session_revoked = False
             if not self._check_device_not_revoked(user_id):
+                # Tell the owner (alert record + phone push) before
+                # signing out; best-effort, refusal unchanged.
+                self._report_revoked_device(
+                    user_id, "revoked_device_login"
+                )
                 self.firebase_logout()
                 self.output_fn(self.t("device_revoked"))
                 return None
@@ -1111,8 +1116,14 @@ class TerminalApp:
             self.store.set_device_revoked_cached(revoked)
         except Exception:
             pass
-        if revoked:
+        if revoked and not self._session_revoked:
             self._session_revoked = True
+            # First time the server says revoked mid-session:
+            # record + push the alert once (the flag above stops
+            # repeats). Best-effort; the session still ends.
+            self._report_revoked_device(
+                uid, "revoked_device_session_ended"
+            )
         return revoked
 
     def punishment_check_due(self) -> bool:
@@ -1372,6 +1383,103 @@ class TerminalApp:
             name = name + " (" + system_name + ")"
         return name
 
+    def _send_push_notification(
+        self, user_id: str, payload: Dict[str, Any]
+    ) -> None:
+        """Best-effort Web Push to the owner's phone. Never raises.
+
+        The PWA stores the subscription and a per-user VAPID
+        keypair in users/{uid}/settings/push (owner-only) when
+        the user enables notifications; the OS sends the push
+        itself (see webpush.py) — no push server, no Blaze, no
+        Functions. A missing/disabled subscription, a gone
+        subscription (404/410) or any network failure is simply
+        dropped: notifications must never block a login, an
+        approval wait or a revocation refusal.
+        """
+        client = self.firebase_client
+        if client is None or not user_id:
+            return
+        get_settings = getattr(client, "get_push_settings", None)
+        if not callable(get_settings):
+            return
+        try:
+            settings = get_settings(user_id)
+            if not settings:
+                return
+            from .webpush import send_web_push
+
+            send_web_push(settings, payload)
+        except Exception:
+            pass
+
+    def _notify_login_approval(
+        self, user_id: str, request_id: str, device_name: str
+    ) -> None:
+        """Push the pending approval to the phone's notification centre."""
+        self._send_push_notification(
+            user_id,
+            {
+                "title": "Pedido de login — C_A Shield",
+                "body": (
+                    device_name
+                    + " quer entrar no C_A OS. "
+                    "Toca para aprovar ou recusar."
+                ),
+                "tag": "login-approval-" + request_id,
+                "url": "./#shield",
+            },
+        )
+
+    def _report_revoked_device(self, user_id: str, alert_type: str) -> None:
+        """Record + push a revoked-device alert. Never raises.
+
+        Writes users/{uid}/securityAlerts/{id} (type, deviceId,
+        deviceName, createdAt — never an IP or a credential) in
+        the owner's own area and pushes it to their phone, so a
+        revoked device trying to get in is visible in the app
+        Shield tab and in the phone's notification centre. The
+        refusal itself is unchanged and never waits on this.
+        """
+        client = self.firebase_client
+        if client is None or not user_id:
+            return
+        device_id = ""
+        try:
+            device_id = self.store.ensure_device_id()
+        except Exception:
+            device_id = ""
+        device_name = self._device_name()
+        create_alert = getattr(client, "create_security_alert", None)
+        if callable(create_alert):
+            try:
+                create_alert(user_id, alert_type, device_id, device_name)
+            except Exception:
+                pass
+        if alert_type == "revoked_device_session_ended":
+            title = "Sessão terminada — dispositivo revogado"
+            body = (
+                device_name
+                + " foi revogado e a sessão foi encerrada."
+            )
+        else:
+            title = "Tentativa de entrada em dispositivo revogado"
+            body = (
+                device_name
+                + " tentou entrar no C_A OS e foi recusado."
+            )
+        self._send_push_notification(
+            user_id,
+            {
+                "title": title,
+                "body": body,
+                # One notification per device: repeated attempts
+                # replace it instead of stacking in the centre.
+                "tag": "revoked-device-" + (device_id or "unknown"),
+                "url": "./#shield",
+            },
+        )
+
     def _require_login_approval(self, user_id: str) -> Optional[str]:
         """Enforce login-approval 2FA when the user turned it on.
 
@@ -1416,6 +1524,12 @@ class TerminalApp:
                 self.t("approval_request_failed", error=str(error))
             )
             return None
+        # Ring the phone: best-effort Web Push to the notification
+        # centre, so the owner sees the request even with the app
+        # closed. The wait below is unchanged either way.
+        self._notify_login_approval(
+            user_id, request_id, self._device_name()
+        )
         self.output_fn(self.t("approval_waiting"))
         started = self._monotonic()
         try:

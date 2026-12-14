@@ -166,6 +166,13 @@ class FakeFirebaseClient:
         self.premium_deleted: List[str] = []
         # The @nick registry: nick -> owner UID.
         self.nicks: Dict[str, str] = {}
+        # Push notifications: the settings/push document the OS
+        # reads (None = notifications never enabled) and the
+        # security alerts it records.
+        self.push_settings: Optional[Dict[str, Any]] = None
+        self.push_settings_error: Optional[Exception] = None
+        self.security_alerts: List[Dict[str, Any]] = []
+        self.security_alert_error: Optional[Exception] = None
 
     def realtime(self) -> FakeRealtimeDatabase:
         """The fake Realtime Database (configurable per test)."""
@@ -176,6 +183,26 @@ class FakeFirebaseClient:
         if self.approval_setting_error is not None:
             raise self.approval_setting_error
         return self.approval_setting
+
+    def get_push_settings(self, uid: str) -> Optional[Dict[str, Any]]:
+        if self.push_settings_error is not None:
+            raise self.push_settings_error
+        return self.push_settings
+
+    def create_security_alert(
+        self, uid: str, alert_type: str, device_id: str, device_name: str
+    ) -> str:
+        if self.security_alert_error is not None:
+            raise self.security_alert_error
+        self.security_alerts.append(
+            {
+                "uid": uid,
+                "type": alert_type,
+                "deviceId": device_id,
+                "deviceName": device_name,
+            }
+        )
+        return "alert-1"
 
     # Per-account language (users/{uid}/settings/preferences):
     # the setting the OS reads at sign-in, the writes it records,
@@ -2323,6 +2350,170 @@ class LoginApprovalTests(unittest.TestCase):
             self.assertIsNone(app._login())
             self.assertTrue(firebase.logged_out)
             self.assertEqual(firebase.access_log_written, [])
+
+
+class PushNotificationTests(unittest.TestCase):
+    """Push to the phone's notification centre + revoked alerts.
+
+    The OS sends the Web Push itself (webpush.py) when it creates
+    a login-approval request or spots a revoked device. Sending
+    is patched out here — the crypto/HTTP layer has its own
+    tests in test_webpush.py — and every failure must stay
+    best-effort: login, approval and refusal never depend on it.
+    """
+
+    PUSH_SETTINGS = {
+        "endpoint": "https://push.example.com/subscription-1",
+        "p256dh": "p256dh",
+        "auth": "auth",
+        "vapidPublicKey": "public",
+        "vapidPrivateKey": "private",
+        "enabled": True,
+    }
+
+    def _make_app(self, directory, firebase, output):
+        inputs = iter(["1", "cloud@example.com"])
+        app = TerminalApp(
+            project_root=Path(directory),
+            input_fn=lambda _prompt: next(inputs),
+            password_fn=lambda _prompt: "correct-horse-123",
+            output_fn=output.append,
+            firebase_client=firebase,
+        )
+        app.store.create_account("miguel", "correct-horse")
+        app._approval_poll_seconds = 0
+        app._approval_timeout_seconds = 0.05
+        return app
+
+    def test_approval_request_pushes_to_the_phone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.approval_setting = True
+            firebase.approval_status = "approved"
+            firebase.push_settings = dict(self.PUSH_SETTINGS)
+            app = self._make_app(directory, firebase, output)
+
+            with patch(
+                "caoatrevido_os.webpush.send_web_push", return_value=201
+            ) as send:
+                self.assertEqual(app._login(), "firebase-uid-1")
+
+            send.assert_called_once()
+            settings, payload = send.call_args[0]
+            self.assertEqual(settings["endpoint"], self.PUSH_SETTINGS["endpoint"])
+            self.assertIn("Pedido de login", payload["title"])
+            self.assertEqual(payload["tag"], "login-approval-request-1")
+            self.assertEqual(payload["url"], "./#shield")
+
+    def test_push_failure_never_blocks_an_approved_login(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.approval_setting = True
+            firebase.approval_status = "approved"
+            firebase.push_settings = dict(self.PUSH_SETTINGS)
+            app = self._make_app(directory, firebase, output)
+
+            with patch(
+                "caoatrevido_os.webpush.send_web_push",
+                side_effect=RuntimeError("push service down"),
+            ):
+                self.assertEqual(app._login(), "firebase-uid-1")
+
+    def test_no_push_settings_means_no_push(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": False}
+            firebase.approval_setting = True
+            firebase.approval_status = "approved"
+            firebase.push_settings = None
+            app = self._make_app(directory, firebase, output)
+
+            with patch("caoatrevido_os.webpush.send_web_push") as send:
+                self.assertEqual(app._login(), "firebase-uid-1")
+            send.assert_not_called()
+
+    def test_revoked_device_login_writes_alert_and_pushes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": True}
+            firebase.push_settings = dict(self.PUSH_SETTINGS)
+            app = self._make_app(directory, firebase, output)
+
+            with patch(
+                "caoatrevido_os.webpush.send_web_push", return_value=201
+            ) as send:
+                self.assertIsNone(app._login())
+
+            self.assertTrue(firebase.logged_out)
+            self.assertEqual(len(firebase.security_alerts), 1)
+            alert = firebase.security_alerts[0]
+            self.assertEqual(alert["type"], "revoked_device_login")
+            self.assertEqual(alert["uid"], "firebase-uid-1")
+            self.assertEqual(
+                alert["deviceId"], app.store.ensure_device_id()
+            )
+            self.assertTrue(alert["deviceName"])
+            send.assert_called_once()
+            payload = send.call_args[0][1]
+            self.assertIn("dispositivo revogado", payload["title"])
+            self.assertTrue(payload["tag"].startswith("revoked-device-"))
+
+    def test_alert_and_push_failures_never_block_the_refusal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"activated": True, "revoked": True}
+            firebase.push_settings = dict(self.PUSH_SETTINGS)
+            firebase.security_alert_error = FirebaseError(
+                "HTTP 403: Firestore recusou o pedido."
+            )
+            app = self._make_app(directory, firebase, output)
+
+            with patch(
+                "caoatrevido_os.webpush.send_web_push",
+                side_effect=RuntimeError("push service down"),
+            ):
+                self.assertIsNone(app._login())
+            self.assertTrue(firebase.logged_out)
+
+    def test_mid_session_revocation_alerts_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {"revoked": True, "activated": True}
+            firebase.push_settings = dict(self.PUSH_SETTINGS)
+            app = TerminalApp(
+                project_root=Path(directory),
+                input_fn=lambda _prompt: "logout",
+                output_fn=output.append,
+                firebase_client=firebase,
+            )
+            app.current_user_id = "firebase-uid-1"
+            app.current_user_email = "cloud@example.com"
+            app._monotonic = lambda: 1000.0
+            app._last_revocation_check = 0.0
+
+            with patch(
+                "caoatrevido_os.webpush.send_web_push", return_value=201
+            ) as send:
+                self.assertTrue(app.maybe_check_revocation())
+                # Repeated checks never alert twice.
+                self.assertTrue(app.maybe_check_revocation(force=True))
+
+            self.assertEqual(len(firebase.security_alerts), 1)
+            self.assertEqual(
+                firebase.security_alerts[0]["type"],
+                "revoked_device_session_ended",
+            )
+            send.assert_called_once()
+            payload = send.call_args[0][1]
+            self.assertIn("Sessão terminada", payload["title"])
 
 
 class LanguageTests(unittest.TestCase):

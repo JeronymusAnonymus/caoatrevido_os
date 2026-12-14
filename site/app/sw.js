@@ -12,7 +12,19 @@
 // cache-first (they only change with a CACHE_NAME bump). Everything
 // else — Firestore/Auth API calls included — goes straight to the
 // network and is never cached: account data is never stored here.
-const CACHE_NAME = "cao-app-v4";
+//
+// Push (2026-12-14, pedido do Miguel): login-approval requests
+// and revoked-device alerts must appear in the phone's
+// notification centre even with the app closed. There is no
+// push server (no Blaze/Functions/paid sender): the app
+// generates a per-user VAPID keypair, stores the subscription in
+// the owner's Firestore area, and the C_A OS sends the Web Push
+// itself when it creates the approval request. The push event
+// below is what lands in the notification centre. Tapping the
+// notification only opens the app at the Shield tab — there are
+// deliberately no approve/deny action buttons, because this
+// worker has no Firebase session and must never write anything.
+const CACHE_NAME = "cao-app-v5";
 
 const SHELL_FILES = [
   "./",
@@ -93,5 +105,58 @@ self.addEventListener("fetch", (event) => {
         return response;
       });
     })
+  );
+});
+
+// A push from the OS (login approval or revoked-device alert):
+// show it in the phone's notification centre. The payload is
+// small JSON ({title, body, tag, url}); anything unreadable
+// still shows a generic alert rather than nothing, because a
+// silent push can get the subscription revoked by the browser.
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (error) {
+    payload = {};
+  }
+  const title = payload.title || "C_A Shield";
+  const options = {
+    body:
+      payload.body ||
+      "Há um pedido ou alerta à tua espera no C_A Shield.",
+    tag: payload.tag || "cao-shield",
+    icon: "./icons/icon-192.png",
+    badge: "./icons/icon-192.png",
+    requireInteraction: true,
+    vibrate: [200, 100, 200],
+    data: { url: payload.url || "./#shield" },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+// Tapping the notification focuses an open app window (and asks
+// it for the Shield tab) or opens the app at the Shield tab.
+// Click-to-open only: deciding happens in the app, with a real
+// session — never from here.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL(
+    (event.notification.data && event.notification.data.url) ||
+      "./#shield",
+    self.registration.scope
+  ).href;
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((windowClients) => {
+        for (const client of windowClients) {
+          if (client.url.startsWith(self.registration.scope)) {
+            client.postMessage({ type: "open-shield" });
+            return client.focus();
+          }
+        }
+        return self.clients.openWindow(target);
+      })
   );
 });

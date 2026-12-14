@@ -829,6 +829,90 @@
   sem isso, guardar perfil, pedidos de amizade e reclamações de @nick
   continuam recusados pelas regras antigas. As regras RTDB não mudam.
 
+## Notificações push 2FA + alertas de dispositivo revogado (2026-12-14, branch `pwa-2fa-notifications`)
+
+- Porquê: o Miguel pediu notificações na app do C_A para o 2FA, depois
+  exigiu «Tem de aparecer na central de notificações do Telemóvel»
+  (mesmo com a app fechada — notificações locais não chegam) e ainda
+  «avisos de tentativa de entrada em dispositivos revogados». Sem
+  servidor de push: nada de Blaze, Functions ou FCM com remetente
+  pago. O desenho é Web Push serverless com chaves por utilizador.
+- Como funciona: na PWA, separador Shield, cartão «Notificações de
+  aprovação de login» — ativar pede permissão, gera um par de chaves
+  VAPID próprio do utilizador no browser (WebCrypto ECDSA P-256),
+  subscreve com `PushManager.subscribe({userVisibleOnly: true})` e
+  guarda em `users/{uid}/settings/push` (endpoint, p256dh, auth,
+  vapidPublicKey, vapidPrivateKey = o `d` do JWK, enabled, updatedAt).
+  Regras: `validPushSettings()` + `match /settings/push`, só o dono —
+  nem o admin lê a chave privada de outro. A chave vive na área do
+  próprio dono e só consegue enviar pushes para a subscrição desse
+  utilizador; NÃO há nenhuma chave VAPID partilhada no repositório.
+  Desativar cancela a subscrição e apaga o documento; a preferência
+  local (`localStorage cao-2fa-notifications`) só governa o fallback
+  local. Estados honestos no cartão: navegador sem suporte, iPhone
+  sem instalação no ecrã principal (push no iOS exige app instalada,
+  16.4+; o Miguel tem um iPhone SE 3.ª geração), permissão bloqueada,
+  ativo, por ativar.
+- Remetente no OS: `caoatrevido_os/webpush.py` (novo, só a dependência
+  existente `cryptography`) — JWT VAPID ES256 (aud = origem do
+  endpoint, sub = https://caoos.netlify.app), payload RFC 8291
+  aes128gcm (ECDH P-256 + HKDF + AES-128-GCM), TTL 300, Urgency high.
+  `firebase_client.get_push_settings()` lê o documento;
+  `cli._send_push_notification()` é best-effort total (nunca levanta,
+  404/410 = subscrição morta, registado como estado e ignorado).
+  Dispara em `_require_login_approval` logo após criar o pedido
+  (título «Pedido de login — C_A Shield», tag por requestId, url
+  `./#shield`).
+- Alertas de dispositivo revogado: `_report_revoked_device()` no
+  `cli.py` escreve `users/{uid}/securityAlerts/{id}` (type
+  `revoked_device_login` | `revoked_device_session_ended`, deviceId,
+  deviceName, createdAt — nunca IP nem credencial; campos em
+  `admin.security_alert_fields`, cliente em
+  `firebase_client.create_security_alert`) e envia push com título
+  próprio e tag por dispositivo (tentativas repetidas substituem a
+  notificação em vez de empilhar). Dispara na recusa de login
+  (`_login`, antes do logout) e na transição de
+  `maybe_check_revocation` (uma só vez, o flag `_session_revoked`
+  trava repetições). Best-effort: a recusa nunca espera nem depende
+  disto. Regras: `validSecurityAlert()` + `match
+  /securityAlerts/{alertId}`, só o dono lê/cria/apaga (dispensar),
+  sem update, sem admin.
+- PWA: listener ao vivo já existia (`onSnapshot` em loginApprovals);
+  ganhou deteção de chegadas (ids vistos — a primeira snapshot só
+  semeia, não anuncia), banner dentro da app + selo Shield a pulsar
+  (conta aprovações pendentes + alertas), notificação local só como
+  fallback quando o push NÃO está ativo (senão duplicava com o evento
+  push), secção «Alertas de segurança» no Shield (lista + dispensar)
+  e abertura em `#shield` (hash + mensagem do service worker).
+  `sw.js`: cache `cao-app-v5`, handler `push` →
+  `showNotification` (é isto que cai na central de notificações) e
+  `notificationclick` → focar/abrir a app no Shield. Sem botões
+  aprovar/recusar na notificação: o worker não tem sessão Firebase e
+  nunca escreve — decidir é dentro da app.
+- Site: paridade dos alertas no separador Shield de `conta.html`
+  (`watchSecurityAlerts` em `app.js`, chaves `alerts_*` pt/en em
+  `lang.js`, dispensar apaga o documento). Ativar notificações é só
+  na app (o site não subscreve push).
+- Wiki: páginas `aprovacao-inicio-sessao` e `revogacao-imediata`
+  atualizadas (central de notificações, requisito do ecrã principal
+  no iPhone, desenho sem servidor, o que os alertas registam e não
+  registam); `site/wiki.json` regenerado de `bundled_wiki_payload()`.
+- Verificação: `tests/test_webpush.py` novo (JWT verificado com a
+  chave pública, encriptação desencriptada pelo lado do recetor
+  RFC 8291, cabeçalhos, 410, parsing), `PushNotificationTests` em
+  `test_cli.py` (push no pedido, falha de push não bloqueia login
+  aprovado, alerta+push na recusa e no fim de sessão, sem duplicar),
+  marcadores PWA/regras/site/wiki em `test_site.py`. Suíte completa
+  e audit verdes, `node --check`, site servido localmente.
+- Estado: branch local, NADA publicado. Para publicar (com
+  autorização do Miguel): push com `[skip netlify]` (o espelho GitHub
+  Pages atualiza) e o Miguel republica `site/firestore.rules` no
+  Console — esta revisão tem 791 linhas (a de 699 foi publicada a
+  14 dez); sem isso, guardar `settings/push` e criar alertas é
+  recusado pelas regras antigas e nada disto toca. O push ao vivo só
+  o Miguel o pode confirmar no telemóvel dele, depois de publicar +
+  regras + ativar as notificações na app instalada.
+
 ## Limites obrigatórios
 
 - O utilizador não quer gastar dinheiro. Não atives o plano Firebase Blaze, não cries serviços pagos e não faças deploy de Firebase Functions.
