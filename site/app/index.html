@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>C_A OS</title>
   <meta name="description" content="A app do C_A OS: conta, mensagens, amigos, aplicações, perfil e C_A Shield no teu telemóvel.">
-  <meta name="theme-color" content="#0d0f14">
+  <meta id="theme-color" name="theme-color" content="#0d0f14">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -13,6 +13,24 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="C_A OS">
+  <script>
+    // Theme/language before first paint (Batch C): the cached
+    // account preference applies immediately, then app.js
+    // reconciles it with Firestore after sign-in. No flash.
+    (function () {
+      try {
+        var theme = localStorage.getItem("cao-app-theme") || "auto";
+        var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var resolved = theme === "dark" || theme === "light" ? theme : dark ? "dark" : "light";
+        document.documentElement.dataset.theme = resolved;
+        document.documentElement.dataset.themePreference = theme;
+        var lang = localStorage.getItem("cao-app-language");
+        if (lang === "en") document.documentElement.lang = "en";
+        var meta = document.getElementById("theme-color");
+        if (meta) meta.setAttribute("content", resolved === "light" ? "#f4f5f7" : "#0d0f14");
+      } catch (error) {}
+    })();
+  </script>
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -120,6 +138,10 @@
           <button class="card quick-action" type="button" data-goto="perfil">
             <span class="quick-action-title">Editar perfil</span>
             <span class="muted small">Nome, bio e cor de destaque</span>
+          </button>
+          <button class="card quick-action" type="button" data-goto="jogo">
+            <span class="quick-action-title">Jogo do galo</span>
+            <span class="muted small">Multijogador com amigos — ou com quem estiver no terminal do C_A OS.</span>
           </button>
           <button class="card quick-action" type="button" data-goto="shield">
             <span class="quick-action-title">C_A Shield</span>
@@ -310,7 +332,68 @@
           Escolhe uma aplicação da Loja e ela é instalada no teu
           C_A OS quando o sistema arrancar ou sincronizar.
         </p>
+        <article class="card game-entry-card">
+          <h3>Jogo do galo</h3>
+          <p class="muted small">Multijogador com amigos — ou com quem estiver no terminal do C_A OS.</p>
+          <button class="button button-primary" type="button" data-goto="jogo">Jogo do galo</button>
+        </article>
         <div id="apps-list" class="apps-list"></div>
+      </section>
+
+      <!-- Jogo do galo (multijogador, Batch C): as mesmas sessões
+           RTDB games/tictactoe/{code} do terminal do C_A OS. -->
+      <section id="screen-jogo" class="screen" aria-label="Jogo do galo" hidden>
+        <h2 class="screen-title">Jogo do galo</h2>
+        <p class="muted">Multijogador com amigos — ou com quem estiver no terminal do C_A OS.</p>
+
+        <article class="card">
+          <div class="row-actions">
+            <button id="game-create" class="button button-primary" type="button">Criar jogo</button>
+          </div>
+          <form id="game-join-form">
+            <label for="game-join-code">Código do jogo</label>
+            <div class="inline-form">
+              <input id="game-join-code" type="text" autocomplete="off"
+                     autocapitalize="none" spellcheck="false" maxlength="16"
+                     placeholder="Código do jogo">
+              <button class="button" type="submit">Entrar com código</button>
+            </div>
+          </form>
+          <p id="game-status" class="muted small" role="status"></p>
+        </article>
+
+        <article id="game-board-card" class="card" hidden>
+          <div class="game-players">
+            <div class="game-player" id="game-player-x"></div>
+            <div class="game-player" id="game-player-o"></div>
+          </div>
+          <p id="game-turn" class="game-turn" role="status"></p>
+          <div id="game-board" class="game-board" role="grid" aria-label="Jogo do galo"></div>
+          <p class="muted small">
+            <span id="game-code-label">Código do jogo</span>:
+            <strong id="game-code"></strong>
+          </p>
+          <div class="row-actions">
+            <button id="game-copy" class="button" type="button">Copiar código</button>
+            <button id="game-invite" class="button" type="button">Convidar um amigo</button>
+            <button id="game-rematch" class="button button-primary" type="button" hidden>Revanche</button>
+            <button id="game-leave" class="button button-danger" type="button">Sair do jogo</button>
+          </div>
+          <div id="game-invite-box" hidden>
+            <label for="game-invite-friend">Convidar um amigo</label>
+            <div class="inline-form">
+              <select id="game-invite-friend"></select>
+              <button id="game-invite-send" class="button button-primary" type="button">Enviar</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <h3>Jogos à espera</h3>
+          <p class="muted small">Jogos criados na app ou no terminal do C_A OS (multiplayer host) à espera de um segundo jogador. Qualquer pessoa com sessão iniciada consegue ver esta lista — os jogos criados na app não guardam emails.</p>
+          <ul id="game-open-list" class="row-list"></ul>
+          <p id="game-open-status" class="muted small" role="status"></p>
+        </article>
       </section>
 
       <!-- Perfil -->
@@ -392,6 +475,23 @@
           <button id="profile-save" class="button button-primary button-big" type="button">
             Guardar perfil
           </button>
+        </article>
+
+        <article class="card">
+          <h3>Tema</h3>
+          <label for="theme-select">Tema</label>
+          <select id="theme-select">
+            <option value="auto">Automático (dispositivo)</option>
+            <option value="dark">Escuro</option>
+            <option value="light">Claro</option>
+          </select>
+          <label for="language-select">Idioma</label>
+          <select id="language-select">
+            <option value="pt">Português</option>
+            <option value="en">Inglês</option>
+          </select>
+          <p class="muted small">O tema e o idioma são da tua conta: mudam aqui, no site e no C_A OS.</p>
+          <p id="preferences-status" class="muted small" role="status"></p>
         </article>
 
         <button id="signout-button" class="button button-danger button-big" type="button">

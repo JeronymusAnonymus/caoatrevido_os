@@ -150,22 +150,28 @@ export function parsePresence(value, nowMs) {
 }
 
 // "online agora" / "visto há 2 horas" / "" when there is nothing
-// honest to show (no presence record at all).
-export function presenceLabel(presence, nowMs) {
+// honest to show (no presence record at all). The language
+// follows the account (Batch C: English in the app); Portuguese
+// stays the default so existing callers are unchanged.
+export function presenceLabel(presence, nowMs, language) {
   if (!presence) return "";
-  if (presence.online) return "online agora";
+  const en = language === "en";
+  if (presence.online) return en ? "online now" : "online agora";
   const now = typeof nowMs === "number" ? nowMs : Date.now();
   const seconds = Math.max(0, Math.floor((now - presence.lastSeen) / 1000));
-  if (seconds < 60) return "visto agora mesmo";
+  if (seconds < 60) return en ? "seen just now" : "visto agora mesmo";
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) {
+    if (en) return minutes === 1 ? "seen 1 minute ago" : `seen ${minutes} minutes ago`;
     return minutes === 1 ? "visto há 1 minuto" : `visto há ${minutes} minutos`;
   }
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {
+    if (en) return hours === 1 ? "seen 1 hour ago" : `seen ${hours} hours ago`;
     return hours === 1 ? "visto há 1 hora" : `visto há ${hours} horas`;
   }
   const days = Math.floor(hours / 24);
+  if (en) return days === 1 ? "seen 1 day ago" : `seen ${days} days ago`;
   return days === 1 ? "visto há 1 dia" : `visto há ${days} dias`;
 }
 
@@ -243,11 +249,28 @@ export function sanitizePaixelHistory(value) {
     .slice(-PAIXEL_HISTORY_LIMIT);
 }
 
+export const PAIXEL_SYSTEM_PROMPT_EN =
+  "You are PAixel AI, the Pixlet artificial-intelligence " +
+  "assistant, chatting inside the C_A OS app. Always reply " +
+  "in English, in a friendly, clear and brief way. You know " +
+  "the C_A Studios ecosystem: C_A OS (a simulated Python " +
+  "system with friends, messages, groups, Premium and " +
+  "C_A Shield), the Uma Simples Casa (USC) Minecraft server " +
+  "and Pixlet. Help with questions, ideas and programming. " +
+  "You are an AI, not a person: if asked, say so naturally. " +
+  "Do not invent facts about the user's accounts, balances " +
+  "or personal data, because you have no access to them.";
+
 // The messages array sent to puter.ai.chat: system prompt
-// first, then the (already capped) local history.
-export function buildPaixelMessages(history) {
+// first (in the account's language, Batch C), then the
+// (already capped) local history.
+export function buildPaixelMessages(history, language) {
   return [
-    { role: "system", content: PAIXEL_SYSTEM_PROMPT },
+    {
+      role: "system",
+      content:
+        language === "en" ? PAIXEL_SYSTEM_PROMPT_EN : PAIXEL_SYSTEM_PROMPT,
+    },
     ...sanitizePaixelHistory(history).map((entry) => ({
       role: entry.role,
       content: entry.content,
@@ -301,4 +324,130 @@ export function classifyPaixelError(error) {
     return "network";
   }
   return "generic";
+}
+
+// Batch C: multiplayer tic-tac-toe in the app, light/dark theme
+// and English in the app. The game helpers mirror
+// cao_atrevido_os/caoatrevido_os/multiplayer.py exactly (board is
+// a 9-char string of X/O/space, host is X and moves first, the
+// session lives at games/tictactoe/{code}) so a game created in
+// the app is joinable from the OS terminal and vice versa. The
+// rules Miguel already pasted (RTDB 253 lines) enforce the
+// transitions; these helpers only mirror the board logic.
+export const TIC_TAC_TOE_EMPTY_BOARD = " ".repeat(9);
+export const TIC_TAC_TOE_WIN_LINES = [
+  [0, 1, 2],
+  [3, 4, 5],
+  [6, 7, 8],
+  [0, 3, 6],
+  [1, 4, 7],
+  [2, 5, 8],
+  [0, 4, 8],
+  [2, 4, 6],
+];
+
+export function isValidTicTacToeCode(code) {
+  return (
+    typeof code === "string" &&
+    code.length >= 4 &&
+    code.length <= 16 &&
+    /^[A-Za-z0-9_-]+$/.test(code)
+  );
+}
+
+export function ticTacToeWinningLine(board) {
+  if (typeof board !== "string" || board.length !== 9) return null;
+  for (const line of TIC_TAC_TOE_WIN_LINES) {
+    const mark = board[line[0]];
+    if (
+      (mark === "X" || mark === "O") &&
+      mark === board[line[1]] &&
+      mark === board[line[2]]
+    ) {
+      return line;
+    }
+  }
+  return null;
+}
+
+// "X", "O", "draw", or null while the game is still going —
+// the same contract as multiplayer.winner().
+export function ticTacToeWinner(board) {
+  if (typeof board !== "string" || board.length !== 9) return null;
+  const line = ticTacToeWinningLine(board);
+  if (line) return board[line[0]];
+  return board.includes(" ") ? null : "draw";
+}
+
+// The board after `mark` plays in `cell` (1-9), or null when
+// the move is not legal on this board (the caller checks turn
+// and status, like multiplayer.apply_move()).
+export function applyTicTacToeMove(board, cell, mark) {
+  if (mark !== "X" && mark !== "O") return null;
+  if (!Number.isInteger(cell) || cell < 1 || cell > 9) return null;
+  if (typeof board !== "string" || board.length !== 9) return null;
+  if (board[cell - 1] !== " ") return null;
+  return board.slice(0, cell - 1) + mark + board.slice(cell);
+}
+
+// Parse one RTDB session into plain values, or null — the same
+// shape multiplayer.parse_session() returns, plus the optional
+// Batch C display fields (hostName/guestName/hostNick/guestNick;
+// emails are optional and the app never writes them).
+export function parseTicTacToeSession(data, code) {
+  if (!data || typeof data !== "object") return null;
+  const board = data.board;
+  if (
+    typeof board !== "string" ||
+    board.length !== 9 ||
+    /[^XO ]/.test(board)
+  ) {
+    return null;
+  }
+  if (!["waiting", "playing", "finished"].includes(data.status)) {
+    return null;
+  }
+  if (data.turn !== "X" && data.turn !== "O") return null;
+  if (!["", "X", "O", "draw"].includes(data.winner)) return null;
+  if (typeof data.host !== "string" || !data.host) return null;
+  const text = (value) => (typeof value === "string" ? value : "");
+  return {
+    code,
+    host: data.host,
+    hostEmail: text(data.hostEmail),
+    hostName: text(data.hostName),
+    hostNick: text(data.hostNick),
+    guest: text(data.guest),
+    guestEmail: text(data.guestEmail),
+    guestName: text(data.guestName),
+    guestNick: text(data.guestNick),
+    board,
+    turn: data.turn,
+    status: data.status,
+    winner: data.winner,
+    createdAt: text(data.createdAt),
+    updatedAt: text(data.updatedAt),
+  };
+}
+
+export function ticTacToeMarkFor(session, uid) {
+  if (!session || !uid) return null;
+  if (uid === session.host) return "X";
+  if (uid === session.guest) return "O";
+  return null;
+}
+
+// Theme preference (settings/preferences.theme, already in the
+// pasted Firestore rules): dark, light, or auto (follow the
+// device). Anything else is auto — the surface default.
+export const THEME_PREFERENCES = ["dark", "light", "auto"];
+
+export function normalizeTheme(value) {
+  return THEME_PREFERENCES.includes(value) ? value : "auto";
+}
+
+export function resolveTheme(preference, prefersDark) {
+  const theme = normalizeTheme(preference);
+  if (theme === "dark" || theme === "light") return theme;
+  return prefersDark ? "dark" : "light";
 }

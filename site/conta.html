@@ -5,6 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="A tua conta C_A OS: dados da conta, dispositivos, C_A Shield e contas ligadas (USC e Pixlet)." />
   <title>C_A OS — A minha conta</title>
+  <script>
+    // Account theme before first paint (Batch C): cached
+    // preference (shared with the app on this origin), then
+    // app.js reconciles with Firestore after sign-in.
+    (function () {
+      try {
+        var theme = localStorage.getItem("cao-site-theme") ||
+          localStorage.getItem("cao-app-theme") || "auto";
+        var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme =
+          theme === "dark" || theme === "light" ? theme : dark ? "dark" : "light";
+        document.documentElement.dataset.themePreference = theme;
+      } catch (error) {}
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -281,6 +296,15 @@
             <option value="en">English</option>
           </select>
           <p id="language-status" class="muted" role="status"></p>
+          <h3 data-i18n="theme_title">Tema</h3>
+          <p data-i18n="theme_text">O tema segue a tua conta: muda aqui e a app segue. Automático segue o dispositivo.</p>
+          <label for="theme-select" data-i18n="theme_label">Tema da conta</label>
+          <select id="theme-select">
+            <option value="auto" data-i18n="theme_auto">Automático (dispositivo)</option>
+            <option value="dark" data-i18n="theme_dark">Escuro</option>
+            <option value="light" data-i18n="theme_light">Claro</option>
+          </select>
+          <p id="theme-status" class="muted" role="status"></p>
         </section>
 
         <section id="friends-section" class="card" aria-label="Amigos">

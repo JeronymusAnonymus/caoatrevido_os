@@ -1,5 +1,7 @@
 /* C_A OS — C_A Shield website.
-   Dark-first theme; the light theme follows prefers-color-scheme.
+   Dark-first theme; the account theme (Batch C, data-theme on
+   <html>: dark/light/auto) wins over prefers-color-scheme, and
+   auto resolves through it in the inline head script.
    No frameworks, no build step: plain CSS. */
 
 :root {
@@ -40,6 +42,47 @@
     --danger: #b00020;
     --shadow: 0 8px 24px rgba(60, 40, 20, 0.12);
   }
+}
+
+/* Explicit account theme (Batch C): higher specificity than the
+   media query above, so dark stays dark on a light device and
+   light stays light on a dark device, on every site page. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1013;
+  --bg-soft: #17181d;
+  --surface: #1c1e24;
+  --surface-raised: #23252d;
+  --text: #f2f1ec;
+  --muted: #b9b8b0;
+  --border: #34363f;
+  --accent: #ff6b2c;
+  --accent-soft: rgba(255, 107, 44, 0.16);
+  --accent-text: #ffb08a;
+  --on-accent: #1a0d05;
+  --ok: #3fce7c;
+  --warn: #ffb020;
+  --danger: #ff5a6a;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f2ee;
+  --bg-soft: #eceae4;
+  --surface: #ffffff;
+  --surface-raised: #fffaf5;
+  --text: #1d1c1a;
+  --muted: #5d5a55;
+  --border: #d8d3c9;
+  --accent: #e04e0f;
+  --accent-soft: rgba(224, 78, 15, 0.1);
+  --accent-text: #b43c07;
+  --on-accent: #ffffff;
+  --ok: #157a3e;
+  --warn: #8a5b00;
+  --danger: #b00020;
+  --shadow: 0 8px 24px rgba(60, 40, 20, 0.12);
 }
 
 * { box-sizing: border-box; }

@@ -80,7 +80,20 @@ import {
   paixelChunkText,
   sanitizePaixelHistory,
   sanitizeNickBase,
+  applyTicTacToeMove,
+  isValidTicTacToeCode,
+  normalizeTheme,
+  parseTicTacToeSession,
+  resolveTheme,
+  ticTacToeMarkFor,
+  ticTacToeWinner,
+  ticTacToeWinningLine,
+  TIC_TAC_TOE_EMPTY_BOARD,
 } from "../premium.js";
+import {
+  applyAppLanguage,
+  normalizeAppLanguage,
+} from "./app-lang.js";
 
 // The admin account (Miguel) holds the highest elevation: Premium
 // Plus. ADMIN_UID is imported from ../admin-terminal.js (single
@@ -215,6 +228,14 @@ let paixelGeneration = 0;
 let paixelStreamingText = null;
 let puterLoadPromise = null;
 const avatarUuidCache = new Map();
+// Batch C: account theme/language (settings/preferences, shared
+// with site/OS) + multiplayer tic-tac-toe session state.
+let currentLanguage = "pt";
+let currentThemePreference = "auto";
+let gameSession = null;
+let gameUnsubscribe = null;
+let openGamesUnsubscribe = null;
+let openGames = [];
 
 // ---------- Small helpers (mirroring site/app.js) ----------
 
@@ -228,21 +249,34 @@ function toDate(value) {
 
 function formatDate(value) {
   const date = toDate(value);
-  return date ? date.toLocaleString() : "—";
+  return date
+    ? date.toLocaleString(currentLanguage === "en" ? "en-GB" : "pt-PT")
+    : "—";
 }
 
-// Relative time in Portuguese, e.g. "há 2 horas" or "agora mesmo".
+// Relative time in the account language, e.g. "há 2 horas" /
+// "2 hours ago" or "agora mesmo" / "just now".
 function formatRelativeTime(value) {
   const date = toDate(value);
   if (!date) return "—";
   const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
-  if (seconds < 60) return "agora mesmo";
+  const en = currentLanguage === "en";
+  if (seconds < 60) return en ? "just now" : "agora mesmo";
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return minutes === 1 ? "há 1 minuto" : `há ${minutes} minutos`;
+  if (minutes < 60) {
+    if (en) return minutes === 1 ? "1 minute ago" : `${minutes} minutes ago`;
+    return minutes === 1 ? "há 1 minuto" : `há ${minutes} minutos`;
+  }
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return hours === 1 ? "há 1 hora" : `há ${hours} horas`;
+  if (hours < 24) {
+    if (en) return hours === 1 ? "1 hour ago" : `${hours} hours ago`;
+    return hours === 1 ? "há 1 hora" : `há ${hours} horas`;
+  }
   const days = Math.floor(hours / 24);
-  if (days < 30) return days === 1 ? "há 1 dia" : `há ${days} dias`;
+  if (days < 30) {
+    if (en) return days === 1 ? "1 day ago" : `${days} days ago`;
+    return days === 1 ? "há 1 dia" : `há ${days} dias`;
+  }
   return formatDate(date);
 }
 
@@ -536,6 +570,10 @@ function switchTab(name) {
   if (name === "mensagens") {
     $("tab-mensagens-badge").classList.remove("pulse");
   }
+  if (name === "jogo" && currentUser) {
+    startOpenGamesListener();
+    renderGame();
+  }
   try {
     // Keep the hash in step (#shield is where a tapped
     // notification lands) without piling up history entries.
@@ -748,7 +786,11 @@ function personAvatarWithPresence(uid, profile, fallbackName) {
 }
 
 function presenceText(uid) {
-  return presenceLabel(presenceByUid.get(uid) || null);
+  return presenceLabel(
+    presenceByUid.get(uid) || null,
+    Date.now(),
+    currentLanguage
+  );
 }
 
 function presenceLine(uid) {
@@ -2305,7 +2347,7 @@ async function sendPaixelMessage(text) {
     // user-pays default is the honest choice — no keys, and
     // each user's own Puter account covers their usage.
     const stream = await puter.ai.chat(
-      buildPaixelMessages(paixelHistory),
+      buildPaixelMessages(paixelHistory, currentLanguage),
       { stream: true }
     );
     for await (const chunk of stream) {
@@ -4688,6 +4730,7 @@ onAuthStateChanged(auth, async (user) => {
     paixelHistory = [];
     stopWatchers();
     stopGroupWatchers();
+    stopGameListeners();
     stopConversationListeners();
     closeThread();
     lastReadByConversation = {};
@@ -4739,7 +4782,11 @@ onAuthStateChanged(auth, async (user) => {
   startGroupWatchers();
   syncConversationListeners();
   renderConversations();
-  await Promise.all([loadProfile(), refreshPremiumGrant()]);
+  await Promise.all([
+    loadProfile(),
+    refreshPremiumGrant(),
+    loadPreferences(),
+  ]);
   renderProfile();
   applyAccent();
   void syncDirectory();
@@ -4813,3 +4860,653 @@ window.addEventListener("hashchange", () => {
   if (location.hash === "#mensagens") switchTab("mensagens");
   if (location.hash === "#terminal") switchTab("terminal");
 });
+
+// ---------- Batch C: tema, idioma e jogo do galo ----------
+//
+// Theme + language live in users/{uid}/settings/preferences
+// ({language, theme, updatedAt} — the shape the pasted rules
+// already validate), shared with the site and the OS. The
+// inline script in index.html applies the localStorage cache
+// before first paint; loadPreferences() then reconciles with
+// the account after sign-in, and the Perfil selectors write
+// back. "auto" follows prefers-color-scheme live.
+
+const THEME_CACHE_KEY = "cao-app-theme";
+const LANGUAGE_CACHE_KEY = "cao-app-language";
+const darkSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+function applyThemePreference(preference) {
+  currentThemePreference = normalizeTheme(preference);
+  const resolved = resolveTheme(
+    currentThemePreference,
+    darkSchemeQuery.matches
+  );
+  document.documentElement.dataset.theme = resolved;
+  document.documentElement.dataset.themePreference =
+    currentThemePreference;
+  const meta = $("theme-color");
+  if (meta) {
+    meta.setAttribute(
+      "content",
+      resolved === "light" ? "#f4f5f7" : "#0d0f14"
+    );
+  }
+  const select = $("theme-select");
+  if (select) select.value = currentThemePreference;
+  try {
+    localStorage.setItem(THEME_CACHE_KEY, currentThemePreference);
+  } catch (error) {
+    // Cache is best-effort; the account preference still saves.
+  }
+}
+
+function applyLanguagePreference(language) {
+  currentLanguage = normalizeAppLanguage(language);
+  applyAppLanguage(currentLanguage);
+  const select = $("language-select");
+  if (select) select.value = currentLanguage;
+  try {
+    localStorage.setItem(LANGUAGE_CACHE_KEY, currentLanguage);
+  } catch (error) {
+    // Cache is best-effort; the account preference still saves.
+  }
+  if (currentUser) {
+    // Dates, relative times and presence labels are rendered
+    // strings: re-render the lists that carry them.
+    renderHome();
+    renderFriendships();
+    renderConversations();
+    renderApps();
+    renderGame();
+    if (openConversation) updateThreadHeader();
+    void loadAccessLog();
+  }
+}
+
+async function loadPreferences() {
+  if (!currentUser) return;
+  try {
+    const snapshot = await getDoc(
+      doc(db, "users", currentUser.uid, "settings", "preferences")
+    );
+    const data = snapshot.exists() ? snapshot.data() : {};
+    applyThemePreference(data.theme);
+    applyLanguagePreference(data.language);
+  } catch (error) {
+    // Offline / rules not published: keep the cached surface
+    // preference and never block sign-in.
+  }
+}
+
+async function savePreferences() {
+  if (!currentUser) return;
+  const statusEl = $("preferences-status");
+  try {
+    await setDoc(
+      doc(db, "users", currentUser.uid, "settings", "preferences"),
+      {
+        language: currentLanguage,
+        theme: currentThemePreference,
+        updatedAt: serverTimestamp(),
+      }
+    );
+    if (statusEl) statusEl.textContent = "Preferências guardadas.";
+  } catch (error) {
+    if (statusEl) {
+      statusEl.textContent =
+        "Não foi possível guardar as preferências. Tenta novamente.";
+    }
+  }
+}
+
+$("theme-select").addEventListener("change", (event) => {
+  applyThemePreference(event.target.value);
+  void savePreferences();
+});
+$("language-select").addEventListener("change", (event) => {
+  applyLanguagePreference(event.target.value);
+  void savePreferences();
+});
+darkSchemeQuery.addEventListener("change", () => {
+  if (currentThemePreference === "auto") {
+    applyThemePreference("auto");
+  }
+});
+
+// Cached preference first (the inline script already set
+// data-theme before paint; this syncs selectors + dictionary).
+try {
+  applyThemePreference(localStorage.getItem(THEME_CACHE_KEY));
+  applyLanguagePreference(localStorage.getItem(LANGUAGE_CACHE_KEY));
+} catch (error) {
+  applyThemePreference("auto");
+  applyLanguagePreference("pt");
+}
+
+// ---------- Jogo do galo multijogador ----------
+//
+// Sessions are the OS terminal's own: games/tictactoe/{code}
+// (multiplayer.py). Host is X and moves first; the board is a
+// 9-char string; statuses waiting/playing/finished. App-created
+// sessions omit emails and carry hostName/hostNick (guest* on
+// join) — the optional fields the pasted RTDB rules allow — so
+// a game created here joins from `multiplayer join <código>`
+// and a terminal game joins here. Writes preserve every field
+// already on the session (including terminal-written emails);
+// only the transition fields change, exactly as the rules
+// demand. A finished session cannot restart (rules), so a
+// rematch is a brand-new session/code.
+
+const GAME_SESSION_FIELDS = [
+  "host",
+  "hostEmail",
+  "hostName",
+  "hostNick",
+  "guest",
+  "guestEmail",
+  "guestName",
+  "guestNick",
+  "board",
+  "turn",
+  "status",
+  "winner",
+  "createdAt",
+  "updatedAt",
+];
+
+function gameStatus(message) {
+  const statusEl = $("game-status");
+  if (statusEl) statusEl.textContent = message;
+}
+
+function readRtdbOnce(path) {
+  return new Promise((resolve, reject) => {
+    onValue(
+      rtdbRef(rtdb, path),
+      (snapshot) => resolve(snapshot.val()),
+      (error) => reject(error),
+      { onlyOnce: true }
+    );
+  });
+}
+
+function preservedSessionWrite(raw, patch) {
+  const write = {};
+  for (const field of GAME_SESSION_FIELDS) {
+    if (raw && raw[field] !== undefined) write[field] = raw[field];
+  }
+  return { ...write, ...patch };
+}
+
+function ownGameName() {
+  const name =
+    (userProfile && userProfile.displayName) || displayName() || "";
+  return String(name).slice(0, 30);
+}
+
+function ownGameNick() {
+  return userProfile && isValidNick(userProfile.nick)
+    ? userProfile.nick
+    : "";
+}
+
+function newGameCode() {
+  const alphabet =
+    "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((byte) => alphabet[byte % alphabet.length]).join("");
+}
+
+async function createGame() {
+  if (!currentUser) return null;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const code = newGameCode();
+    const existing = await readRtdbOnce(`games/tictactoe/${code}`);
+    if (existing) continue;
+    const now = new Date().toISOString();
+    await rtdbSet(rtdbRef(rtdb, `games/tictactoe/${code}`), {
+      host: currentUser.uid,
+      hostName: ownGameName(),
+      hostNick: ownGameNick(),
+      guest: "",
+      guestName: "",
+      guestNick: "",
+      board: TIC_TAC_TOE_EMPTY_BOARD,
+      turn: "X",
+      status: "waiting",
+      winner: "",
+      createdAt: now,
+      updatedAt: now,
+    });
+    return code;
+  }
+  return null;
+}
+
+function openGame(code) {
+  if (gameUnsubscribe) gameUnsubscribe();
+  gameSession = null;
+  renderGame();
+  gameUnsubscribe = onValue(
+    rtdbRef(rtdb, `games/tictactoe/${code}`),
+    (snapshot) => {
+      gameSession = parseTicTacToeSession(snapshot.val(), code);
+      if (!gameSession) {
+        gameStatus("Não encontrei nenhum jogo com esse código.");
+      }
+      renderGame();
+    },
+    () => {
+      gameStatus(
+        "Não foi possível entrar no jogo. Verifica a ligação e se as regras da Realtime Database já foram publicadas."
+      );
+    }
+  );
+}
+
+async function joinGame(code) {
+  if (!currentUser) return;
+  const clean = String(code || "").trim();
+  if (!isValidTicTacToeCode(clean)) {
+    gameStatus("Esse código não parece válido.");
+    return;
+  }
+  try {
+    const raw = await readRtdbOnce(`games/tictactoe/${clean}`);
+    const session = parseTicTacToeSession(raw, clean);
+    if (!session) {
+      gameStatus("Não encontrei nenhum jogo com esse código.");
+      return;
+    }
+    if (ticTacToeMarkFor(session, currentUser.uid)) {
+      openGame(clean);
+      gameStatus("");
+      return;
+    }
+    if (session.status === "finished") {
+      gameStatus(
+        "Esse jogo já terminou. Cria um novo ou pede uma revanche."
+      );
+      return;
+    }
+    if (session.status !== "waiting" || session.guest) {
+      gameStatus("Esse jogo já tem dois jogadores.");
+      return;
+    }
+    await rtdbSet(
+      rtdbRef(rtdb, `games/tictactoe/${clean}`),
+      preservedSessionWrite(raw, {
+        guest: currentUser.uid,
+        guestName: ownGameName(),
+        guestNick: ownGameNick(),
+        status: "playing",
+        updatedAt: new Date().toISOString(),
+      })
+    );
+    openGame(clean);
+    gameStatus("");
+  } catch (error) {
+    gameStatus(
+      "Não foi possível entrar no jogo. Verifica a ligação e se as regras da Realtime Database já foram publicadas."
+    );
+  }
+}
+
+async function playGameCell(cell) {
+  if (!currentUser || !gameSession) return;
+  const session = gameSession;
+  const mark = ticTacToeMarkFor(session, currentUser.uid);
+  if (!mark || session.status !== "playing" || session.turn !== mark) {
+    return;
+  }
+  const board = applyTicTacToeMove(session.board, cell, mark);
+  if (!board) return;
+  const winner = ticTacToeWinner(board);
+  try {
+    const raw = await readRtdbOnce(`games/tictactoe/${session.code}`);
+    const fresh = parseTicTacToeSession(raw, session.code);
+    if (
+      !fresh ||
+      fresh.status !== "playing" ||
+      fresh.turn !== mark ||
+      fresh.board !== session.board
+    ) {
+      return;
+    }
+    await rtdbSet(
+      rtdbRef(rtdb, `games/tictactoe/${session.code}`),
+      preservedSessionWrite(raw, {
+        board,
+        turn: mark === "X" ? "O" : "X",
+        status: winner ? "finished" : "playing",
+        winner: winner || "",
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch (error) {
+    gameStatus(
+      "Não foi possível jogar. Verifica a ligação e tenta outra vez."
+    );
+  }
+}
+
+function closeGame() {
+  if (gameUnsubscribe) gameUnsubscribe();
+  gameUnsubscribe = null;
+  gameSession = null;
+  renderGame();
+}
+
+async function leaveGame() {
+  if (!currentUser || !gameSession) return;
+  const session = gameSession;
+  const mark = ticTacToeMarkFor(session, currentUser.uid);
+  if (!mark || session.status === "finished") {
+    closeGame();
+    gameStatus("Saíste do jogo.");
+    return;
+  }
+  try {
+    const raw = await readRtdbOnce(`games/tictactoe/${session.code}`);
+    await rtdbSet(
+      rtdbRef(rtdb, `games/tictactoe/${session.code}`),
+      preservedSessionWrite(raw, {
+        status: "finished",
+        winner: "",
+        updatedAt: new Date().toISOString(),
+      })
+    );
+    closeGame();
+    gameStatus("Saíste do jogo.");
+  } catch (error) {
+    gameStatus("Não foi possível sair do jogo. Tenta novamente.");
+  }
+}
+
+function gameInviteText(code) {
+  return currentLanguage === "en"
+    ? `Tic-tac-toe? Join my game in the C_A OS app (Games waiting / code) or in the terminal with: multiplayer join ${code}`
+    : `Jogo do galo? Entra no meu jogo na app do C_A OS (Jogos à espera / código) ou no terminal com: multiplayer join ${code}`;
+}
+
+async function sendGameInvite(friendUid, code) {
+  const text = gameInviteText(code);
+  const conversation = {
+    kind: "dm",
+    friendUid,
+    groupId: null,
+    key: friendUid,
+  };
+  await rtdbPush(rtdbRef(rtdb, conversationPath(conversation)), {
+    from: currentUser.uid,
+    text,
+    createdAt: new Date().toISOString(),
+  });
+  void leaveMessageNotification(friendUid, text);
+}
+
+async function rematchGame() {
+  if (!currentUser || !gameSession) return;
+  const opponentUid =
+    gameSession.host === currentUser.uid
+      ? gameSession.guest
+      : gameSession.host;
+  try {
+    const code = await createGame();
+    if (!code) throw new Error("no code");
+    openGame(code);
+    gameStatus("");
+    if (opponentUid && acceptedFriendUids().includes(opponentUid)) {
+      try {
+        await sendGameInvite(opponentUid, code);
+        gameStatus("Convite enviado por mensagem direta.");
+      } catch (error) {
+        // The new game stands; only the invite DM failed.
+      }
+    }
+  } catch (error) {
+    gameStatus(
+      "Não foi possível criar o jogo. Verifica a ligação e se as regras da Realtime Database já foram publicadas."
+    );
+  }
+}
+
+function renderGamePlayer(elementId, session, mark) {
+  const box = $(elementId);
+  if (!box) return;
+  box.innerHTML = "";
+  const uid = mark === "X" ? session.host : session.guest;
+  const name =
+    (mark === "X" ? session.hostName : session.guestName) || "";
+  const nick =
+    (mark === "X" ? session.hostNick : session.guestNick) || "";
+  box.classList.toggle(
+    "active",
+    session.status === "playing" && session.turn === mark
+  );
+  box.append(el("span", "game-mark", mark));
+  if (!uid) {
+    box.append(el("span", "game-player-name muted", "À espera…"));
+    return;
+  }
+  const fallback =
+    name || (isValidNick(nick) ? "@" + nick : uid.slice(0, 12) + "…");
+  const avatar = personAvatar(
+    uid === currentUser.uid ? userProfile : friendProfiles.get(uid),
+    fallback,
+    "avatar avatar-small"
+  );
+  box.append(avatar);
+  const label =
+    fallback +
+    (name && isValidNick(nick) ? " (@" + nick + ")" : "");
+  box.append(el("span", "game-player-name", label));
+  if (uid !== currentUser.uid && !friendProfiles.has(uid)) {
+    void loadProfileCached(uid).then(() => renderGame());
+  }
+}
+
+function renderGame() {
+  const card = $("game-board-card");
+  if (!card) return;
+  const session = gameSession;
+  card.hidden = !session;
+  if (!session || !currentUser) return;
+  renderGamePlayer("game-player-x", session, "X");
+  renderGamePlayer("game-player-o", session, "O");
+  $("game-code").textContent = session.code;
+  const myMark = ticTacToeMarkFor(session, currentUser.uid);
+  const turnEl = $("game-turn");
+  if (session.status === "waiting") {
+    turnEl.textContent = "À espera de um adversário…";
+  } else if (session.status === "playing") {
+    turnEl.textContent =
+      session.turn === myMark
+        ? "A tua vez"
+        : "À espera que o adversário jogue…";
+  } else if (session.winner === "draw") {
+    turnEl.textContent = "Empate!";
+  } else if (session.winner && session.winner === myMark) {
+    turnEl.textContent = "Ganhaste!";
+  } else if (session.winner) {
+    turnEl.textContent = "Perdeste.";
+  } else {
+    turnEl.textContent = "Jogo terminado.";
+  }
+  const winning = ticTacToeWinningLine(session.board) || [];
+  const boardEl = $("game-board");
+  boardEl.innerHTML = "";
+  for (let index = 0; index < 9; index += 1) {
+    const mark = session.board[index];
+    const playable =
+      session.status === "playing" &&
+      session.turn === myMark &&
+      mark === " ";
+    const cell = button(
+      mark === " " ? "" : mark,
+      "game-cell" +
+        (mark === "X" ? " mark-x" : mark === "O" ? " mark-o" : "") +
+        (playable ? " playable" : "") +
+        (winning.includes(index) ? " winning" : ""),
+      () => void playGameCell(index + 1)
+    );
+    cell.disabled = !playable;
+    cell.setAttribute("role", "gridcell");
+    boardEl.append(cell);
+  }
+  $("game-rematch").hidden = !(
+    session.status === "finished" && myMark
+  );
+  $("game-invite").hidden = session.status === "finished";
+  $("game-copy").hidden = session.status === "finished";
+}
+
+function renderOpenGames() {
+  const listEl = $("game-open-list");
+  const statusEl = $("game-open-status");
+  if (!listEl || !currentUser) return;
+  listEl.innerHTML = "";
+  const visible = openGames.filter(
+    (session) =>
+      session.status === "waiting" ||
+      ticTacToeMarkFor(session, currentUser.uid)
+  );
+  statusEl.textContent =
+    visible.length === 0
+      ? "Sem jogos à espera. Cria o primeiro!"
+      : "";
+  for (const session of visible) {
+    const mine = ticTacToeMarkFor(session, currentUser.uid);
+    const hostLabel =
+      session.hostName ||
+      (isValidNick(session.hostNick)
+        ? "@" + session.hostNick
+        : session.host.slice(0, 12) + "…");
+    const item = el("li");
+    const head = el("div", "row-head");
+    head.append(
+      el(
+        "span",
+        "game-open-title",
+        (mine ? "O teu jogo" : hostLabel) + " · " + session.code
+      )
+    );
+    item.append(head);
+    const actions = el("div", "row-actions");
+    actions.append(
+      button(
+        mine ? "Abrir jogo" : "Entrar neste jogo",
+        "button button-primary",
+        () => void joinGame(session.code)
+      )
+    );
+    item.append(actions);
+    listEl.append(item);
+  }
+}
+
+function startOpenGamesListener() {
+  if (openGamesUnsubscribe || !currentUser) return;
+  const openQuery = rtdbQuery(
+    rtdbRef(rtdb, "games/tictactoe"),
+    orderByKey(),
+    rtdbLimitToLast(50)
+  );
+  openGamesUnsubscribe = onValue(
+    openQuery,
+    (snapshot) => {
+      const value = snapshot.val() || {};
+      openGames = Object.entries(value)
+        .map(([code, data]) => parseTicTacToeSession(data, code))
+        .filter(Boolean)
+        .filter((session) => session.status !== "finished")
+        .sort((a, b) =>
+          String(b.createdAt).localeCompare(String(a.createdAt))
+        );
+      renderOpenGames();
+    },
+    () => {
+      const statusEl = $("game-open-status");
+      if (statusEl) {
+        statusEl.textContent =
+          "Não foi possível carregar os jogos à espera.";
+      }
+    }
+  );
+}
+
+function stopGameListeners() {
+  if (gameUnsubscribe) gameUnsubscribe();
+  if (openGamesUnsubscribe) openGamesUnsubscribe();
+  gameUnsubscribe = null;
+  openGamesUnsubscribe = null;
+  gameSession = null;
+  openGames = [];
+}
+
+$("game-create").addEventListener("click", async () => {
+  try {
+    const code = await createGame();
+    if (!code) throw new Error("no code");
+    openGame(code);
+    gameStatus("");
+  } catch (error) {
+    gameStatus(
+      "Não foi possível criar o jogo. Verifica a ligação e se as regras da Realtime Database já foram publicadas."
+    );
+  }
+});
+$("game-join-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  void joinGame($("game-join-code").value);
+});
+$("game-copy").addEventListener("click", async () => {
+  if (!gameSession) return;
+  try {
+    await navigator.clipboard.writeText(gameSession.code);
+    gameStatus(
+      "Código copiado. Partilha-o com um amigo — ou entra no terminal do C_A OS com multiplayer join."
+    );
+  } catch (error) {
+    gameStatus(
+      "Não foi possível copiar — seleciona o código e copia manualmente."
+    );
+  }
+});
+$("game-invite").addEventListener("click", () => {
+  const box = $("game-invite-box");
+  const select = $("game-invite-friend");
+  const friends = acceptedFriendUids();
+  select.innerHTML = "";
+  for (const uid of friends) {
+    const option = document.createElement("option");
+    option.value = uid;
+    option.textContent = friendLabel(uid);
+    select.append(option);
+  }
+  box.hidden = !box.hidden;
+  if (friends.length === 0) {
+    gameStatus(
+      "Sem amigos para convidar. Adiciona amigos pelo @nick no separador Amigos."
+    );
+  }
+});
+$("game-invite-send").addEventListener("click", async () => {
+  const friendUid = $("game-invite-friend").value;
+  if (!gameSession || !friendUid) {
+    gameStatus("Escolhe um amigo para convidar.");
+    return;
+  }
+  try {
+    await sendGameInvite(friendUid, gameSession.code);
+    $("game-invite-box").hidden = true;
+    gameStatus("Convite enviado por mensagem direta.");
+  } catch (error) {
+    gameStatus(
+      "Não foi possível enviar o convite. Copia o código e partilha-o tu."
+    );
+  }
+});
+$("game-rematch").addEventListener("click", () => void rematchGame());
+$("game-leave").addEventListener("click", () => void leaveGame());

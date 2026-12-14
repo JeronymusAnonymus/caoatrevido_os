@@ -2955,6 +2955,264 @@ class PwaAppTests(unittest.TestCase):
             got["errors"], ["auth", "quota", "network", "generic"]
         )
 
+    def test_batch_c_game_helpers_match_multiplayer_py(self):
+        # The app's tic-tac-toe helpers (premium.js) must agree
+        # with multiplayer.py board-for-board, so an app game and
+        # a terminal game are the same game.
+        import shutil
+        import subprocess
+
+        from caoatrevido_os.multiplayer import apply_move, winner
+
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        boards = [
+            " " * 9,
+            "XXXOO    ",
+            "XOXXOOOXX",
+            "XOX O X  ",
+            "OOOXX X  ",
+            "X   X   X",
+            "  O O O  ",
+        ]
+        script = (
+            "import { applyTicTacToeMove, isValidTicTacToeCode,"
+            " parseTicTacToeSession, ticTacToeMarkFor,"
+            " ticTacToeWinner, ticTacToeWinningLine }"
+            " from "
+            + json.dumps("file://" + str(SITE_ROOT / "premium.js"))
+            + ";\nconst boards = " + json.dumps(boards) + ";\n"
+            + "console.log(JSON.stringify({"
+            + "winners: boards.map(ticTacToeWinner),"
+            + "lines: boards.map(ticTacToeWinningLine),"
+            + "moves: [applyTicTacToeMove(boards[0],5,'X'),"
+            + "applyTicTacToeMove(boards[1],1,'O'),"
+            + "applyTicTacToeMove(boards[0],10,'X'),"
+            + "applyTicTacToeMove(boards[0],1,'Z')],"
+            + "codes: ['abcd','a b','abc','a'.repeat(17),'A-1_2']"
+            + ".map(isValidTicTacToeCode),"
+            + "session: parseTicTacToeSession({host:'h',"
+            + "hostName:'Host',hostNick:'host',guest:'',"
+            + "board:' '.repeat(9),turn:'X',status:'waiting',"
+            + "winner:'',createdAt:'t',updatedAt:'t'},'code1234'),"
+            + "bad: parseTicTacToeSession({host:'h',board:'XX',"
+            + "turn:'X',status:'waiting',winner:''},'code1234'),"
+            + "marks: [ticTacToeMarkFor({host:'h',guest:'g'},'h'),"
+            + "ticTacToeMarkFor({host:'h',guest:'g'},'g'),"
+            + "ticTacToeMarkFor({host:'h',guest:'g'},'x')]"
+            + "}));"
+        )
+        result = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        got = json.loads(result.stdout.strip())
+        self.assertEqual(got["winners"], [winner(b) for b in boards])
+        self.assertEqual(
+            got["lines"],
+            [None, [0, 1, 2], None, None, [0, 1, 2],
+             [0, 4, 8], [2, 4, 6]],
+        )
+        self.assertEqual(got["moves"][0], apply_move(boards[0], 5, "X"))
+        self.assertEqual(got["moves"][1:], [None, None, None])
+        self.assertEqual(
+            got["codes"], [True, False, False, False, True]
+        )
+        self.assertEqual(got["session"]["hostName"], "Host")
+        self.assertEqual(got["session"]["hostEmail"], "")
+        self.assertIsNone(got["bad"])
+        self.assertEqual(got["marks"], ["X", "O", None])
+
+        # App UI wiring: screen, entries, invite, rematch, and
+        # app-created sessions carry no emails.
+        app_js = (SITE_ROOT / "app" / "app.js").read_text(
+            encoding="utf-8"
+        )
+        app_html = (SITE_ROOT / "app" / "index.html").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "games/tictactoe/",
+            "hostName: ownGameName()",
+            "guestNick: ownGameNick()",
+            "preservedSessionWrite",
+            "sendGameInvite",
+            "rematchGame",
+            "startOpenGamesListener",
+        ):
+            self.assertIn(marker, app_js, marker)
+        self.assertNotIn("hostEmail:", app_js)
+        for marker in (
+            'id="screen-jogo"',
+            'data-goto="jogo"',
+            'id="game-board"',
+            'id="game-open-list"',
+        ):
+            self.assertIn(marker, app_html, marker)
+
+    def test_batch_c_theme_and_english(self):
+        # Theme: every themed variable is defined in both the
+        # dark root and the light root, in the app and on the
+        # site; selectors + persistence markers exist.
+        import shutil
+        import subprocess
+
+        def root_vars(css, selector):
+            match = re.search(
+                re.escape(selector) + r" \{(.*?)\n\}", css, re.S
+            )
+            self.assertIsNotNone(match, selector)
+            return set(re.findall(r"(--[\w-]+):", match.group(1)))
+
+        app_css = (SITE_ROOT / "app" / "app.css").read_text(
+            encoding="utf-8"
+        )
+        dark = root_vars(app_css, ":root")
+        light = root_vars(app_css, ':root[data-theme="light"]')
+        themed = dark - {"--radius", "--tab-bar-height", "--ease-glass"}
+        self.assertEqual(themed, light)
+        site_css = (SITE_ROOT / "styles.css").read_text(
+            encoding="utf-8"
+        )
+        site_dark = root_vars(site_css, ':root[data-theme="dark"]')
+        site_light = root_vars(site_css, ':root[data-theme="light"]')
+        self.assertEqual(site_dark, site_light)
+
+        app_js = (SITE_ROOT / "app" / "app.js").read_text(
+            encoding="utf-8"
+        )
+        app_html = (SITE_ROOT / "app" / "index.html").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "applyThemePreference",
+            "applyLanguagePreference",
+            "loadPreferences",
+            "savePreferences",
+            '"settings", "preferences"',
+            "cao-app-theme",
+            "cao-app-language",
+            "prefers-color-scheme: dark",
+            "buildPaixelMessages(paixelHistory, currentLanguage)",
+        ):
+            self.assertIn(marker, app_js, marker)
+        for marker in (
+            'id="theme-select"',
+            'id="language-select"',
+            "cao-app-theme",
+        ):
+            self.assertIn(marker, app_html, marker)
+        # Theme applies before the stylesheet (no flash).
+        self.assertLess(
+            app_html.index("cao-app-theme"),
+            app_html.index('href="app.css"'),
+        )
+        conta = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        self.assertIn('id="theme-select"', conta)
+        for page in (
+            "index.html", "conta.html", "aplicacoes.html",
+            "descarregar.html", "wiki.html", "admin.html",
+        ):
+            html = (SITE_ROOT / page).read_text(encoding="utf-8")
+            self.assertIn("cao-site-theme", html, page)
+            self.assertLess(
+                html.index("cao-site-theme"),
+                html.index('href="styles.css"'),
+                page,
+            )
+
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        script = (
+            "import { APP_PHRASES, APP_STRINGS, tApp,"
+            " translateAppText } from "
+            + json.dumps(
+                "file://" + str(SITE_ROOT / "app" / "app-lang.js")
+            )
+            + ";\nimport { buildPaixelMessages, normalizeTheme,"
+            " presenceLabel, resolveTheme } from "
+            + json.dumps("file://" + str(SITE_ROOT / "premium.js"))
+            + ";\nconsole.log(JSON.stringify({"
+            + "ptKeys: Object.keys(APP_STRINGS.pt).sort(),"
+            + "enKeys: Object.keys(APP_STRINGS.en).sort(),"
+            + "phraseCount: APP_PHRASES.length,"
+            + "samples: ['Início','Mensagens','Jogo do galo',"
+            + "'A tua vez','Olá, Maria!',"
+            + "'3 pedido(s) por responder',"
+            + "'Maria está a escrever…',"
+            + "'Não foi possível enviar a mensagem. Verifica a ligação e tenta outra vez.']"
+            + ".map((text) => translateAppText(text, 'en')),"
+            + "ptKept: translateAppText('Início', 'pt'),"
+            + "tGame: [tApp('game.title','pt'), tApp('game.title','en')],"
+            + "themes: [normalizeTheme('light'), normalizeTheme('x'),"
+            + "resolveTheme('auto', true), resolveTheme('auto', false),"
+            + "resolveTheme('dark', false)],"
+            + "presenceEn: presenceLabel({online:true,lastSeen:0},0,'en'),"
+            + "paixelEn: buildPaixelMessages([], 'en')[0].content"
+            + ".includes('Always reply in English'),"
+            + "paixelPt: buildPaixelMessages([])[0].content"
+            + ".includes('português europeu')"
+            + "}));"
+        )
+        result = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        got = json.loads(result.stdout.strip())
+        self.assertEqual(got["ptKeys"], got["enKeys"])
+        self.assertGreater(got["phraseCount"], 250)
+        self.assertEqual(
+            got["samples"],
+            [
+                "Home",
+                "Messages",
+                "Tic-tac-toe",
+                "Your turn",
+                "Hello, Maria!",
+                "3 request(s) to answer",
+                "Maria is typing…",
+                "Could not send the message. Check your connection and try again.",
+            ],
+        )
+        self.assertEqual(got["ptKept"], "Início")
+        self.assertEqual(got["tGame"], ["Jogo do galo", "Tic-tac-toe"])
+        self.assertEqual(
+            got["themes"], ["light", "auto", "dark", "light", "dark"]
+        )
+        self.assertEqual(got["presenceEn"], "online now")
+        self.assertTrue(got["paixelEn"])
+        self.assertTrue(got["paixelPt"])
+
+    def test_batch_c_rules_unchanged_and_sw_bumped(self):
+        # Batch C builds to the rules Miguel already pasted:
+        # Firestore 1030 lines, RTDB 253 lines, untouched.
+        firestore = (SITE_ROOT / "firestore.rules").read_text(
+            encoding="utf-8"
+        )
+        rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(len(firestore.splitlines()), 1030)
+        self.assertEqual(len(rtdb.splitlines()), 253)
+        sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("cao-app-v13", sw)
+        self.assertIn("./app-lang.js", sw)
+        wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
+        for marker in (
+            "Jogos à espera",
+            "Idioma e tema por conta",
+            "O tema também é da conta",
+        ):
+            self.assertIn(marker, wiki, marker)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -275,8 +275,20 @@ GUIDE_PAGES = {
     ),
     "multijogador": (
         "Multijogador — jogo do galo",
-        "Joga ao galo com um amigo, cada um no seu computador: no "
-        "terminal, escreve multiplayer host para criar uma sessão e "
+        "Joga ao galo com um amigo, na app ou no terminal — são as "
+        "mesmas sessões: um jogo criado na app entra-se pelo terminal "
+        "e um jogo do terminal entra-se pela app. Na app, abre Jogo "
+        "do galo (Ações rápidas no Início, ou o cartão em Apps): "
+        "Criar jogo dá-te um código para partilhar (copiar, ou "
+        "convidar um amigo por mensagem direta), Entrar com código "
+        "junta-te a um jogo, e Jogos à espera lista as sessões à "
+        "espera de um segundo jogador. O tabuleiro atualiza ao vivo, "
+        "vês o nome, o @nick e a foto do adversário, e no fim podes "
+        "pedir Revanche — que cria um jogo novo com um código novo, "
+        "porque uma sessão terminada não recomeça — ou Sair do jogo. "
+        "Os jogos criados na app não guardam emails; qualquer pessoa "
+        "com sessão iniciada consegue ver a lista de jogos à espera. "
+        "No terminal, escreve multiplayer host para criar uma sessão e "
         "vê o código; partilha o código com o amigo, que entra com "
         "multiplayer join <código>. O anfitrião joga com X e começa; "
         "o convidado joga com O. Vê o tabuleiro com multiplayer "
@@ -490,8 +502,9 @@ GUIDE_PAGES = {
         "sincronizar.",
     ),
     "idioma": (
-        "Idioma por conta",
-        "Muda o idioma da tua conta entre português e inglês: no site, "
+        "Idioma e tema por conta",
+        "Muda o idioma da tua conta entre português e inglês: na app, "
+        "no Perfil (Idioma); no site, "
         "no separador Conta, junto ao Centro de notificações; no terminal, "
         "com language (mostra o atual) ou language pt / language en; no "
         "ambiente de trabalho, em Definições, na opção Idioma. O idioma é "
@@ -506,9 +519,16 @@ GUIDE_PAGES = {
         "entrares, continuam em português, porque a conta ainda não é "
         "conhecida nessa altura; depois de entrares, tudo o que está "
         "traduzido muda para o teu idioma. O que está traduzido: a "
-        "navegação e a página Conta no site, o início de sessão e os "
-        "comandos do terminal, e o ambiente de trabalho com as Definições. "
-        "O resto continua em português por agora.",
+        "app inteira (separadores, ecrãs, avisos, erros, datas e a "
+        "PAixel AI, que responde no teu idioma), a navegação e a "
+        "página Conta no site, o início de sessão e os comandos do "
+        "terminal, e o ambiente de trabalho com as Definições. As "
+        "páginas de conteúdo do site (início, aplicações, descarregar "
+        "e a wiki) continuam em português por agora. O tema também é "
+        "da conta: escuro, claro ou automático (segue o dispositivo). "
+        "Muda-se no Perfil da app ou na página Conta do site, e "
+        "aplica-se à app inteira e a todas as páginas do site; o "
+        "ambiente de trabalho do SO mantém o seu aspeto.",
     ),
     "premium": (
         "Premium e perfil",
@@ -561,7 +581,7 @@ PAGE_TAGS = {
     "bloqueio-automatico": ["segurança", "bloqueio", "inatividade"],
     "aprovacao-inicio-sessao": ["segurança", "aprovação", "2FA", "início de sessão"],
     "avisos-punicoes": ["segurança", "hack", "punições", "aviso"],
-    "idioma": ["idioma", "língua", "inglês", "português", "conta"],
+    "idioma": ["idioma", "língua", "inglês", "português", "conta", "tema", "claro", "escuro"],
     "multijogador": ["multijogador", "jogos", "galo", "amigos", "realtime"],
     "amigos": ["amigos", "pedidos", "amizade", "uid", "firestore", "presença", "online", "descobrir", "minecraft", "foto"],
     "conversas": ["conversas", "chat", "mensagens", "amigos", "realtime"],

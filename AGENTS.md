@@ -1245,3 +1245,78 @@ ligação externa e passou a fio nativo na app.
 - **Estado:** branch local `paixel-puter`, NADA publicado.
   Publicar só com autorização do Miguel, com `[skip netlify]`;
   nada para colar nas regras.
+
+## Batch C — galo na app, tema claro/escuro, inglês na app (2026-12-14)
+
+- **Estado:** branch local `batch-c-app` a partir de main
+  `ade31b5`, NADA publicado. Publicar só com autorização do
+  Miguel, com `[skip netlify]`; **regras intactas** (Firestore
+  1030 / RTDB 253, já coladas; teste impõe as contagens).
+  Último lote do «Tudo isso».
+- **Jogo do galo na PWA** (`#jogo`, entrada em Ações rápidas
+  do Início + cartão em Apps, sem separador novo): as MESMAS
+  sessões RTDB `games/tictactoe/{code}` do terminal
+  (`multiplayer.py`) — interop nos dois sentidos. Helpers
+  puros em `premium.js` (`ticTacToeWinner`,
+  `ticTacToeWinningLine`, `applyTicTacToeMove`,
+  `parseTicTacToeSession`, `ticTacToeMarkFor`,
+  `isValidTicTacToeCode`) com teste de paridade tabuleiro a
+  tabuleiro contra `multiplayer.py` em node. Sessões criadas
+  na app **não guardam emails** e levam
+  `hostName/hostNick` (+ `guest*` ao entrar); escritas
+  preservam todos os campos existentes (incl. emails do
+  terminal) e mudam só os campos da transição, como as
+  regras exigem. Criar (código 8 chars), entrar por código,
+  lista «Jogos à espera» (query `orderByKey`+`limitToLast(50)`,
+  sessões waiting + as próprias ativas; qualquer utilizador
+  com sessão vê a lista — dito na UI), tabuleiro 3×3 ao vivo
+  (`onValue`), vez/vitória/empate, linha vencedora destacada,
+  adversário com nome/@nick/avatar, copiar código, convidar
+  amigo por DM (mensagem + `leaveMessageNotification`, o
+  mesmo shape de sempre), sair (finished/winner ""), e
+  **Revanche = sessão nova** (uma sessão finished não
+  recomeça nas regras) com convite DM ao adversário se for
+  amigo aceite.
+- **Tema claro/escuro** (`preferences.theme` dark/light/auto,
+  já nas regras): seletor no Perfil da app e na página Conta
+  do site; escreve `{language, theme, updatedAt}` preservando
+  o outro campo. Aplicado antes da pintura (script inline no
+  `<head>` da app e das 6 páginas do site, cache localStorage
+  `cao-app-theme`/`cao-site-theme` partilhada na mesma
+  origem), reconciliado com o Firestore após o login; auto
+  segue `prefers-color-scheme` ao vivo. App: tokens CSS
+  completos (`:root` escuro + `:root[data-theme="light"]`,
+  teste impõe conjuntos iguais — shell, cartões, vidro da
+  barra, bolhas, terminal, picker). Site: overrides
+  `:root[data-theme=dark/light]` em `styles.css` vencem a
+  media query em **todas** as páginas. Ambiente de trabalho
+  do SO não muda de aspeto.
+- **Inglês na app**: `site/app/app-lang.js` (novo, no
+  precache do SW) — `APP_STRINGS` pt/en com paridade de
+  chaves (strings novas) + `APP_PHRASES`/`APP_PATTERNS`
+  (~300 frases exatas e formas com números/nomes) traduzindo
+  os literais PT existentes por passagem DOM que guarda o
+  original de cada nó (voltar ao PT restaura exato) e
+  observa mutações; conteúdo do utilizador (bolhas, previews,
+  nomes, bios, log do terminal admin) nunca é traduzido.
+  Idioma de `preferences.language`, seletor no Perfil
+  (sincroniza site/OS), datas `pt-PT`/`en-GB`, tempos
+  relativos e presença (`presenceLabel(..., language)`)
+  localizados, catálogo da Loja traduzido, e a **PAixel
+  segue o idioma da UI** (`PAIXEL_SYSTEM_PROMPT_EN`,
+  `buildPaixelMessages(history, language)`; PT continua o
+  default). Limite honesto: frases dinâmicas fora do
+  dicionário ficam em PT — o dicionário cobre as superfícies
+  atuais; strings novas devem entrar nele (ou em
+  `APP_STRINGS`).
+- Wiki `multijogador` (galo na app + interop + revanche) e
+  `idioma` → «Idioma e tema por conta» atualizadas;
+  `site/wiki.json` regenerado. SW cache `cao-app-v13`
+  (+ `app-lang.js` no precache). Página inicial: 547 testes.
+- **Verificação:** 547 testes OK (1 saltado), audit 22 pass,
+  `node --check` nos JS alterados, `git diff --check`, site
+  servido localmente com curl 200, regras intactas.
+  Previews 390×844 (mock) em `~/workspace/batch-c-previews/`.
+  **Sem teste ao vivo** neste ambiente: o Miguel confirma no
+  telemóvel (galo app↔terminal, tema auto, inglês) — depende
+  das regras RTDB 253 coladas.

@@ -32,6 +32,8 @@ import {
   parsePresence,
   presenceLabel,
   sanitizeNickBase,
+  normalizeTheme,
+  resolveTheme,
 } from "./premium.js";
 import {
   EmailAuthProvider,
@@ -1950,7 +1952,36 @@ let currentTheme = "auto";
 
 function setSiteLanguage(code) {
   currentLanguage = applyLanguage(code);
+  const select = $("language-select");
+  if (select) select.value = currentLanguage;
 }
+
+// Account theme (Batch C): dark/light/auto in the same
+// preferences document. The inline head script applied the
+// cached value before paint on every page; this reconciles
+// with the account and keeps the cache + selector in step.
+const siteDarkScheme = window.matchMedia("(prefers-color-scheme: dark)");
+
+function applySiteTheme(preference) {
+  currentTheme = normalizeTheme(preference);
+  document.documentElement.dataset.theme = resolveTheme(
+    currentTheme,
+    siteDarkScheme.matches
+  );
+  document.documentElement.dataset.themePreference = currentTheme;
+  const select = $("theme-select");
+  if (select) select.value = currentTheme;
+  try {
+    localStorage.setItem("cao-site-theme", currentTheme);
+    localStorage.setItem("cao-app-theme", currentTheme);
+  } catch (error) {
+    // Cache is best-effort; the account preference still saves.
+  }
+}
+
+siteDarkScheme.addEventListener("change", () => {
+  if (currentTheme === "auto") applySiteTheme("auto");
+});
 
 async function loadLanguagePreference() {
   if (!currentUser) return;
@@ -1963,9 +1994,7 @@ async function loadLanguagePreference() {
       if (typeof data.language === "string") {
         setSiteLanguage(data.language);
       }
-      if (["dark", "light", "auto"].includes(data.theme)) {
-        currentTheme = data.theme;
-      }
+      applySiteTheme(data.theme);
     }
   } catch (error) {
     // Unpublished rules / offline: stay in Portuguese, silently.
@@ -1998,9 +2027,46 @@ on("language-select", "change", (event) => {
   void setLanguagePreference(event.target.value);
 });
 
+async function setThemePreference(code) {
+  const statusEl = $("theme-status");
+  const theme = normalizeTheme(code);
+  applySiteTheme(theme);
+  if (!currentUser) return;
+  try {
+    await setDoc(
+      doc(db, "users", currentUser.uid, "settings", "preferences"),
+      {
+        language: currentLanguage,
+        theme,
+        updatedAt: serverTimestamp(),
+      }
+    );
+    if (statusEl) {
+      statusEl.textContent = tSite("theme_saved", currentLanguage);
+    }
+  } catch (error) {
+    if (statusEl) {
+      statusEl.textContent = tSite("theme_not_saved", currentLanguage);
+    }
+  }
+}
+
+on("theme-select", "change", (event) => {
+  void setThemePreference(event.target.value);
+});
+
 // The page starts in Portuguese; a signed-in session switches to
-// the account's language as soon as the preference is read.
+// the account's language as soon as the preference is read. The
+// theme starts from the cache the inline script already applied.
 setSiteLanguage("pt");
+try {
+  applySiteTheme(
+    localStorage.getItem("cao-site-theme") ||
+      localStorage.getItem("cao-app-theme")
+  );
+} catch (error) {
+  applySiteTheme("auto");
+}
 
 // ---------- Wiki ----------
 // The wiki is shared with the C_A OS app: this page fetches the same
@@ -2925,7 +2991,7 @@ function presenceLine(uid) {
   const line = document.createElement("p");
   line.className =
     "person-presence" + (presence && presence.online ? " online" : "");
-  line.textContent = presenceLabel(presence || null);
+  line.textContent = presenceLabel(presence || null, Date.now(), currentLanguage);
   line.hidden = !line.textContent;
   return line;
 }

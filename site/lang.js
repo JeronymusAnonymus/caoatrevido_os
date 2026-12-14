@@ -223,6 +223,15 @@ export const STRINGS = {
     language_label: "Idioma da conta",
     language_saved: "Idioma guardado.",
     language_not_saved: "Não foi possível guardar o idioma. Tenta novamente.",
+    theme_title: "Tema",
+    theme_text:
+      "O tema segue a tua conta: muda aqui e a app segue. Automático segue o dispositivo.",
+    theme_label: "Tema da conta",
+    theme_auto: "Automático (dispositivo)",
+    theme_dark: "Escuro",
+    theme_light: "Claro",
+    theme_saved: "Tema guardado.",
+    theme_not_saved: "Não foi possível guardar o tema. Tenta novamente.",
     // Friends (account tab).
     friends_title: "Amigos",
     friends_text:
@@ -481,6 +490,15 @@ export const STRINGS = {
     language_label: "Account language",
     language_saved: "Language saved.",
     language_not_saved: "Could not save the language. Try again.",
+    theme_title: "Theme",
+    theme_text:
+      "The theme follows your account: change it here and the app follows. Automatic follows the device.",
+    theme_label: "Account theme",
+    theme_auto: "Automatic (device)",
+    theme_dark: "Dark",
+    theme_light: "Light",
+    theme_saved: "Theme saved.",
+    theme_not_saved: "Could not save the theme. Try again.",
     // Friends (account tab).
     friends_title: "Friends",
     friends_text:
