@@ -572,6 +572,7 @@ function switchTab(name) {
   }
   if (name === "jogo" && currentUser) {
     startOpenGamesListener();
+    restoreLastGame();
     renderGame();
   }
   try {
@@ -4903,7 +4904,9 @@ onAuthStateChanged(auth, async (user) => {
           ? "mensagens"
           : location.hash === "#terminal"
             ? "terminal"
-            : "inicio"
+            : location.hash === "#jogo"
+              ? "jogo"
+              : "inicio"
   );
   loadLastRead();
   renderApps();
@@ -4989,6 +4992,7 @@ window.addEventListener("hashchange", () => {
   if (location.hash === "#amigos") switchTab("amigos");
   if (location.hash === "#mensagens") switchTab("mensagens");
   if (location.hash === "#terminal") switchTab("terminal");
+  if (location.hash === "#jogo") switchTab("jogo");
 });
 
 // ---------- Batch C: tema, idioma e jogo do galo ----------
@@ -5214,7 +5218,34 @@ async function createGame() {
   return null;
 }
 
+const LAST_GAME_KEY = "cao-last-game-code";
+
+function rememberGame(code) {
+  try {
+    if (code) window.localStorage.setItem(LAST_GAME_KEY, code);
+    else window.localStorage.removeItem(LAST_GAME_KEY);
+  } catch (error) {
+    // Private mode: the game still works, it just is not
+    // restored after a reload.
+  }
+}
+
+// Reopen the game this device last had open (reload / app
+// restart used to drop the board with no way back except the
+// waiting list). Only when nothing is open yet.
+function restoreLastGame() {
+  if (gameSession || gameUnsubscribe || !currentUser) return;
+  let code = "";
+  try {
+    code = window.localStorage.getItem(LAST_GAME_KEY) || "";
+  } catch (error) {
+    code = "";
+  }
+  if (isValidTicTacToeCode(code)) openGame(code);
+}
+
 function openGame(code) {
+  rememberGame(code);
   if (gameUnsubscribe) gameUnsubscribe();
   gameSession = null;
   renderGame();
@@ -5223,11 +5254,18 @@ function openGame(code) {
     (snapshot) => {
       gameSession = parseTicTacToeSession(snapshot.val(), code);
       if (!gameSession) {
+        rememberGame("");
         gameStatus("Não encontrei nenhum jogo com esse código.");
+      } else {
+        // A live board clears any stale error above it.
+        gameStatus("");
       }
       renderGame();
     },
     () => {
+      // Let the next entry retry instead of pinning the error
+      // for the whole session.
+      gameUnsubscribe = null;
       gameStatus(
         "Não foi possível entrar no jogo. Verifica a ligação e se as regras da Realtime Database já foram publicadas."
       );
@@ -5251,7 +5289,13 @@ async function joinGame(code) {
     }
     if (ticTacToeMarkFor(session, currentUser.uid)) {
       openGame(clean);
-      gameStatus("");
+      if (session.status === "waiting") {
+        gameStatus(
+          "Este jogo é teu: partilha o código com um amigo. " +
+            "É preciso outra conta para entrar — a mesma conta " +
+            "noutro aparelho não conta como adversário."
+        );
+      }
       return;
     }
     if (session.status === "finished") {
@@ -5325,6 +5369,7 @@ function closeGame() {
   if (gameUnsubscribe) gameUnsubscribe();
   gameUnsubscribe = null;
   gameSession = null;
+  rememberGame("");
   renderGame();
 }
 
@@ -5355,9 +5400,11 @@ async function leaveGame() {
 }
 
 function gameInviteText(code) {
+  // Short on purpose: the notification preview truncates at
+  // 80 chars and the code must survive it.
   return currentLanguage === "en"
-    ? `Tic-tac-toe? Join my game in the C_A OS app (Games waiting / code) or in the terminal with: multiplayer join ${code}`
-    : `Jogo do galo? Entra no meu jogo na app do C_A OS (Jogos à espera / código) ou no terminal com: multiplayer join ${code}`;
+    ? `Tic-tac-toe — code ${code}. Join in the app or: multiplayer join ${code}`
+    : `Jogo do galo — código ${code}. Entra na app ou: multiplayer join ${code}`;
 }
 
 async function sendGameInvite(friendUid, code) {
@@ -5449,7 +5496,9 @@ function renderGame() {
   const myMark = ticTacToeMarkFor(session, currentUser.uid);
   const turnEl = $("game-turn");
   if (session.status === "waiting") {
-    turnEl.textContent = "À espera de um adversário…";
+    turnEl.textContent =
+      "À espera de um adversário… Partilha o código com um " +
+      "amigo (precisa de outra conta).";
   } else if (session.status === "playing") {
     turnEl.textContent =
       session.turn === myMark
@@ -5497,11 +5546,15 @@ function renderOpenGames() {
   const statusEl = $("game-open-status");
   if (!listEl || !currentUser) return;
   listEl.innerHTML = "";
-  const visible = openGames.filter(
-    (session) =>
-      session.status === "waiting" ||
-      ticTacToeMarkFor(session, currentUser.uid)
-  );
+  const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+  const visible = openGames.filter((session) => {
+    if (ticTacToeMarkFor(session, currentUser.uid)) return true;
+    if (session.status !== "waiting") return false;
+    // Abandoned waiting games used to list forever; joining
+    // one starts a game against someone who never moves.
+    const created = Date.parse(session.createdAt);
+    return Number.isNaN(created) || created >= dayAgo;
+  });
   statusEl.textContent =
     visible.length === 0
       ? "Sem jogos à espera. Cria o primeiro!"
@@ -5541,7 +5594,10 @@ function startOpenGamesListener() {
   const openQuery = rtdbQuery(
     rtdbRef(rtdb, "games/tictactoe"),
     orderByKey(),
-    rtdbLimitToLast(50)
+    // By key, not recency (no index in the pasted rules), so
+    // take a wide window: finished games consume slots and a
+    // fresh waiting game must not fall outside it.
+    rtdbLimitToLast(200)
   );
   openGamesUnsubscribe = onValue(
     openQuery,
@@ -5557,6 +5613,7 @@ function startOpenGamesListener() {
       renderOpenGames();
     },
     () => {
+      openGamesUnsubscribe = null;
       const statusEl = $("game-open-status");
       if (statusEl) {
         statusEl.textContent =
@@ -5575,7 +5632,12 @@ function stopGameListeners() {
   openGames = [];
 }
 
+let gameCreateBusy = false;
 $("game-create").addEventListener("click", async () => {
+  if (gameCreateBusy) return;
+  gameCreateBusy = true;
+  $("game-create").disabled = true;
+  gameStatus("A criar o jogo…");
   try {
     const code = await createGame();
     if (!code) throw new Error("no code");
@@ -5585,6 +5647,9 @@ $("game-create").addEventListener("click", async () => {
     gameStatus(
       "Não foi possível criar o jogo. Verifica a ligação e se as regras da Realtime Database já foram publicadas."
     );
+  } finally {
+    gameCreateBusy = false;
+    $("game-create").disabled = false;
   }
 });
 $("game-join-form").addEventListener("submit", (event) => {

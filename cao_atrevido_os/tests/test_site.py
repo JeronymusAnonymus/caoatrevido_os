@@ -3205,7 +3205,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertEqual(len(firestore.splitlines()), 1098)
         self.assertEqual(len(rtdb.splitlines()), 253)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v14", sw)
+        self.assertIn("cao-app-v15", sw)
         self.assertIn("./app-lang.js", sw)
         wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
         for marker in (
@@ -3304,7 +3304,56 @@ class PwaAppTests(unittest.TestCase):
         self.assertIn("push direto de amigos", wiki)
         self.assertIn("notificações falsas", wiki)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v14", sw)
+        self.assertIn("cao-app-v15", sw)
+
+
+    def test_tictactoe_live_fixes(self):
+        # Live report "arranja o jogo do galo": the core
+        # transitions already matched the pasted rules, so the
+        # fixes target the failure modes around the game —
+        # a mixed app shell (fresh HTML, stale app.js: the
+        # game screen rendered with dead buttons), the
+        # same-account solo trap, no #jogo restore after a
+        # reload, zombie waiting games, and an invite whose
+        # code fell outside the 80-char notification preview.
+        sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("cao-app-v15", sw)
+        self.assertIn('cache: "reload"', sw)
+        # Same-origin shell is network-first now.
+        self.assertIn("Shell files: network-first", sw)
+        app_js = (SITE_ROOT / "app" / "app.js").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "restoreLastGame",
+            "cao-last-game-code",
+            'location.hash === "#jogo"',
+            "precisa de outra conta",
+            "rtdbLimitToLast(200)",
+            "gameCreateBusy",
+            "openGamesUnsubscribe = null",
+        ):
+            self.assertIn(marker, app_js, marker)
+        # The invite fits the notification preview, code and
+        # all, in both languages.
+        for template in (
+            "Jogo do galo — código ${code}. Entra na app ou: "
+            "multiplayer join ${code}",
+            "Tic-tac-toe — code ${code}. Join in the app or: "
+            "multiplayer join ${code}",
+        ):
+            self.assertIn(template, app_js)
+            rendered = template.replace("${code}", "Ab3dEf7h")
+            self.assertLessEqual(len(rendered), 80, rendered)
+        # Rules untouched by the fix.
+        firestore = (SITE_ROOT / "firestore.rules").read_text(
+            encoding="utf-8"
+        )
+        rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(len(firestore.splitlines()), 1098)
+        self.assertEqual(len(rtdb.splitlines()), 253)
 
 
 if __name__ == "__main__":

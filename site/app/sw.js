@@ -6,12 +6,16 @@
 // (index.html, app.css, app.js, manifest, icons). On activation the
 // old caches are deleted and the new worker takes control right away
 // (skipWaiting + clients.claim), so the next open already runs the
-// new shell. Navigations are network-first with a cached-shell
-// fallback, so the app opens offline and still picks up fresh HTML
-// when online. Same-origin files and the Firebase CDN modules are
-// cache-first (they only change with a CACHE_NAME bump). Everything
-// else — Firestore/Auth API calls included — goes straight to the
-// network and is never cached: account data is never stored here.
+// new shell. Navigations AND same-origin shell files are
+// network-first with a cached fallback: cache-first shell files
+// once mixed fresh HTML with the previous app.js (the new screen
+// rendered but its buttons had no listeners — the tic-tac-toe
+// screen looked dead right after publishing), so the shell must
+// never be older than the HTML that loads it. Offline still opens
+// from cache. Firebase CDN modules stay cache-first (versioned
+// URLs, immutable). Everything else — Firestore/Auth API calls
+// included — goes straight to the network and is never cached:
+// account data is never stored here.
 //
 // Push (2026-12-14, pedido do Miguel): login-approval requests,
 // revoked-device alerts, friend requests and friend messages
@@ -27,7 +31,7 @@
 // the app at the right tab — there are deliberately no action
 // buttons, because this worker has no Firebase session and
 // must never write anything.
-const CACHE_NAME = "cao-app-v14";
+const CACHE_NAME = "cao-app-v15";
 
 const SHELL_FILES = [
   "./",
@@ -56,7 +60,15 @@ self.addEventListener("install", (event) => {
       // uploaded separately and may not exist on the server yet;
       // a missing icon must never block the worker installing.
       .then((cache) =>
-        Promise.allSettled(SHELL_FILES.map((file) => cache.add(file)))
+        // cache: "reload" bypasses the HTTP cache (GitHub Pages
+        // serves ~10 min of it): precaching a stale app.js into
+        // the new cache would pin the mixed shell until the next
+        // CACHE_NAME bump.
+        Promise.allSettled(
+          SHELL_FILES.map((file) =>
+            cache.add(new Request(file, { cache: "reload" }))
+          )
+        )
       )
       .then(() => self.skipWaiting())
   );
@@ -101,8 +113,27 @@ self.addEventListener("fetch", (event) => {
   );
   if (!isSameOrigin && !isFirebaseCdn) return;
 
-  // Shell files and Firebase modules: cache-first, then network
-  // (and remember the fresh copy for next time).
+  if (isSameOrigin) {
+    // Shell files: network-first, cached fallback (see the
+    // update-strategy note at the top — a shell older than the
+    // HTML leaves new screens with dead buttons).
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request, { ignoreSearch: true }))
+    );
+    return;
+  }
+
+  // Firebase CDN modules: versioned URLs, cache-first.
   event.respondWith(
     caches.match(request, { ignoreSearch: true }).then((cached) => {
       if (cached) return cached;

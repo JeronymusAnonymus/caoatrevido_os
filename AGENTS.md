@@ -1378,3 +1378,35 @@ do destinatário (45s).
   direto). Limite honesto: CORS pode bloquear alguns
   endpoints de push a partir do navegador — o fallback
   cobre.
+
+## Correção do jogo do galo (2026-12-14, branch `fix-tictactoe`)
+
+- O Miguel testou ao vivo e pediu «arranja o jogo do galo»
+  (sintoma exato desconhecido; estava em viagem). Diagnóstico:
+  as transições criar/entrar/jogar/sair da app e do terminal já
+  batiam certo com as regras RTDB coladas (253 linhas) — simuladas
+  uma a uma, todas passam `.write` + `.validate`. As causas
+  prováveis eram à volta do jogo: shell mista (HTML novo +
+  `app.js` antigo em cache = ecrã do jogo com botões mortos,
+  como a barra de navegação nesse mesmo dia), a armadilha de
+  testar sozinho com a mesma conta (as regras exigem outro UID
+  para entrar; sem dica na UI parecia avariado), sem restauro
+  `#jogo` após recarregar, jogos à espera abandonados a listar
+  para sempre e o código do convite fora da pré-visualização de
+  80 caracteres da notificação.
+- Correções (sem tocar nas regras): SW `cao-app-v15` com shell
+  same-origin network-first + precache com `cache: "reload"`
+  (nunca HTML novo com JS antigo; offline continua da cache);
+  textos de espera/entrada no próprio jogo dizem que é preciso
+  outra conta; `#jogo` reconhecido no arranque e no
+  `hashchange`, último código guardado em localStorage e
+  reaberto ao entrar no ecrã; lista de espera com janela de
+  200 e jogos `waiting` com mais de 24 h escondidos (os
+  próprios sempre visíveis); convite DM curto com o código
+  dentro dos 80 caracteres; guarda anti-duplo-toque no Criar;
+  erros de listener já não ficam presos a sessão inteira.
+- Verificação: suíte completa + audit + `node --check` (ver
+  commit). NÃO publicado — publicar só com autorização do
+  Miguel, com `[skip netlify]`; nada para colar nas regras.
+  Se o sintoma dele era outro (ex.: erro «regras publicadas»),
+  pedir o sintoma exato — as transições em si estão provadas.
