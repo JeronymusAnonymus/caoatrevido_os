@@ -151,6 +151,11 @@
             <span data-i18n="profile_presence_label">Mostrar quando estou online</span>
           </label>
           <p class="honest-note" data-i18n="profile_presence_text">Os teus amigos veem um ponto verde e «visto há…». Honesto: qualquer utilizador com sessão iniciada que saiba o teu UID consegue ler a tua presença — mostrá-la só a amigos é o site e a app a filtrar, não uma garantia das regras. Desligar aqui pára de publicar a presença neste navegador.</p>
+          <label class="toggle-row">
+            <input type="checkbox" id="friend-push-toggle" checked />
+            <span data-i18n="profile_friend_push_label">Push direto de amigos</span>
+          </label>
+          <p class="honest-note" data-i18n="profile_friend_push_text">Ligado, uma mensagem de um amigo toca no teu telemóvel na hora, mesmo com o teu C_A OS desligado. Para isso, amigos aceites podem ler o teu «cartão de push» — em teoria, um amigo poderia enviar-te notificações falsas; remover a amizade corta o acesso de imediato. Uma notificação falsa de aprovação não aprova nada: aprovar continua a ser na app, num pedido real. Desligado, as mensagens só tocam com o teu OS a correr ou quando abrires a app. Precisa das notificações ativas na app.</p>
           <div id="profile-colors-wrap">
             <p data-i18n="profile_color_label">Cor de destaque</p>
             <div id="profile-colors" role="group" aria-label="Cor de destaque"></div>
@@ -283,7 +288,7 @@
         </section>
         <section id="friend-notifications" aria-label="Notificações de amigos e mensagens" hidden>
           <h3 data-i18n="notifications_title">Notificações de amigos e mensagens</h3>
-          <p data-i18n="notifications_text">Pedidos de amizade e mensagens diretas de amigos aparecem aqui e na app. Com as notificações ativas na app, também chegam à central de notificações do telemóvel — para pedidos e mensagens, quem envia esse aviso é o teu C_A OS a correr; com o OS desligado, ficam à espera aqui e na app.</p>
+          <p data-i18n="notifications_text">Pedidos de amizade e mensagens diretas de amigos aparecem aqui e na app. Com as notificações ativas na app, também chegam à central de notificações do telemóvel — mensagens de amigos tocam diretamente, mesmo com o teu C_A OS desligado (push direto de amigos, no Perfil); pedidos de amizade esperam pelo teu OS a correr ou pela app.</p>
           <p id="friend-notifications-status" role="status"></p>
           <ul id="friend-notifications-list"></ul>
         </section>

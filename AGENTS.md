@@ -1320,3 +1320,61 @@ ligação externa e passou a fio nativo na app.
   **Sem teste ao vivo** neste ambiente: o Miguel confirma no
   telemóvel (galo app↔terminal, tema auto, inglês) — depende
   das regras RTDB 253 coladas.
+
+## Push direto de amigos (14 dez 2026, branch `friend-push`)
+
+Pedido do Miguel («Faz a opção dos amigos com acesso»): as
+mensagens de amigos tocam no telemóvel mesmo com o OS do
+destinatário desligado — antes só tocavam via poller do OS
+do destinatário (45s).
+
+- **Estado:** branch local `friend-push` a partir de main
+  `e310619`, NADA publicado. Publicar só com autorização do
+  Miguel, com `[skip netlify]`. **Este lote MUDA as regras
+  Firestore: 1030 → 1098 linhas** (cópia em
+  `~/workspace/firestore-rules.txt`); RTDB intactas (253).
+  **Ordem: colar as regras 1098 no Console antes de / junto
+  com a publicação do código** — antes disso, o push direto
+  falha em silêncio e vale o fallback (caixa + poller).
+- **Regras:** `settings/push` `get` para o dono OU amigo
+  aceite (`isAcceptedFriend`: documento `friendships/{a}_{b}`
+  em qualquer ordem de IDs com `status == 'accepted'`) com
+  `friendPush` ausente ou `true`; `list`/query e escrita/
+  apagar continuam só do dono. `validPushSettings` aceita
+  `friendPush` bool opcional (ausente = ligado; quem escreve
+  preserva). Notificações: o remetente (`fromUid ==
+  auth.uid`) pode marcar `notifiedAt` na entrada que enviou
+  (diff exato), para o poller não tocar duas vezes.
+- **Remetentes tocam diretamente** (best-effort, nunca
+  bloqueia o envio): DM e grupo na PWA
+  (`pushDirectToFriend`, `site/webpush.js`) e DM no terminal
+  do OS (`_leave_notification` → `_send_push_notification`,
+  `webpush.py`), mesmo título/corpo/tag/url do poller; em
+  caso de aceitação marcam `notifiedAt`. Qualquer falha
+  (sem subscrição, acesso negado, CORS do navegador) →
+  fallback silencioso para caixa + poller. **Pedidos de
+  amizade NÃO tocam diretamente** (ainda não são amigos) —
+  inalterado e documentado. Reutiliza a subscrição/chaves
+  existentes em `settings/push`; nenhuma subscrição nova.
+- **Interruptor** «Push direto de amigos» no Perfil da app
+  e do site (`friendPush` em `settings/push`, ligado por
+  predefinição nas ativações existentes; ativar notificações
+  preserva a escolha). Copy honesta: amigos aceites podem
+  ler o «cartão de push» e em teoria enviar notificações
+  falsas; remover a amizade corta o acesso de imediato;
+  notificação falsa de aprovação não aprova nada (aprovar é
+  na app, num pedido real). Cartão do Shield mostra o
+  estado. Inglês coberto (site `lang.js`, app `app-lang.js`).
+- Wiki (`aprovacao`, `amigos`, `conversas`) atualizada +
+  `site/wiki.json` regenerado. SW cache `cao-app-v14`.
+  Página inicial: 549 testes.
+- **Verificação:** 549 testes OK (1 saltado), audit 22
+  pass, `node --check` nos JS alterados, `git diff --check`,
+  site servido localmente com curl 200. Previews 390×844
+  (mock fiel) em `~/workspace/friend-push-previews/`.
+  **Sem teste ao vivo** neste ambiente: o Miguel confirma
+  (amigo envia DM com o OS dele desligado; interruptor
+  desligado; amigo removido; pedido de amizade sem toque
+  direto). Limite honesto: CORS pode bloquear alguns
+  endpoints de push a partir do navegador — o fallback
+  cobre.

@@ -2806,6 +2806,59 @@ class FriendNotificationTests(unittest.TestCase):
                 "firebase-uid-1_guest-uid-2", firebase.friendships
             )
 
+    def test_dm_direct_push_marks_notified_request_does_not(self):
+        # Direct friend push: a DM rings the friend's phone
+        # straight away (accepted-friend read of settings/push)
+        # and marks the inbox entry notified; a friend request
+        # never direct-pushes (not friends yet).
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.push_settings = dict(
+                PushNotificationTests.PUSH_SETTINGS
+            )
+            app = self._signed_in_app(directory, firebase, output)
+
+            with patch(
+                "caoatrevido_os.webpush.send_web_push",
+                return_value=201,
+            ) as send:
+                app._leave_notification(
+                    firebase, "guest-uid-2", "message", "olá"
+                )
+            send.assert_called_once()
+            payload = send.call_args[0][1]
+            self.assertEqual(payload["title"], "Mensagem de @miguel")
+            self.assertEqual(payload["body"], "olá")
+            self.assertEqual(
+                payload["tag"],
+                "notification-message_firebase-uid-1",
+            )
+            self.assertEqual(
+                firebase.notifications_marked,
+                ["message_firebase-uid-1"],
+            )
+
+            with patch(
+                "caoatrevido_os.webpush.send_web_push",
+                return_value=201,
+            ) as send:
+                app._leave_notification(
+                    firebase, "guest-uid-2", "friend_request"
+                )
+            send.assert_not_called()
+            self.assertEqual(len(firebase.notifications_written), 2)
+
+            # A refused push (e.g. friendPush off / rules deny
+            # the read) never raises: inbox + poller fallback.
+            firebase.push_settings_error = FirebaseError(
+                "HTTP 403: Firestore recusou o pedido."
+            )
+            app._leave_notification(
+                firebase, "guest-uid-2", "message", "outra"
+            )
+            self.assertEqual(len(firebase.notifications_written), 3)
+
 
     def test_entry_warnings_and_site_approvals_ring_once(self):
         with tempfile.TemporaryDirectory() as directory:

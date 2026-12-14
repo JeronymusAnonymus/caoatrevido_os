@@ -1213,12 +1213,12 @@ function mergeFriendships(docs) {
 
 // Leave one friend-request entry in the target's notification
 // inbox (users/{uid}/notifications/friend_request_{myUid}).
-// A sender cannot push straight to a recipient — the push
-// subscription and per-user VAPID private key live in the
-// recipient's own settings/push — so the recipient's app/OS
-// delivers this. Best-effort: the request itself has already
-// been sent. Message entries (leaveMessageNotification below)
-// follow the same shape the OS terminal writes.
+// No direct push here: direct friend push needs an ACCEPTED
+// friendship to read settings/push, and a requester is not a
+// friend yet — the recipient's app/OS delivers this entry.
+// Best-effort: the request itself has already been sent.
+// Message entries (leaveMessageNotification below) follow the
+// same shape the OS terminal writes, plus direct friend push.
 async function leaveFriendRequestNotification(targetUid) {
   if (!currentUser || !targetUid || targetUid === currentUser.uid) {
     return;
@@ -3040,17 +3040,63 @@ function updateThreadCounter() {
     length > 0 ? `${length}/${MAX_MESSAGE_LENGTH}` : "";
 }
 
+// Direct friend push (Miguel's choice: "a opção dos amigos
+// com acesso"): an accepted friend may read the recipient's
+// settings/push (rules: friendship accepted in either id
+// order and friendPush absent or true), so the sender rings
+// the recipient's phone directly — even with the recipient's
+// OS off. Same title/body/tag/url the recipient's OS poller
+// uses, and on acceptance the inbox entry is marked
+// notifiedAt so the poller does not ring it again. Every
+// failure (no subscription, friendPush off, access denied
+// because the rules are not republished yet, CORS refusing
+// the browser POST) is silent: the inbox entry + OS poller
+// remain the fallback. Best-effort, never blocks sending.
+async function pushDirectToFriend(targetUid, entryId, payload) {
+  try {
+    const snapshot = await getDoc(
+      doc(db, "users", targetUid, "settings", "push")
+    );
+    if (!snapshot.exists()) return false;
+    const settings = snapshot.data();
+    if (settings.enabled !== true || settings.friendPush === false) {
+      return false;
+    }
+    const status = await sendWebPush(settings, payload);
+    if (status < 200 || status >= 300) return false;
+    try {
+      await updateDoc(
+        doc(db, "users", targetUid, "notifications", entryId),
+        { notifiedAt: serverTimestamp() }
+      );
+    } catch (error) {
+      // The phone already rang; a failed mark can only mean
+      // one repeat from the recipient's OS poll later.
+    }
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+function ownNickLabel() {
+  return userProfile && isValidNick(userProfile.nick)
+    ? "@" + userProfile.nick
+    : "Alguém";
+}
+
 // The message inbox entry the OS terminal also writes
 // (users/{uid}/notifications/message_{myUid}, preview of the
-// first 80 characters): the recipient's app/OS delivers it.
-// Best-effort — the message itself has already been sent.
+// first 80 characters), then a direct friend push. Best-effort
+// — the message itself has already been sent.
 async function leaveMessageNotification(targetUid, text) {
   if (!currentUser || !targetUid || targetUid === currentUser.uid) {
     return;
   }
+  const entryId = "message_" + currentUser.uid;
   try {
     await setDoc(
-      doc(db, "users", targetUid, "notifications", "message_" + currentUser.uid),
+      doc(db, "users", targetUid, "notifications", entryId),
       {
         type: "message",
         fromUid: currentUser.uid,
@@ -3065,27 +3111,30 @@ async function leaveMessageNotification(targetUid, text) {
   } catch (error) {
     // Rules not republished yet / offline: only the
     // notification is missing, the message still stands.
+    return;
   }
+  await pushDirectToFriend(targetUid, entryId, {
+    title: "Mensagem de " + ownNickLabel(),
+    body: text.slice(0, 80),
+    tag: "notification-" + entryId,
+    url: "./#mensagens",
+  });
 }
 
 // One group_message entry per other member (group capped at
 // 20, so at most 19 writes), deterministic per group so a
-// burst overwrites instead of piling up. Best-effort.
+// burst overwrites instead of piling up, then a direct friend
+// push to each member who allows it. Best-effort.
 async function leaveGroupMessageNotifications(group, text) {
   if (!currentUser || !group) return;
   const targets = group.members.filter(
     (uid) => uid !== currentUser.uid
   );
+  const entryId = "group_message_" + group.id;
   await Promise.allSettled(
-    targets.map((targetUid) =>
-      setDoc(
-        doc(
-          db,
-          "users",
-          targetUid,
-          "notifications",
-          "group_message_" + group.id
-        ),
+    targets.map(async (targetUid) => {
+      await setDoc(
+        doc(db, "users", targetUid, "notifications", entryId),
         {
           type: "group_message",
           fromUid: currentUser.uid,
@@ -3098,8 +3147,14 @@ async function leaveGroupMessageNotifications(group, text) {
           groupId: group.id,
           groupName: group.name.slice(0, MAX_GROUP_NAME_LENGTH),
         }
-      )
-    )
+      );
+      await pushDirectToFriend(targetUid, entryId, {
+        title: "Mensagem em " + group.name.slice(0, MAX_GROUP_NAME_LENGTH),
+        body: ownNickLabel() + ": " + text.slice(0, 80),
+        tag: "notification-" + entryId,
+        url: "./#mensagens",
+      });
+    })
   );
 }
 
@@ -3441,6 +3496,7 @@ function renderProfile() {
   if (listedEl) listedEl.checked = Boolean(userProfile && userProfile.listed);
   const presenceEl = $("presence-toggle");
   if (presenceEl) presenceEl.checked = !presenceOptedOut();
+  void refreshFriendPushToggle();
   // The color picker is only shown when the tier qualifies for
   // color (Premium and Plus); the rest see the note instead.
   const qualifies = tier === "premium" || tier === "plus";
@@ -3560,6 +3616,65 @@ $("presence-toggle").addEventListener("change", (event) => {
     stopPresence(true);
     $("profile-status").textContent =
       "Presença desligada neste telemóvel: deixaste de publicar e o registo foi apagado.";
+  }
+});
+
+// Direct friend push toggle (Perfil): writes friendPush on
+// settings/push. Absent means on, so existing activations are
+// on until the owner turns it off. Without an active push
+// subscription there is nothing to toggle yet.
+async function refreshFriendPushToggle() {
+  const toggle = $("friend-push-toggle");
+  const note = $("friend-push-note");
+  const state = $("friend-push-state");
+  if (!toggle || !currentUser) return;
+  let saved = null;
+  try {
+    const snapshot = await getDoc(
+      doc(db, "users", currentUser.uid, "settings", "push")
+    );
+    if (snapshot.exists()) saved = snapshot.data();
+  } catch (error) {
+    saved = null;
+  }
+  const hasPush = Boolean(saved && saved.enabled === true);
+  const on = hasPush && saved.friendPush !== false;
+  toggle.checked = on;
+  toggle.disabled = !hasPush;
+  if (note) {
+    note.textContent = hasPush
+      ? "Ligado, uma mensagem de um amigo toca neste telemóvel na hora, mesmo com o teu C_A OS desligado. Para isso, amigos aceites podem ler o teu «cartão de push» — em teoria, um amigo poderia enviar-te notificações falsas; remover a amizade corta o acesso de imediato. Uma notificação falsa de aprovação não aprova nada: aprovar continua a ser aqui na app, num pedido real. Desligado, as mensagens só tocam com o teu OS a correr ou quando abrires a app."
+      : "Ativa primeiro as notificações no separador Shield. Depois, com o push direto de amigos ligado, uma mensagem de um amigo toca neste telemóvel na hora, mesmo com o teu C_A OS desligado.";
+  }
+  if (state) {
+    state.textContent = !hasPush
+      ? ""
+      : on
+        ? "Push direto de amigos: ligado — mensagens de amigos tocam mesmo com o C_A OS desligado. Muda-se no Perfil."
+        : "Push direto de amigos: desligado — mensagens de amigos só tocam com o teu C_A OS a correr ou ao abrires a app. Muda-se no Perfil.";
+  }
+}
+
+$("friend-push-toggle").addEventListener("change", async (event) => {
+  const toggle = event.target;
+  if (!currentUser) return;
+  const on = Boolean(toggle.checked);
+  toggle.disabled = true;
+  try {
+    await updateDoc(
+      doc(db, "users", currentUser.uid, "settings", "push"),
+      { friendPush: on, updatedAt: serverTimestamp() }
+    );
+    $("profile-status").textContent = on
+      ? "Push direto de amigos ligado: mensagens de amigos tocam mesmo com o C_A OS desligado."
+      : "Push direto de amigos desligado: amigos já não conseguem ler o teu cartão de push.";
+  } catch (error) {
+    toggle.checked = !on;
+    $("profile-status").textContent =
+      "Não foi possível mudar o push direto de amigos. Se as regras novas do Firebase ainda não foram publicadas, é preciso publicá-las primeiro.";
+  } finally {
+    toggle.disabled = false;
+    void refreshFriendPushToggle();
   }
 });
 
@@ -4019,15 +4134,15 @@ async function dismissSecurityAlert(alertId) {
 // ---------- Notificações de amigos e mensagens ----------
 //
 // Senders leave one entry per type in this inbox
-// (users/{uid}/notifications/{type_fromUid}); they cannot push
-// here directly, because the subscription and VAPID private
-// key in settings/push are owner-only. This app announces
-// arrivals live (banner + badge + local notification when
-// push is not active) and the running C_A OS polls the same
-// inbox and sends the Web Push. notifiedAt is the shared
-// "already rung" mark: whichever surface rings first sets it,
-// so the phone never rings twice for one entry. With the OS
-// off and the app closed, entries simply wait here.
+// (users/{uid}/notifications/{type_fromUid}). Accepted friends
+// also push directly (pushDirectToFriend) unless friendPush
+// is off; friend requests never push directly (not friends
+// yet). This app announces arrivals live (banner + badge +
+// local notification when push is not active) and the running
+// C_A OS polls the same inbox as the fallback sender.
+// notifiedAt is the shared "already rung" mark: whichever
+// surface rings first sets it, so the phone never rings twice
+// for one entry.
 
 function notificationSignature(entry) {
   const created = toDate(entry.createdAt);
@@ -4258,7 +4373,7 @@ async function refreshNotificationsCard() {
   pushNotificationsActive = active;
   if (active) {
     statusEl.textContent =
-      "Ativas neste telemóvel. Vais receber pedidos de aprovação, alertas, pedidos de amizade e mensagens na central de notificações, mesmo com a app fechada. Para pedidos de amizade e mensagens, quem envia o aviso é o teu C_A OS a correr.";
+      "Ativas neste telemóvel. Vais receber pedidos de aprovação, alertas, pedidos de amizade e mensagens na central de notificações, mesmo com a app fechada. Mensagens de amigos tocam diretamente, mesmo com o teu C_A OS desligado (podes desligar o push direto de amigos no Perfil); pedidos de amizade esperam pelo teu OS ou pela app.";
     disableButton.hidden = false;
     testButton.hidden = false;
   } else {
@@ -4266,6 +4381,7 @@ async function refreshNotificationsCard() {
       "Ainda não estão ativas neste telemóvel. Ativa para receberes aprovações, alertas, pedidos de amizade e mensagens na central de notificações, mesmo com a app fechada.";
     enableButton.hidden = false;
   }
+  void refreshFriendPushToggle();
 }
 
 async function enableNotifications() {
@@ -4302,6 +4418,19 @@ async function enableNotifications() {
       applicationServerKey: base64UrlToUint8Array(vapidPublicKey),
     });
     const subscriptionJson = subscription.toJSON();
+    // Preserve the owner's direct-friend-push choice across
+    // re-activation: absent means on, false stays off.
+    let friendPush = true;
+    try {
+      const previous = await getDoc(
+        doc(db, "users", currentUser.uid, "settings", "push")
+      );
+      if (previous.exists() && previous.data().friendPush === false) {
+        friendPush = false;
+      }
+    } catch (error) {
+      // First activation / rules not republished: default on.
+    }
     await setDoc(doc(db, "users", currentUser.uid, "settings", "push"), {
       endpoint: subscription.endpoint,
       p256dh: subscriptionJson.keys.p256dh,
@@ -4309,11 +4438,12 @@ async function enableNotifications() {
       vapidPublicKey,
       vapidPrivateKey: privateJwk.d,
       enabled: true,
+      friendPush,
       updatedAt: serverTimestamp(),
     });
     setNotificationsLocallyEnabled(true);
     statusEl.textContent =
-      "Ativas neste telemóvel. Vais receber pedidos de aprovação, alertas, pedidos de amizade e mensagens na central de notificações, mesmo com a app fechada. Para pedidos de amizade e mensagens, quem envia o aviso é o teu C_A OS a correr.";
+      "Ativas neste telemóvel. Vais receber pedidos de aprovação, alertas, pedidos de amizade e mensagens na central de notificações, mesmo com a app fechada. Mensagens de amigos tocam diretamente, mesmo com o teu C_A OS desligado (podes desligar o push direto de amigos no Perfil); pedidos de amizade esperam pelo teu OS ou pela app.";
   } catch (error) {
     statusEl.textContent =
       "Não foi possível ativar as notificações. Tenta novamente — se as regras novas do Firebase ainda não foram publicadas, é preciso publicá-las primeiro.";

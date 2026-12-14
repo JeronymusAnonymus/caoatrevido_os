@@ -1021,6 +1021,7 @@ function renderProfile() {
   if (listedEl) listedEl.checked = Boolean(userProfile && userProfile.listed);
   const presenceEl = $("presence-toggle");
   if (presenceEl) presenceEl.checked = !presenceOptedOut();
+  void refreshFriendPushToggle();
   // The color picker is only shown when the tier qualifies for
   // color (Premium and Plus); the rest see the note instead.
   const qualifies = tier === "premium" || tier === "plus";
@@ -1174,6 +1175,57 @@ on("presence-toggle", "change", (event) => {
   }
   if (show) startPresence();
   else stopPresence(true);
+});
+
+// Direct friend push toggle (profile): writes friendPush on
+// settings/push. Absent means on. Without notifications active
+// in the app there is no document to toggle yet.
+async function refreshFriendPushToggle() {
+  const toggle = $("friend-push-toggle");
+  if (!toggle || !currentUser) return;
+  let saved = null;
+  try {
+    const snapshot = await getDoc(
+      doc(db, "users", currentUser.uid, "settings", "push")
+    );
+    if (snapshot.exists()) saved = snapshot.data();
+  } catch (error) {
+    saved = null;
+  }
+  const hasPush = Boolean(saved && saved.enabled === true);
+  toggle.checked = hasPush && saved.friendPush !== false;
+  toggle.disabled = !hasPush;
+}
+
+on("friend-push-toggle", "change", async (event) => {
+  const toggle = event.target;
+  if (!currentUser) return;
+  const on = Boolean(toggle.checked);
+  const statusEl = $("profile-status");
+  toggle.disabled = true;
+  try {
+    await updateDoc(
+      doc(db, "users", currentUser.uid, "settings", "push"),
+      { friendPush: on, updatedAt: serverTimestamp() }
+    );
+    if (statusEl) {
+      statusEl.textContent = tSite(
+        on ? "profile_friend_push_on" : "profile_friend_push_off",
+        currentLanguage,
+      );
+    }
+  } catch (error) {
+    toggle.checked = !on;
+    if (statusEl) {
+      statusEl.textContent = tSite(
+        "profile_friend_push_failed",
+        currentLanguage,
+      );
+    }
+  } finally {
+    toggle.disabled = false;
+    void refreshFriendPushToggle();
+  }
 });
 
 async function refreshPremiumGrant() {
@@ -2606,18 +2658,17 @@ async function dismissSecurityAlert(alertId) {
   }
 }
 
-// Friend/message notifications (notification centre): a sender
-// cannot push straight to a recipient — the subscription and
-// per-user VAPID private key live in the recipient's own
-// settings/push, readable only by that account — so sending a
-// friend request leaves one deterministic entry in the
+// Friend/message notifications (notification centre): sending
+// a friend request leaves one deterministic entry in the
 // recipient's inbox (users/{uid}/notifications/
 // friend_request_{myUid}) and the recipient's own app/OS
-// delivers it. Best-effort: the request itself has already
-// been sent, so a refused inbox write never turns it into an
-// error. The site has no direct-message UI, so message
-// entries are written by the OS terminal only; they are shown
-// and dismissed here all the same.
+// delivers it — no direct push, because the requester is not
+// an accepted friend yet and cannot read settings/push.
+// Best-effort: the request itself has already been sent, so a
+// refused inbox write never turns it into an error. The site
+// has no direct-message UI, so message entries are written by
+// the app/OS (with direct friend push); they are shown and
+// dismissed here all the same.
 async function leaveFriendRequestNotification(targetUid) {
   if (!currentUser || !targetUid || targetUid === currentUser.uid) {
     return;

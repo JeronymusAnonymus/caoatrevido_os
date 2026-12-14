@@ -96,6 +96,11 @@ export const STRINGS = {
     profile_listed_text: "Ligado, o teu nome, @nick, nível e foto aparecem em «Descobrir pessoas» na app para quem tem sessão iniciada. Desligado (o predefinido), sais da lista de imediato.",
     profile_presence_label: "Mostrar quando estou online",
     profile_presence_text: "Os teus amigos veem um ponto verde e «visto há…». Honesto: qualquer utilizador com sessão iniciada que saiba o teu UID consegue ler a tua presença — mostrá-la só a amigos é o site e a app a filtrar, não uma garantia das regras. Desligar aqui pára de publicar a presença neste navegador.",
+    profile_friend_push_label: "Push direto de amigos",
+    profile_friend_push_text: "Ligado, uma mensagem de um amigo toca no teu telemóvel na hora, mesmo com o teu C_A OS desligado. Para isso, amigos aceites podem ler o teu «cartão de push» — em teoria, um amigo poderia enviar-te notificações falsas; remover a amizade corta o acesso de imediato. Uma notificação falsa de aprovação não aprova nada: aprovar continua a ser na app, num pedido real. Desligado, as mensagens só tocam com o teu OS a correr ou quando abrires a app. Precisa das notificações ativas na app.",
+    profile_friend_push_on: "Push direto de amigos ligado: mensagens de amigos tocam mesmo com o C_A OS desligado.",
+    profile_friend_push_off: "Push direto de amigos desligado: amigos já não conseguem ler o teu cartão de push.",
+    profile_friend_push_failed: "Não foi possível mudar o push direto de amigos. Ativa primeiro as notificações na app e confirma que as regras novas do Firebase foram publicadas.",
     linked_title: "Contas ligadas",
     linked_text:
       "Liga a tua conta USC (Uma Simples Casa) e a tua conta Pixlet. Cada conta ligada vale premium: uma conta dá Premium Starter, as duas dão Premium. A ligação é verificada — entras com a conta aqui dentro, o que prova que ela é tua. O teu nome Minecraft vem do perfil USC; uma conta ligada nunca prova, sozinha, que o nome Minecraft é teu — isso só se prova dentro do jogo, no servidor USC.",
@@ -172,7 +177,7 @@ export const STRINGS = {
     // Friend/message notifications (notification centre).
     notifications_title: "Notificações de amigos e mensagens",
     notifications_text:
-      "Pedidos de amizade e mensagens diretas de amigos aparecem aqui e na app. Com as notificações ativas na app, também chegam à central de notificações do telemóvel — para pedidos e mensagens, quem envia esse aviso é o teu C_A OS a correr; com o OS desligado, ficam à espera aqui e na app.",
+      "Pedidos de amizade e mensagens diretas de amigos aparecem aqui e na app. Com as notificações ativas na app, também chegam à central de notificações do telemóvel — mensagens de amigos tocam diretamente, mesmo com o teu C_A OS desligado (push direto de amigos, no Perfil); pedidos de amizade esperam pelo teu OS a correr ou pela app.",
     notifications_none: "Sem notificações.",
     notifications_count: "{count} notificação(ões) por ver.",
     notifications_friend_request: "Pedido de amizade de {who}",
@@ -363,6 +368,11 @@ export const STRINGS = {
     profile_listed_text: "On, your name, @nick, tier and photo appear in \u201cDiscover people\u201d in the app for signed-in users. Off (the default), you leave the list immediately.",
     profile_presence_label: "Show when I am online",
     profile_presence_text: "Your friends see a green dot and \u201clast seen\u2026\u201d. Honest limit: any signed-in user who knows your UID can read your presence \u2014 showing it only to friends is the site and app filtering, not a rules guarantee. Turning it off here stops publishing presence from this browser.",
+    profile_friend_push_label: "Direct friend push",
+    profile_friend_push_text: "On, a friend's message rings your phone straight away, even with your C_A OS off. For that, accepted friends can read your \u201cpush card\u201d \u2014 in theory a friend could send you fake notifications; removing the friendship cuts access immediately. A fake approval notification approves nothing: approving still happens in the app, on a real request. Off, messages only ring while your OS is running or when you open the app. Needs notifications active in the app.",
+    profile_friend_push_on: "Direct friend push on: friends' messages ring even with the C_A OS off.",
+    profile_friend_push_off: "Direct friend push off: friends can no longer read your push card.",
+    profile_friend_push_failed: "Could not change direct friend push. Enable notifications in the app first and check the new Firebase rules were published.",
     linked_title: "Linked accounts",
     linked_text:
       "Link your USC (Uma Simples Casa) account and your Pixlet account. Each linked account earns premium: one account gives Premium Starter, both give Premium. The link is verified — you sign in with the account here, which proves it is yours. Your Minecraft name comes from the USC profile; a linked account alone never proves the Minecraft name is yours — that is only proven in-game, on the USC server.",
@@ -439,7 +449,7 @@ export const STRINGS = {
     // Friend/message notifications (notification centre).
     notifications_title: "Friend and message notifications",
     notifications_text:
-      "Friend requests and direct messages from friends appear here and in the app. With notifications enabled in the app, they also reach the phone's notification centre — for requests and messages, your running C_A OS sends that alert; with the OS off, they wait here and in the app.",
+      "Friend requests and direct messages from friends appear here and in the app. With notifications enabled in the app, they also reach the phone's notification centre — friends' messages ring directly, even with your C_A OS off (direct friend push, in the profile); friend requests wait for your running OS or the app.",
     notifications_none: "No notifications.",
     notifications_count: "{count} notification(s) to review.",
     notifications_friend_request: "Friend request from {who}",

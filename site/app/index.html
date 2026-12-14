@@ -463,6 +463,25 @@
             Desligar aqui pára de publicar a presença neste
             telemóvel; o site e o C_A OS têm o seu próprio estado.
           </p>
+          <div class="card-head toggle-head">
+            <p class="field-label">Push direto de amigos</p>
+            <label class="switch">
+              <input id="friend-push-toggle" type="checkbox" checked>
+              <span class="switch-track" aria-hidden="true"></span>
+              <span class="sr-only">Push direto de amigos</span>
+            </label>
+          </div>
+          <p class="muted small" id="friend-push-note">
+            Ligado, uma mensagem de um amigo toca neste telemóvel
+            na hora, mesmo com o teu C_A OS desligado. Para isso,
+            amigos aceites podem ler o teu «cartão de push» — em
+            teoria, um amigo poderia enviar-te notificações
+            falsas; remover a amizade corta o acesso de imediato.
+            Uma notificação falsa de aprovação não aprova nada:
+            aprovar continua a ser aqui na app, num pedido real.
+            Desligado, as mensagens só tocam com o teu OS a
+            correr ou quando abrires a app.
+          </p>
           <div id="profile-colors-wrap">
             <p class="field-label">Cor de destaque</p>
             <div id="profile-colors" class="color-swatches"></div>
@@ -526,12 +545,14 @@
             dispositivo revogado tentar entrar, um amigo te pedir
             amizade ou te enviar uma mensagem, recebes uma
             notificação na central de notificações do telemóvel,
-            mesmo com a app fechada. Para pedidos de amizade e
-            mensagens, quem envia o aviso é o teu C_A OS a
-            correr; com o OS desligado, ficam à espera aqui na
-            app. Tocar na notificação abre o separador certo.
+            mesmo com a app fechada. Mensagens de amigos tocam
+            diretamente, mesmo com o teu C_A OS desligado (push
+            direto de amigos, no Perfil); pedidos de amizade
+            esperam pelo teu OS a correr ou pela app. Tocar na
+            notificação abre o separador certo.
           </p>
           <p id="notifications-status" class="muted small" role="status"></p>
+          <p id="friend-push-state" class="muted small" role="status"></p>
           <div class="row-actions">
             <button id="notifications-enable" class="button button-primary" type="button" hidden>
               Ativar notificações

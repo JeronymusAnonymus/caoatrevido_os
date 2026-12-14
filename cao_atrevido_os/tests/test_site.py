@@ -2666,7 +2666,8 @@ class PwaAppTests(unittest.TestCase):
         rtdb_rules = (
             SITE_ROOT / "realtime-database.rules.json"
         ).read_text(encoding="utf-8")
-        self.assertEqual(len(firestore_rules.splitlines()), 1030)
+        # 1030 in Batch B; 1098 since direct friend push.
+        self.assertEqual(len(firestore_rules.splitlines()), 1098)
         self.assertEqual(len(rtdb_rules.splitlines()), 253)
 
         js = self._read("app.js")
@@ -3192,18 +3193,19 @@ class PwaAppTests(unittest.TestCase):
         self.assertTrue(got["paixelPt"])
 
     def test_batch_c_rules_unchanged_and_sw_bumped(self):
-        # Batch C builds to the rules Miguel already pasted:
-        # Firestore 1030 lines, RTDB 253 lines, untouched.
+        # Batch C built to the rules Miguel already pasted:
+        # Firestore 1030 lines then, 1098 since direct friend
+        # push; RTDB 253 lines, untouched.
         firestore = (SITE_ROOT / "firestore.rules").read_text(
             encoding="utf-8"
         )
         rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(len(firestore.splitlines()), 1030)
+        self.assertEqual(len(firestore.splitlines()), 1098)
         self.assertEqual(len(rtdb.splitlines()), 253)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v13", sw)
+        self.assertIn("cao-app-v14", sw)
         self.assertIn("./app-lang.js", sw)
         wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
         for marker in (
@@ -3212,6 +3214,97 @@ class PwaAppTests(unittest.TestCase):
             "O tema também é da conta",
         ):
             self.assertIn(marker, wiki, marker)
+
+    def test_direct_friend_push(self):
+        # Direct friend push ("amigos com acesso"): accepted
+        # friends may read settings/push unless friendPush is
+        # false, so a friend's message rings even with the
+        # recipient's OS off. Rules 1098 lines; RTDB 253.
+        rules = (SITE_ROOT / "firestore.rules").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(len(rules.splitlines()), 1098)
+        rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(len(rtdb.splitlines()), 253)
+        for marker in (
+            "function acceptedFriendship(firstUid, secondUid)",
+            "firstUid + '_' + secondUid",
+            "get(path).data.status == 'accepted'",
+            "function isAcceptedFriend(ownerId)",
+            "acceptedFriendship(ownerId, request.auth.uid)",
+            "acceptedFriendship(request.auth.uid, ownerId)",
+            "resource.data.get('friendPush', true) == true",
+            "isAcceptedFriend(userId)",
+            "'friendPush'",
+            "resource.data.fromUid == request.auth.uid",
+            "validNotificationNotified()",
+        ):
+            self.assertIn(marker, rules, marker)
+        push_block = rules.split("match /settings/push", 1)[1].split(
+            "match /", 1
+        )[0]
+        self.assertIn("allow get:", push_block)
+        self.assertIn("allow list: if isOwner(userId);", push_block)
+        self.assertIn(
+            "allow create, update: if isOwner(userId)", push_block
+        )
+        self.assertIn("allow delete: if isOwner(userId);", push_block)
+        self.assertNotIn("isAdmin", push_block)
+
+        # PWA: direct push on DM + group send, toggle, Shield
+        # state, activation preserves the choice.
+        js = self._read("app.js")
+        for marker in (
+            "async function pushDirectToFriend(",
+            "settings.friendPush === false",
+            "sendWebPush(settings, payload)",
+            'tag: "notification-" + entryId',
+            '"Mensagem de " + ownNickLabel()',
+            '"Mensagem em " + group.name',
+            "friend-push-toggle",
+            "friend-push-state",
+            "refreshFriendPushToggle",
+            "previous.data().friendPush === false",
+        ):
+            self.assertIn(marker, js, marker)
+        index = self._read("index.html")
+        self.assertIn('id="friend-push-toggle"', index)
+        self.assertIn("Push direto de amigos", index)
+        self.assertIn('id="friend-push-state"', index)
+        app_lang = self._read("app-lang.js")
+        self.assertIn("Direct friend push", app_lang)
+
+        # Site: same toggle + bilingual keys.
+        conta = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        self.assertIn('id="friend-push-toggle"', conta)
+        site_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn("refreshFriendPushToggle", site_js)
+        self.assertIn("friendPush: on", site_js)
+        lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+        self.assertEqual(
+            lang_js.count("profile_friend_push_label:"), 2
+        )
+        self.assertEqual(
+            lang_js.count("profile_friend_push_text:"), 2
+        )
+
+        # OS terminal: DM direct-pushes + marks notified;
+        # friend requests do not.
+        cli_py = (
+            OS_ROOT / "caoatrevido_os" / "cli.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("Direct friend push", cli_py)
+        self.assertIn('if notification_type != "message":', cli_py)
+        self.assertIn("mark_notification_notified", cli_py)
+
+        # Wiki explains the trade-off; SW bumped.
+        wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
+        self.assertIn("push direto de amigos", wiki)
+        self.assertIn("notificações falsas", wiki)
+        sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("cao-app-v14", sw)
 
 
 if __name__ == "__main__":

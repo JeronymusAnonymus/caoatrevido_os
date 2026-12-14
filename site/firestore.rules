@@ -1,9 +1,23 @@
 // C_A Shield Firestore rules.
 //
+// Miguel published the 1030-line version (Batches A-C) in the
+// Firebase Console on 14 Dec 2026. THIS revision adds direct
+// friend push and still needs republishing before it is
+// enforced: an accepted friend may `get` the owner's
+// settings/push (unless the owner turned friendPush off) so a
+// friend's message can ring the phone even with the owner's OS
+// off, and the sender of an inbox entry may mark that entry
+// notifiedAt after ringing it. friendPush is OPTIONAL in these
+// rules (absent means on), so writers from before this revision
+// still validate; the toggle writers preserve it. Paste order:
+// rules before or with the friend-push code — until pasted,
+// friend reads of settings/push are refused and senders simply
+// fall back to the inbox + the recipient's OS poller, exactly
+// as before. The Batches A-C notes below are kept for history:
+//
 // Miguel published the 943-line version in the Firebase Console
-// on 14 Dec 2026. THIS revision is the single rules paste for
-// Batches A-C and still needs republishing before the new parts
-// are enforced:
+// on 14 Dec 2026. That revision was the single rules paste for
+// Batches A-C:
 // - Batch A: group_message entries in the notification inbox
 //   (deterministic id group_message_{groupId}, with groupId and
 //   groupName). Friend-request and direct-message entries keep
@@ -81,9 +95,19 @@
 //   reads it and sends the Web Push itself when a login approval
 //   is requested or a revoked device tries to sign in — that is
 //   how the alert reaches the phone's notification centre with
-//   the app closed, without a push server. Only the owner reads
-//   or writes it — not even the admin. The private key can only
-//   send pushes to this user's own subscription.
+//   the app closed, without a push server. Only the owner writes
+//   it — not even the admin. The private key can only send
+//   pushes to this user's own subscription. ONE deliberate
+//   exception to owner-only reads (direct friend push, Miguel's
+//   choice): an ACCEPTED friend may `get` this document — never
+//   list it — while friendPush is absent or true, so sending a
+//   message can ring the recipient's phone directly even with
+//   the recipient's OS off. Honest trade-off: a friend who can
+//   read this can technically send arbitrary push notifications
+//   to that phone; removing the friendship revokes the read
+//   immediately, and the owner can turn friendPush off in the
+//   profile. A fake "login approval" push approves nothing:
+//   approval only happens in the app on a real pending request.
 // - Security alerts (users/{uid}/securityAlerts/{id}): the OS
 //   records one alert when a revoked device tries to sign in or
 //   a running session is ended by a revocation (type, device id
@@ -92,12 +116,14 @@
 //   app/site Shield tab. No update; not even the admin reads
 //   another user's alerts.
 // - Friend/message/group notifications
-//   (users/{uid}/notifications/{id}): a sender cannot
-//   push straight to a recipient — the push subscription and
-//   per-user VAPID private key live in the recipient's own
-//   settings/push document, readable only by that account — so
-//   the sender leaves one inbox entry instead and the
-//   recipient's own app/OS delivers it. The deterministic id
+//   (users/{uid}/notifications/{id}): the sender always leaves
+//   one inbox entry here. An accepted friend may ALSO push
+//   straight to the recipient (see settings/push above) and then
+//   mark the entry notifiedAt — the only update a sender may
+//   make, changing nothing else — so the recipient's OS poller
+//   does not ring it again. When direct push is off, refused or
+//   impossible (friend requests: not friends yet), the
+//   recipient's own app/OS delivers the entry as before. The deterministic id
 //   (friend_request_{fromUid}, message_{fromUid} or
 //   group_message_{groupId}) means one pending entry per sender
 //   and type — or per group: a repeat overwrites it instead of
@@ -221,6 +247,25 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() && request.auth.uid == adminUid();
+    }
+
+    // An accepted friendship between two users, in either
+    // document-id order (friendships/{userA_userB}, userA the
+    // requester). get() is only called after exists(), so a
+    // missing friendship does not error the rule. This is what
+    // gates a friend's read of settings/push for direct friend
+    // push: pending requests and removed friendships read
+    // nothing.
+    function acceptedFriendship(firstUid, secondUid) {
+      let path = /databases/$(database)/documents/friendships/$(firstUid + '_' + secondUid);
+      return exists(path) && get(path).data.status == 'accepted';
+    }
+
+    function isAcceptedFriend(ownerId) {
+      return isSignedIn()
+        && request.auth.uid != ownerId
+        && (acceptedFriendship(ownerId, request.auth.uid)
+          || acceptedFriendship(request.auth.uid, ownerId));
     }
 
     // One verified linked account (USC or Pixlet), checked from the
@@ -357,12 +402,17 @@ service cloud.firestore {
     // keypair the app generated (32 bytes, 43 characters). The
     // size windows leave a little room for padding differences
     // between browsers. enabled is a bool, updatedAt a timestamp.
+    // friendPush is OPTIONAL (direct friend push): absent means
+    // accepted friends may read this document to ring the phone
+    // themselves; false turns that off. Writers preserve it.
     function validPushSettings() {
       let data = request.resource.data;
       return data.keys().hasOnly(['endpoint', 'p256dh', 'auth',
-          'vapidPublicKey', 'vapidPrivateKey', 'enabled', 'updatedAt'])
+          'vapidPublicKey', 'vapidPrivateKey', 'enabled', 'updatedAt',
+          'friendPush'])
         && data.keys().hasAll(['endpoint', 'p256dh', 'auth',
           'vapidPublicKey', 'vapidPrivateKey', 'enabled', 'updatedAt'])
+        && (!('friendPush' in data) || data.friendPush is bool)
         && data.endpoint is string
         && data.endpoint.size() >= 12 && data.endpoint.size() <= 2048
         && data.endpoint.matches('https://.*')
@@ -461,12 +511,15 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // The owner marking an inbox entry as rung: the same fields,
-    // unchanged, plus notifiedAt. This is the only update the
-    // owner may make, and it is what stops the app and the OS
-    // ringing twice for the same entry. A sender overwriting
-    // the entry writes the base fields again, which clears
-    // notifiedAt and rings anew.
+    // Marking an inbox entry as rung: the same fields,
+    // unchanged, plus notifiedAt. The owner does this when
+    // their app rang it locally; the SENDER (fromUid) may do
+    // exactly the same after a direct friend push was accepted,
+    // and nothing else — every other field must stay identical,
+    // which is the exact-diff check below. This is what stops
+    // the app, the OS poller and the sender ringing twice for
+    // the same entry. A sender overwriting the entry writes the
+    // base fields again, which clears notifiedAt and rings anew.
     function validNotificationNotified() {
       let data = request.resource.data;
       return ((resource.data.type in ['friend_request', 'message']
@@ -832,12 +885,20 @@ service cloud.firestore {
       }
 
       // Web Push settings (subscription + per-user VAPID
-      // keypair). Only the owner reads or writes it — not even
-      // the admin: the private key inside must never be readable
-      // by another account. The OS reads it signed in as the
-      // owner to send the push itself.
+      // keypair). Only the owner writes it — not even the admin.
+      // The OS reads it signed in as the owner to send the push
+      // itself. Direct friend push exception: an accepted
+      // friend may GET this one document (never list) while
+      // friendPush is absent or true, so their message can ring
+      // this phone with the owner's OS off. Removing the
+      // friendship or turning friendPush off revokes that read
+      // immediately.
       match /settings/push {
-        allow read: if isOwner(userId);
+        allow get: if isOwner(userId)
+          || (resource != null
+            && resource.data.get('friendPush', true) == true
+            && isAcceptedFriend(userId));
+        allow list: if isOwner(userId);
         allow create, update: if isOwner(userId) && validPushSettings();
         allow delete: if isOwner(userId);
       }
@@ -856,9 +917,12 @@ service cloud.firestore {
       // in, naming only themselves, never writing into their
       // own inbox) creates or overwrites the one deterministic
       // entry for their type; the owner reads, dismisses
-      // (deletes) and marks entries rung (notifiedAt only).
-      // Nobody else reads an inbox — not even the admin. See
-      // the anti-spam note at the top of this file.
+      // (deletes) and marks entries rung (notifiedAt only). The
+      // sender may also mark their own sent entry rung after a
+      // direct friend push (notifiedAt only, exact diff in
+      // validNotificationNotified). Nobody else reads an inbox
+      // — not even the admin. See the anti-spam note at the top
+      // of this file.
       match /notifications/{notificationId} {
         allow read: if isOwner(userId);
         allow create, update: if isSignedIn()
@@ -872,6 +936,10 @@ service cloud.firestore {
                 + request.resource.data.fromUid)
           && validNotification();
         allow update: if isOwner(userId)
+          && validNotificationNotified();
+        allow update: if isSignedIn()
+          && request.auth.uid != userId
+          && resource.data.fromUid == request.auth.uid
           && validNotificationNotified();
         allow delete: if isOwner(userId);
       }

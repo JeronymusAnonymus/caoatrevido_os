@@ -1561,10 +1561,12 @@ class TerminalApp:
         """Best-effort Web Push to the owner's phone. Never raises.
 
         The PWA stores the subscription and a per-user VAPID
-        keypair in users/{uid}/settings/push (owner-only) when
-        the user enables notifications; the OS sends the push
-        itself (see webpush.py) — no push server, no Blaze, no
-        Functions. A missing/disabled subscription, a gone
+        keypair in users/{uid}/settings/push when the user
+        enables notifications; the OS sends the push itself
+        (see webpush.py) — no push server, no Blaze, no
+        Functions. Reading another user's settings/push only
+        works for an accepted friend with friendPush on (direct
+        friend push); the rules refuse everyone else. A missing/disabled subscription, a gone
         subscription (404/410) or any network failure is simply
         dropped: notifications must never block a login, an
         approval wait or a revocation refusal. Returns True
@@ -1674,10 +1676,19 @@ class TerminalApp:
         Best-effort and never raises: the friend request or
         message has already happened, so a refused or failed
         inbox write (rules not republished yet, offline) must
-        not turn a success into an error. The recipient's own
-        app/OS delivers the entry — a sender cannot push to a
-        recipient, whose subscription and VAPID private key
-        are owner-only.
+        not turn a success into an error.
+
+        Direct friend push: for a message, after the inbox
+        entry, try to ring the recipient's phone straight away
+        — an accepted friend may read the recipient's
+        settings/push unless they turned friendPush off, so the
+        push lands even with the recipient's OS off. Same
+        payload the recipient's OS poller uses; on acceptance
+        the entry is marked notifiedAt so the poller does not
+        ring it again. Any failure falls back silently to the
+        inbox + poller. Friend requests never push directly:
+        the requester is not an accepted friend yet, so the
+        rules refuse the settings/push read by design.
         """
         write = getattr(client, "write_notification", None)
         if not callable(write) or not target_uid:
@@ -1685,14 +1696,35 @@ class TerminalApp:
         if target_uid == self.current_user_id:
             return
         try:
-            write(
+            entry_id = write(
                 target_uid,
                 notification_type,
                 self._own_nick(),
                 preview,
             )
         except Exception:
-            pass
+            return
+        if notification_type != "message":
+            return
+        nick = self._own_nick()
+        who = "@" + nick if nick else "Alguém"
+        entry_id = str(entry_id or ("message_" + str(self.current_user_id)))
+        payload = {
+            "title": "Mensagem de " + who,
+            "body": str(preview or "")[:80],
+            "tag": "notification-" + entry_id,
+            "url": "./#mensagens",
+        }
+        if not self._send_push_notification(target_uid, payload):
+            return
+        mark = getattr(client, "mark_notification_notified", None)
+        if callable(mark):
+            try:
+                mark(target_uid, {"notificationId": entry_id})
+            except Exception:
+                # The phone already rang; a failed mark can
+                # only mean one repeat from the poller later.
+                pass
 
     def notification_check_due(self) -> bool:
         """True when the inbox poll interval has elapsed."""
