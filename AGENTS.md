@@ -1709,3 +1709,34 @@ do destinatário (45s).
   provados aqui; lógica apt/updater é a real.
 - Limites: sem Wayland/som/blur real, drivers genéricos, Lunar e
   Chrome proprietários (licenças ditas no README).
+
+## Instalador Windows .exe (2026-12-15, branch `windows-installer`)
+
+- Miguel pediu "um exe para instalar" e depois "assina". `installer/`
+  tem a receita completa: NSIS (`cao-os.nsi`, UI PT, por utilizador em
+  `%LOCALAPPDATA%\C_A OS`, sem admin, atalhos desktop/menu Iniciar,
+  desinstalador que mantém `app\data`) + `build-installer.sh` (Linux:
+  makensis). Payload: Python 3.12.7 Windows do python-build-standalone
+  (Astral, versão+SHA-256 fixos) porque o embeddable oficial do
+  python.org NÃO traz tkinter; wheels win_amd64 Pillow/cryptography
+  (+cffi) em `Lib/site-packages`; código só do sistema (sem site,
+  sem testes). Ícone .ico de `site/app/icons/icon-512.png`.
+- Assinatura: certificado **self-signed C_A Studios** (osslsigncode,
+  SHA-256, válido até 2036) — chave privada FORA do repo em
+  `~/workspace/cao-signing/` (nunca commitar; build script assina só
+  se ela existir). Prova integridade/editor nas propriedades, mas o
+  **SmartScreen continua a avisar** (sem carimbo temporal: TSA
+  gratuitos inacessíveis da máquina de build). Calar o aviso = cert
+  OV/EV pago + reputação — fora da regra de não gastar; passos no
+  `installer/README.md`.
+- Verificado em Linux: makensis compila, `file` = PE32 GUI NSIS
+  self-extracting, ~20 MB, payload inspecionado (pythonw, _tkinter,
+  PIL, cryptography), `osslsigncode verify` OK. NÃO testado em
+  Windows real (sem Wine/Windows aqui) — confirmar num PC Windows
+  antes de anunciar. Suite 559 OK (1 skipped), audit 22.
+- Publicação: .exe nunca se commita (gitignored em `installer/`).
+  Site `descarregar.html` já aponta para o asset
+  `releases/download/v0.1/C_A-OS-Setup-0.1.exe` marcado "Em breve";
+  Miguel cria a release v0.1 e arrasta o .exe (passos + notas PT no
+  `installer/README.md`), depois tirar o "Em breve". Wiki `instalar`
+  atualizada + `wiki.json` regenerado (22 páginas).

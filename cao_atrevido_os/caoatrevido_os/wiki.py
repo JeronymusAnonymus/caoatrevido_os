@@ -40,7 +40,14 @@ GUIDE_PAGES = {
         "Tkinter, atualiza o pip e instala o Pillow e o cryptography. "
         "Noutros sistemas, instala as dependências com "
         "python -m pip install -r requirements.txt. Depois arranca com "
-        "python main.py, ou python main.py --terminal para o modo de terminal.",
+        "python main.py, ou python main.py --terminal para o modo de terminal. "
+        "No Windows 64 bits há também um instalador .exe "
+        "(C_A-OS-Setup-0.1.exe, na página Descarregar do site): traz tudo "
+        "incluído, instala só para o teu utilizador sem permissões de "
+        "administrador e cria atalhos — não precisas de Python, pip nem git. "
+        "Está assinado pela C_A Studios (certificado self-signed), por isso o "
+        "SmartScreen pode avisar na primeira execução: Mais informações, "
+        "Executar mesmo assim. Desinstalar mantém os dados locais.",
     ),
     "terminal": (
         "Terminal e comandos",
