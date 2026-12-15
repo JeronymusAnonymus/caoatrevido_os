@@ -451,3 +451,30 @@ export function resolveTheme(preference, prefersDark) {
   if (theme === "dark" || theme === "light") return theme;
   return prefersDark ? "dark" : "light";
 }
+
+// Sign-in modes (settings/security): the owner chooses how a
+// session is proved. Firebase email/password still mints every
+// fresh session — approval alone cannot create one without a
+// trusted token server — so "approval-only" means trusted
+// devices resume/unlock by approval, while a new or untrusted
+// device still proves the password once and is approved before
+// it becomes trusted. loginApproval stays in the document for
+// older clients: false only for password mode.
+export const AUTH_MODES = ["password", "password-approval", "approval-only"];
+
+export function normalizeAuthMode(data) {
+  const setting = data && typeof data === "object" ? data : {};
+  if (AUTH_MODES.includes(setting.authMode)) return setting.authMode;
+  return setting.loginApproval === true ? "password-approval" : "password";
+}
+
+export function authModeLoginApproval(mode) {
+  return normalizeAuthMode({ authMode: mode }) !== "password";
+}
+
+export function authModeNeedsApproval(mode, trusted) {
+  const normalized = normalizeAuthMode({ authMode: mode });
+  if (normalized === "password") return false;
+  if (normalized === "approval-only" && trusted === true) return false;
+  return true;
+}

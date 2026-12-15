@@ -306,20 +306,60 @@ def format_access_log(entries: List[Dict[str, Any]]) -> str:
 # approves or denies it. The request id is Firestore's random
 # auto-id, so it is unguessable.
 APPROVAL_STATUSES = ("pending", "approved", "denied")
+APPROVAL_SOURCES = ("os", "site", "unlock")
+
+# Sign-in modes in users/{uid}/settings/security. Firebase
+# email/password still mints every fresh session: approval alone
+# cannot create one without a trusted token server. In
+# "approval-only" mode a trusted device resumes/unlocks by
+# approval; a new or untrusted device proves the password once
+# and is approved before it becomes trusted. The legacy
+# loginApproval bool stays in the document (false only for
+# password mode) so older clients keep enforcing approval.
+AUTH_MODES = ("password", "password-approval", "approval-only")
 
 
-def login_approval_fields(device_id: str, device_name: str) -> Dict[str, Any]:
+def normalize_auth_mode(setting: Any) -> str:
+    """A supported sign-in mode from a setting dict or raw value."""
+    if isinstance(setting, str):
+        return setting if setting in AUTH_MODES else "password"
+    data = setting if isinstance(setting, dict) else {}
+    mode = data.get("authMode")
+    if mode in AUTH_MODES:
+        return str(mode)
+    return "password-approval" if data.get("loginApproval") is True else "password"
+
+
+def auth_mode_login_approval(mode: Any) -> bool:
+    """The legacy loginApproval bool for a sign-in mode."""
+    return normalize_auth_mode(mode) != "password"
+
+
+def auth_mode_needs_approval(mode: Any, trusted: bool) -> bool:
+    """Whether this device must wait for approval at sign-in."""
+    normalized = normalize_auth_mode(mode)
+    if normalized == "password":
+        return False
+    return not (normalized == "approval-only" and trusted)
+
+
+def login_approval_fields(
+    device_id: str, device_name: str, source: str = "os"
+) -> Dict[str, Any]:
     """The Firestore REST fields for a pending approval request.
 
     Exactly the fields the rules validate
     (``validLoginApproval``): deviceId, deviceName, createdAt,
-    status ("pending") and source ("os" — a site sign-in writes
-    "site"). No passwords, tokens or codes are ever written here.
+    status ("pending") and source ("os", "site" for an untrusted
+    browser, or "unlock" for a trusted device resuming a locked
+    session). No passwords, tokens or codes are ever written here.
     """
     return {
         "deviceId": {"stringValue": device_id},
         "deviceName": {"stringValue": device_name},
-        "source": {"stringValue": "os"},
+        "source": {
+            "stringValue": source if source in APPROVAL_SOURCES else "os"
+        },
         "createdAt": {
             "timestampValue": datetime.now(timezone.utc).isoformat()
         },
@@ -361,7 +401,11 @@ def parse_login_approval_document(document: Any) -> Optional[Dict[str, Any]]:
         "deviceId": _firestore_string(fields, "deviceId"),
         "deviceName": _firestore_string(fields, "deviceName"),
         # Requests from an older OS carry no source; they are OS.
-        "source": _firestore_string(fields, "source") or "os",
+        "source": (
+            _firestore_string(fields, "source")
+            if _firestore_string(fields, "source") in APPROVAL_SOURCES
+            else "os"
+        ),
         "status": status,
         "createdAt": _firestore_string(fields, "createdAt"),
         "decidedAt": _firestore_string(fields, "decidedAt"),
@@ -634,6 +678,38 @@ def parse_login_approval_setting(document: Any) -> Optional[bool]:
     if not isinstance(value, dict) or "booleanValue" not in value:
         return None
     return bool(value.get("booleanValue"))
+
+
+def parse_security_setting(document: Any) -> Optional[Dict[str, Any]]:
+    """Parse settings/security into {loginApproval, authMode}.
+
+    Returns None when the document has no usable legacy bool.
+    Documents written before authMode existed derive the mode
+    from loginApproval, exactly like site/premium.js.
+    """
+    if not isinstance(document, dict):
+        return None
+    fields = document.get("fields", {})
+    if not isinstance(fields, dict):
+        return None
+    value = fields.get("loginApproval", {})
+    if not isinstance(value, dict) or "booleanValue" not in value:
+        return None
+    setting = {
+        "loginApproval": bool(value.get("booleanValue")),
+        "authMode": _firestore_string(fields, "authMode"),
+    }
+    setting["authMode"] = normalize_auth_mode(setting)
+    setting["loginApproval"] = auth_mode_login_approval(
+        setting["authMode"]
+    )
+    return setting
+
+
+def parse_auth_mode_setting(document: Any) -> Optional[str]:
+    """The sign-in mode in settings/security, or None if unusable."""
+    setting = parse_security_setting(document)
+    return setting["authMode"] if setting else None
 
 
 # Per-account language/theme (see languages.py): the setting

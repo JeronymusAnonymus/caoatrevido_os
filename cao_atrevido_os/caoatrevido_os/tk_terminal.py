@@ -320,14 +320,17 @@ class TkTerminal:
             self._schedule_on_ui(self._return_to_terminal)
         elif action == "lock_screen":
             self._schedule_on_ui(self._show_lock_overlay)
+        elif action == "unlock_screen":
+            self._schedule_on_ui(self._hide_lock_overlay)
 
     def _show_lock_overlay(self) -> None:
-        """Fullscreen lock screen asking for the local password.
+        """Fullscreen lock screen for approval or local password.
 
         Shown when the session locks (timeout or the `lock`
-        command). Verifies the LOCAL account password through
-        LocalStore — never the Firebase password — and on success
-        releases the backend lock and wakes its loop.
+        command). In approval-only mode on a trusted device the
+        backend also waits for another session to approve; the
+        local password remains recovery. It is verified through
+        LocalStore — never the Firebase password.
         """
         if self.closing or self.lock_overlay is not None:
             return
@@ -346,9 +349,17 @@ class TkTerminal:
             fg="white",
             font=("Mojangles v2", 20),
         ).pack(pady=(0, 8))
+        approval_unlock = getattr(
+            self.backend, "_approval_only_unlock_available", None
+        )
+        overlay_text = (
+            "lock_overlay_approval_text"
+            if callable(approval_unlock) and approval_unlock()
+            else "lock_overlay_text"
+        )
         tk.Label(
             frame,
-            text=self.backend.t("lock_overlay_text", username=username),
+            text=self.backend.t(overlay_text, username=username),
             bg="black",
             fg="#d7e3ff",
             font=("Mojangles v2", 12),
@@ -386,6 +397,13 @@ class TkTerminal:
         entry.bind("<Return>", lambda _event: unlock())
         overlay.grab_set()
         self.lock_overlay = overlay
+
+    def _hide_lock_overlay(self) -> None:
+        """Close the lock overlay after an approval unlock."""
+        if self.lock_overlay is not None:
+            self.lock_overlay.destroy()
+            self.lock_overlay = None
+        self.responses.put("")
 
     def _clear_terminal(self) -> None:
         if not self.closing:

@@ -36,6 +36,7 @@ from .admin import (
     parse_preferences_setting,
     parse_linked_account_document,
     parse_login_approval_document,
+    parse_auth_mode_setting,
     parse_login_approval_setting,
     parse_security_alert_document,
     parse_nick_document,
@@ -218,7 +219,8 @@ class FirebaseClient:
         """Fetch one device record from users/{uid}/devices/{deviceId}.
 
         Returns a dict with ``name``, ``revoked``, ``activated``,
-        ``osVersion`` and ``lastSeen`` keys, or None when the device has no
+        ``trusted``, ``osVersion`` and ``lastSeen`` keys, or None
+        when the device has no
         record on the server (404). Other Firebase errors are raised so the
         caller can decide whether to fail closed or fall back.
         """
@@ -250,6 +252,7 @@ class FirebaseClient:
             "name": _string_value("name"),
             "revoked": _bool_value("revoked"),
             "activated": _bool_value("activated"),
+            "trusted": _bool_value("trusted"),
             "osVersion": _string_value("osVersion"),
             "lastSeen": _string_value("lastSeen"),
         }
@@ -266,9 +269,10 @@ class FirebaseClient:
         """Create or update a device record under users/{uid}/devices.
 
         Only the name, lastSeen, activated and osVersion fields are written
-        (via an update mask). The ``revoked`` flag is deliberately never
-        written here: only the website can set it, so a device cannot
-        un-revoke itself by logging in.
+        (via an update mask). The ``revoked`` and ``trusted`` flags
+        are deliberately never written here: trust only comes from
+        an approval or the owner's Shield action, so a device
+        cannot un-revoke or trust itself by logging in.
         """
         base_url = self._device_document_url(uid, device_id)
         update_mask = "&".join(
@@ -669,6 +673,24 @@ class FirebaseClient:
             raise
         return parse_login_approval_setting(document)
 
+    def get_auth_mode_setting(self, uid: str) -> Optional[str]:
+        """Read the sign-in mode from settings/security.
+
+        Returns 'password', 'password-approval' or
+        'approval-only', and None when the setting was never
+        written (404) or has no usable shape. Legacy documents
+        without authMode derive the mode from loginApproval.
+        """
+        try:
+            document = self._request(
+                self._security_settings_url(uid), authenticated=True
+            )
+        except FirebaseError as error:
+            if str(error).startswith("HTTP 404:"):
+                return None
+            raise
+        return parse_auth_mode_setting(document)
+
     def _preferences_url(self, uid: str) -> str:
         if not self.is_authenticated:
             raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
@@ -975,7 +997,11 @@ class FirebaseClient:
         return True
 
     def create_login_approval(
-        self, uid: str, device_id: str, device_name: str
+        self,
+        uid: str,
+        device_id: str,
+        device_name: str,
+        source: str = "os",
     ) -> str:
         """Create a pending login-approval request, return its id.
 
@@ -987,7 +1013,11 @@ class FirebaseClient:
         document = self._request(
             self._login_approvals_url(uid),
             method="POST",
-            payload={"fields": login_approval_fields(device_id, device_name)},
+            payload={
+                "fields": login_approval_fields(
+                    device_id, device_name, source
+                )
+            },
             authenticated=True,
         )
         name = document.get("name", "")
@@ -1556,7 +1586,7 @@ class FirebaseClient:
         """List one user's device records (admin use: ban).
 
         Returns one dict per device ({deviceId, name, revoked,
-        activated}). An empty list means no devices on record.
+        activated, trusted}). An empty list means no devices.
         Reading another user's devices needs the admin UID (the
         rules enforce it).
         """
@@ -1583,6 +1613,7 @@ class FirebaseClient:
                 continue
             revoked = fields.get("revoked", {})
             activated = fields.get("activated", {})
+            trusted = fields.get("trusted", {})
             devices.append(
                 {
                     "deviceId": device_id,
@@ -1593,21 +1624,32 @@ class FirebaseClient:
                     "activated": bool(activated.get("booleanValue", False))
                     if isinstance(activated, dict)
                     else False,
+                    "trusted": bool(trusted.get("booleanValue", False))
+                    if isinstance(trusted, dict)
+                    else False,
                 }
             )
         return devices
 
     def revoke_device(self, uid: str, device_id: str) -> None:
-        """Mark one device revoked (admin use: ban).
+        """Mark one device revoked and untrusted (admin use: ban).
 
-        Only the revoked flag is written (via an update mask), so
-        nothing else about the device record changes.
+        Revocation removes approval-only trust immediately, so
+        both flags are written (via an update mask) and nothing
+        else about the device record changes.
         """
         base_url = self._device_document_url(uid, device_id)
         self._request(
-            base_url + "?updateMask.fieldPaths=revoked",
+            base_url
+            + "?updateMask.fieldPaths=revoked"
+            + "&updateMask.fieldPaths=trusted",
             method="PATCH",
-            payload={"fields": {"revoked": {"booleanValue": True}}},
+            payload={
+                "fields": {
+                    "revoked": {"booleanValue": True},
+                    "trusted": {"booleanValue": False},
+                }
+            },
             authenticated=True,
         )
 

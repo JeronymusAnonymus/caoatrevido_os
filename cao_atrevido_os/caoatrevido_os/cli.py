@@ -29,6 +29,8 @@ from .admin import (
     PREMIUM_LEVELS,
     PREMIUM_TIERS,
     PUNISHMENT_LABELS,
+    auth_mode_needs_approval,
+    normalize_auth_mode,
     PUNISHMENT_TYPES,
     compute_premium_tier,
     format_access_log,
@@ -294,6 +296,13 @@ class TerminalApp:
         # these small; the defaults are 5 minutes / 5 seconds.
         self._approval_timeout_seconds = LOGIN_APPROVAL_TIMEOUT_SECONDS
         self._approval_poll_seconds = LOGIN_APPROVAL_POLL_SECONDS
+        # Sign-in mode (settings/security) and whether this OS
+        # device is trusted for approval-only resume/unlock.
+        # Trust is read from the server device record and lost
+        # immediately on revocation; it is never set locally.
+        self._auth_mode = "password"
+        self._device_trusted = False
+        self._approval_unlock_active = False
         self.os_update_check_completed = False
         self.os_update_available = False
         self.os_update_commit: Optional[str] = None
@@ -1284,6 +1293,7 @@ class TerminalApp:
         if record is None:
             return False
         revoked = bool(record.get("revoked"))
+        self._device_trusted = bool(record.get("trusted")) and not revoked
         try:
             self.store.set_device_revoked_cached(revoked)
         except Exception:
@@ -1477,16 +1487,44 @@ class TerminalApp:
         self._unlock_prompt_active = False
         self.note_activity()
 
-    def _lock_session(self) -> None:
-        """Block the session until the local password unlocks it.
+    def _approval_only_unlock_available(self) -> bool:
+        """True when this locked session may unlock by approval.
 
-        Unlock verifies the LOCAL account password through
-        LocalStore (PBKDF2, the same check as first-run setup) —
-        never the Firebase password. In window mode the overlay
-        asks for the password; this waits for its answer (and does
-        not prompt a second time, even if the overlay unlocked
-        before this wait started). In terminal mode the prompt
-        runs here, until the password is right.
+        Only in approval-only mode, with a live Firebase session
+        on a server-trusted, unrevoked OS device. The approving
+        session is another authenticated session (app/site); a
+        denial, timeout or cancel never unlocks by approval.
+        """
+        return (
+            self._auth_mode == "approval-only"
+            and self._device_trusted
+            and not self._session_revoked
+            and self.firebase_session_active()
+        )
+
+    def _try_approval_unlock(self) -> bool:
+        """Ask another session to approve unlocking; True if approved."""
+        uid = self.current_user_id
+        if not uid or not self._approval_only_unlock_available():
+            return False
+        self._approval_unlock_active = True
+        try:
+            return self._wait_for_approval(uid, "unlock")
+        finally:
+            self._approval_unlock_active = False
+
+    def _lock_session(self) -> None:
+        """Block the session until approval or the local password.
+
+        In approval-only mode on a trusted device, another
+        authenticated session can approve the unlock first
+        (source "unlock"); denial, expiry or cancel does not
+        unlock, and the local password remains the recovery
+        fallback. Other modes keep the original behaviour:
+        unlock verifies the LOCAL account password through
+        LocalStore — never the Firebase password. In window mode
+        the overlay asks for the password while approval is
+        pending; an approval closes it through the UI action.
         """
         if not self._local_username:
             self._locked = False
@@ -1501,8 +1539,33 @@ class TerminalApp:
                     self.ui_action_fn("lock_screen")
                 except Exception:
                     self._unlock_prompt_active = False
+            if self._approval_only_unlock_available():
+                # Run approval beside the overlay: whichever
+                # succeeds first unlocks. The overlay password
+                # stays available as recovery if approval is
+                # denied, expires or cannot be requested.
+                def approve_unlock() -> None:
+                    if self._try_approval_unlock():
+                        self._unlock_event.set()
+                        try:
+                            self.ui_action_fn("unlock_screen")
+                        except Exception:
+                            pass
+
+                threading.Thread(
+                    target=approve_unlock, daemon=True
+                ).start()
             self._unlock_event.wait()
         else:
+            if self._approval_only_unlock_available():
+                self.output_fn(self.t("lock_approval_waiting"))
+                if self._try_approval_unlock():
+                    self._locked = False
+                    self._unlock_prompt_active = False
+                    self.note_activity()
+                    self.output_fn(self.t("lock_unlocked_approval"))
+                    return
+                self.output_fn(self.t("lock_approval_fallback"))
             self.output_fn(self.t("lock_locked"))
             while True:
                 password = self.password_fn(self.t("lock_password_prompt"))
@@ -1543,8 +1606,12 @@ class TerminalApp:
             except FirebaseError:
                 record = None
         if record is not None:
-            self.store.set_device_revoked_cached(bool(record.get("revoked")))
-            return not bool(record.get("revoked"))
+            revoked = bool(record.get("revoked"))
+            self._device_trusted = (
+                bool(record.get("trusted")) and not revoked
+            )
+            self.store.set_device_revoked_cached(revoked)
+            return not revoked
         return not self.store.is_device_revoked_cached()
 
     def _device_name(self) -> str:
@@ -1592,17 +1659,30 @@ class TerminalApp:
             return False
 
     def _notify_login_approval(
-        self, user_id: str, request_id: str, device_name: str
+        self,
+        user_id: str,
+        request_id: str,
+        device_name: str,
+        source: str = "os",
     ) -> None:
         """Push the pending approval to the phone's notification centre."""
+        unlock = source == "unlock"
         self._send_push_notification(
             user_id,
             {
-                "title": "Pedido de login — C_A Shield",
+                "title": (
+                    "Pedido de desbloqueio — C_A Shield"
+                    if unlock
+                    else "Pedido de login — C_A Shield"
+                ),
                 "body": (
                     device_name
-                    + " quer entrar no C_A OS. "
-                    "Toca para aprovar ou recusar."
+                    + (
+                        " quer desbloquear a sessão. "
+                        if unlock
+                        else " quer entrar no C_A OS. "
+                    )
+                    + "Toca para aprovar ou recusar."
                 ),
                 "tag": "login-approval-" + request_id,
                 "url": "./#shield",
@@ -1925,57 +2005,62 @@ class TerminalApp:
                     self._seen_site_approval_ids.add(request_id)
         return rung
 
-    def _require_login_approval(self, user_id: str) -> Optional[str]:
-        """Enforce login-approval 2FA when the user turned it on.
+    def _read_auth_mode(self, user_id: str) -> Optional[str]:
+        """Read the sign-in mode, with legacy-client fallback.
 
-        Returns the access-log method ("password" when approval is
-        off, "password+approval" when it approved the sign-in), or
-        None when the sign-in must be refused (the session is
-        already signed out by then). A setting that is off, missing
-        or unreadable never blocks a normal login: a setting can
-        only be ON if the Firestore rules allowed writing it, so an
-        unreadable setting means it was never enabled (for example
-        the new rules are not published yet) — the login proceeds
-        with a warning line. Once the setting is known to be ON,
-        the flow fails closed: a request that cannot be created, a
-        denial, a timeout or a cancel all refuse the session.
-        Approval denials and timeouts go in the local failed-login
-        log, but never count towards the 5-failed-login lockout —
-        the password was right.
+        Returns None only when the setting cannot be read at
+        all; a missing setting is password mode. Older clients
+        that only expose loginApproval map true to
+        password-approval, preserving their behaviour.
         """
         client = self.firebase_client
         if client is None:
             return "password"
+        get_mode = getattr(client, "get_auth_mode_setting", None)
+        if callable(get_mode):
+            try:
+                return normalize_auth_mode(get_mode(user_id) or "password")
+            except FirebaseError:
+                return None
         get_setting = getattr(client, "get_login_approval_setting", None)
         if not callable(get_setting):
-            # A client without the approval methods (older mocks)
-            # never has approval on: proceed as today.
             return "password"
         try:
             setting = get_setting(user_id)
         except FirebaseError:
-            self.output_fn(self.t("approval_unreadable"))
-            return "password"
-        if setting is not True:
-            return "password"
+            return None
+        return "password-approval" if setting is True else "password"
+
+    def _wait_for_approval(self, user_id: str, source: str) -> bool:
+        """Create an approval request and wait for the decision.
+
+        The decision must name this device. Denial, expiry and
+        cancel return False; callers decide whether that refuses
+        a sign-in or merely leaves a locked session locked.
+        """
+        client = self.firebase_client
+        if client is None:
+            return False
         device_id = self.store.ensure_device_id()
         try:
-            request_id = client.create_login_approval(
-                user_id, device_id, self._device_name()
-            )
+            if source == "os":
+                request_id = client.create_login_approval(
+                    user_id, device_id, self._device_name()
+                )
+            else:
+                request_id = client.create_login_approval(
+                    user_id, device_id, self._device_name(), source
+                )
         except FirebaseError as error:
-            self.firebase_logout()
             self.output_fn(
                 self.t("approval_request_failed", error=str(error))
             )
-            return None
-        # Ring the phone: best-effort Web Push to the notification
-        # centre, so the owner sees the request even with the app
-        # closed. The wait below is unchanged either way.
+            return False
         self._notify_login_approval(
-            user_id, request_id, self._device_name()
+            user_id, request_id, self._device_name(), source
         )
-        self.output_fn(self.t("approval_waiting"))
+        if source != "unlock":
+            self.output_fn(self.t("approval_waiting"))
         started = self._monotonic()
         try:
             while True:
@@ -1987,47 +2072,78 @@ class TerminalApp:
                         client.delete_login_approval(user_id, request_id)
                     except Exception:
                         pass
-                    try:
-                        self.store.record_failed_login(
-                            self.current_user_email or user_id,
-                            "approval_expired",
-                        )
-                    except Exception:
-                        pass
-                    self.firebase_logout()
-                    self.output_fn(self.t("approval_expired"))
-                    return None
+                    if source != "unlock":
+                        try:
+                            self.store.record_failed_login(
+                                self.current_user_email or user_id,
+                                "approval_expired",
+                            )
+                        except Exception:
+                            pass
+                        self.output_fn(self.t("approval_expired"))
+                    return False
                 try:
-                    decision = client.get_login_approval(user_id, request_id)
+                    decision = client.get_login_approval(
+                        user_id, request_id
+                    )
                 except FirebaseError:
                     decision = None
                 if decision is not None:
                     status = decision.get("status")
                     if status == "approved":
-                        # The decision must belong to this request
-                        # and this device; anything else is ignored.
                         if decision.get("deviceId") == device_id:
-                            return "password+approval"
+                            return True
                     elif status == "denied":
-                        try:
-                            self.store.record_failed_login(
-                                self.current_user_email or user_id,
-                                "approval_denied",
-                            )
-                        except Exception:
-                            pass
-                        self.firebase_logout()
-                        self.output_fn(self.t("approval_denied"))
-                        return None
+                        if source != "unlock":
+                            try:
+                                self.store.record_failed_login(
+                                    self.current_user_email or user_id,
+                                    "approval_denied",
+                                )
+                            except Exception:
+                                pass
+                            self.output_fn(self.t("approval_denied"))
+                        return False
                 time.sleep(self._approval_poll_seconds)
         except KeyboardInterrupt:
             try:
                 client.delete_login_approval(user_id, request_id)
             except Exception:
                 pass
+            if source != "unlock":
+                self.output_fn(self.t("approval_cancelled"))
+            return False
+
+    def _require_login_approval(self, user_id: str) -> Optional[str]:
+        """Enforce the chosen sign-in mode after password auth.
+
+        Firebase email/password mints the fresh session in every
+        mode — approval alone cannot do that without a trusted
+        token server. Password mode proceeds; password-approval
+        always waits; approval-only waits only until this OS
+        device is trusted (approving marks it trusted in the
+        Shield), then trusted sign-ins proceed and locked
+        sessions unlock by approval. An unreadable setting
+        proceeds with a warning, as before, because it can only
+        be on if the rules allowed writing it. Once approval is
+        required, request failure, denial, expiry or cancel
+        refuses and signs out.
+        """
+        if self.firebase_client is None:
+            self._auth_mode = "password"
+            return "password"
+        mode = self._read_auth_mode(user_id)
+        if mode is None:
+            self.output_fn(self.t("approval_unreadable"))
+            self._auth_mode = "password"
+            return "password"
+        self._auth_mode = mode
+        if not auth_mode_needs_approval(mode, self._device_trusted):
+            return "password"
+        if not self._wait_for_approval(user_id, "os"):
             self.firebase_logout()
-            self.output_fn(self.t("approval_cancelled"))
             return None
+        return "password+approval"
 
     def _register_device(self, user_id: str) -> None:
         """Register or update this device in Firestore, best effort.

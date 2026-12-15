@@ -34,6 +34,9 @@ import {
   sanitizeNickBase,
   normalizeTheme,
   resolveTheme,
+  normalizeAuthMode,
+  authModeLoginApproval,
+  authModeNeedsApproval,
 } from "./premium.js";
 import {
   EmailAuthProvider,
@@ -562,6 +565,12 @@ function renderDevices() {
       badge.textContent = "Revogado";
       header.appendChild(badge);
     }
+    if (device.trusted && !device.revoked) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = "De confiança";
+      header.appendChild(badge);
+    }
     item.appendChild(header);
 
     const details = document.createElement("p");
@@ -597,12 +606,30 @@ function renderDevices() {
     revokeButton.textContent = device.revoked ? "Des-revogar" : "Revogar";
     revokeButton.addEventListener("click", async () => {
       try {
-        await updateDoc(device.ref, { revoked: !device.revoked });
+        await updateDoc(device.ref, {
+          revoked: !device.revoked,
+          // Revoking removes approval-only trust immediately.
+          ...(device.revoked ? {} : { trusted: false }),
+        });
       } catch (error) {
         showError($("devices-error"), `Não foi possível mudar a revogação: ${error.message}`);
       }
     });
     item.appendChild(revokeButton);
+
+    const trustButton = document.createElement("button");
+    trustButton.type = "button";
+    trustButton.textContent = device.trusted
+      ? "Deixar de confiar"
+      : "Confiar";
+    trustButton.addEventListener("click", async () => {
+      try {
+        await updateDoc(device.ref, { trusted: !device.trusted });
+      } catch (error) {
+        showError($("devices-error"), `Não foi possível mudar a confiança: ${error.message}`);
+      }
+    });
+    item.appendChild(trustButton);
 
     const removeButton = document.createElement("button");
     removeButton.type = "button";
@@ -1671,18 +1698,18 @@ async function runSiteGate(user, openAccount) {
         "Novo dispositivo web — C_A Shield"
       );
     }
-    let approvalOn = false;
+    let authMode = "password";
     try {
       const setting = await getDoc(
         doc(db, "users", user.uid, "settings", "security")
       );
-      approvalOn = Boolean(
-        setting.exists() && setting.data().loginApproval === true
+      authMode = normalizeAuthMode(
+        setting.exists() ? setting.data() : {}
       );
     } catch (error) {
-      approvalOn = false;
+      authMode = "password";
     }
-    if (!approvalOn || device.trusted === true) {
+    if (!authModeNeedsApproval(authMode, device.trusted === true)) {
       gatePassedUid = user.uid;
       openAccount(user);
       return;
@@ -1826,7 +1853,9 @@ function watchWebDevices(user) {
         const actions = [
           [
             entry.revoked ? "webdevices_unrevoke" : "webdevices_revoke",
-            { revoked: !entry.revoked },
+            entry.revoked
+              ? { revoked: false }
+              : { revoked: true, trusted: false },
           ],
           [
             entry.trusted ? "webdevices_untrust" : "webdevices_trust",
@@ -2463,47 +2492,62 @@ async function loadAccessLog() {
 // reads it after the password sign-in and, when it is on, waits
 // for the user to approve the request here. Only the owner reads
 // or writes their own setting and requests — not even the admin.
+function authModeStatusKey(mode) {
+  return mode === "approval-only"
+    ? "auth_mode_approval_only_status"
+    : mode === "password-approval"
+      ? "auth_mode_password_approval_status"
+      : "auth_mode_password_status";
+}
+
 async function loadLoginApprovalSetting() {
   const section = $("login-approvals");
   if (!section || !currentUser) return;
   section.hidden = false;
-  const toggle = $("login-approval-toggle");
+  const select = $("auth-mode-select");
   const statusEl = $("login-approval-status");
-  if (!toggle || !statusEl) return;
+  if (!select || !statusEl) return;
   try {
     const snapshot = await getDoc(
       doc(db, "users", currentUser.uid, "settings", "security")
     );
-    toggle.checked = Boolean(
-      snapshot.exists() && snapshot.data().loginApproval === true
+    const mode = normalizeAuthMode(
+      snapshot.exists() ? snapshot.data() : {}
     );
-    statusEl.textContent = toggle.checked
-      ? tSite("approvals_on", currentLanguage)
-      : tSite("approvals_off", currentLanguage);
+    select.value = mode;
+    select.dataset.mode = mode;
+    statusEl.textContent = tSite(authModeStatusKey(mode), currentLanguage);
   } catch (error) {
     statusEl.textContent = tSite("approvals_load_error", currentLanguage);
   }
 }
 
-async function setLoginApprovalSetting(enabled) {
+async function setAuthModeSetting(mode) {
   const statusEl = $("login-approval-status");
+  const select = $("auth-mode-select");
   if (!currentUser) return;
+  const normalized = normalizeAuthMode({ authMode: mode });
+  const previous = select ? select.dataset.mode || "password" : "password";
   try {
     await setDoc(doc(db, "users", currentUser.uid, "settings", "security"), {
-      loginApproval: enabled,
+      authMode: normalized,
+      // Kept in agreement for older clients: approval is on in
+      // both approval modes, off only in password mode.
+      loginApproval: authModeLoginApproval(normalized),
       updatedAt: serverTimestamp(),
     });
+    if (select) select.dataset.mode = normalized;
     if (statusEl) {
-      statusEl.textContent = enabled
-        ? tSite("approvals_on", currentLanguage)
-        : tSite("approvals_off", currentLanguage);
+      statusEl.textContent = tSite(
+        authModeStatusKey(normalized),
+        currentLanguage
+      );
     }
   } catch (error) {
     if (statusEl) {
       statusEl.textContent = tSite("approvals_save_error", currentLanguage);
     }
-    const toggle = $("login-approval-toggle");
-    if (toggle) toggle.checked = !enabled;
+    if (select) select.value = previous;
   }
 }
 
@@ -2543,7 +2587,9 @@ function watchLoginApprovals(user) {
         const source = tSite(
           entry.source === "site"
             ? "approvals_source_site"
-            : "approvals_source_os",
+            : entry.source === "unlock"
+              ? "approvals_source_unlock"
+              : "approvals_source_os",
           currentLanguage
         );
         text.textContent = `${source} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(toDate(entry.createdAt))}`;
@@ -2551,12 +2597,16 @@ function watchLoginApprovals(user) {
         approve.type = "button";
         approve.className = "button button-primary";
         approve.textContent = tSite("approvals_approve", currentLanguage);
-        approve.addEventListener("click", () => decideLoginApproval(entry.id, "approved"));
+        approve.addEventListener("click", () =>
+          decideLoginApproval(entry, "approved")
+        );
         const deny = document.createElement("button");
         deny.type = "button";
         deny.className = "button";
         deny.textContent = tSite("approvals_deny", currentLanguage);
-        deny.addEventListener("click", () => decideLoginApproval(entry.id, "denied"));
+        deny.addEventListener("click", () =>
+          decideLoginApproval(entry, "denied")
+        );
         item.append(text, approve, deny);
         listEl.append(item);
       }
@@ -2568,7 +2618,9 @@ function watchLoginApprovals(user) {
         const source = tSite(
           entry.source === "site"
             ? "approvals_source_site"
-            : "approvals_source_os",
+            : entry.source === "unlock"
+              ? "approvals_source_unlock"
+              : "approvals_source_os",
           currentLanguage
         );
         item.textContent = `${label} · ${source} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(toDate(entry.decidedAt || entry.createdAt))}`;
@@ -2581,14 +2633,30 @@ function watchLoginApprovals(user) {
   );
 }
 
-async function decideLoginApproval(requestId, status) {
+async function decideLoginApproval(entry, status) {
   const statusEl = $("login-approvals-status");
   if (!currentUser) return;
+  const requestId = typeof entry === "string" ? entry : entry.id;
   try {
     await updateDoc(
       doc(db, "users", currentUser.uid, "loginApprovals", requestId),
       { status, decidedAt: serverTimestamp() }
     );
+    // Approving an OS sign-in/unlock makes that OS device
+    // trusted for approval-only resume. Best-effort: the
+    // decision itself is already recorded.
+    if (
+      status === "approved" &&
+      entry &&
+      typeof entry === "object" &&
+      entry.source !== "site" &&
+      entry.deviceId
+    ) {
+      updateDoc(
+        doc(db, "users", currentUser.uid, "devices", entry.deviceId),
+        { trusted: true }
+      ).catch(() => {});
+    }
   } catch (error) {
     if (statusEl) {
       statusEl.textContent = tSite("approvals_decision_error", currentLanguage);
@@ -2596,8 +2664,8 @@ async function decideLoginApproval(requestId, status) {
   }
 }
 
-on("login-approval-toggle", "change", (event) => {
-  void setLoginApprovalSetting(event.target.checked);
+on("auth-mode-select", "change", (event) => {
+  void setAuthModeSetting(event.target.value);
 });
 
 // Security alerts (Shield tab): the OS records one alert in

@@ -18,6 +18,8 @@ from caoatrevido_os.admin import (
     ADMIN_UID,
     MAX_REPORTS,
     access_log_fields,
+    auth_mode_login_approval,
+    auth_mode_needs_approval,
     compute_premium_tier,
     directory_fields,
     format_friendship,
@@ -35,6 +37,7 @@ from caoatrevido_os.admin import (
     login_approval_fields,
     nick_candidates,
     nick_fields,
+    normalize_auth_mode,
     normalize_theme,
     notification_fields,
     notification_id,
@@ -42,7 +45,9 @@ from caoatrevido_os.admin import (
     parse_hack_warning_document,
     parse_linked_account_document,
     parse_login_approval_document,
+    parse_auth_mode_setting,
     parse_login_approval_setting,
+    parse_security_setting,
     parse_nick_document,
     parse_notification_document,
     parse_preferences_setting,
@@ -597,6 +602,12 @@ class AdminModuleTests(unittest.TestCase):
             fields["deviceName"], {"stringValue": "Test PC (Linux)"}
         )
         self.assertIn("timestampValue", fields["createdAt"])
+        unlock = login_approval_fields(
+            "device-1", "Test PC (Linux)", "unlock"
+        )
+        self.assertEqual(unlock["source"], {"stringValue": "unlock"})
+        bogus = login_approval_fields("device-1", "Test PC", "bogus")
+        self.assertEqual(bogus["source"], {"stringValue": "os"})
 
     def test_parse_login_approval_document_takes_ids_from_the_path(self):
         document = {
@@ -636,6 +647,45 @@ class AdminModuleTests(unittest.TestCase):
         )
         self.assertIsNone(parse_login_approval_setting({"fields": {}}))
         self.assertIsNone(parse_login_approval_setting(None))
+
+    def test_auth_modes_legacy_and_approval_only(self):
+        self.assertEqual(normalize_auth_mode({}), "password")
+        self.assertEqual(
+            normalize_auth_mode({"loginApproval": True}),
+            "password-approval",
+        )
+        self.assertEqual(
+            normalize_auth_mode({"authMode": "approval-only"}),
+            "approval-only",
+        )
+        self.assertEqual(
+            normalize_auth_mode({"authMode": "bogus"}), "password"
+        )
+        self.assertFalse(auth_mode_login_approval("password"))
+        self.assertTrue(auth_mode_login_approval("approval-only"))
+        self.assertFalse(auth_mode_needs_approval("password", False))
+        self.assertTrue(
+            auth_mode_needs_approval("password-approval", True)
+        )
+        self.assertTrue(auth_mode_needs_approval("approval-only", False))
+        self.assertFalse(auth_mode_needs_approval("approval-only", True))
+        document = {
+            "fields": {
+                "loginApproval": {"booleanValue": True},
+                "authMode": {"stringValue": "approval-only"},
+            }
+        }
+        self.assertEqual(
+            parse_security_setting(document),
+            {"loginApproval": True, "authMode": "approval-only"},
+        )
+        self.assertEqual(
+            parse_auth_mode_setting(document), "approval-only"
+        )
+        legacy = {"fields": {"loginApproval": {"booleanValue": True}}}
+        self.assertEqual(
+            parse_auth_mode_setting(legacy), "password-approval"
+        )
 
     def test_punishment_fields_match_the_rules(self):
         fields = punishment_fields("suspend", "mau comportamento", "admin-uid")

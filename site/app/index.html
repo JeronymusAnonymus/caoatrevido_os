@@ -55,6 +55,19 @@
     </div>
   </section>
 
+  <!-- Bloqueio de sessão (só aprovação): após inatividade, outra
+       sessão autenticada aprova o desbloqueio; a palavra-passe
+       continua como recuperação através de novo início de sessão. -->
+  <section id="session-lock" class="session-lock" aria-label="Sessão bloqueada" hidden>
+    <div class="auth-card">
+      <h1>Sessão bloqueada</h1>
+      <p class="auth-subtitle">Aprova o desbloqueio noutra sessão autenticada. Recusar, expirar ou cancelar não desbloqueia.</p>
+      <p id="session-lock-status" class="muted" role="status">A pedir aprovação…</p>
+      <button id="session-lock-retry" class="button button-primary button-big" type="button">Pedir aprovação outra vez</button>
+      <button id="session-lock-password" class="button button-big" type="button">Usar palavra-passe</button>
+    </div>
+  </section>
+
   <!-- App (com sessão iniciada): cabeçalho, ecrãs e barra de separadores -->
   <div id="app-shell" class="app-shell" hidden
        data-mojang-api="https://api.mojang.com/users/profiles/minecraft/"
@@ -525,14 +538,14 @@
         <p id="shield-summary" class="muted"></p>
 
         <article class="card" id="approvals-card">
-          <div class="card-head">
-            <h3>Aprovação de início de sessão</h3>
-            <label class="switch">
-              <input id="login-approval-toggle" type="checkbox">
-              <span class="switch-track" aria-hidden="true"></span>
-              <span class="sr-only">Aprovação de início de sessão</span>
-            </label>
-          </div>
+          <h3>Modo de entrada</h3>
+          <label for="auth-mode-select">Como provas que és tu</label>
+          <select id="auth-mode-select">
+            <option value="password">Palavra-passe</option>
+            <option value="password-approval">Palavra-passe + aprovação</option>
+            <option value="approval-only">Só aprovação (dispositivos de confiança)</option>
+          </select>
+          <p class="muted small">Em «só aprovação», dispositivos de confiança retomam e desbloqueiam por aprovação. Um dispositivo novo ainda prova a palavra-passe uma vez e precisa de aprovação para passar a de confiança — a aprovação sozinha não cria uma sessão Firebase nova. A palavra-passe continua como recuperação.</p>
           <p id="login-approval-status" class="muted small" role="status"></p>
           <p id="login-approvals-status" class="muted small" role="status"></p>
           <ul id="login-approvals-list" class="row-list"></ul>

@@ -210,6 +210,22 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "pt": "Desbloquear",
         "en": "Unlock",
     },
+    "lock_approval_waiting": {
+        "pt": "Sessão bloqueada. Aprova o desbloqueio na app ou noutra sessão (Ctrl+C usa a palavra-passe local).",
+        "en": "Session locked. Approve the unlock in the app or another session (Ctrl+C uses the local password).",
+    },
+    "lock_approval_fallback": {
+        "pt": "A aprovação não desbloqueou a sessão. Usa a palavra-passe local como recuperação.",
+        "en": "Approval did not unlock the session. Use the local password as recovery.",
+    },
+    "lock_unlocked_approval": {
+        "pt": "Sessão desbloqueada por aprovação.",
+        "en": "Session unlocked by approval.",
+    },
+    "lock_overlay_approval_text": {
+        "pt": "Aprova o desbloqueio na app ou noutra sessão, ou escreve a palavra-passe local de {username} como recuperação.",
+        "en": "Approve the unlock in the app or another session, or enter the local password for {username} as recovery.",
+    },
     # --- language command (commands.py, cli.py) ---
     "language_loading": {
         "pt": "A consultar o idioma...",

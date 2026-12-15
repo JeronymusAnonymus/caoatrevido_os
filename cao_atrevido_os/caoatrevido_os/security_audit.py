@@ -51,6 +51,7 @@ class _StubFirebaseClient:
         # Login approval: the setting the OS reads, the decision
         # the site returns, and the requests it created/deleted.
         self.approval_setting: Optional[bool] = None
+        self.auth_mode_setting: Optional[str] = None
         self.approval_status = "approved"
         self.approval_device_override: Optional[str] = None
         self._created_approval_device: Optional[str] = None
@@ -96,12 +97,26 @@ class _StubFirebaseClient:
     def get_login_approval_setting(self, uid: str) -> Optional[bool]:
         return self.approval_setting
 
+    def get_auth_mode_setting(self, uid: str) -> Optional[str]:
+        return getattr(self, "auth_mode_setting", None) or (
+            "password-approval" if self.approval_setting else "password"
+        )
+
     def create_login_approval(
-        self, uid: str, device_id: str, device_name: str
+        self,
+        uid: str,
+        device_id: str,
+        device_name: str,
+        source: str = "os",
     ) -> str:
         self._created_approval_device = device_id
         self.created_approvals.append(
-            {"uid": uid, "deviceId": device_id, "deviceName": device_name}
+            {
+                "uid": uid,
+                "deviceId": device_id,
+                "deviceName": device_name,
+                "source": source,
+            }
         )
         return "request-1"
 
@@ -510,6 +525,8 @@ def _check_login_approval_flow() -> Check:
         "match /settings/security",
         "match /loginApprovals/{requestId}",
         "data.status in ['approved', 'denied']",
+        "data.authMode in ['password', 'password-approval',",
+        "source in ['os', 'site', 'unlock']",
     ):
         if marker not in rules:
             return (name, "FAIL", f"missing in firestore.rules: {marker}")
@@ -558,10 +575,37 @@ def _check_login_approval_flow() -> Check:
             return (name, "FAIL", "another device's approval proceeded")
         if "request-1" not in firebase.deleted_approvals:
             return (name, "FAIL", "timed-out request was not deleted")
+        # Approval-only: a trusted device proceeds without a new
+        # approval wait; an untrusted one still waits (password
+        # already proved the fresh Firebase session).
+        firebase.auth_mode_setting = "approval-only"
+        firebase.approval_device_override = None
+        firebase.approval_status = "approved"
+        app._device_trusted = True
+        created = len(firebase.created_approvals)
+        if app._require_login_approval("audit-uid-1") != "password":
+            return (name, "FAIL", "trusted approval-only device waited")
+        if len(firebase.created_approvals) != created:
+            return (name, "FAIL", "trusted approval-only created a request")
+        app._device_trusted = False
+        if app._require_login_approval("audit-uid-1") != "password+approval":
+            return (name, "FAIL", "untrusted approval-only did not wait")
+        # Approval unlock: denial never unlocks; approval does.
+        app.current_user_id = "audit-uid-1"
+        app._auth_mode = "approval-only"
+        app._device_trusted = True
+        firebase.approval_status = "denied"
+        if app._try_approval_unlock():
+            return (name, "FAIL", "denied unlock opened the session")
+        if firebase.created_approvals[-1].get("source") != "unlock":
+            return (name, "FAIL", "unlock request has the wrong source")
+        firebase.approval_status = "approved"
+        if not app._try_approval_unlock():
+            return (name, "FAIL", "approved unlock did not open")
     return (
         name,
         "PASS",
-        "off proceeds; approved proceeds; denied refuses; wrong-device decision ignored",
+        "off proceeds; approved proceeds; denied refuses; wrong-device ignored; approval-only trusts only trusted devices; unlock denial stays locked",
     )
 
 

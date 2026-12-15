@@ -1114,10 +1114,10 @@ class SiteTests(unittest.TestCase):
         app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
         for marker in (
             "loadLoginApprovalSetting",
-            "setLoginApprovalSetting",
+            "setAuthModeSetting",
             "watchLoginApprovals",
             "decideLoginApproval",
-            "login-approval-toggle",
+            "auth-mode-select",
             "login-approvals",
             "login-approvals-list",
             "login-approvals-history",
@@ -1129,7 +1129,7 @@ class SiteTests(unittest.TestCase):
             'tSite("approvals_deny"',
         ):
             self.assertIn(marker, app_js, marker)
-        # The toggle writes only the owner's own setting document.
+        # The mode selector writes only the owner's own setting.
         self.assertIn(
             'doc(db, "users", currentUser.uid, "settings", "security")',
             app_js,
@@ -1159,7 +1159,7 @@ class SiteTests(unittest.TestCase):
         account_html = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
         for marker in (
             'id="login-approvals"',
-            'id="login-approval-toggle"',
+            'id="auth-mode-select"',
             'id="login-approval-status"',
             'id="login-approvals-list"',
             'id="login-approvals-history"',
@@ -2227,7 +2227,7 @@ class PwaAppTests(unittest.TestCase):
             "function validWebDevice()",
             "'site_login_new_device'",
             "'revoked_web_device_login'",
-            "data.source in ['os', 'site']",
+            "data.source in ['os', 'site', 'unlock']",
         ):
             self.assertIn(marker, rules, marker)
         block = rules.split("match /webDevices/{deviceId}")[1].split(
@@ -2666,8 +2666,8 @@ class PwaAppTests(unittest.TestCase):
         rtdb_rules = (
             SITE_ROOT / "realtime-database.rules.json"
         ).read_text(encoding="utf-8")
-        # 1030 in Batch B; 1098 since direct friend push.
-        self.assertEqual(len(firestore_rules.splitlines()), 1098)
+        # 1030 in Batch B; 1098 direct friend push; 1110 auth modes.
+        self.assertEqual(len(firestore_rules.splitlines()), 1110)
         self.assertEqual(len(rtdb_rules.splitlines()), 253)
 
         js = self._read("app.js")
@@ -3194,18 +3194,18 @@ class PwaAppTests(unittest.TestCase):
 
     def test_batch_c_rules_unchanged_and_sw_bumped(self):
         # Batch C built to the rules Miguel already pasted:
-        # Firestore 1030 lines then, 1098 since direct friend
-        # push; RTDB 253 lines, untouched.
+        # Firestore 1030 lines then; 1110 since auth modes.
+        # RTDB 253 lines, untouched.
         firestore = (SITE_ROOT / "firestore.rules").read_text(
             encoding="utf-8"
         )
         rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(len(firestore.splitlines()), 1098)
+        self.assertEqual(len(firestore.splitlines()), 1110)
         self.assertEqual(len(rtdb.splitlines()), 253)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v17", sw)
+        self.assertIn("cao-app-v18", sw)
         self.assertIn("./app-lang.js", sw)
         wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
         for marker in (
@@ -3219,11 +3219,11 @@ class PwaAppTests(unittest.TestCase):
         # Direct friend push ("amigos com acesso"): accepted
         # friends may read settings/push unless friendPush is
         # false, so a friend's message rings even with the
-        # recipient's OS off. Rules 1098 lines; RTDB 253.
+        # recipient's OS off. Rules now 1110 lines; RTDB 253.
         rules = (SITE_ROOT / "firestore.rules").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(len(rules.splitlines()), 1098)
+        self.assertEqual(len(rules.splitlines()), 1110)
         rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
             encoding="utf-8"
         )
@@ -3304,7 +3304,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertIn("push direto de amigos", wiki)
         self.assertIn("notificações falsas", wiki)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v17", sw)
+        self.assertIn("cao-app-v18", sw)
 
 
     def test_tictactoe_live_fixes(self):
@@ -3317,7 +3317,7 @@ class PwaAppTests(unittest.TestCase):
         # reload, zombie waiting games, and an invite whose
         # code fell outside the 80-char notification preview.
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v17", sw)
+        self.assertIn("cao-app-v18", sw)
         self.assertIn('cache: "reload"', sw)
         # Same-origin shell is network-first now.
         self.assertIn("Shell files: network-first", sw)
@@ -3352,7 +3352,7 @@ class PwaAppTests(unittest.TestCase):
         rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(len(firestore.splitlines()), 1098)
+        self.assertEqual(len(firestore.splitlines()), 1110)
         self.assertEqual(len(rtdb.splitlines()), 253)
 
     def test_remote_push_test_from_another_device(self):
@@ -3472,16 +3472,16 @@ class PwaAppTests(unittest.TestCase):
             js + app_lang,
         )
 
-        # Shell changed, so the SW cache bumps; rules do not.
+        # Shell changed, so the SW cache bumps.
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v17", sw)
+        self.assertIn("cao-app-v18", sw)
         firestore = (SITE_ROOT / "firestore.rules").read_text(
             encoding="utf-8"
         )
         rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(len(firestore.splitlines()), 1098)
+        self.assertEqual(len(firestore.splitlines()), 1110)
         self.assertEqual(len(rtdb.splitlines()), 253)
 
     def test_push_relay(self):
@@ -3490,8 +3490,9 @@ class PwaAppTests(unittest.TestCase):
         # browser POST to the push service is refused by CORS
         # (Apple, live 2026-12-14), so app/site try the relay
         # first, the direct send second, inbox + OS poller last.
-        # Rules unchanged (Firestore 1098 / RTDB 253): the worker
-        # reads settings/push with the sender's token and the
+        # Relay needs no rules of its own (Firestore 1110 with auth
+        # modes / RTDB 253): the worker reads settings/push with
+        # the sender's token and the
         # rules decide. notifiedAt only on confirmed acceptance.
         firestore = (SITE_ROOT / "firestore.rules").read_text(
             encoding="utf-8"
@@ -3499,7 +3500,7 @@ class PwaAppTests(unittest.TestCase):
         rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(len(firestore.splitlines()), 1098)
+        self.assertEqual(len(firestore.splitlines()), 1110)
         self.assertEqual(len(rtdb.splitlines()), 253)
 
         # Relay client: URL passed in (data attribute), token
@@ -3588,7 +3589,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertIn("relay gratuito no Puter", wiki)
         self.assertIn("só existe na memória desse", wiki)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v17", sw)
+        self.assertIn("cao-app-v18", sw)
 
         # Behaviour: mock the relay in node and check the
         # request shape + honest states end to end.
@@ -3673,6 +3674,143 @@ console.log(JSON.stringify({ results, calls: calls.map((c) => ({
             self.assertEqual(call["type"], "application/json")
             self.assertEqual(call["body"]["targetUid"], "uid-9")
             self.assertEqual(call["body"]["payload"]["tag"], "t")
+
+
+    def test_approval_only_mode_and_unlock(self):
+        # Miguel: "em vez de só pass, mete opção de 2FA only".
+        # Honest design: approval alone cannot mint a Firebase
+        # session without a trusted token server, so trusted
+        # devices resume/unlock by approval and new devices
+        # prove the password once before becoming trusted.
+        import shutil
+        import subprocess
+
+        rules = (SITE_ROOT / "firestore.rules").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(len(rules.splitlines()), 1110)
+        rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(len(rtdb.splitlines()), 253)
+        for marker in (
+            "'authMode'",
+            "data.authMode in ['password', 'password-approval',",
+            "'approval-only']",
+            "data.loginApproval == (data.authMode != 'password')",
+            "source in ['os', 'site', 'unlock']",
+        ):
+            self.assertIn(marker, rules, marker)
+
+        # Pure helpers agree in node (site/app) and Python (OS).
+        node = shutil.which("node")
+        self.assertIsNotNone(node)
+        script = (
+            "import { normalizeAuthMode, authModeLoginApproval, "
+            "authModeNeedsApproval } from "
+            + json.dumps("file://" + str(SITE_ROOT / "premium.js"))
+            + "; console.log(JSON.stringify({"
+            + "modes: [normalizeAuthMode({}),"
+            + "normalizeAuthMode({loginApproval:true}),"
+            + "normalizeAuthMode({authMode:'approval-only'}),"
+            + "normalizeAuthMode({authMode:'bogus'})],"
+            + "legacy: [authModeLoginApproval('password'),"
+            + "authModeLoginApproval('approval-only')],"
+            + "needs: [authModeNeedsApproval('password',false),"
+            + "authModeNeedsApproval('password-approval',true),"
+            + "authModeNeedsApproval('approval-only',false),"
+            + "authModeNeedsApproval('approval-only',true)]}));"
+        )
+        result = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        got = json.loads(result.stdout.strip())
+        self.assertEqual(
+            got["modes"],
+            ["password", "password-approval", "approval-only", "password"],
+        )
+        self.assertEqual(got["legacy"], [False, True])
+        self.assertEqual(got["needs"], [False, True, True, False])
+
+        # Site selector + gate + OS-device trust on approval.
+        conta = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="auth-mode-select"',
+            'value="approval-only"',
+            "Só aprovação (dispositivos de confiança)",
+            "servidor de confiança a guardar credenciais de administrador",
+        ):
+            self.assertIn(marker, conta, marker)
+        site_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "normalizeAuthMode",
+            "authModeNeedsApproval(authMode, device.trusted === true)",
+            "setAuthModeSetting",
+            "authModeLoginApproval(normalized)",
+            '"devices", entry.deviceId',
+            "{ trusted: true }",
+            "trusted: false",
+            "approvals_source_unlock",
+        ):
+            self.assertIn(marker, site_js, marker)
+        lang = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+        self.assertEqual(lang.count("auth_mode_approval_only:"), 2)
+        self.assertEqual(lang.count("auth_mode_honest:"), 2)
+
+        # PWA selector, idle session lock, unlock request and
+        # password recovery; English phrases cover the new UI.
+        app_js = self._read("app.js")
+        for marker in (
+            "currentAuthMode",
+            "SESSION_LOCK_IDLE_MS = 15 * 60 * 1000",
+            "maybeLockSession",
+            "requestSessionUnlock",
+            'source: "unlock"',
+            "session-lock-password",
+            "freshPasswordSignIn",
+            "authModeLoginApproval(mode)",
+            '"devices", entry.deviceId',
+            "{ trusted: true }",
+        ):
+            self.assertIn(marker, app_js, marker)
+        index = self._read("index.html")
+        for marker in (
+            'id="auth-mode-select"',
+            'id="session-lock"',
+            "Sessão bloqueada",
+            "Usar palavra-passe",
+        ):
+            self.assertIn(marker, index, marker)
+        app_lang = self._read("app-lang.js")
+        for marker in (
+            "Approval only (trusted devices)",
+            "Session locked",
+            "Use password",
+            "Session unlock",
+        ):
+            self.assertIn(marker, app_lang, marker)
+
+        # OS unlock flow + wiki honesty; SW bumped.
+        cli = (OS_ROOT / "caoatrevido_os" / "cli.py").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "_approval_only_unlock_available",
+            "_try_approval_unlock",
+            'self._wait_for_approval(uid, "unlock")',
+            "auth_mode_needs_approval(mode, self._device_trusted)",
+        ):
+            self.assertIn(marker, cli, marker)
+        wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
+        self.assertIn("só aprovação em dispositivos de confiança", wiki)
+        self.assertIn("servidor de confiança", wiki)
+        self.assertIn("palavra-passe continua a existir como recuperação", wiki)
+        sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("cao-app-v18", sw)
 
 
 if __name__ == "__main__":

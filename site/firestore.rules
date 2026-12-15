@@ -367,14 +367,24 @@ service cloud.firestore {
         && data.result in ['ok'];
     }
 
-    // The login-approval setting: only the validated fields.
-    // loginApproval is a bool, updatedAt is a timestamp.
+    // The sign-in mode setting: only the validated fields.
+    // authMode is OPTIONAL for older writers; when present it is
+    // 'password', 'password-approval' or 'approval-only', and
+    // loginApproval must agree (false only for password mode) so
+    // older clients keep enforcing approval. updatedAt is a
+    // timestamp. Approval-only never mints a Firebase session:
+    // trusted devices resume/unlock by approval, new devices
+    // still prove the password once before becoming trusted.
     function validSecuritySettings() {
       let data = request.resource.data;
-      return data.keys().hasOnly(['loginApproval', 'updatedAt'])
+      return data.keys().hasOnly(['loginApproval', 'updatedAt', 'authMode'])
         && data.keys().hasAll(['loginApproval', 'updatedAt'])
         && data.loginApproval is bool
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && (!('authMode' in data)
+          || (data.authMode in ['password', 'password-approval',
+                'approval-only']
+            && data.loginApproval == (data.authMode != 'password')));
     }
 
     // The per-account language/theme preference: only the
@@ -629,8 +639,10 @@ service cloud.firestore {
     // device id + name, timestamp, status "pending".
     function validLoginApproval() {
       let data = request.resource.data;
-      // source says where the sign-in waits: 'os' (the C_A OS)
-      // or 'site' (an untrusted browser). Optional so requests
+      // source says where the sign-in waits: 'os' (the C_A OS),
+      // 'site' (an untrusted browser) or 'unlock' (a trusted
+      // device resuming a locked session by approval). Optional
+      // so requests
       // from an older OS still validate; absent means 'os'.
       return data.keys().hasOnly(['deviceId', 'deviceName', 'createdAt',
           'status', 'source'])
@@ -642,7 +654,7 @@ service cloud.firestore {
         && data.deviceName.size() >= 1 && data.deviceName.size() <= 128
         && data.createdAt is timestamp
         && data.status == 'pending'
-        && (!('source' in data) || data.source in ['os', 'site']);
+        && (!('source' in data) || data.source in ['os', 'site', 'unlock']);
     }
 
     // A decision on a login-approval request, as the site writes

@@ -1508,3 +1508,18 @@ code {
   border-color: var(--ok);
   box-shadow: 0 0 0 2px var(--ok);
 }
+
+/* Approval-only session lock: covers the shell until another
+   authenticated session approves, or the owner chooses the
+   password recovery path (a fresh sign-in). */
+.session-lock {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg);
+}
+.session-lock .auth-card { width: min(100%, 420px); }
+.session-lock .button { width: 100%; margin-top: 12px; }

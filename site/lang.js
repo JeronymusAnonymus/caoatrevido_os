@@ -141,8 +141,16 @@ export const STRINGS = {
     // Notification centre — login approval (account tab).
     approvals_title: "Centro de notificações — aprovação de início de sessão",
     approvals_text:
-      "Quando ligas a aprovação, cada início de sessão no C_A OS — e em navegadores ainda não confiáveis — precisa da tua aprovação aqui ou na app antes de entrar. O pedido expira ao fim de 5 minutos sem resposta.",
+      "Escolhe como provas que és tu. Em «só aprovação», dispositivos de confiança retomam e desbloqueiam por aprovação; um dispositivo novo ainda prova a palavra-passe uma vez e precisa de aprovação para passar a de confiança. O pedido expira ao fim de 5 minutos sem resposta.",
     approvals_toggle: "Exigir aprovação no site para cada início de sessão",
+    auth_mode_label: "Modo de entrada",
+    auth_mode_password: "Palavra-passe",
+    auth_mode_password_approval: "Palavra-passe + aprovação",
+    auth_mode_approval_only: "Só aprovação (dispositivos de confiança)",
+    auth_mode_password_status: "Palavra-passe: entras como antes, sem aprovação.",
+    auth_mode_password_approval_status: "Palavra-passe + aprovação: cada início de sessão no OS e em navegadores não confiáveis espera pela tua aprovação.",
+    auth_mode_approval_only_status: "Só aprovação: dispositivos de confiança retomam e desbloqueiam por aprovação. Um dispositivo novo ainda prova a palavra-passe uma vez e precisa de aprovação para passar a de confiança — a aprovação sozinha não cria uma sessão Firebase nova.",
+    auth_mode_honest: "A palavra-passe continua a existir como recuperação. Sem um servidor de confiança a guardar credenciais de administrador, não há entrada verdadeiramente sem palavra-passe num dispositivo novo.",
     approvals_pending: "Pedidos pendentes",
     approvals_history: "Decisões recentes",
     approvals_honest:
@@ -190,6 +198,7 @@ export const STRINGS = {
     notifications_dismiss_error: "Não foi possível dispensar a notificação. Tenta novamente.",
     approvals_source_os: "C_A OS",
     approvals_source_site: "Site (navegador)",
+    approvals_source_unlock: "Desbloqueio de sessão",
     alerts_new_web_device: "Novo dispositivo web entrou",
     alerts_revoked_web_login: "Tentativa de entrada em navegador revogado",
     // Web devices + site sign-in gate.
@@ -413,8 +422,16 @@ export const STRINGS = {
     // Notification centre — login approval (account tab).
     approvals_title: "Notification centre — sign-in approval",
     approvals_text:
-      "When you turn approval on, every C_A OS sign-in — and sign-ins from browsers that are not trusted yet — need your approval here or in the app before proceeding. The request expires after 5 minutes without an answer.",
+      "Choose how you prove it is you. With approval only, trusted devices resume and unlock by approval; a new device still proves the password once and needs approval before it becomes trusted. The request expires after 5 minutes without an answer.",
     approvals_toggle: "Require approval on the site for every sign-in",
+    auth_mode_label: "Sign-in mode",
+    auth_mode_password: "Password",
+    auth_mode_password_approval: "Password + approval",
+    auth_mode_approval_only: "Approval only (trusted devices)",
+    auth_mode_password_status: "Password: sign in as before, without approval.",
+    auth_mode_password_approval_status: "Password + approval: every OS sign-in and untrusted-browser sign-in waits for your approval.",
+    auth_mode_approval_only_status: "Approval only: trusted devices resume and unlock by approval. A new device still proves the password once and needs approval before it becomes trusted — approval alone cannot create a fresh Firebase session.",
+    auth_mode_honest: "The password remains as recovery. Without a trusted server holding administrator credentials, there is no truly passwordless sign-in on a new device.",
     approvals_pending: "Pending requests",
     approvals_history: "Recent decisions",
     approvals_honest:
@@ -462,6 +479,7 @@ export const STRINGS = {
     notifications_dismiss_error: "Could not dismiss the notification. Try again.",
     approvals_source_os: "C_A OS",
     approvals_source_site: "Site (browser)",
+    approvals_source_unlock: "Session unlock",
     alerts_new_web_device: "New web device signed in",
     alerts_revoked_web_login: "Sign-in attempt from a revoked browser",
     // Web devices + site sign-in gate.

@@ -23,6 +23,7 @@ import {
   signOut,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
+  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -89,6 +90,8 @@ import {
   ticTacToeWinner,
   ticTacToeWinningLine,
   TIC_TAC_TOE_EMPTY_BOARD,
+  normalizeAuthMode,
+  authModeLoginApproval,
 } from "../premium.js";
 import {
   applyAppLanguage,
@@ -181,6 +184,13 @@ let bannerTargetTab = "shield";
 // settings/push: arrivals then ring through the push event, so
 // the local-notification fallback stays quiet (no doubles).
 let pushNotificationsActive = false;
+let currentAuthMode = "password";
+let sessionLocked = false;
+let freshPasswordSignIn = false;
+let sessionLockUnsubscribe = null;
+let sessionLockTimer = null;
+let sessionLockRequestId = "";
+const SESSION_LOCK_IDLE_MS = 15 * 60 * 1000;
 let alertBannerTimer = null;
 // Mensagens state: one entry per conversation (the general
 // channel plus one DM per accepted friend), the last message
@@ -3740,6 +3750,9 @@ function renderDevices() {
     const head = el("div", "row-head");
     head.append(el("span", "row-name", device.name || device.id));
     if (device.revoked) head.append(el("span", "badge badge-revoked", "Revogado"));
+    if (device.trusted && !device.revoked) {
+      head.append(el("span", "badge", "De confiança"));
+    }
     item.append(head);
     item.append(
       el(
@@ -3768,9 +3781,20 @@ function renderDevices() {
       }),
       button(device.revoked ? "Des-revogar" : "Revogar", "button", async () => {
         try {
-          await updateDoc(device.ref, { revoked: !device.revoked });
+          await updateDoc(device.ref, {
+            revoked: !device.revoked,
+            // Revoking removes approval-only trust immediately.
+            ...(device.revoked ? {} : { trusted: false }),
+          });
         } catch (error) {
           showDevicesError(`Não foi possível mudar a revogação: ${error.message}`);
+        }
+      }),
+      button(device.trusted ? "Deixar de confiar" : "Confiar", "button", async () => {
+        try {
+          await updateDoc(device.ref, { trusted: !device.trusted });
+        } catch (error) {
+          showDevicesError(`Não foi possível mudar a confiança: ${error.message}`);
         }
       }),
       button("Remover", "button", async () => {
@@ -3830,41 +3854,200 @@ async function loadAccessLog() {
   }
 }
 
+function authModeStatusText(mode) {
+  return mode === "approval-only"
+    ? "Só aprovação: dispositivos de confiança retomam e desbloqueiam por aprovação; um dispositivo novo prova a palavra-passe uma vez e precisa de aprovação para passar a de confiança."
+    : mode === "password-approval"
+      ? "Palavra-passe + aprovação: cada início de sessão no OS e em navegadores não confiáveis espera pela tua aprovação aqui."
+      : "Palavra-passe: o C_A OS entra só com a palavra-passe.";
+}
+
 async function loadLoginApprovalSetting() {
   if (!currentUser) return;
-  const toggle = $("login-approval-toggle");
+  const select = $("auth-mode-select");
   const statusEl = $("login-approval-status");
   try {
     const snapshot = await getDoc(
       doc(db, "users", currentUser.uid, "settings", "security")
     );
-    toggle.checked = Boolean(
-      snapshot.exists() && snapshot.data().loginApproval === true
+    currentAuthMode = normalizeAuthMode(
+      snapshot.exists() ? snapshot.data() : {}
     );
-    statusEl.textContent = toggle.checked
-      ? "Ativa: o C_A OS pede a tua aprovação aqui antes de entrar."
-      : "Desativada: o C_A OS entra só com a palavra-passe.";
+    if (select) {
+      select.value = currentAuthMode;
+      select.dataset.mode = currentAuthMode;
+    }
+    statusEl.textContent = authModeStatusText(currentAuthMode);
+    // A just-proved password counts as activity: without this,
+    // a stale timestamp from a previous session would lock the
+    // app immediately after sign-in. A restored session (no
+    // fresh password) still locks after 15 idle minutes.
+    if (freshPasswordSignIn) {
+      freshPasswordSignIn = false;
+      noteSessionActivity(true);
+    }
+    maybeLockSession();
   } catch (error) {
     statusEl.textContent = "Não foi possível ler esta definição.";
   }
 }
 
-$("login-approval-toggle").addEventListener("change", async (event) => {
+$("auth-mode-select").addEventListener("change", async (event) => {
   if (!currentUser) return;
-  const enabled = event.target.checked;
+  const select = event.target;
+  const mode = normalizeAuthMode({ authMode: select.value });
+  const previous = select.dataset.mode || currentAuthMode;
   const statusEl = $("login-approval-status");
   try {
     await setDoc(doc(db, "users", currentUser.uid, "settings", "security"), {
-      loginApproval: enabled,
+      authMode: mode,
+      loginApproval: authModeLoginApproval(mode),
       updatedAt: serverTimestamp(),
     });
-    statusEl.textContent = enabled
-      ? "Ativa: o C_A OS pede a tua aprovação aqui antes de entrar."
-      : "Desativada: o C_A OS entra só com a palavra-passe.";
+    currentAuthMode = mode;
+    select.dataset.mode = mode;
+    statusEl.textContent = authModeStatusText(mode);
+    noteSessionActivity(true);
   } catch (error) {
     statusEl.textContent = "Não foi possível guardar esta definição.";
-    event.target.checked = !enabled;
+    select.value = previous;
   }
+});
+
+// Approval-only session lock. Firebase keeps this PWA signed
+// in; after 15 idle minutes the shell is covered and another
+// authenticated session must approve source "unlock". Denial,
+// expiry or cancel never unlocks. Password recovery is a fresh
+// sign-in, because approval alone cannot mint a Firebase
+// session and this locked session must not approve itself.
+function sessionActivityKey() {
+  return currentUser
+    ? `cao-app-last-activity-${currentUser.uid}`
+    : "cao-app-last-activity";
+}
+
+function noteSessionActivity(force = false) {
+  if (!currentUser || sessionLocked) return;
+  const now = Date.now();
+  try {
+    const previous = Number(
+      window.localStorage.getItem(sessionActivityKey()) || 0
+    );
+    if (force || !previous || now - previous > 30000) {
+      window.localStorage.setItem(sessionActivityKey(), String(now));
+    }
+  } catch (error) {}
+}
+
+function sessionIdleTooLong() {
+  if (!currentUser || currentAuthMode !== "approval-only") return false;
+  try {
+    const last = Number(
+      window.localStorage.getItem(sessionActivityKey()) || 0
+    );
+    if (!last) {
+      noteSessionActivity(true);
+      return false;
+    }
+    return Date.now() - last >= SESSION_LOCK_IDLE_MS;
+  } catch (error) {
+    return false;
+  }
+}
+
+function appDeviceId() {
+  try {
+    let id = window.localStorage.getItem("cao-app-device-id");
+    if (!id) {
+      id =
+        window.crypto && typeof window.crypto.randomUUID === "function"
+          ? window.crypto.randomUUID()
+          : "app-" + Date.now().toString(36);
+      window.localStorage.setItem("cao-app-device-id", id);
+    }
+    return id;
+  } catch (error) {
+    return "app-ephemeral";
+  }
+}
+
+function cleanupSessionLockRequest() {
+  if (sessionLockUnsubscribe) sessionLockUnsubscribe();
+  sessionLockUnsubscribe = null;
+  if (sessionLockTimer) window.clearTimeout(sessionLockTimer);
+  sessionLockTimer = null;
+}
+
+async function requestSessionUnlock() {
+  if (!currentUser || !sessionLocked) return;
+  const statusEl = $("session-lock-status");
+  cleanupSessionLockRequest();
+  statusEl.textContent = "A pedir aprovação…";
+  try {
+    const requestRef = await addDoc(
+      collection(db, "users", currentUser.uid, "loginApprovals"),
+      {
+        deviceId: appDeviceId(),
+        deviceName: "App C_A OS",
+        source: "unlock",
+        createdAt: serverTimestamp(),
+        status: "pending",
+      }
+    );
+    sessionLockRequestId = requestRef.id;
+    statusEl.textContent =
+      "À espera de aprovação noutra sessão autenticada. O pedido expira ao fim de 5 minutos.";
+    sessionLockTimer = window.setTimeout(() => {
+      cleanupSessionLockRequest();
+      statusEl.textContent =
+        "O pedido expirou e não desbloqueou. Pede outra vez ou usa a palavra-passe.";
+      deleteDoc(requestRef).catch(() => {});
+    }, 5 * 60 * 1000);
+    sessionLockUnsubscribe = onSnapshot(requestRef, (decision) => {
+      if (!decision.exists()) return;
+      const status = decision.data().status;
+      if (status === "approved") {
+        cleanupSessionLockRequest();
+        sessionLocked = false;
+        $("session-lock").hidden = true;
+        noteSessionActivity(true);
+      } else if (status === "denied") {
+        cleanupSessionLockRequest();
+        statusEl.textContent =
+          "Desbloqueio recusado. Pede outra vez ou usa a palavra-passe.";
+      }
+    });
+  } catch (error) {
+    statusEl.textContent =
+      "Não foi possível pedir aprovação. Usa a palavra-passe como recuperação.";
+  }
+}
+
+function maybeLockSession() {
+  if (!currentUser || sessionLocked || !sessionIdleTooLong()) return;
+  sessionLocked = true;
+  $("session-lock").hidden = false;
+  void requestSessionUnlock();
+}
+
+$("session-lock-retry").addEventListener("click", () => {
+  void requestSessionUnlock();
+});
+$("session-lock-password").addEventListener("click", async () => {
+  cleanupSessionLockRequest();
+  sessionLocked = false;
+  $("session-lock").hidden = true;
+  stopPresence(true);
+  await signOut(auth);
+});
+for (const eventName of ["pointerdown", "keydown"]) {
+  window.addEventListener(eventName, () => noteSessionActivity(), {
+    passive: true,
+  });
+}
+window.setInterval(maybeLockSession, 60000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") maybeLockSession();
 });
 
 function renderLoginApprovals(snapshot) {
@@ -3896,7 +4079,7 @@ function renderLoginApprovals(snapshot) {
       if (!seenApprovalIds.has(entry.id)) {
         announceArrival(
           "Pedido de login — C_A Shield",
-          `${entry.deviceName || entry.deviceId || "Um dispositivo"} quer entrar ${entry.source === "site" ? "no site" : "no C_A OS"}.`,
+          `${entry.deviceName || entry.deviceId || "Um dispositivo"} ${entry.source === "unlock" ? "quer desbloquear a sessão" : `quer entrar ${entry.source === "site" ? "no site" : "no C_A OS"}`}.`,
           "login-approval-" + entry.id
         );
       }
@@ -3909,15 +4092,15 @@ function renderLoginApprovals(snapshot) {
       el(
         "p",
         "row-name",
-        `${entry.source === "site" ? "Site (navegador)" : "C_A OS"} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(entry.createdAt)}`
+        `${entry.source === "site" ? "Site (navegador)" : entry.source === "unlock" ? "Desbloqueio de sessão" : "C_A OS"} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(entry.createdAt)}`
       )
     );
     const actions = el("div", "row-actions");
     actions.append(
       button("Aprovar", "button button-primary", () =>
-        void decideLoginApproval(entry.id, "approved")
+        void decideLoginApproval(entry, "approved")
       ),
-      button("Recusar", "button", () => void decideLoginApproval(entry.id, "denied"))
+      button("Recusar", "button", () => void decideLoginApproval(entry, "denied"))
     );
     item.append(actions);
     listEl.append(item);
@@ -3928,19 +4111,32 @@ function renderLoginApprovals(snapshot) {
       el(
         "li",
         "",
-        `${label} · ${entry.source === "site" ? "Site (navegador)" : "C_A OS"} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(entry.decidedAt || entry.createdAt)}`
+        `${label} · ${entry.source === "site" ? "Site (navegador)" : entry.source === "unlock" ? "Desbloqueio de sessão" : "C_A OS"} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(entry.decidedAt || entry.createdAt)}`
       )
     );
   }
 }
 
-async function decideLoginApproval(requestId, status) {
+async function decideLoginApproval(entry, status) {
   if (!currentUser) return;
+  const requestId = typeof entry === "string" ? entry : entry.id;
   try {
     await updateDoc(doc(db, "users", currentUser.uid, "loginApprovals", requestId), {
       status,
       decidedAt: serverTimestamp(),
     });
+    if (
+      status === "approved" &&
+      entry &&
+      typeof entry === "object" &&
+      entry.source !== "site" &&
+      entry.deviceId
+    ) {
+      updateDoc(
+        doc(db, "users", currentUser.uid, "devices", entry.deviceId),
+        { trusted: true }
+      ).catch(() => {});
+    }
   } catch (error) {
     $("login-approvals-status").textContent =
       "Não foi possível registar a decisão. Tenta novamente.";
@@ -4147,7 +4343,7 @@ function renderSecurityAlerts(snapshot) {
       el(
         "p",
         "muted small",
-        `${entry.source === "site" ? "Site (navegador)" : "C_A OS"} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(entry.createdAt)}`
+        `${entry.source === "site" ? "Site (navegador)" : entry.source === "unlock" ? "Desbloqueio de sessão" : "C_A OS"} · ${entry.deviceName || entry.deviceId || "—"} · ${formatDate(entry.createdAt)}`
       )
     );
     const actions = el("div", "row-actions");
@@ -4761,7 +4957,13 @@ function renderWebDevices(snapshot) {
       button(
         entry.revoked ? "Des-revogar" : "Revogar",
         "button",
-        () => void updateWebDevice(entry.id, { revoked: !entry.revoked })
+        () =>
+          void updateWebDevice(
+            entry.id,
+            entry.revoked
+              ? { revoked: false }
+              : { revoked: true, trusted: false }
+          )
       ),
       button(
         entry.trusted ? "Deixar de confiar" : "Confiar",
@@ -4980,6 +5182,7 @@ $("signin-form").addEventListener("submit", async (event) => {
       $("signin-password").value
     );
     $("signin-password").value = "";
+    freshPasswordSignIn = true;
   } catch (error) {
     errorEl.textContent = authErrorMessage(error);
     errorEl.hidden = false;
@@ -4999,6 +5202,10 @@ onAuthStateChanged(auth, async (user) => {
   $("auth-screen").hidden = Boolean(user);
   $("app-shell").hidden = !user;
   if (!user) {
+    cleanupSessionLockRequest();
+    sessionLocked = false;
+    currentAuthMode = "password";
+    $("session-lock").hidden = true;
     updateAdminTerminalVisibility(null);
     stopPresence(false);
     stopPresenceListeners();

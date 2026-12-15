@@ -1498,3 +1498,67 @@ do destinatário (45s).
 - **Estado:** branch local `push-relay` a partir de main
   `f1a6daa`, NADA publicado. Publicar só com autorização do
   Miguel, com `[skip netlify]`; depois fechar e reabrir a app.
+## Modo de entrada «só aprovação» (2026-12-15, branch `2fa-only`)
+
+- Pedido do Miguel: «E em vez de só pass, mete opção de 2FA only».
+  Limite técnico honesto, dito na UI e na wiki: a aprovação
+  sozinha não cria uma sessão Firebase nova sem um servidor de
+  confiança a guardar credenciais Admin (não temos, e nunca pôr
+  service-account num worker público). «Só aprovação» significa
+  dispositivos de confiança retomam/desbloqueiam por aprovação;
+  dispositivo novo/não confiável prova a palavra-passe uma vez
+  e precisa de aprovação para passar a de confiança. A
+  palavra-passe continua como recuperação (desligá-la deixaria
+  a conta sem saída sem telemóvel/sessões aprovadoras).
+- `settings/security` ganha `authMode` opcional
+  (`password`/`password-approval`/`approval-only`);
+  `loginApproval` continua e tem de concordar (false só em
+  password), para clientes antigos continuarem a impor
+  aprovação. Helpers puros espelhados `site/premium.js` ↔
+  `admin.py` (normalize/needsApproval), paridade em node.
+  Seletor no Shield da app e no Centro de notificações do site,
+  PT/EN. Regras Firestore 1098 → **1110 linhas** (cópia em
+  `~/workspace/firestore-rules.txt`); RTDB intactas (253).
+  Miguel cola as 1110 antes/junto da publicação; antes disso,
+  guardar o modo novo é recusado e o comportamento antigo fica.
+- Confiança: dispositivos do OS ganham `trusted` no registo
+  (upsert nunca o escreve — um dispositivo não se confia a si
+  próprio); aprovar um pedido OS/desbloqueio marca trusted na
+  app/site; botões Confiar/Deixar de confiar nos dispositivos
+  OS e web; revogar põe `trusted:false` de imediato (site, app
+  e `revoke_device` do OS/admin). Site: navegador confiável
+  retoma sem espera em qualquer modo com aprovação; não
+  confiável espera em password-approval e approval-only.
+- Desbloqueio por aprovação (`loginApprovals` source `unlock`,
+  regras aceitam): OS terminal e janela — em approval-only com
+  dispositivo confiável e sessão Firebase viva, o auto-lock
+  pede aprovação a outra sessão autenticada (push incluído);
+  recusar/expirar/cancelar NÃO desbloqueia e cai para a
+  palavra-passe local de recuperação. PWA: após 15 min de
+  inatividade em approval-only, ecrã de bloqueio pede
+  aprovação a outra sessão (nunca se aprova a si própria);
+  «Usar palavra-passe» termina sessão para novo início.
+- SW `cao-app-v17`; página inicial: 557 testes. Verificação:
+  557 testes OK (1 saltado), audit 22 pass, `node --check`,
+  `git diff --check`, site servido localmente. Preview em
+  `~/workspace/2fa-only-previews/`. Sem teste ao vivo: Miguel
+  confirma (colar regras 1110 → escolher só aprovação →
+  aprovar dispositivo uma vez → lock desbloqueia por aprovação;
+  recusar mantém bloqueado; revogar retira confiança).
+- **Estado:** branch local `2fa-only` a partir de main
+  `f1a6daa`, NADA publicado. Publicar só com autorização do
+  Miguel, com `[skip netlify]`, e ele cola as regras de 1110
+  linhas no Console.
+
+## Integração 2fa-only + relay (2026-12-15, branch `2fa-only-merged`)
+
+- Merge de `2fa-only` (`cf05e4a`) sobre main `f805e99` (relay
+  publicado). SW cache final `cao-app-v18` (ambas as branches
+  tinham bumpado para v17; sem mudanças de precache em nenhuma).
+  Página inicial: 557 testes a passar (558 executados, 1
+  saltado). Regras Firestore **1110 linhas** (cópia em
+  `~/workspace/firestore-rules.txt`, Miguel cola); RTDB 253.
+- Relay (ordem relay → direto → caixa/poller) e modo só
+  aprovação coexistem; teste do relay atualizado para as regras
+  de 1110. Publicar com `[skip netlify]` (autorização permanente
+  do Miguel de 2026-12-15 para trabalhar/publicar sem pedir).

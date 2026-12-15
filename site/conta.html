@@ -266,13 +266,17 @@
 
         <section id="login-approvals" aria-label="Centro de notificações" hidden>
           <h3 data-i18n="approvals_title">Centro de notificações — aprovação de início de sessão</h3>
-          <p data-i18n="approvals_text">Quando ligas a aprovação, cada início de sessão no C_A OS
-          precisa da tua aprovação aqui antes de entrar. O pedido
-          expira ao fim de 5 minutos sem resposta.</p>
-          <label class="toggle-row">
-            <input type="checkbox" id="login-approval-toggle" />
-            <span data-i18n="approvals_toggle">Exigir aprovação no site para cada início de sessão</span>
-          </label>
+          <p data-i18n="approvals_text">Escolhe como provas que és tu. Em «só aprovação»,
+          dispositivos de confiança retomam e desbloqueiam por aprovação; um dispositivo
+          novo ainda prova a palavra-passe uma vez e precisa de aprovação para passar a
+          de confiança. O pedido expira ao fim de 5 minutos sem resposta.</p>
+          <label for="auth-mode-select" data-i18n="auth_mode_label">Modo de entrada</label>
+          <select id="auth-mode-select">
+            <option value="password" data-i18n="auth_mode_password">Palavra-passe</option>
+            <option value="password-approval" data-i18n="auth_mode_password_approval">Palavra-passe + aprovação</option>
+            <option value="approval-only" data-i18n="auth_mode_approval_only">Só aprovação (dispositivos de confiança)</option>
+          </select>
+          <p class="honest-note" data-i18n="auth_mode_honest">A palavra-passe continua a existir como recuperação. Sem um servidor de confiança a guardar credenciais de administrador, não há entrada verdadeiramente sem palavra-passe num dispositivo novo.</p>
           <p id="login-approval-status" role="status"></p>
           <h4 data-i18n="approvals_pending">Pedidos pendentes</h4>
           <p id="login-approvals-status" role="status">A carregar…</p>

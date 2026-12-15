@@ -140,6 +140,7 @@ class FakeFirebaseClient:
         # Login approval: the setting the OS reads, the decision
         # the site returns, and the requests it created/deleted.
         self.approval_setting: Optional[bool] = None
+        self.auth_mode_setting: Optional[str] = None
         self.approval_status = "approved"
         self.approval_device_override: Optional[str] = None
         self.approval_setting_error: Optional[Exception] = None
@@ -192,6 +193,13 @@ class FakeFirebaseClient:
         if self.approval_setting_error is not None:
             raise self.approval_setting_error
         return self.approval_setting
+
+    def get_auth_mode_setting(self, uid: str) -> Optional[str]:
+        if self.approval_setting_error is not None:
+            raise self.approval_setting_error
+        return self.auth_mode_setting or (
+            "password-approval" if self.approval_setting else "password"
+        )
 
     def get_push_settings(self, uid: str) -> Optional[Dict[str, Any]]:
         if self.push_settings_error is not None:
@@ -274,13 +282,22 @@ class FakeFirebaseClient:
         self.language_written.append((uid, language))
 
     def create_login_approval(
-        self, uid: str, device_id: str, device_name: str
+        self,
+        uid: str,
+        device_id: str,
+        device_name: str,
+        source: str = "os",
     ) -> str:
         if self.approval_create_error is not None:
             raise self.approval_create_error
         self._created_approval_device = device_id
         self.created_approvals.append(
-            {"uid": uid, "deviceId": device_id, "deviceName": device_name}
+            {
+                "uid": uid,
+                "deviceId": device_id,
+                "deviceName": device_name,
+                "source": source,
+            }
         )
         return "request-1"
 
@@ -2433,6 +2450,93 @@ class LoginApprovalTests(unittest.TestCase):
             self.assertIsNone(app._login())
             self.assertTrue(firebase.logged_out)
             self.assertEqual(firebase.access_log_written, [])
+
+
+    def test_approval_only_trusted_device_skips_approval_wait(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {
+                "activated": True,
+                "revoked": False,
+                "trusted": True,
+            }
+            firebase.auth_mode_setting = "approval-only"
+            app = self._make_app(directory, firebase, output)
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertEqual(firebase.created_approvals, [])
+            self.assertEqual(app._auth_mode, "approval-only")
+            self.assertTrue(app._device_trusted)
+
+    def test_approval_only_untrusted_device_still_waits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {
+                "activated": True,
+                "revoked": False,
+                "trusted": False,
+            }
+            firebase.auth_mode_setting = "approval-only"
+            firebase.approval_status = "approved"
+            app = self._make_app(directory, firebase, output)
+            self.assertEqual(app._login(), "firebase-uid-1")
+            self.assertEqual(len(firebase.created_approvals), 1)
+            self.assertEqual(
+                firebase.access_log_written[0]["method"],
+                "password+approval",
+            )
+
+    def test_approval_only_lock_approved_without_local_password(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {
+                "activated": True,
+                "revoked": False,
+                "trusted": True,
+            }
+            firebase.auth_mode_setting = "approval-only"
+            firebase.approval_status = "approved"
+            app = self._make_app(directory, firebase, output)
+            self.assertEqual(app._login(), "firebase-uid-1")
+            app.current_user_id = "firebase-uid-1"
+            app._local_username = "miguel"
+            app.password_fn = lambda _prompt: (_ for _ in ()).throw(
+                AssertionError("local password must not be asked")
+            )
+            app._lock_session()
+            self.assertFalse(app._locked)
+            self.assertEqual(
+                firebase.created_approvals[-1]["source"], "unlock"
+            )
+            self.assertTrue(
+                any("desbloqueada por aprovação" in line for line in output),
+                output,
+            )
+
+    def test_approval_only_lock_denied_falls_back_to_local_password(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output: List[str] = []
+            firebase = FakeFirebaseClient()
+            firebase.device_record = {
+                "activated": True,
+                "revoked": False,
+                "trusted": True,
+            }
+            firebase.auth_mode_setting = "approval-only"
+            firebase.approval_status = "denied"
+            app = self._make_app(directory, firebase, output)
+            self.assertEqual(app._login(), "firebase-uid-1")
+            app.current_user_id = "firebase-uid-1"
+            app._local_username = "miguel"
+            passwords = iter(["correct-horse"])
+            app.password_fn = lambda _prompt: next(passwords)
+            app._lock_session()
+            self.assertFalse(app._locked)
+            self.assertTrue(
+                any("não desbloqueou" in line for line in output), output
+            )
 
 
 class PushNotificationTests(unittest.TestCase):

@@ -358,6 +358,14 @@ class LoginApprovalClientTests(unittest.TestCase):
                 BytesIO(b'{"error":{"message":"not found"}}'),
             )
             self.assertIsNone(client.get_login_approval_setting("user-1"))
+            urlopen.side_effect = None
+            urlopen.return_value = FakeResponse(
+                b'{"fields": {"loginApproval": {"booleanValue": true},'
+                b' "authMode": {"stringValue": "approval-only"}}}'
+            )
+            self.assertEqual(
+                client.get_auth_mode_setting("user-1"), "approval-only"
+            )
 
     @patch("urllib.request.urlopen")
     def test_create_approval_posts_pending_request_and_returns_id(self, urlopen):
@@ -391,6 +399,15 @@ class LoginApprovalClientTests(unittest.TestCase):
             )
             self.assertNotIn("token", json.dumps(payload).lower())
             self.assertNotIn("code", json.dumps(payload).lower())
+            client.create_login_approval(
+                "user-1", "device-1", "Test PC (Linux)", "unlock"
+            )
+            payload = json.loads(
+                urlopen.call_args.args[0].data.decode("utf-8")
+            )
+            self.assertEqual(
+                payload["fields"]["source"], {"stringValue": "unlock"}
+            )
 
     @patch("urllib.request.urlopen")
     def test_get_and_delete_approval(self, urlopen):
