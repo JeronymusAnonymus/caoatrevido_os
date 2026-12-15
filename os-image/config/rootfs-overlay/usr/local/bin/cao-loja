@@ -1,0 +1,48 @@
+#!/bin/sh
+# cao-loja — instalar apps de terceiros (repositórios Debian, apt).
+# Uso:
+#   cao-loja                  lista apps recomendadas
+#   cao-loja instalar <pkg>   instala (pede sudo se preciso)
+#   cao-loja procurar <txt>   procura nos repositórios
+#   cao-loja flatpak          prepara Flatpak + Flathub (opcional)
+set -eu
+cmd="${1:-lista}"
+case "$cmd" in
+  lista)
+    echo "Apps recomendadas (cao-loja instalar <nome>):"
+    echo "  firefox-esr        navegador"
+    echo "  chromium           navegador"
+    echo "  vlc                vídeo e música"
+    echo "  gimp               edição de imagem"
+    echo "  libreoffice-writer documentos"
+    echo "  mousepad           editor de texto"
+    echo "  pcmanfm            gestor de ficheiros"
+    echo "  mpv                leitor multimédia"
+    echo "  htop               monitor do sistema"
+    echo "  figlet             texto gigante"
+    echo "Qualquer pacote Debian serve: cao-loja procurar <texto>"
+    ;;
+  instalar)
+    pkg="${2:?Uso: cao-loja instalar <pacote>}"
+    if [ "$(id -u)" -ne 0 ]; then exec sudo cao-loja instalar "$pkg"; fi
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y "$pkg"
+    echo "Instalado: $pkg (aparece no Launchpad se tiver ícone .desktop)"
+    ;;
+  procurar)
+    apt-cache search "${2:?Uso: cao-loja procurar <texto>}" | head -40
+    ;;
+  flatpak)
+    if [ "$(id -u)" -ne 0 ]; then exec sudo cao-loja flatpak; fi
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y flatpak
+    flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    echo "Flatpak pronto. Ex.: flatpak install flathub org.mozilla.firefox"
+    ;;
+  *)
+    echo "Uso: cao-loja [lista|instalar <pkg>|procurar <txt>|flatpak]" >&2
+    exit 2
+    ;;
+esac

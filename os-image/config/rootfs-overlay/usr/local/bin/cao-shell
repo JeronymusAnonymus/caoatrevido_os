@@ -1,0 +1,659 @@
+#!/usr/bin/env python3
+"""C_A OS — ambiente gráfico (shell) inspirado no macOS Tahoe.
+
+Não é macOS: é o shell do C_A OS sobre Debian, com Liquid Glass
+simulado (vidro translúcido, dock centrado com ampliação, barra de
+menus, Launchpad e Spotlight). Apps reais: terminal C_A, ficheiros,
+notas, loja (apt), definições, relógio, calculadora e apps de
+terceiros instaladas (.desktop em /usr/share/applications).
+"""
+import json
+import os
+import subprocess
+import threading
+import time
+import tkinter as tk
+from pathlib import Path
+
+HOME = Path.home()
+CONFIG = HOME / ".config" / "cao-shell.json"
+ACCENTS = {
+    "laranja": ("#ff7a1a", "#2a1206", "#ffb37a"),
+    "azul": ("#2f7bff", "#06162e", "#8fc0ff"),
+    "roxo": ("#8b5cf6", "#170b33", "#c4a8ff"),
+    "verde": ("#22c55e", "#06240f", "#8fe6ae"),
+    "rosa": ("#ec4899", "#2e0719", "#ffa8cd"),
+}
+GLASS = "#2b2b30"
+GLASS_LIGHT = "#3a3a41"
+TEXT = "#ffffff"
+MUTED = "#c9c9d1"
+
+
+def load_config():
+    try:
+        return json.loads(CONFIG.read_text())
+    except Exception:
+        return {"accent": "laranja", "theme": "escuro"}
+
+
+def save_config(cfg):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps(cfg))
+
+
+class Shell:
+    def __init__(self):
+        self.cfg = load_config()
+        self.accent, self.bg_dark, self.accent_soft = ACCENTS.get(
+            self.cfg.get("accent", "laranja"), ACCENTS["laranja"])
+        self.root = tk.Tk()
+        self.root.title("C_A OS")
+        self.root.attributes("-fullscreen", True)
+        self.root.configure(bg=self.bg_dark)
+        self.W = self.root.winfo_screenwidth()
+        self.H = self.root.winfo_screenheight()
+        self.windows = {}
+        self._wallpaper()
+        self._menubar()
+        self._desktop_icons()
+        self._dock()
+        self.root.bind("<Control-space>", lambda e: self.spotlight())
+        self.root.bind("<Super_L>", lambda e: self.launchpad())
+        self._tick()
+
+    # ---------- fundo / vidro ----------
+    def _wallpaper(self):
+        c = tk.Canvas(self.root, width=self.W, height=self.H,
+                      highlightthickness=0, bg=self.bg_dark)
+        c.place(x=0, y=0)
+        self.canvas = c
+        # Gradiente + bolhas de cor (Liquid Glass de fundo)
+        steps = 60
+        for i in range(steps):
+            frac = i / steps
+            col = self._mix(self.bg_dark, "#000000", frac * 0.55)
+            c.create_rectangle(0, self.H * frac, self.W,
+                               self.H * (frac + 1 / steps) + 1,
+                               fill=col, outline=col)
+        # Wallpaper predefinido: skin do Cao_Atrevido a dizer "Olá!"
+        # (/usr/share/cao/wallpaper.png). Sem texto grande no desktop.
+        try:
+            from PIL import Image, ImageTk
+            img = Image.open("/usr/share/cao/wallpaper.png").convert("RGB")
+            img = img.resize((self.W, self.H), Image.LANCZOS)
+            self._wallpaper_img = ImageTk.PhotoImage(img)
+            c.create_image(0, 0, anchor="nw", image=self._wallpaper_img)
+            return
+        except Exception:
+            pass
+        for (x, y, r, col) in [
+                (0.78, 0.22, 0.34, self.accent), (0.12, 0.78, 0.30, self.accent_soft),
+                (0.55, 0.95, 0.26, self.accent)]:
+            c.create_oval(self.W * x - self.W * r, self.H * y - self.W * r,
+                          self.W * x + self.W * r, self.H * y + self.W * r,
+                          fill=self._mix(col, self.bg_dark, 0.72), outline="")
+
+    @staticmethod
+    def _mix(c1, c2, frac):
+        a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+        b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+        return "#%02x%02x%02x" % tuple(
+            int(a[i] + (b[i] - a[i]) * frac) for i in range(3))
+
+    # ---------- barra de menus ----------
+    def _menubar(self):
+        bar = tk.Frame(self.root, bg=GLASS, height=30)
+        bar.place(x=0, y=0, width=self.W, height=30)
+        tk.Label(bar, text="  ◉  C_A OS", bg=GLASS, fg=TEXT,
+                 font=("DejaVu Sans", 11, "bold")).pack(side="left", padx=6)
+        for label, cmd in [("Ficheiro", lambda: self.open_app("ficheiros")),
+                           ("Apps", self.launchpad),
+                           ("Loja", lambda: self.open_app("loja")),
+                           ("Ajuda", lambda: self.open_app("ajuda"))]:
+            b = tk.Label(bar, text=label, bg=GLASS, fg=TEXT,
+                         font=("DejaVu Sans", 11), cursor="hand2")
+            b.pack(side="left", padx=8)
+            b.bind("<Button-1>", lambda e, c=cmd: c())
+        self.clock_label = tk.Label(bar, text="", bg=GLASS, fg=TEXT,
+                                    font=("DejaVu Sans", 11))
+        self.clock_label.pack(side="right", padx=10)
+        search = tk.Label(bar, text="⌕", bg=GLASS, fg=TEXT,
+                          font=("DejaVu Sans", 14), cursor="hand2")
+        search.pack(side="right", padx=4)
+        search.bind("<Button-1>", lambda e: self.spotlight())
+        cc = tk.Label(bar, text="⚙", bg=GLASS, fg=TEXT,
+                      font=("DejaVu Sans", 13), cursor="hand2")
+        cc.pack(side="right", padx=4)
+        cc.bind("<Button-1>", lambda e: self.control_center())
+        self.net_label = tk.Label(bar, text=self._net_text(), bg=GLASS,
+                                  fg=MUTED, font=("DejaVu Sans", 10))
+        self.net_label.pack(side="right", padx=4)
+
+    def _net_text(self):
+        try:
+            for iface in Path("/sys/class/net").iterdir():
+                if iface.name == "lo":
+                    continue
+                if (iface / "operstate").read_text().strip() == "up":
+                    return "Wi-Fi/Rede ●" if (iface / "wireless").exists() else "Rede ●"
+        except Exception:
+            pass
+        return "Sem rede ○"
+
+    def _tick(self):
+        self.clock_label.config(
+            text=time.strftime("%a %d %b  %H:%M"))
+        self.net_label.config(text=self._net_text())
+        self.root.after(10000, self._tick)
+
+    # ---------- apps ----------
+    def apps(self):
+        base = [
+            ("chrome", "◎", "Chromium"),
+            ("pixlet", "✦", "Pixlet-Go"),
+            ("lunar", "☾", "Lunar Client"),
+            ("terminal", "⌨", "Terminal C_A"),
+            ("desktop", "▣", "Desktop C_A"),
+            ("ficheiros", "▤", "Ficheiros"),
+            ("notas", "✎", "Notas"),
+            ("loja", "⬇", "Loja"),
+            ("launchpad", "▦", "Launchpad"),
+            ("calculadora", "=", "Calculadora"),
+            ("relogio", "◷", "Relógio"),
+            ("definicoes", "⚙", "Definições"),
+            ("ajuda", "?", "Ajuda"),
+        ]
+        return base + self._third_party_apps()
+
+    def _third_party_apps(self):
+        found = []
+        seen = set()
+        for folder in ("/usr/share/applications",
+                       str(HOME / ".local/share/applications")):
+            try:
+                files = sorted(Path(folder).glob("*.desktop"))
+            except Exception:
+                continue
+            for f in files:
+                try:
+                    name = exec_cmd = None
+                    nodisplay = False
+                    for line in f.read_text(errors="ignore").splitlines():
+                        if line.startswith("Name=") and name is None:
+                            name = line[5:]
+                        elif line.startswith("Exec=") and exec_cmd is None:
+                            exec_cmd = line[5:]
+                        elif line.startswith("NoDisplay=true"):
+                            nodisplay = True
+                    if name and exec_cmd and not nodisplay and name not in seen and "chrome" not in name.lower():
+                        seen.add(name)
+                        found.append((f"ext:{exec_cmd}", "◆", name))
+                except Exception:
+                    continue
+        return found
+
+    def _desktop_icons(self):
+        frame = tk.Frame(self.root, bg=self.bg_dark)
+        frame.place(x=self.W - 110, y=56)
+        for app_id, icon, name in [a for a in self.apps()[:5]]:
+            cell = tk.Frame(frame, bg=self.bg_dark, cursor="hand2")
+            cell.pack(pady=8)
+            tk.Label(cell, text=icon, bg=GLASS, fg=TEXT, width=3,
+                     font=("DejaVu Sans", 20)).pack()
+            tk.Label(cell, text=name, bg=self.bg_dark, fg=TEXT,
+                     font=("DejaVu Sans", 9)).pack()
+            cell.bind("<Button-1>", lambda e, a=app_id: self.open_app(a))
+            for child in cell.winfo_children():
+                child.bind("<Button-1>", lambda e, a=app_id: self.open_app(a))
+
+    def _dock(self):
+        dock_apps = self.apps()[:12]
+        dock = tk.Frame(self.root, bg=GLASS, padx=10, pady=8)
+        dock.place(relx=0.5, rely=1.0, anchor="s", y=-14)
+        self.dock_buttons = {}
+        for app_id, icon, name in dock_apps:
+            b = tk.Label(dock, text=icon, bg=GLASS_LIGHT, fg=TEXT, width=3,
+                         font=("DejaVu Sans", 22), cursor="hand2")
+            b.pack(side="left", padx=5)
+            b.bind("<Button-1>", lambda e, a=app_id: self.open_app(a))
+            b.bind("<Enter>", lambda e, btn=b: btn.config(
+                font=("DejaVu Sans", 30), bg=self.accent))
+            b.bind("<Leave>", lambda e, btn=b: btn.config(
+                font=("DejaVu Sans", 22), bg=GLASS_LIGHT))
+            self.dock_buttons[app_id] = b
+        sep = tk.Label(dock, text="│", bg=GLASS, fg=MUTED)
+        sep.pack(side="left", padx=2)
+        trash = tk.Label(dock, text="♻", bg=GLASS_LIGHT, fg=TEXT, width=3,
+                         font=("DejaVu Sans", 22), cursor="hand2")
+        trash.pack(side="left", padx=5)
+        trash.bind("<Button-1>", lambda e: self.open_app("ficheiros"))
+
+    # ---------- janelas ----------
+    def window(self, key, title, w=720, h=480):
+        if key in self.windows and self.windows[key].winfo_exists():
+            self.windows[key].lift()
+            self.windows[key].focus_force()
+            return None
+        win = tk.Toplevel(self.root)
+        win.title(title)
+        win.geometry(f"{w}x{h}+{max(20, (self.W - w) // 2)}+{max(50, (self.H - h) // 2)}")
+        win.configure(bg="#1c1c20")
+        win.overrideredirect(True)
+        bar = tk.Frame(win, bg=GLASS, height=38)
+        bar.pack(fill="x")
+        for col, action in [("#ff5f57", "close"), ("#febc2e", "min"),
+                            ("#28c840", "max")]:
+            dot = tk.Label(bar, text="●", fg=col, bg=GLASS,
+                           font=("DejaVu Sans", 13), cursor="hand2")
+            dot.pack(side="left", padx=3, pady=6)
+            dot.bind("<Button-1>",
+                     lambda e, a=action, wn=win, k=key: self._win_action(a, wn, k))
+        tk.Label(bar, text=title, bg=GLASS, fg=TEXT,
+                 font=("DejaVu Sans", 11, "bold")).pack(side="left", padx=8)
+        body = tk.Frame(win, bg="#1c1c20")
+        body.pack(fill="both", expand=True)
+        drag = {"x": 0, "y": 0}
+        def press(e):
+            drag["x"], drag["y"] = e.x_root - win.winfo_x(), e.y_root - win.winfo_y()
+        def move(e):
+            win.geometry(f"+{e.x_root - drag['x']}+{max(32, e.y_root - drag['y'])}")
+        bar.bind("<ButtonPress-1>", press)
+        bar.bind("<B1-Motion>", move)
+        self.windows[key] = win
+        win.lift()
+        return body
+
+    def _win_action(self, action, win, key):
+        if action == "close":
+            win.destroy()
+            self.windows.pop(key, None)
+        elif action == "min":
+            win.withdraw()
+            self.root.after(10, lambda: self._dock_restore(key, win))
+        elif action == "max":
+            win.geometry(f"{self.W - 24}x{self.H - 130}+12+42")
+
+    def _dock_restore(self, key, win):
+        # Clicar no ícone da dock restaura (open_app levanta a janela).
+        if win.winfo_exists():
+            win.deiconify()
+            win.lift()
+
+    # ---------- lançar ----------
+    def open_app(self, app_id):
+        if app_id == "launchpad":
+            return self.launchpad()
+        if app_id.startswith("ext:"):
+            cmd = app_id[4:].split("%")[0].strip()
+            subprocess.Popen(cmd, shell=True)
+            return
+        handler = getattr(self, f"app_{app_id}", None)
+        if handler:
+            handler()
+
+    def app_chrome(self):
+        import shutil
+        if shutil.which("chromium"):
+            subprocess.Popen(["chromium", "--no-first-run",
+                              "--disable-dev-shm-usage"])
+        else:
+            self.app_loja()
+
+    def app_pixlet(self):
+        # Pixlet-Go: abre a Pixlet no Chromium (janela de app própria).
+        subprocess.Popen(["chromium", "--no-first-run",
+                          "--disable-dev-shm-usage",
+                          "--app=https://pixlet.netlify.app/"])
+
+    def app_lunar(self):
+        subprocess.Popen(["xterm", "-fa", "DejaVu Sans Mono", "-fs", "12",
+                          "-bg", "black", "-fg", "white", "-title",
+                          "Lunar Client", "-e", "cao-lunar"])
+
+    def app_terminal(self):
+        subprocess.Popen(["xterm", "-fa", "DejaVu Sans Mono", "-fs", "12",
+                          "-bg", "black", "-fg", "white", "-title",
+                          "Terminal C_A", "-e", "cao"])
+
+    def app_desktop(self):
+        subprocess.Popen(["python3", "main.py"], cwd="/opt/cao-os")
+
+    def app_ficheiros(self, path=None):
+        body = self.window("ficheiros", "Ficheiros")
+        if body is None:
+            return
+        current = {"path": Path(path or HOME)}
+        listing = tk.Listbox(body, bg="#1c1c20", fg=TEXT, font=("DejaVu Sans", 12),
+                             selectbackground=self.accent, borderwidth=0)
+        listing.pack(fill="both", expand=True, padx=10, pady=10)
+        status = tk.Label(body, text="", bg="#1c1c20", fg=MUTED)
+        status.pack(anchor="w", padx=10, pady=4)
+        def refresh():
+            listing.delete(0, "end")
+            status.config(text=str(current["path"]))
+            try:
+                entries = sorted(current["path"].iterdir(),
+                                 key=lambda p: (not p.is_dir(), p.name.lower()))
+            except Exception as exc:
+                status.config(text=f"Erro: {exc}")
+                return
+            listing.insert("end", "⬆  ..")
+            for p in entries:
+                listing.insert("end", ("▤  " if p.is_dir() else "▤  ") + p.name)
+            listing._entries = entries
+        def activate(_event=None):
+            sel = listing.curselection()
+            if not sel:
+                return
+            if sel[0] == 0:
+                current["path"] = current["path"].parent
+            else:
+                p = listing._entries[sel[0] - 1]
+                if p.is_dir():
+                    current["path"] = p
+                else:
+                    subprocess.Popen(["xdg-open", str(p)])
+                    return
+            refresh()
+        listing.bind("<Double-Button-1>", activate)
+        listing.bind("<Return>", activate)
+        refresh()
+
+    def app_notas(self):
+        body = self.window("notas", "Notas")
+        if body is None:
+            return
+        folder = HOME / "Documentos"
+        folder.mkdir(exist_ok=True)
+        note = folder / "nota.txt"
+        text = tk.Text(body, bg="#1c1c20", fg=TEXT, font=("DejaVu Sans", 13),
+                       insertbackground=TEXT, borderwidth=0, padx=12, pady=12)
+        text.pack(fill="both", expand=True)
+        if note.exists():
+            text.insert("1.0", note.read_text(errors="ignore"))
+        def save():
+            note.write_text(text.get("1.0", "end"))
+            status.config(text=f"Guardado em {note}")
+        bar = tk.Frame(body, bg="#1c1c20")
+        bar.pack(fill="x")
+        tk.Button(bar, text="Guardar", command=save, bg=self.accent, fg="white",
+                  borderwidth=0, padx=14, pady=6).pack(side="left", padx=10, pady=8)
+        status = tk.Label(bar, text=str(note), bg="#1c1c20", fg=MUTED)
+        status.pack(side="left")
+
+    def app_loja(self):
+        body = self.window("loja", "Loja — apps de terceiros (Debian)", 760, 540)
+        if body is None:
+            return
+        tk.Label(body, text="Instala apps reais dos repositórios Debian (apt). "
+                            "Também: cao-loja no terminal.",
+                 bg="#1c1c20", fg=MUTED, wraplength=700, justify="left").pack(
+                     anchor="w", padx=12, pady=8)
+        output = tk.Text(body, bg="black", fg="#d6ffd6", height=10,
+                         font=("DejaVu Sans Mono", 10), borderwidth=0)
+        curated = [
+            ("firefox-esr", "Firefox ESR — navegador"),
+            ("chromium", "Chromium — navegador"),
+            ("vlc", "VLC — vídeo e música"),
+            ("gimp", "GIMP — edição de imagem"),
+            ("libreoffice-writer", "LibreOffice Writer — documentos"),
+            ("mousepad", "Mousepad — editor de texto"),
+            ("pcmanfm", "PCManFM — gestor de ficheiros"),
+            ("mpv", "mpv — leitor multimédia"),
+            ("htop", "htop — monitor do sistema"),
+            ("figlet", "figlet — texto gigante (teste rápido)"),
+            ("flatpak", "Flatpak — base para apps Flathub"),
+        ]
+        def install(pkg):
+            output.pack(fill="both", expand=True, padx=12, pady=8)
+            output.insert("end", f"A instalar {pkg}…\n")
+            def worker():
+                proc = subprocess.Popen(
+                    ["sudo", "cao-loja", "instalar", pkg],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                for line in proc.stdout:
+                    self.root.after(0, lambda l=line: (
+                        output.insert("end", l), output.see("end")))
+                proc.wait()
+                self.root.after(0, lambda: output.insert(
+                    "end", f"\nTerminou (código {proc.returncode}). "
+                           "A app aparece no Launchpad.\n"))
+            threading.Thread(target=worker, daemon=True).start()
+        for pkg, desc in curated:
+            row = tk.Frame(body, bg="#232329")
+            row.pack(fill="x", padx=12, pady=3)
+            tk.Label(row, text=desc, bg="#232329", fg=TEXT,
+                     font=("DejaVu Sans", 11)).pack(side="left", padx=10, pady=7)
+            tk.Button(row, text="Instalar", bg=self.accent, fg="white",
+                      borderwidth=0, padx=12,
+                      command=lambda p=pkg: install(p)).pack(side="right", padx=8)
+
+    def app_definicoes(self):
+        body = self.window("definicoes", "Definições", 600, 640)
+        if body is None:
+            return
+        tk.Label(body, text="Cor de destaque / papel de parede",
+                 bg="#1c1c20", fg=TEXT, font=("DejaVu Sans", 13, "bold")).pack(
+                     anchor="w", padx=14, pady=12)
+        row = tk.Frame(body, bg="#1c1c20")
+        row.pack(anchor="w", padx=14)
+        for name, (accent, _dark, _soft) in ACCENTS.items():
+            b = tk.Label(row, text="●", fg=accent, bg="#1c1c20",
+                         font=("DejaVu Sans", 30), cursor="hand2")
+            b.pack(side="left", padx=6)
+            b.bind("<Button-1>", lambda e, n=name: self._set_accent(n))
+        tk.Label(body, text="Rede: usa cao-wifi no terminal. "
+                            "Sessão: sair do desktop volta à consola.",
+                 bg="#1c1c20", fg=MUTED, wraplength=500, justify="left").pack(
+                     anchor="w", padx=14, pady=14)
+        # --- Updater a sério (Definições > Updater) ---
+        tk.Label(body, text="Updater", bg="#1c1c20", fg=TEXT,
+                 font=("DejaVu Sans", 13, "bold")).pack(anchor="w", padx=14, pady=(10, 4))
+        ver = {"version": "0.1", "build": "0"}
+        try:
+            for line in open("/etc/cao-os-release"):
+                if "=" in line:
+                    k, v = line.strip().split("=", 1)
+                    ver[k.lower()] = v
+        except Exception:
+            pass
+        tk.Label(body, text=f"Versão atual: {ver.get('version')}  ·  "
+                            f"Build {ver.get('build')}",
+                 bg="#1c1c20", fg=MUTED).pack(anchor="w", padx=14)
+        upd_status = tk.Label(body, text="", bg="#1c1c20", fg=TEXT,
+                              wraplength=500, justify="left")
+        upd_status.pack(anchor="w", padx=14, pady=6)
+        def run_update_cmd(args, done_text):
+            upd_status.config(text="A trabalhar…")
+            def worker():
+                proc = subprocess.run(args, capture_output=True, text=True)
+                out = (proc.stdout + proc.stderr).strip()
+                self.root.after(0, lambda: upd_status.config(
+                    text=out or done_text))
+            threading.Thread(target=worker, daemon=True).start()
+        row2 = tk.Frame(body, bg="#1c1c20")
+        row2.pack(anchor="w", padx=14, pady=4)
+        tk.Button(row2, text="Verificar updates", bg="#3a3a41", fg=TEXT,
+                  borderwidth=0, padx=12, pady=7,
+                  command=lambda: run_update_cmd(
+                      ["cao-update", "verificar"], "Sem resposta.")).pack(side="left")
+        tk.Button(row2, text="Atualizar", bg=self.accent, fg="white",
+                  borderwidth=0, padx=12, pady=7,
+                  command=lambda: run_update_cmd(
+                      ["sudo", "cao-update", "aplicar"],
+                      "Update terminado.")).pack(side="left", padx=8)
+        tk.Button(body, text="Sair do ambiente gráfico", bg="#3a3a41", fg=TEXT,
+                  borderwidth=0, padx=14, pady=8,
+                  command=self.root.destroy).pack(anchor="w", padx=14)
+
+    def _set_accent(self, name):
+        self.cfg["accent"] = name
+        save_config(self.cfg)
+        self.root.destroy()
+        os.execvp("cao-shell", ["cao-shell"])
+
+    def app_relogio(self):
+        body = self.window("relogio", "Relógio", 420, 300)
+        if body is None:
+            return
+        label = tk.Label(body, text="", bg="#1c1c20", fg=TEXT,
+                         font=("DejaVu Sans", 44, "bold"))
+        label.pack(expand=True)
+        date = tk.Label(body, text="", bg="#1c1c20", fg=MUTED,
+                        font=("DejaVu Sans", 14))
+        date.pack()
+        def upd():
+            if label.winfo_exists():
+                label.config(text=time.strftime("%H:%M:%S"))
+                date.config(text=time.strftime("%A, %d de %B de %Y"))
+                label.after(500, upd)
+        upd()
+
+    def app_calculadora(self):
+        body = self.window("calculadora", "Calculadora", 340, 460)
+        if body is None:
+            return
+        expr = tk.StringVar()
+        tk.Entry(body, textvariable=expr, font=("DejaVu Sans", 20),
+                 justify="right", bg="#232329", fg=TEXT,
+                 insertbackground=TEXT, borderwidth=0).pack(
+                     fill="x", padx=12, pady=12, ipady=10)
+        def press(key):
+            if key == "=":
+                try:
+                    expr.set(str(eval(expr.get(), {"__builtins__": {}}, {})))
+                except Exception:
+                    expr.set("Erro")
+            elif key == "C":
+                expr.set("")
+            else:
+                expr.set(expr.get() + key)
+        for row_keys in ["789/", "456*", "123-", "0.C+", "="]:
+            row = tk.Frame(body, bg="#1c1c20")
+            row.pack(fill="x", padx=12, pady=3)
+            for key in row_keys:
+                tk.Button(row, text=key, font=("DejaVu Sans", 16), width=4,
+                          bg=self.accent if key == "=" else "#2c2c33", fg=TEXT,
+                          borderwidth=0, pady=8,
+                          command=lambda k=key: press(k)).pack(
+                              side="left", expand=True, fill="x", padx=3)
+
+    def app_ajuda(self):
+        body = self.window("ajuda", "Ajuda", 640, 480)
+        if body is None:
+            return
+        text = (
+            "C_A OS — ambiente gráfico\n\n"
+            "• Dock em baixo: apps principais (passa o rato para ampliar).\n"
+            "• Launchpad (▦): todas as apps, incluindo terceiros instalados.\n"
+            "• Spotlight (⌕ ou Ctrl+Espaço): procurar apps e ficheiros.\n"
+            "• Loja: instalar apps reais do Debian (apt). No terminal: cao-loja.\n"
+            "• Terminal C_A: a tua conta, amigos, chat e Shield.\n"
+            "• Sair: Definições → Sair, ou fecha a sessão; voltas à consola.\n"
+            "• Arranque só terminal: entrada \"terminal\" no GRUB.\n\n"
+            "Isto não é macOS — é o C_A OS sobre Debian, com aspeto "
+            "inspirado no macOS Tahoe (Liquid Glass)."
+        )
+        tk.Label(body, text=text, bg="#1c1c20", fg=TEXT, justify="left",
+                 font=("DejaVu Sans", 12), wraplength=580).pack(
+                     anchor="nw", padx=16, pady=16)
+
+    # ---------- Launchpad / Spotlight / Centro de controlo ----------
+    def launchpad(self):
+        if "launchpad" in self.windows and self.windows["launchpad"].winfo_exists():
+            self.windows["launchpad"].destroy()
+            self.windows.pop("launchpad", None)
+            return
+        win = tk.Toplevel(self.root)
+        win.attributes("-fullscreen", True)
+        win.configure(bg=self.bg_dark)
+        self.windows["launchpad"] = win
+        tk.Label(win, text="Launchpad", bg=self.bg_dark, fg=TEXT,
+                 font=("DejaVu Sans", 28, "bold")).pack(pady=36)
+        grid = tk.Frame(win, bg=self.bg_dark)
+        grid.pack()
+        apps = self.apps()
+        for i, (app_id, icon, name) in enumerate(apps):
+            cell = tk.Frame(grid, bg=self.bg_dark, cursor="hand2", width=130, height=120)
+            cell.grid(row=i // 6, column=i % 6, padx=14, pady=14)
+            tk.Label(cell, text=icon, bg=GLASS, fg=TEXT, width=3,
+                     font=("DejaVu Sans", 30)).pack()
+            tk.Label(cell, text=name, bg=self.bg_dark, fg=TEXT,
+                     font=("DejaVu Sans", 10), wraplength=120).pack(pady=4)
+            def launch(_e, a=app_id):
+                win.destroy()
+                self.windows.pop("launchpad", None)
+                self.open_app(a)
+            cell.bind("<Button-1>", launch)
+            for child in cell.winfo_children():
+                child.bind("<Button-1>", launch)
+        win.bind("<Escape>", lambda e: win.destroy())
+        tk.Label(win, text="Esc para fechar", bg=self.bg_dark, fg=MUTED).pack(pady=20)
+
+    def spotlight(self):
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.geometry(f"640x420+{(self.W - 640) // 2}+110")
+        win.configure(bg=GLASS)
+        entry = tk.Entry(win, font=("DejaVu Sans", 20), bg=GLASS_LIGHT, fg=TEXT,
+                         insertbackground=TEXT, borderwidth=0)
+        entry.pack(fill="x", padx=16, pady=16, ipady=10)
+        entry.focus_force()
+        results = tk.Listbox(win, bg=GLASS, fg=TEXT, font=("DejaVu Sans", 13),
+                             selectbackground=self.accent, borderwidth=0)
+        results.pack(fill="both", expand=True, padx=16, pady=(0, 16))
+        def refresh(_e=None):
+            q = entry.get().lower()
+            results.delete(0, "end")
+            self._spot = []
+            for app_id, icon, name in self.apps():
+                if q in name.lower():
+                    results.insert("end", f"{icon}  {name}")
+                    self._spot.append(app_id)
+            if q:
+                for p in HOME.rglob("*"):
+                    if len(self._spot) > 30:
+                        break
+                    if q in p.name.lower() and p.is_file():
+                        results.insert("end", f"▤  {p.name}  ({p.parent})")
+                        self._spot.append(f"file:{p}")
+        def choose(_e=None):
+            sel = results.curselection()
+            idx = sel[0] if sel else 0
+            if idx < len(getattr(self, "_spot", [])):
+                target = self._spot[idx]
+                win.destroy()
+                if target.startswith("file:"):
+                    subprocess.Popen(["xdg-open", target[5:]])
+                else:
+                    self.open_app(target)
+        entry.bind("<KeyRelease>", refresh)
+        entry.bind("<Return>", choose)
+        results.bind("<Double-Button-1>", choose)
+        win.bind("<Escape>", lambda e: win.destroy())
+        refresh()
+
+    def control_center(self):
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.geometry(f"320x300+{self.W - 340}+42")
+        win.configure(bg=GLASS)
+        tk.Label(win, text="Centro de controlo", bg=GLASS, fg=TEXT,
+                 font=("DejaVu Sans", 14, "bold")).pack(anchor="w", padx=14, pady=12)
+        tk.Label(win, text=self._net_text(), bg=GLASS, fg=MUTED).pack(
+            anchor="w", padx=14)
+        for label, cmd in [("Definições", lambda: self.open_app("definicoes")),
+                           ("Launchpad", self.launchpad),
+                           ("Spotlight", self.spotlight),
+                           ("Sair do gráfico", self.root.destroy)]:
+            b = tk.Label(win, text=label, bg=GLASS_LIGHT, fg=TEXT,
+                          font=("DejaVu Sans", 12), cursor="hand2", anchor="w")
+            b.pack(fill="x", padx=14, pady=5, ipady=8)
+            b.bind("<Button-1>", lambda e, c=cmd: (win.destroy(), c()))
+        win.bind("<FocusOut>", lambda e: win.destroy())
+        win.focus_force()
+
+
+if __name__ == "__main__":
+    Shell().root.mainloop()

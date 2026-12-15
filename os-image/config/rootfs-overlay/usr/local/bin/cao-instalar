@@ -197,7 +197,7 @@ cat > "$TARGET_MNT/etc/default/grub" <<'EOF'
 GRUB_DEFAULT=0
 GRUB_TIMEOUT=3
 GRUB_DISTRIBUTOR="C_A OS"
-GRUB_CMDLINE_LINUX_DEFAULT="console=tty0 console=ttyS0,115200"
+GRUB_CMDLINE_LINUX_DEFAULT="cao.mode=graphical console=tty0 console=ttyS0,115200"
 GRUB_CMDLINE_LINUX=""
 EOF
 

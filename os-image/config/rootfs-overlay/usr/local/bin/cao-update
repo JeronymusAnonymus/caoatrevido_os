@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""cao-update — atualizações reais do C_A OS Linux.
+
+Fonte: repositório público JeronymusAnonymus/caoatrevido_os (GitHub).
+Verifica os-image/VERSION.json no main; aplica descarregando o tarball
+do repo, com backup e troca atómica de /opt/cao-os (+ shell/loja/lunar
+e wallpaper). Falha = rollback. Sem token, só HTTPS público.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.request
+from pathlib import Path
+
+MANIFEST_URL = ("https://raw.githubusercontent.com/JeronymusAnonymus/"
+                "caoatrevido_os/main/os-image/VERSION.json")
+TARBALL_URL = ("https://codeload.github.com/JeronymusAnonymus/"
+               "caoatrevido_os/tar.gz/refs/heads/main")
+RELEASE_FILE = Path("/etc/cao-os-release")
+
+
+def current():
+    data = {"version": "0.1", "build": 0, "channel": "stable"}
+    try:
+        for line in RELEASE_FILE.read_text().splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                data[k.strip().lower()] = v.strip()
+        data["build"] = int(data.get("build", 0))
+    except Exception:
+        pass
+    return data
+
+
+def fetch_manifest():
+    req = urllib.request.Request(MANIFEST_URL,
+                                 headers={"User-Agent": "C-A-OS-Updater"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def is_newer(remote, local):
+    def key(v):
+        return tuple(int(x) for x in str(v).split(".") if x.isdigit())
+    if key(remote.get("version", "0")) != key(local.get("version", "0")):
+        return key(remote.get("version", "0")) > key(local.get("version", "0"))
+    return int(remote.get("build", 0)) > int(local.get("build", 0))
+
+
+def check():
+    local = current()
+    print(f"Atual: C_A OS {local['version']} (build {local['build']}, "
+          f"canal {local.get('channel', 'stable')})")
+    try:
+        remote = fetch_manifest()
+    except Exception as exc:
+        print(f"Sem ligação ou manifesto indisponível: {exc}")
+        return 2, local, None
+    if is_newer(remote, local):
+        print(f"Novo update: versão {remote.get('version')} "
+              f"(build {remote.get('build')})")
+        print(f"Descrição: {remote.get('description', '')}")
+        return 1, local, remote
+    print("Já tens a versão mais recente.")
+    return 0, local, remote
+
+
+def apply(remote):
+    if os.geteuid() != 0:
+        os.execvp("sudo", ["sudo", "cao-update", "aplicar"])
+    print("A descarregar o update do GitHub…")
+    tmp = Path(tempfile.mkdtemp(prefix="cao-update-"))
+    tarball = tmp / "repo.tar.gz"
+    req = urllib.request.Request(TARBALL_URL,
+                                 headers={"User-Agent": "C-A-OS-Updater"})
+    with urllib.request.urlopen(req, timeout=120) as resp, \
+            open(tarball, "wb") as fh:
+        shutil.copyfileobj(resp, fh)
+    if tarball.stat().st_size < 100_000:
+        raise RuntimeError("download demasiado pequeno — abortado")
+    with tarfile.open(tarball) as tar:
+        tar.extractall(tmp, filter="data")
+    roots = [p for p in tmp.iterdir() if p.is_dir()]
+    if not roots:
+        raise RuntimeError("tarball sem conteúdo")
+    repo = roots[0]
+    new_os = repo / "cao_atrevido_os"
+    if not (new_os / "main.py").exists():
+        raise RuntimeError("tarball sem cao_atrevido_os/main.py — abortado")
+    # Backup + troca atómica de /opt/cao-os (preserva data/)
+    target = Path("/opt/cao-os")
+    backup = Path("/opt/cao-os.backup")
+    staging = Path("/opt/cao-os.new")
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+    for name in ["main.py", "firebase_config.json", "admin_email.txt",
+                 "bootlogo.png", "caoatrevido_os", "assets"]:
+        src = new_os / name
+        if src.is_dir():
+            shutil.copytree(src, staging / name)
+        elif src.exists():
+            shutil.copy2(src, staging / name)
+    if (target / "data").exists():
+        shutil.copytree(target / "data", staging / "data")
+    shutil.rmtree(backup, ignore_errors=True)
+    if target.exists():
+        target.rename(backup)
+    try:
+        staging.rename(target)
+    except Exception:
+        if backup.exists() and not target.exists():
+            backup.rename(target)
+        raise
+    # Shell/loja/lunar/wallpaper da imagem
+    overlay = repo / "os-image/config/rootfs-overlay"
+    for rel in ["usr/local/bin/cao-shell", "usr/local/bin/cao-loja",
+                "usr/local/bin/cao-lunar", "usr/local/bin/cao-desktop",
+                "usr/share/cao/wallpaper.png"]:
+        src = overlay / rel
+        if src.exists():
+            dst = Path("/") / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            if rel.startswith("usr/local/bin"):
+                dst.chmod(0o755)
+    RELEASE_FILE.write_text(
+        f"VERSION={remote.get('version')}\nBUILD={remote.get('build')}\n"
+        f"CHANNEL={remote.get('channel', 'stable')}\n")
+    subprocess.run(["chown", "-R", "cao:cao", "/opt/cao-os"], check=False)
+    print(f"Atualizado para {remote.get('version')} "
+          f"(build {remote.get('build')}). Backup em /opt/cao-os.backup.")
+    print("Reinicia a sessão gráfica para usar a versão nova.")
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "verificar"
+    if cmd in ("verificar", "check"):
+        code, _l, _r = check()
+        return 0 if code in (0, 1) else 2
+    if cmd in ("aplicar", "update"):
+        code, _local, remote = check()
+        if code == 2:
+            return 2
+        if code == 0:
+            return 0
+        try:
+            apply(remote)
+        except Exception as exc:
+            print(f"Update falhou (sistema anterior mantido): {exc}",
+                  file=sys.stderr)
+            return 1
+        return 0
+    if cmd == "sistema":
+        # Pacotes do sistema Debian (opcional, com sudo).
+        if os.geteuid() != 0:
+            os.execvp("sudo", ["sudo", "cao-update", "sistema"])
+        env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+        subprocess.run(["apt-get", "update"], env=env)
+        return subprocess.run(["apt-get", "upgrade", "-y"], env=env).returncode
+    print("Uso: cao-update [verificar|aplicar|sistema]", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

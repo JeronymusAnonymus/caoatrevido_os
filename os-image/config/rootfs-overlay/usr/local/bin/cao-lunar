@@ -1,0 +1,19 @@
+#!/bin/sh
+# Lunar Client (Minecraft) — AppImage oficial, instalado no 1.º clique.
+# Proprietário e gratuito; jogar exige conta Minecraft (Java incluído
+# pelo Lunar). Fica em ~/.local/share/lunar (sobrevive com persistência).
+set -eu
+DIR="$HOME/.local/share/lunar"
+APP="$DIR/LunarClient.AppImage"
+mkdir -p "$DIR"
+if [ ! -x "$APP" ]; then
+    echo "A descarregar o Lunar Client (AppImage oficial)..."
+    URL="https://launcherupdates.lunarclientcdn.com/Lunar%20Client-3.2.6.AppImage"
+    if ! wget -O "$APP.tmp" "$URL"; then
+        echo "Download falhou. Tenta outra vez com rede, ou vê lunarclient.com/download" >&2
+        rm -f "$APP.tmp"; exit 1
+    fi
+    mv "$APP.tmp" "$APP"; chmod +x "$APP"
+fi
+echo "A arrancar o Lunar Client..."
+exec "$APP" --appimage-extract-and-run "$@"

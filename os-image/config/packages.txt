@@ -35,3 +35,19 @@ grub-efi-amd64-bin
 efibootmgr
 grub2-common
 parted
+# Ambiente gráfico (fase 4): Xorg + Openbox + desktop Tkinter do C_A.
+# Sem browser nesta fase (Firefox ESR somaria ~200 MB à ISO).
+xserver-xorg-core
+xserver-xorg-legacy
+xserver-xorg-input-libinput
+xinit
+openbox
+python3-tk
+fonts-dejavu-core
+dbus-x11
+xterm
+xdg-utils
+# Browser built-in: Chromium (Debian). Google Chrome proprietário
+# não entrou: download do .deb oficial bloqueado/fragil no build.
+fuse3
+python3-pil.imagetk

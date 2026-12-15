@@ -1669,3 +1669,43 @@ do destinatário (45s).
 - Limites: sem dual-boot (apaga o disco), sem LUKS, Secure Boot por
   assinar, sem gráfico. Atualizações do instalado via apt; código
   C_A em `/opt/cao-os` ainda manual. README atualizado.
+
+## C_A OS Linux — fase 4 gráfico Tahoe + Loja + Updater (2026-12-15, branch `cao-linux-4`)
+
+- **Gráfico por omissão:** GRUB "grafico" (cao.mode=graphical) →
+  autologin tty1 → Xorg+Openbox → `cao-shell` (Tkinter próprio,
+  estilo macOS Tahoe/Liquid Glass simulado: barra de menus, dock de
+  vidro centrado com ampliação hover, Launchpad, Spotlight
+  Ctrl+Espaço, centro de controlo, janelas traffic-light
+  arrastáveis). Falha do X cai para o terminal C_A; entrada GRUB
+  "terminal" intacta. Instalado no disco também arranca gráfico.
+- **Wallpaper:** skin Cao_Atrevido a dizer "Olá!" (1920x1200),
+  gerado no build por `os-image/config/make-wallpaper.py` (skin em
+  base64, PNG fora do git para snapshot só-texto); sem texto
+  grande no desktop. Armadilha: permissões 660 do overlay impediam
+  leitura — build normaliza `usr/share/cao` + `python3-pil.imagetk`.
+- **Apps úteis:** Chromium, Pixlet-Go (janela de app da Pixlet),
+  Lunar Client (dock; 1.º clique descarrega AppImage oficial via
+  `cao-lunar`, conta Minecraft necessária), Terminal/Desktop C_A,
+  Ficheiros, Notas, Loja, Calculadora, Relógio, Definições, Ajuda;
+  terceiros `.desktop` aparecem no Launchpad/Spotlight.
+- **Loja/terceiros:** `cao-loja` (lista/instalar/procurar/flatpak) +
+  GUI na dock; apt real dos repos Debian. Google Chrome `.deb`
+  oficial tentado no build (proprietário): nesta VM o download foi
+  bloqueado pelo proxy e o Chromium do Debian-security também
+  (403) — build avisa e continua; em rede normal entram. Nunca
+  chamar Chrome ao Chromium.
+- **Updater a sério:** `os-image/VERSION.json` (0.2 build 4) +
+  `/etc/cao-os-release`; Definições → Updater mostra versão/build
+  atual e, havendo novo, versão+build+descrição do manifesto no
+  GitHub público; `cao-update verificar|aplicar|sistema` descarrega
+  tarball do repo, backup `/opt/cao-os.backup`, troca atómica,
+  rollback em falha; apt upgrade opcional.
+- **Prova QEMU:** desktop com wallpaper/dock, Launchpad, Spotlight,
+  Definições>Updater (foto Xvfb), terminal fallback GRUB, shell com
+  `systemctl --failed` vazio. ISO 505 MB (397→505, Xorg/Openbox/
+  fontes; browser não entrou nesta build pelo proxy). Rede
+  user-net da VM sem internet → instalar figlet/update ao vivo não
+  provados aqui; lógica apt/updater é a real.
+- Limites: sem Wayland/som/blur real, drivers genéricos, Lunar e
+  Chrome proprietários (licenças ditas no README).

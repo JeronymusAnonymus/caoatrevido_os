@@ -1,0 +1,11 @@
+#!/bin/sh
+# Arranca a sessão gráfica do C_A OS (Xorg + Openbox + desktop Tkinter).
+# Se o X falhar, devolve código de erro e quem chamou cai para o
+# terminal do C_A — nunca fica um ecrã preto sem saída.
+set -u
+cd /opt/cao-os || exit 1
+if [ -n "${DISPLAY:-}" ]; then
+    exec python3 main.py "$@"
+fi
+# startx escreve o log em ~/.local/share/xorg/Xorg.0.log (ou /tmp).
+exec startx /home/cao/.xinitrc -- :0 vt1 -nolisten tcp

@@ -57,11 +57,12 @@ find "$ROOTFS/opt/cao-os" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 # 3) Overlay de configuração ----------------------------------------------
 cp -a --remove-destination config/rootfs-overlay/. "$ROOTFS/"
-chmod +x "$ROOTFS/usr/local/bin/cao" "$ROOTFS/usr/local/bin/cao-wifi" "$ROOTFS/usr/local/bin/cao-instalar"
+chmod +x "$ROOTFS/usr/local/bin/cao" "$ROOTFS/usr/local/bin/cao-wifi" "$ROOTFS/usr/local/bin/cao-instalar" "$ROOTFS/usr/local/bin/cao-desktop" "$ROOTFS/usr/local/bin/cao-shell" "$ROOTFS/usr/local/bin/cao-loja" "$ROOTFS/usr/local/bin/cao-lunar" "$ROOTFS/usr/local/bin/cao-update" "$ROOTFS/home/cao/.xinitrc"
 
 # 4) Configuração dentro do chroot -----------------------------------------
 cp config/packages.txt "$ROOTFS/tmp/packages.txt"
 cp config/chroot-setup.sh "$ROOTFS/tmp/chroot-setup.sh"
+cp config/make-wallpaper.py "$ROOTFS/tmp/make-wallpaper.py"
 cp /etc/resolv.conf "$ROOTFS/etc/resolv.conf.build" 2>/dev/null || true
 # Montagens para o chroot. Em VMs restritas o bind de /dev e o sysfs
 # podem falhar: usa-se tmpfs + bind dos dispositivos essenciais.
@@ -95,7 +96,7 @@ if [ -n "${http_proxy:-}" ]; then
     getent hosts "$proxy_host" >> "$ROOTFS/etc/hosts" 2>/dev/null || true
 fi
 chroot "$ROOTFS" /bin/sh /tmp/chroot-setup.sh
-rm -f "$ROOTFS/tmp/chroot-setup.sh" "$ROOTFS/etc/resolv.conf.build" \
+rm -f "$ROOTFS/tmp/chroot-setup.sh" "$ROOTFS/tmp/make-wallpaper.py" "$ROOTFS/etc/resolv.conf.build" \
       "$ROOTFS/usr/sbin/policy-rc.d"
 cleanup_mounts
 trap - EXIT
@@ -108,7 +109,7 @@ trap - EXIT
 chmod 755 "$ROOTFS" "$ROOTFS/etc" "$ROOTFS/usr" "$ROOTFS/var" "$ROOTFS/home" "$ROOTFS/opt"
 find "$ROOTFS/etc" "$ROOTFS/usr" "$ROOTFS/var" "$ROOTFS/opt" \
     -type d -exec chmod a+rx {} +
-find "$ROOTFS/etc" "$ROOTFS/usr/local" -type f \
+find "$ROOTFS/etc" "$ROOTFS/usr/local" "$ROOTFS/usr/share/cao" -type f \
     ! -name shadow ! -name gshadow ! -path '*/ssl/private/*' \
     -exec chmod a+r {} +
 chmod 640 "$ROOTFS/etc/shadow" "$ROOTFS/etc/gshadow" 2>/dev/null || true

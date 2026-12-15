@@ -1,8 +1,14 @@
-# C_A OS — imagem Linux arrancável (terminal + persistência + Wi-Fi + instalador)
+# C_A OS — imagem Linux arrancável (gráfico + terminal + persistência + Wi-Fi + instalador)
 
 O C_A OS como sistema operativo de verdade: uma imagem que arranca
 de pen USB ou máquina virtual e entra **direto no terminal do C_A OS**,
 com login Firebase, Shield, amigos, chat e tudo o que o terminal já faz.
+Desde a fase 4 arranca por omissão para um **ambiente gráfico** com
+aspeto inspirado no macOS Tahoe (Liquid Glass): barra de menus,
+dock de vidro centrado com ampliação ao passar o rato, Launchpad,
+Spotlight (Ctrl+Espaço), centro de controlo e janelas com botões
+vermelho/amarelo/verde. **Não é macOS** — é o shell do C_A OS
+(`cao-shell`, Tkinter sobre Xorg+Openbox) sobre Debian.
 
 **Base honesta:** é **Debian GNU/Linux 13** por baixo (kernel, drivers,
 systemd), com a identidade e o ambiente do C_A OS por cima. Não é um
@@ -147,6 +153,22 @@ sudo env CAO_INSTALLER_TEST=1 CAO_INSTALLER_DISK=/dev/vda \
   CAO_INSTALLER_CONFIRM=SIM cao-instalar
 ```
 
+## Loja — instalar apps de terceiros (fase 4)
+
+No gráfico: ícone **Loja** na dock (lista recomendada, instala com
+um clique e mostra o progresso). No terminal:
+
+```bash
+cao-loja                      # recomendadas
+cao-loja instalar firefox-esr # qualquer pacote Debian
+cao-loja procurar editor      # procurar nos repositórios
+cao-loja flatpak              # base Flatpak + Flathub (opcional)
+```
+
+Apps instaladas com ícone `.desktop` aparecem sozinhas no
+Launchpad e no Spotlight. As apps da Loja do C_A OS (conta) vivem
+no Desktop/Terminal C_A, como antes.
+
 ## Limites honestos desta fase
 
 - **Persistência é seletiva** (só os três diretórios acima) e **não
@@ -162,14 +184,41 @@ sudo env CAO_INSTALLER_TEST=1 CAO_INSTALLER_DISK=/dev/vda \
 - **Instalador sem dual-boot nem encriptação:** apaga o disco
   inteiro; disco encriptado (LUKS) fica para depois. Secure Boot
   continua por assinar (ver acima).
-- **Sem ambiente gráfico:** é terminal, como pedido. O desktop
-  Tkinter fica para uma fase seguinte.
-- Drivers gráficos/som genéricos do kernel Debian; sem drivers
-  proprietários (NVIDIA etc.).
+- **Gráfico:** Xorg + Openbox + shell Tkinter próprio. Drivers
+  genéricos do kernel (modesetting/fbdev); sem drivers
+  proprietários (NVIDIA etc.), sem Wayland e sem som configurado
+  nesta fase. O "vidro" é simulado (cores translúcidas), sem
+  blur real do compositor.
+- **Apps de terceiros:** Loja gráfica e `cao-loja` instalam
+  pacotes reais dos repositórios Debian (`apt`); qualquer pacote
+  Debian serve (`cao-loja procurar <texto>`). Flatpak é opcional:
+  `cao-loja flatpak` instala a base + Flathub. **Chromium e
+  Pixlet-Go vêm built-in** (dock/Launchpad; Pixlet-Go abre a
+  Pixlet em janela de app). O Google Chrome proprietário foi
+  tentado no build (`.deb` oficial da Google): se o download
+  funcionar na máquina de build, entra e passa a browser
+  predefinido; se falhar, fica o Chromium — nunca chamamos Chrome
+  ao Chromium. **Lunar Client** está na dock: no primeiro clique
+  descarrega o AppImage oficial (proprietário, gratuito; jogar
+  exige conta Minecraft, Java incluído pelo Lunar) para
+  `~/.local/share/lunar`. Na sessão live sem persistência, apps
+  instaladas perdem-se ao desligar; com persistência/instalado
+  ficam.
+- **Wallpaper:** skin do Cao_Atrevido a dizer "Olá!"
+  (`/usr/share/cao/wallpaper.png`), sem texto grande no desktop.
+  O PNG é gerado no build por `config/make-wallpaper.py` (skin
+  embutida em base64) — o repositório fica só com texto.
+- **Updates a sério:** Definições → **Updater** mostra versão/build
+  atual, verifica `os-image/VERSION.json` no GitHub público e, se
+  houver novo, mostra **versão, build e descrição** do update.
+  "Atualizar" (ou `cao-update aplicar`) descarrega o tarball do
+  repo, faz backup de `/opt/cao-os` e troca atomicamente
+  (falha = sistema anterior mantido). `cao-update sistema` faz
+  `apt upgrade` do Debian. Sem rede, diz isso honestamente.
 
 ## Fases seguintes (ideias)
 
-1. Ambiente gráfico com o desktop do C_A OS.
-2. Dual-boot e disco encriptado (LUKS) no instalador.
-3. Atualizações do C_A OS dentro da imagem/sistema instalado.
+1. Dual-boot e disco encriptado (LUKS) no instalador.
+2. Atualizações do C_A OS dentro da imagem/sistema instalado.
+3. Som, Wayland e blur real no gráfico.
 4. Assinatura Secure Boot.
