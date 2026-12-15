@@ -1,4 +1,7 @@
-# Pacotes Debian instalados na imagem C_A OS (fase 1 — terminal).
+# Pacotes Debian instalados na imagem C_A OS (terminal + Wi-Fi).
+# Os firmware-* Wi-Fi vêm de non-free-firmware: são binários
+# proprietários dos fabricantes, redistribuíveis mas sem código-fonte
+# (ver limites honestos no README).
 # Um por linha; linhas com # são comentários.
 linux-image-amd64
 live-boot
@@ -13,3 +16,12 @@ locales
 sudo
 wpasupplicant
 firmware-linux-free
+iw
+wireless-regdb
+rfkill
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+firmware-brcm80211
+firmware-mediatek
+firmware-libertas

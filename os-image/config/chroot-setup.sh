@@ -5,6 +5,13 @@ set -eu
 export DEBIAN_FRONTEND=noninteractive
 
 # --- Pacotes -------------------------------------------------------------
+# non-free-firmware: firmware Wi-Fi proprietário redistribuível
+# (Intel/Realtek/Atheros/Broadcom/MediaTek). Sem isto a maioria dos
+# adaptadores Wi-Fi nem arranca.
+cat > /etc/apt/sources.list <<EOF
+deb http://deb.debian.org/debian trixie main contrib non-free-firmware
+deb http://deb.debian.org/debian-security trixie-security main contrib non-free-firmware
+EOF
 apt-get update
 # shellcheck disable=SC2046
 apt-get install -y --no-install-recommends $(grep -v '^#' /tmp/packages.txt | grep -v '^$')
@@ -40,11 +47,15 @@ update-locale LANG=pt_PT.UTF-8
 # Palavra-passe do utilizador: cao (documentada; é uma imagem live).
 id cao >/dev/null 2>&1 || useradd -m -s /bin/bash -G sudo cao
 echo "cao:cao" | chpasswd
+chown -R root:root /etc/sudoers.d /etc/systemd/system/cao-wifi-autoconnect.service \
+    /etc/systemd/system/cao-persistence-fix.service /usr/local/bin/cao /usr/local/bin/cao-wifi
 chmod 0440 /etc/sudoers.d/cao
+mkdir -p /opt/cao-os/data
 chown -R cao:cao /home/cao /opt/cao-os
 
-# --- Rede (DHCP por cabo; Wi-Fi manual com wpa_supplicant) ---------------
-systemctl enable systemd-networkd systemd-resolved
+# --- Rede (DHCP por cabo e Wi-Fi; cao-wifi para ligar) -------------------
+systemctl enable systemd-networkd systemd-resolved cao-wifi-autoconnect.service cao-persistence-fix.service
+chmod +x /usr/local/bin/cao /usr/local/bin/cao-wifi
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
 
 # --- Initramfs com live-boot ---------------------------------------------

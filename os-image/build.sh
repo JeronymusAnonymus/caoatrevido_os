@@ -57,7 +57,7 @@ find "$ROOTFS/opt/cao-os" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 # 3) Overlay de configuração ----------------------------------------------
 cp -a --remove-destination config/rootfs-overlay/. "$ROOTFS/"
-chmod +x "$ROOTFS/usr/local/bin/cao"
+chmod +x "$ROOTFS/usr/local/bin/cao" "$ROOTFS/usr/local/bin/cao-wifi"
 
 # 4) Configuração dentro do chroot -----------------------------------------
 cp config/packages.txt "$ROOTFS/tmp/packages.txt"
@@ -117,8 +117,10 @@ chmod 750 "$ROOTFS/home/cao"
 # 5) SquashFS + kernel/initrd ----------------------------------------------
 rm -rf "$ISODIR"
 mkdir -p "$ISODIR/live" "$ISODIR/boot/grub"
-cp "$ROOTFS"/boot/vmlinuz-* "$ISODIR/live/vmlinuz"
-cp "$ROOTFS"/boot/initrd.img-* "$ISODIR/live/initrd.img"
+# Kernel mais recente (pode haver vários após atualizações no chroot).
+KERNEL=$(ls -v "$ROOTFS"/boot/vmlinuz-* | tail -1)
+cp "$KERNEL" "$ISODIR/live/vmlinuz"
+cp "$ROOTFS/boot/initrd.img-${KERNEL##*vmlinuz-}" "$ISODIR/live/initrd.img"
 rm -f "$ISODIR/live/filesystem.squashfs"
 mksquashfs "$ROOTFS" "$ISODIR/live/filesystem.squashfs" \
     -comp zstd -e boot -e .cao-debootstrap-done -noappend -quiet

@@ -1610,3 +1610,37 @@ do destinatário (45s).
   os ecrãs da app; Estatísticas lê GitHub (`data-github-api`);
   Definições muda tema/idioma/push direto; Relógio com calendário.
   Sem regras novas. SW `cao-app-v19`, wiki `fake-os` (22 páginas).
+
+## C_A OS Linux — fase 2 persistência + Wi-Fi (2026-12-15, branch `cao-linux-2`)
+
+- **Persistência seletiva** live-boot: entrada GRUB por omissão leva
+  `persistence` (sem partição, arranca limpo como fase 1; entrada
+  "sem persistencia" força limpo). Partição ext4 etiqueta
+  `persistence` + `persistence.conf` (`os-image/config/`) liga só
+  `/home/cao`, `/opt/cao-os/data` (contas locais, registo Shield,
+  definições) e `/etc/wpa_supplicant` (redes Wi-Fi). Não encriptada —
+  dito no README. `os-image/make-persistence.sh` cria a partição no
+  espaço livre da pen (recusa disco principal, pede SIM) ou imagem
+  `--imagem` para VM. Login anuncia persistência ativa/sem partição
+  (`profile.d/cao-status.sh`).
+- Armadilhas apanhadas em QEMU: live-boot cria dirs ligados como
+  root → `cao-persistence-fix.service` faz chown antes do getty;
+  overlay copiado com gid nogroup partia o sudo → chroot-setup faz
+  chown root:root de sudoers/serviços/binários; glob de kernel no
+  build.sh escolhe o mais recente (vários após apt upgrade).
+- **Wi-Fi:** fontes apt ganham `contrib non-free-firmware`;
+  firmware iwlwifi/realtek/atheros/brcm80211/mediatek/libertas
+  (binários proprietários redistribuíveis, licença dita no README),
+  `iw`/`wireless-regdb`/`rfkill`. Ajudante PT `cao-wifi`
+  (lista/ligar/estado/desligar; palavra-passe não fica em claro),
+  DHCP wlan via networkd, `cao-wifi-autoconnect.service` religa a
+  rede guardada no arranque. ISO 242→~470 MB por causa do firmware.
+- Verificado em QEMU (emulação, sem KVM): boot com imagem de
+  persistência → "Persistência: ATIVA", ficheiros escritos em
+  `~/prova.txt` e `/opt/cao-os/data/prova.txt`, `cao-wifi` presente
+  (sem adaptador no QEMU, mensagem honesta), sudo OK,
+  `systemctl --failed` vazio; segundo boot confirma sobrevivência
+  (ver relatório da tarefa). Não verificado: Wi-Fi real, pen USB
+  real, UEFI/Secure Boot (ISO não assinada).
+- Limites: instalador continua fase 3; sem gráfico; persistência
+  não encriptada; WPA2-Enterprise fora do `cao-wifi`.

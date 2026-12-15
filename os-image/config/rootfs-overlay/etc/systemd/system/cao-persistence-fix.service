@@ -1,0 +1,15 @@
+[Unit]
+Description=C_A OS: permissões dos diretórios persistentes
+After=local-fs.target
+Before=getty@tty1.service serial-getty@ttyS0.service
+
+[Service]
+Type=oneshot
+# Com persistência, o live-boot cria os diretórios ligados como
+# root; sem isto o utilizador cao não consegue escrever nos dados
+# do C_A OS (/opt/cao-os/data) nem guardar a sessão.
+ExecStart=/bin/sh -c 'mkdir -p /opt/cao-os/data; chown cao:cao /home/cao; chown -R cao:cao /opt/cao-os/data'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

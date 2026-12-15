@@ -1,0 +1,16 @@
+[Unit]
+Description=C_A OS: ligar Wi-Fi guardado (wpa_supplicant)
+After=systemd-networkd.service
+Wants=systemd-networkd.service
+ConditionPathExists=/etc/wpa_supplicant/cao-wifi.conf
+
+[Service]
+Type=simple
+# Encontra o primeiro interface wl* e corre o wpa_supplicant nele.
+# O DHCP fica a cargo do systemd-networkd (25-wifi.network).
+ExecStart=/bin/sh -c 'for d in /sys/class/net/wl*; do [ -e "$d" ] && exec /sbin/wpa_supplicant -i "$(basename "$d")" -c /etc/wpa_supplicant/cao-wifi.conf; done; echo "sem interface Wi-Fi"; exit 0'
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
