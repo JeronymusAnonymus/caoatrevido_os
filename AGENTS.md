@@ -1644,3 +1644,28 @@ do destinatário (45s).
   real, UEFI/Secure Boot (ISO não assinada).
 - Limites: instalador continua fase 3; sem gráfico; persistência
   não encriptada; WPA2-Enterprise fora do `cao-wifi`.
+
+## C_A OS Linux — fase 3 instalador para disco (2026-12-15, branch `cao-linux-3`)
+
+- `cao-instalar` (PT, na sessão live): lista discos, recusa o disco
+  live (`/run/live/medium`), o disco da raiz atual e discos <8 GB;
+  exige nome exato do disco + `SIM`, aviso claro de perda de dados.
+  GPT: ESP 512 MiB FAT32 + bios_grub 1 MiB + raiz ext4; rsync da
+  raiz live (home/dados C_A/Wi-Fi/persistência migram), fstab por
+  UUID, marcador `/etc/cao-installed` (login anuncia INSTALADO),
+  GRUB UEFI (`--removable`) + BIOS, `update-grub`. Modo de teste
+  documentado por variáveis (`CAO_INSTALLER_TEST/DISK/CONFIRM`) só
+  para provas em VM; interativo nunca enfraquecido.
+- Armadilhas apanhadas em QEMU: kernel fora do squashfs live
+  (`mksquashfs -e boot`) → instalador copia vmlinuz/initrd de
+  `/run/live/medium/live/` com nome versionado, senão o instalado
+  não arranca; `grub-install`/`update-grub` vêm de `grub2-common`,
+  `partprobe` de `parted` (opcional no script).
+- Verificado em QEMU (emulação): ISO + disco virtio vazio 12 GB →
+  instalador RC=0; boot só-disco UEFI (OVMF q35) e BIOS → autologin,
+  terminal C_A, "INSTALADO no disco", ficheiro migrado presente,
+  `systemctl --failed` vazio; segundo boot confirma sobrevivência.
+  ISO ~397 MB (gitignored). Log da prova fora do repo.
+- Limites: sem dual-boot (apaga o disco), sem LUKS, Secure Boot por
+  assinar, sem gráfico. Atualizações do instalado via apt; código
+  C_A em `/opt/cao-os` ainda manual. README atualizado.

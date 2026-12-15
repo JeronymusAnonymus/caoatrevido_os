@@ -48,14 +48,14 @@ update-locale LANG=pt_PT.UTF-8
 id cao >/dev/null 2>&1 || useradd -m -s /bin/bash -G sudo cao
 echo "cao:cao" | chpasswd
 chown -R root:root /etc/sudoers.d /etc/systemd/system/cao-wifi-autoconnect.service \
-    /etc/systemd/system/cao-persistence-fix.service /usr/local/bin/cao /usr/local/bin/cao-wifi
+    /etc/systemd/system/cao-persistence-fix.service /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar
 chmod 0440 /etc/sudoers.d/cao
 mkdir -p /opt/cao-os/data
 chown -R cao:cao /home/cao /opt/cao-os
 
 # --- Rede (DHCP por cabo e Wi-Fi; cao-wifi para ligar) -------------------
 systemctl enable systemd-networkd systemd-resolved cao-wifi-autoconnect.service cao-persistence-fix.service
-chmod +x /usr/local/bin/cao /usr/local/bin/cao-wifi
+chmod +x /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
 
 # --- Initramfs com live-boot ---------------------------------------------

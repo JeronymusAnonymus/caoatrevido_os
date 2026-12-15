@@ -57,7 +57,7 @@ find "$ROOTFS/opt/cao-os" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 # 3) Overlay de configuração ----------------------------------------------
 cp -a --remove-destination config/rootfs-overlay/. "$ROOTFS/"
-chmod +x "$ROOTFS/usr/local/bin/cao" "$ROOTFS/usr/local/bin/cao-wifi"
+chmod +x "$ROOTFS/usr/local/bin/cao" "$ROOTFS/usr/local/bin/cao-wifi" "$ROOTFS/usr/local/bin/cao-instalar"
 
 # 4) Configuração dentro do chroot -----------------------------------------
 cp config/packages.txt "$ROOTFS/tmp/packages.txt"

@@ -1,0 +1,241 @@
+#!/bin/bash
+# Instalador do C_A OS para disco (fase 3).
+#
+# Corre a partir da sessão live (pen USB ou VM) e instala o sistema
+# num disco inteiro: partição EFI + raiz ext4, GRUB para UEFI e BIOS.
+# Os dados da sessão (home, dados do C_A, redes Wi-Fi guardadas,
+# incluindo persistência se estiver ativa) são migrados.
+#
+# ⚠️ APAGA O DISCO DE DESTINO INTEIRO. Não há dual-boot nesta fase:
+# se o disco tiver outro sistema (Windows/Linux), ele desaparece.
+#
+# Uso interativo:  cao-instalar
+# Modo de teste (só para provas automáticas em VM, documentado no
+# README): CAO_INSTALLER_TEST=1 CAO_INSTALLER_DISK=/dev/vda \
+#          CAO_INSTALLER_CONFIRM=SIM cao-instalar
+# O modo de teste NÃO enfraquece o interativo: sem estas variáveis,
+# é sempre preciso escrever o nome exato do disco e depois SIM.
+set -euo pipefail
+
+MIN_BYTES=$((8 * 1024 * 1024 * 1024))
+TARGET_MNT=/mnt/cao-target
+TEST_MODE="${CAO_INSTALLER_TEST:-}"
+
+die() { echo "Erro: $*" >&2; exit 1; }
+say() { echo "==> $*"; }
+
+[ "$(id -u)" -eq 0 ] || die "corre com sudo: sudo cao-instalar"
+for tool in lsblk sfdisk mkfs.ext4 mkfs.vfat rsync grub-install blkid; do
+    command -v "$tool" >/dev/null || die "falta a ferramenta '$tool' nesta imagem"
+done
+
+# --- Disco da sessão live (nunca pode ser o destino) ---------------------
+# live-boot monta o meio de arranque em /run/live/medium. O disco pai
+# dessa partição é a pen/ISO de onde arrancámos.
+live_disk=""
+medium_src=$(findmnt -no SOURCE /run/live/medium 2>/dev/null || true)
+if [ -n "$medium_src" ]; then
+    live_disk=$(lsblk -no PKNAME "$medium_src" 2>/dev/null | head -1 || true)
+    [ -n "$live_disk" ] && live_disk="/dev/$live_disk"
+fi
+# Se já estamos num sistema instalado, o disco da raiz também é tabu.
+root_src=$(findmnt -no SOURCE / 2>/dev/null || true)
+root_disk=""
+case "$root_src" in
+    /dev/*)
+        root_disk=$(lsblk -no PKNAME "$root_src" 2>/dev/null | head -1 || true)
+        [ -n "$root_disk" ] && root_disk="/dev/$root_disk"
+        ;;
+esac
+
+disk_size() { lsblk -bdno SIZE "$1" 2>/dev/null | head -1; }
+is_disk() {
+    [ -b "$1" ] && [ "$(lsblk -dno TYPE "$1" 2>/dev/null)" = "disk" ]
+}
+part_name() {  # /dev/sda 1 -> /dev/sda1 ; /dev/nvme0n1 1 -> /dev/nvme0n1p1
+    case "$1" in
+        *[0-9]) echo "${1}p$2" ;;
+        *) echo "${1}$2" ;;
+    esac
+}
+check_disk() {  # valida um candidato; imprime o motivo se recusar
+    local dev="$1" size
+    is_disk "$dev" || { echo "$dev não é um disco"; return 1; }
+    if [ -n "$live_disk" ] && [ "$dev" = "$live_disk" ]; then
+        echo "$dev é o disco de onde o C_A OS arrancou (pen/ISO live). Recuso."
+        return 1
+    fi
+    if [ -n "$root_disk" ] && [ "$dev" = "$root_disk" ]; then
+        echo "$dev é o disco do sistema atual. Recuso."
+        return 1
+    fi
+    size=$(disk_size "$dev")
+    [ -n "$size" ] || { echo "não consegui ler o tamanho de $dev"; return 1; }
+    if [ "$size" -lt "$MIN_BYTES" ]; then
+        echo "$dev tem menos de 8 GB. Recuso."
+        return 1
+    fi
+    return 0
+}
+
+# --- Escolha do disco ------------------------------------------------------
+echo "C_A OS — instalador para disco"
+echo
+echo "Discos encontrados:"
+lsblk -d -o NAME,SIZE,MODEL,TRAN,RM,TYPE | grep -v '^loop' || true
+echo
+[ -n "$live_disk" ] && echo "(o disco live $live_disk está excluído)"
+echo
+
+if [ -n "$TEST_MODE" ]; then
+    DISK="${CAO_INSTALLER_DISK:-}"
+    [ -n "$DISK" ] || die "modo de teste sem CAO_INSTALLER_DISK"
+    [ "${CAO_INSTALLER_CONFIRM:-}" = "SIM" ] || die "modo de teste sem CAO_INSTALLER_CONFIRM=SIM"
+    say "MODO DE TESTE: destino $DISK (confirmação por variáveis de ambiente)"
+else
+    echo "⚠️  Instalar APAGA O DISCO INTEIRO. Sem dual-boot nesta fase:"
+    echo "    outro sistema nesse disco (Windows/Linux) desaparece."
+    echo
+    printf "Escreve o nome exato do disco de destino (ex.: sda ou /dev/sda): "
+    read -r ANSWER
+    case "$ANSWER" in
+        /dev/*) DISK="$ANSWER" ;;
+        *) DISK="/dev/$ANSWER" ;;
+    esac
+fi
+
+if ! reason=$(check_disk "$DISK"); then
+    die "$reason"
+fi
+
+echo
+echo "Destino: $DISK ($(lsblk -dno SIZE "$DISK"))"
+lsblk "$DISK" || true
+echo
+if [ -z "$TEST_MODE" ]; then
+    echo "⚠️  TUDO o que está em $DISK vai ser apagado para sempre."
+    printf "Escreve SIM (maiúsculas) para instalar: "
+    read -r ANSWER
+    [ "$ANSWER" = "SIM" ] || die "cancelado"
+fi
+
+ESP=$(part_name "$DISK" 1)
+BIOSBOOT=$(part_name "$DISK" 2)
+ROOTPART=$(part_name "$DISK" 3)
+
+# Desmontar qualquer coisa montada do destino.
+for part in $(lsblk -lnpo NAME "$DISK" | tail -n +2); do
+    umount "$part" 2>/dev/null || true
+done
+
+say "A particionar $DISK (EFI 512MiB + BIOS boot 1MiB + raiz ext4)"
+# GPT: ESP para UEFI, bios_grub para GRUB BIOS, raiz com o resto.
+sfdisk --wipe always "$DISK" >/dev/null <<EOF
+label: gpt
+size=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="CAO_ESP"
+size=1MiB, type=21686148-6449-6E6F-744E-656564454649, name="bios_grub"
+type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="cao-root"
+EOF
+partprobe "$DISK" 2>/dev/null || blockdev --rereadpt "$DISK" 2>/dev/null || true
+for _ in 1 2 3 4 5; do
+    [ -b "$ROOTPART" ] && break
+    sleep 1
+done
+[ -b "$ESP" ] && [ -b "$ROOTPART" ] || die "partições não apareceram ($ESP, $ROOTPART)"
+
+say "A formatar (ESP FAT32, raiz ext4)"
+mkfs.vfat -F 32 -n CAO_ESP "$ESP" >/dev/null
+mkfs.ext4 -q -L cao-root "$ROOTPART"
+
+mkdir -p "$TARGET_MNT"
+mount "$ROOTPART" "$TARGET_MNT"
+mkdir -p "$TARGET_MNT/boot/efi"
+mount "$ESP" "$TARGET_MNT/boot/efi"
+
+cleanup() {
+    for d in dev/pts dev sys proc; do
+        umount "$TARGET_MNT/$d" 2>/dev/null || true
+    done
+    umount "$TARGET_MNT/boot/efi" 2>/dev/null || true
+    umount "$TARGET_MNT" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+say "A copiar o sistema (inclui home, dados do C_A e redes Wi-Fi)"
+# Copia a raiz live tal como está: com persistência ativa, os dados
+# persistentes já estão montados por cima e migram com a cópia.
+rsync -aAXH --numeric-ids --info=progress2 \
+    --exclude=/proc/ --exclude=/sys/ --exclude=/dev/ --exclude=/run/ \
+    --exclude=/tmp/ --exclude=/mnt/ --exclude=/media/ \
+    --exclude=/lost+found --exclude=/var/tmp/ \
+    / "$TARGET_MNT/" >/dev/null
+mkdir -p "$TARGET_MNT"/{proc,sys,dev,run,tmp,mnt,media}
+chmod 1777 "$TARGET_MNT/tmp"
+
+ROOT_UUID=$(blkid -s UUID -o value "$ROOTPART")
+ESP_UUID=$(blkid -s UUID -o value "$ESP")
+say "A escrever /etc/fstab (raiz $ROOT_UUID)"
+cat > "$TARGET_MNT/etc/fstab" <<EOF
+# C_A OS instalado — gerado pelo cao-instalar
+UUID=$ROOT_UUID / ext4 defaults 0 1
+UUID=$ESP_UUID /boot/efi vfat umask=0077 0 2
+EOF
+
+# Identidade do sistema instalado (distinguível da sessão live).
+date -u +%Y-%m-%dT%H:%M:%SZ > "$TARGET_MNT/etc/cao-installed"
+if ! grep -q "instalado no disco" "$TARGET_MNT/etc/motd" 2>/dev/null; then
+    echo " Sistema instalado no disco (atualizar: sudo apt update && sudo apt upgrade)." \
+        >> "$TARGET_MNT/etc/motd"
+fi
+# machine-id novo para o sistema instalado.
+: > "$TARGET_MNT/etc/machine-id"
+rm -f "$TARGET_MNT/var/lib/dbus/machine-id"
+
+# GRUB: nome C_A OS, consola série também (provas em VM), timeout curto.
+mkdir -p "$TARGET_MNT/etc/default"
+cat > "$TARGET_MNT/etc/default/grub" <<'EOF'
+GRUB_DEFAULT=0
+GRUB_TIMEOUT=3
+GRUB_DISTRIBUTOR="C_A OS"
+GRUB_CMDLINE_LINUX_DEFAULT="console=tty0 console=ttyS0,115200"
+GRUB_CMDLINE_LINUX=""
+EOF
+
+# O kernel não vai dentro do squashfs live (está em /live na ISO),
+# por isso a cópia da raiz não o traz: copiar do meio de arranque
+# com o nome versionado que o update-grub/apt esperam.
+if ! ls "$TARGET_MNT"/boot/vmlinuz-* >/dev/null 2>&1; then
+    KVER=$(ls "$TARGET_MNT/lib/modules" | sort -V | tail -1)
+    [ -n "$KVER" ] || die "sem módulos de kernel no sistema copiado"
+    [ -f /run/live/medium/live/vmlinuz ] \
+        || die "kernel não encontrado no meio live (/run/live/medium/live/vmlinuz)"
+    say "A copiar o kernel $KVER do meio live"
+    cp /run/live/medium/live/vmlinuz "$TARGET_MNT/boot/vmlinuz-$KVER"
+    cp /run/live/medium/live/initrd.img "$TARGET_MNT/boot/initrd.img-$KVER"
+fi
+
+say "A instalar o GRUB (UEFI + BIOS) e a regenerar a initrd"
+mount -t proc proc "$TARGET_MNT/proc"
+mount -t sysfs sys "$TARGET_MNT/sys" 2>/dev/null || true
+mount --rbind /dev "$TARGET_MNT/dev"
+# Sem isto o grub-probe dentro do chroot não encontra a raiz.
+cp /proc/mounts "$TARGET_MNT/etc/mtab" 2>/dev/null || true
+chroot "$TARGET_MNT" update-initramfs -u >/dev/null 2>&1 || true
+chroot "$TARGET_MNT" grub-install --target=x86_64-efi \
+    --efi-directory=/boot/efi --bootloader-id=C_A_OS --removable >/dev/null
+chroot "$TARGET_MNT" grub-install --target=i386-pc "$DISK" >/dev/null
+chroot "$TARGET_MNT" update-grub >/dev/null 2>&1
+grep -q "menuentry 'C_A OS" "$TARGET_MNT/boot/grub/grub.cfg" \
+    || grep -Eq "^[[:space:]]*linux[[:space:]]+/boot/vmlinuz" "$TARGET_MNT/boot/grub/grub.cfg" \
+    || die "o GRUB não gerou entrada Linux de arranque"
+rm -f "$TARGET_MNT/etc/mtab"
+ln -sf /proc/mounts "$TARGET_MNT/etc/mtab"
+
+sync
+cleanup
+trap - EXIT
+
+echo
+echo "✅ C_A OS instalado em $DISK."
+echo "   Reinicia e tira a pen: o PC arranca do disco, direto para o"
+echo "   terminal do C_A OS. Atualizações: sudo apt update && sudo apt upgrade"
