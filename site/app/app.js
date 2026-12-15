@@ -55,7 +55,7 @@ import {
 // The browser Web Push sender the site uses (entry warnings),
 // shared so the notification test below sends a real push the
 // same way. Pure module: the caller passes settings/push in.
-import { sendWebPush } from "../webpush.js";
+import { sendPushViaRelay, sendWebPush } from "../webpush.js";
 import firebaseConfig from "../firebase-config.js";
 // The admin terminal is the site's own module, shared: the app
 // supplies its session and output sink, the commands are the
@@ -3041,19 +3041,66 @@ function updateThreadCounter() {
     length > 0 ? `${length}/${MAX_MESSAGE_LENGTH}` : "";
 }
 
+// Push relay (Puter Worker, Miguel approved 2026-12-15): the
+// direct browser POST to the push service is refused by CORS
+// (Apple, confirmed live), so the relay is the primary path —
+// it forwards one Web Push server-side, where there is no
+// CORS. The worker reads settings/push with the sender's own
+// Firebase session credential, so the same rules decide
+// (owner, or accepted friend with friendPush on) and the
+// recipient's private key
+// exists only in that request's memory there. The relay URL
+// lives in the shell's data-push-relay attribute (URL policy),
+// never as a literal here. Returns the relay client's honest
+// state object, or null when no relay is configured / no
+// session — either way the caller falls back.
+function pushRelayUrl() {
+  const shell = $("app-shell");
+  return shell ? shell.dataset.pushRelay || "" : "";
+}
+
+async function pushViaRelay(targetUid, payload) {
+  const relayUrl = pushRelayUrl();
+  if (!relayUrl || !currentUser) return null;
+  try {
+    return await sendPushViaRelay(relayUrl, currentUser, targetUid, payload);
+  } catch (error) {
+    return null;
+  }
+}
+
 // Direct friend push (Miguel's choice: "a opção dos amigos
 // com acesso"): an accepted friend may read the recipient's
 // settings/push (rules: friendship accepted in either id
 // order and friendPush absent or true), so the sender rings
-// the recipient's phone directly — even with the recipient's
-// OS off. Same title/body/tag/url the recipient's OS poller
-// uses, and on acceptance the inbox entry is marked
-// notifiedAt so the poller does not ring it again. Every
-// failure (no subscription, friendPush off, access denied
-// because the rules are not republished yet, CORS refusing
-// the browser POST) is silent: the inbox entry + OS poller
-// remain the fallback. Best-effort, never blocks sending.
+// the recipient's phone — even with the recipient's OS off.
+// Order: relay first (no CORS server-side), then the direct
+// browser send (kept: a relay outage or unpublished worker
+// must not lose what the old path would deliver), then the
+// inbox entry + recipient OS poller. Same title/body/tag/url
+// the poller uses, and ONLY on confirmed acceptance is the
+// inbox entry marked notifiedAt so the poller does not ring
+// it again. Every failure (no subscription, friendPush off,
+// rules refusing, relay down, CORS) is silent. Best-effort,
+// never blocks sending.
+async function markFriendNotificationNotified(targetUid, entryId) {
+  try {
+    await updateDoc(
+      doc(db, "users", targetUid, "notifications", entryId),
+      { notifiedAt: serverTimestamp() }
+    );
+  } catch (error) {
+    // The phone already rang; a failed mark can only mean
+    // one repeat from the recipient's OS poll later.
+  }
+}
+
 async function pushDirectToFriend(targetUid, entryId, payload) {
+  const relay = await pushViaRelay(targetUid, payload);
+  if (relay && relay.state === "accepted") {
+    await markFriendNotificationNotified(targetUid, entryId);
+    return true;
+  }
   try {
     const snapshot = await getDoc(
       doc(db, "users", targetUid, "settings", "push")
@@ -3065,15 +3112,7 @@ async function pushDirectToFriend(targetUid, entryId, payload) {
     }
     const status = await sendWebPush(settings, payload);
     if (status < 200 || status >= 300) return false;
-    try {
-      await updateDoc(
-        doc(db, "users", targetUid, "notifications", entryId),
-        { notifiedAt: serverTimestamp() }
-      );
-    } catch (error) {
-      // The phone already rang; a failed mark can only mean
-      // one repeat from the recipient's OS poll later.
-    }
+    await markFriendNotificationNotified(targetUid, entryId);
     return true;
   } catch (error) {
     return false;
@@ -3644,7 +3683,7 @@ async function refreshFriendPushToggle() {
   toggle.disabled = !hasPush;
   if (note) {
     note.textContent = hasPush
-      ? "Ligado, uma mensagem de um amigo toca neste telemóvel na hora, mesmo com o teu C_A OS desligado. Para isso, amigos aceites podem ler o teu «cartão de push» — em teoria, um amigo poderia enviar-te notificações falsas; remover a amizade corta o acesso de imediato. Uma notificação falsa de aprovação não aprova nada: aprovar continua a ser aqui na app, num pedido real. Desligado, as mensagens só tocam com o teu OS a correr ou quando abrires a app."
+      ? "Ligado, uma mensagem de um amigo toca neste telemóvel na hora, mesmo com o teu C_A OS desligado. Para isso, amigos aceites podem ler o teu «cartão de push» e o envio passa por um relay gratuito no Puter (o navegador sozinho é recusado pelo serviço de notificações); o relay só vê a chave na memória do pedido e nunca a guarda. Em teoria, um amigo poderia enviar-te notificações falsas; remover a amizade corta o acesso de imediato. Uma notificação falsa de aprovação não aprova nada: aprovar continua a ser aqui na app, num pedido real. Desligado, as mensagens só tocam com o teu OS a correr ou quando abrires a app."
       : "Ativa primeiro as notificações no separador Shield. Depois, com o push direto de amigos ligado, uma mensagem de um amigo toca neste telemóvel na hora, mesmo com o teu C_A OS desligado.";
   }
   if (state) {
@@ -4537,8 +4576,9 @@ $("notifications-disable").addEventListener("click", () =>
 // and nothing is activated here (activating here would
 // replace the phone's subscription). The result is reported
 // honestly: the push service accepting it is the real
-// verification. If the browser send is refused (push
-// services may not answer CORS) and the subscription is this
+// verification. The relay is tried first (server-side, no
+// CORS), the direct browser send second. If neither is
+// accepted and the subscription is this
 // phone's, a local notification is shown instead and the
 // copy says that only proves permission, not background
 // push. For a remote test there is NO local fallback — a
@@ -4600,12 +4640,24 @@ async function sendTestNotification() {
     );
     attempted = true;
     lastNotificationTestAt = now;
-    const status = await sendWebPush(saved, {
+    const payload = {
       title,
       body,
       tag: "notification-test",
       url: "./#shield",
-    });
+    };
+    // Relay first (the direct browser POST is refused by CORS
+    // at Apple — that refusal is exactly what this test hit
+    // live), direct browser send as fallback, honest copy if
+    // neither is accepted. The owner testing their own phone
+    // is not blocked by their own friendPush toggle: the rules
+    // let the owner read settings/push, and the worker knows
+    // the caller is the owner.
+    const relay = await pushViaRelay(currentUser.uid, payload);
+    const status =
+      relay && relay.state === "accepted"
+        ? 201
+        : await sendWebPush(saved, payload);
     if (status >= 200 && status < 300) {
       statusEl.textContent = remote
         ? "Teste enviado para o telemóvel onde as notificações estão ativas e aceite pelo serviço de notificações. Confirma na central de notificações desse telemóvel — é essa a verificação a sério."
@@ -4627,7 +4679,7 @@ async function sendTestNotification() {
       // notification on this device — it would land on the
       // wrong screen and prove nothing about the phone.
       statusEl.textContent =
-        "O envio direto foi recusado neste navegador, por isso o teste não chegou ao telemóvel — e não mostrei nenhuma notificação aqui, porque isso não provaria nada. Testa a partir do próprio telemóvel (Shield → «Enviar notificação de teste») ou pede a um amigo que te envie uma mensagem.";
+        "Nem o relay nem o envio direto conseguiram entregar o teste ao telemóvel — e não mostrei nenhuma notificação aqui, porque isso não provaria nada. Testa a partir do próprio telemóvel (Shield → «Enviar notificação de teste») ou pede a um amigo que te envie uma mensagem.";
       return;
     }
     // This phone's own subscription: fall back to a local
@@ -4650,7 +4702,7 @@ async function sendTestNotification() {
       shown = false;
     }
     statusEl.textContent = shown
-      ? "O envio direto foi recusado neste navegador, por isso mostrei uma notificação local. Isto só prova a permissão, não o push com a app fechada — esse é enviado pelo teu C_A OS. Para verificares a sério, fecha a app e espera um pedido real, ou vê a central de notificações."
+      ? "Nem o relay nem o envio direto entregaram o teste, por isso mostrei uma notificação local. Isto só prova a permissão, não o push com a app fechada. Para verificares a sério, fecha a app e espera um pedido real, ou vê a central de notificações."
       : "Não foi possível enviar o teste. Verifica a permissão de notificações e a ligação, e tenta outra vez.";
   } finally {
     if (attempted) {

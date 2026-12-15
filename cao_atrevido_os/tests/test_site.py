@@ -3205,7 +3205,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertEqual(len(firestore.splitlines()), 1098)
         self.assertEqual(len(rtdb.splitlines()), 253)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v16", sw)
+        self.assertIn("cao-app-v17", sw)
         self.assertIn("./app-lang.js", sw)
         wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
         for marker in (
@@ -3304,7 +3304,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertIn("push direto de amigos", wiki)
         self.assertIn("notificações falsas", wiki)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v16", sw)
+        self.assertIn("cao-app-v17", sw)
 
 
     def test_tictactoe_live_fixes(self):
@@ -3317,7 +3317,7 @@ class PwaAppTests(unittest.TestCase):
         # reload, zombie waiting games, and an invite whose
         # code fell outside the 80-char notification preview.
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v16", sw)
+        self.assertIn("cao-app-v17", sw)
         self.assertIn('cache: "reload"', sw)
         # Same-origin shell is network-first now.
         self.assertIn("Shell files: network-first", sw)
@@ -3429,9 +3429,14 @@ class PwaAppTests(unittest.TestCase):
         # local notification; the local fallback sits after
         # the remote return, for this phone's own test only.
         self.assertIn(
-            "O envio direto foi recusado neste navegador, por isso "
-            "o teste não chegou ao telemóvel",
+            "Nem o relay nem o envio direto conseguiram entregar "
+            "o teste ao telemóvel",
             send,
+        )
+        # Relay is tried before the direct browser send.
+        self.assertLess(
+            send.index("pushViaRelay(currentUser.uid, payload)"),
+            send.index("sendWebPush(saved, payload)"),
         )
         self.assertIn("não mostrei nenhuma notificação aqui", send)
         self.assertIn("Testa a partir do próprio telemóvel", send)
@@ -3455,7 +3460,7 @@ class PwaAppTests(unittest.TestCase):
             "not this one",
             "Do not tap “Turn on notifications” on this device",
             "that would replace your phone's",
-            "the test did not reach your phone",
+            "Neither the relay nor direct sending could deliver",
             "I did not show any notification here",
             "Test sent to the phone where notifications are on",
             "Notifications are not on for any device yet",
@@ -3469,7 +3474,7 @@ class PwaAppTests(unittest.TestCase):
 
         # Shell changed, so the SW cache bumps; rules do not.
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v16", sw)
+        self.assertIn("cao-app-v17", sw)
         firestore = (SITE_ROOT / "firestore.rules").read_text(
             encoding="utf-8"
         )
@@ -3478,6 +3483,196 @@ class PwaAppTests(unittest.TestCase):
         )
         self.assertEqual(len(firestore.splitlines()), 1098)
         self.assertEqual(len(rtdb.splitlines()), 253)
+
+    def test_push_relay(self):
+        # Push relay (Puter Worker, Miguel approved 2026-12-15
+        # "publicar o relay no Puter e ligar a app"): the direct
+        # browser POST to the push service is refused by CORS
+        # (Apple, live 2026-12-14), so app/site try the relay
+        # first, the direct send second, inbox + OS poller last.
+        # Rules unchanged (Firestore 1098 / RTDB 253): the worker
+        # reads settings/push with the sender's token and the
+        # rules decide. notifiedAt only on confirmed acceptance.
+        firestore = (SITE_ROOT / "firestore.rules").read_text(
+            encoding="utf-8"
+        )
+        rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(len(firestore.splitlines()), 1098)
+        self.assertEqual(len(rtdb.splitlines()), 253)
+
+        # Relay client: URL passed in (data attribute), token
+        # header, honest states, no hardcoded relay URL.
+        webpush_js = (SITE_ROOT / "webpush.js").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "export async function sendPushViaRelay(",
+            '"Bearer " + idToken',
+            "JSON.stringify({ targetUid, payload })",
+            'state: "accepted"',
+            '"refused"',
+            '"sem-acesso"',
+            '"desligado"',
+        ):
+            self.assertIn(marker, webpush_js, marker)
+        self.assertNotIn("puter.work", webpush_js)
+
+        # Data attributes carry the relay URL (URL policy).
+        app_index = self._read("index.html")
+        self.assertIn(
+            'data-push-relay="https://cao-push-relay.puter.work/push"',
+            app_index,
+        )
+        conta = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        self.assertIn(
+            'data-push-relay="https://cao-push-relay.puter.work/push"',
+            conta,
+        )
+
+        # App: relay primary in friend push + test button,
+        # direct fallback, mark only on acceptance.
+        js = self._read("app.js")
+        for marker in (
+            'import { sendPushViaRelay, sendWebPush } from "../webpush.js";',
+            "shell.dataset.pushRelay",
+            "sendPushViaRelay(relayUrl, currentUser, targetUid, payload)",
+            'relay.state === "accepted"',
+            "markFriendNotificationNotified",
+            "relay gratuito no Puter",
+            "só vê a chave na memória do pedido",
+        ):
+            self.assertIn(marker, js, marker)
+        self.assertNotIn("puter.work", js)
+        direct = js.split("async function pushDirectToFriend(")[1].split(
+            "function ownNickLabel()"
+        )[0]
+        self.assertLess(
+            direct.index("pushViaRelay(targetUid, payload)"),
+            direct.index("sendWebPush(settings, payload)"),
+        )
+        # Marking sits behind acceptance on both paths.
+        self.assertLess(
+            direct.index('relay.state === "accepted"'),
+            direct.index("markFriendNotificationNotified"),
+        )
+
+        # Site: own-push (entry warnings / approval) relay-first.
+        site_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            'import { sendPushViaRelay, sendWebPush } from "./webpush.js";',
+            "document.body.dataset.pushRelay",
+            'relay.state === "accepted"',
+        ):
+            self.assertIn(marker, site_js, marker)
+        self.assertNotIn("puter.work", site_js)
+        own = site_js.split("async function sendOwnPush(")[1].split(
+            "async function writeEntryAlert("
+        )[0]
+        self.assertLess(
+            own.index("sendPushViaRelay("),
+            own.index("sendWebPush(snapshot.data(), payload)"),
+        )
+
+        # Copy + English + wiki explain the relay trade-off.
+        lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+        self.assertIn("relay gratuito no Puter", lang_js)
+        self.assertIn("free relay on Puter", lang_js)
+        app_lang = self._read("app-lang.js")
+        self.assertIn("free relay on Puter", app_lang)
+        self.assertIn(
+            "Neither the relay nor direct sending delivered", app_lang
+        )
+        wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
+        self.assertIn("relay gratuito no Puter", wiki)
+        self.assertIn("só existe na memória desse", wiki)
+        sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("cao-app-v17", sw)
+
+        # Behaviour: mock the relay in node and check the
+        # request shape + honest states end to end.
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        script = (
+            "import { sendPushViaRelay } from "
+            + json.dumps("file://" + str(SITE_ROOT / "webpush.js"))
+            + ";\n"
+            + """
+const calls = [];
+let mode = "ok";
+globalThis.fetch = async (url, options) => {
+  calls.push({ url, options });
+  if (mode === "down") throw new Error("network");
+  const answers = {
+    ok: [200, { ok: true, status: 201 }],
+    refused: [403, { ok: false, reason: "sem-acesso" }],
+    off: [409, { ok: false, reason: "desligado" }],
+    pushrefused: [200, { ok: false, status: 410 }],
+    broken: [502, { ok: false, reason: "envio" }],
+  };
+  const [status, body] = answers[mode];
+  return { status, json: async () => body };
+};
+const relay = "https://relay.example/push";
+const payload = { title: "Mensagem de @a", body: "olá", tag: "t", url: "./#mensagens" };
+const results = {};
+for (const m of ["ok", "refused", "off", "pushrefused", "broken", "down"]) {
+  mode = m;
+  results[m] = await sendPushViaRelay(relay, "token-123", "uid-9", payload);
+}
+results.badurl = await sendPushViaRelay("http://relay.example/push", "t", "u", payload);
+results.notoken = await sendPushViaRelay(relay, "", "u", payload);
+console.log(JSON.stringify({ results, calls: calls.map((c) => ({
+  url: c.url,
+  method: c.options.method,
+  auth: c.options.headers.Authorization,
+  type: c.options.headers["Content-Type"],
+  body: JSON.parse(c.options.body),
+})) }));
+"""
+        )
+        result = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout.strip())
+        states = {
+            name: value["state"]
+            for name, value in data["results"].items()
+        }
+        self.assertEqual(
+            states,
+            {
+                "ok": "accepted",
+                "refused": "refused",
+                "off": "refused",
+                "pushrefused": "refused",
+                "broken": "error",
+                "down": "error",
+                "badurl": "error",
+                "notoken": "error",
+            },
+        )
+        self.assertTrue(data["results"]["ok"]["ok"])
+        self.assertEqual(data["results"]["ok"]["pushStatus"], 201)
+        # Only real attempts hit the network (bad url / no token
+        # are refused locally), each with the exact shape.
+        self.assertEqual(len(data["calls"]), 6)
+        for call in data["calls"]:
+            self.assertEqual(call["url"], "https://relay.example/push")
+            self.assertEqual(call["method"], "POST")
+            self.assertEqual(call["auth"], "Bearer token-123")
+            self.assertEqual(call["type"], "application/json")
+            self.assertEqual(call["body"]["targetUid"], "uid-9")
+            self.assertEqual(call["body"]["payload"]["tag"], "t")
 
 
 if __name__ == "__main__":

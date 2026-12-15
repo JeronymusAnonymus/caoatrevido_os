@@ -1455,3 +1455,46 @@ do destinatário (45s).
 - **Estado:** branch local `remote-push-test` a partir de main
   `780a0b7`, NADA publicado. Publicar só com autorização do
   Miguel, com `[skip netlify]`; depois fechar e reabrir a app.
+
+## Relay de push no Puter (2026-12-15, branch `push-relay`)
+
+- Porquê: o teste remoto ao vivo (2026-12-14 22:30) provou que
+  o POST direto do navegador para o serviço de push é recusado
+  por CORS (Apple) — um amigo a mandar DM da app batia no mesmo
+  bloqueio. O Miguel aprovou ("Sim, vamos"): relay gratuito num
+  Puter Worker (`cao-push-relay.puter.work`, ficheiro único
+  preparado em `~/workspace/proactivity/push-relay-puter/` —
+  o Miguel publica-o na conta Puter dele; pode ainda não
+  existir, e nesse caso tudo cai para os fallbacks antigos).
+- Cliente em `site/webpush.js`: `sendPushViaRelay(relayUrl,
+  idToken, targetUid, payload)` — POST `{targetUid, payload}`
+  com `Authorization: Bearer <token Firebase>`, timeout 8 s,
+  nunca lança; estados honestos `accepted` / `refused`
+  (regras/toggle/serviço disseram não) / `error` (rede, relay
+  em baixo ou por publicar). O URL vive em `data-push-relay`
+  (`site/app/index.html` no `#app-shell`, `site/conta.html` no
+  `<body>`) — nunca literal no JS (política de URLs).
+- Ordem em todo o lado: **relay → envio direto do navegador →
+  caixa + poller do OS do destinatário**. Ligado em
+  `pushDirectToFriend` (DM + grupo, app), no botão de teste do
+  Shield (app) e em `sendOwnPush` (avisos de entrada/aprovação
+  do site). `notifiedAt` só com aceitação confirmada. Nunca
+  bloqueia o envio da mensagem.
+- Segurança igual à de antes: o worker lê `settings/push` com
+  o token de quem envia e as regras atuais decidem (dono, ou
+  amigo aceite com `friendPush` ligado); a chave privada só
+  existe na memória do pedido no relay, nunca guardada nem
+  registada. Copy do interruptor (app/site/EN), wiki
+  (aprovação/conversas, `wiki.json` regenerado) dizem isto.
+- SW cache `cao-app-v17`; página inicial: 552 testes. Regras
+  intactas (Firestore 1098 / RTDB 253) — nada para colar.
+- Verificação: 552 testes OK (1 saltado; novo `test_push_relay`
+  com mock do relay em node — forma do pedido + estados),
+  audit 22 pass, `node --check`, `git diff --check`, site
+  servido localmente (HTTP 200). **Sem teste ao vivo**: falta o
+  Miguel publicar o worker e o teste decisivo (amigo manda DM
+  da app com o PC do Miguel desligado → central de
+  notificações; e teste remoto do Shield chega ao telemóvel).
+- **Estado:** branch local `push-relay` a partir de main
+  `f1a6daa`, NADA publicado. Publicar só com autorização do
+  Miguel, com `[skip netlify]`; depois fechar e reabrir a app.

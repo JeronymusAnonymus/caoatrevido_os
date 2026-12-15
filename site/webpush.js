@@ -424,3 +424,141 @@ export async function sendWebPush(pushSettings, payload) {
   }
   return response.status;
 }
+
+// ------------------------------------------------------------------
+// Push relay client (Puter Worker, 2026-12-15, Miguel approved
+// "publicar o relay no Puter e ligar a app").
+//
+// Why: the direct browser POST above is refused by CORS by push
+// services that send no CORS headers (Apple, confirmed live
+// 2026-12-14 22:30) — so a friend sending a DM from the app could
+// not ring the recipient's phone. The relay is a tiny server-side
+// worker (no CORS there) that forwards exactly one Web Push. The
+// caller sends their Firebase ID token; the worker uses it only to
+// read users/{targetUid}/settings/push, so the existing Firestore
+// rules decide access (owner, or accepted friend with friendPush
+// on) — if the rules refuse, the worker sends nothing. The
+// recipient's VAPID private key exists only in that request's
+// memory in the worker (the same exposure the friend's browser
+// already has under "amigos com acesso"); it is never stored or
+// logged there, and this client never sees it at all on the relay
+// path.
+//
+// The relay URL is NOT hardcoded here (URL policy): it lives in a
+// data-push-relay attribute in the HTML and the caller passes it
+// in, like every other external address.
+//
+// Honest states, never throws (best-effort like sendWebPush):
+//   { ok: true,  state: "accepted", status, pushStatus }
+//   { ok: false, state: "refused",  status, reason }
+//       the rules / toggle / push service said no — retrying the
+//       same way will not help, but the direct browser send is
+//       still worth trying as a fallback (relay misconfiguration
+//       must not lose a notification the old path would deliver).
+//   { ok: false, state: "error",    status?, reason }
+//       network failure, timeout, relay down or not published
+//       yet, malformed answer — fall back to the direct send,
+//       then to the inbox + recipient OS poller.
+// Callers mark an inbox entry notifiedAt ONLY on "accepted".
+const PUSH_RELAY_TIMEOUT_MS = 8000;
+
+// credential: the caller's Firebase ID token string, or the
+// signed-in user object itself (its getIdToken() is called
+// here, so site/app code never handles the raw value).
+export async function sendPushViaRelay(relayUrl, credential, targetUid, payload) {
+  const fail = (state, reason, status) => ({
+    ok: false,
+    state,
+    reason,
+    ...(status === undefined ? {} : { status }),
+  });
+  let url;
+  try {
+    url = new URL(relayUrl);
+  } catch (error) {
+    return fail("error", "relay-url");
+  }
+  if (url.protocol !== "https:") return fail("error", "relay-url");
+  let idToken = credential;
+  if (idToken && typeof idToken === "object") {
+    try {
+      idToken =
+        typeof idToken.getIdToken === "function"
+          ? await idToken.getIdToken()
+          : "";
+    } catch (error) {
+      return fail("error", "sem-token");
+    }
+  }
+  if (typeof idToken !== "string" || idToken.trim() === "") {
+    return fail("error", "sem-token");
+  }
+  if (typeof targetUid !== "string" || targetUid.trim() === "") {
+    return fail("error", "pedido");
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return fail("error", "pedido");
+  }
+  if (typeof globalThis.fetch !== "function") {
+    return fail("error", "sem-rede");
+  }
+  let response;
+  try {
+    const controller =
+      typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller
+      ? setTimeout(() => controller.abort(), PUSH_RELAY_TIMEOUT_MS)
+      : null;
+    try {
+      response = await globalThis.fetch(url.href, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + idToken,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ targetUid, payload }),
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  } catch (error) {
+    // Relay not published yet, offline, timeout, CORS: all the
+    // same to the caller — fall back, never block the message.
+    return fail("error", "sem-rede");
+  }
+  let answer = null;
+  try {
+    answer = await response.json();
+  } catch (error) {
+    answer = null;
+  }
+  if (response.status === 200 && answer && answer.ok === true) {
+    return {
+      ok: true,
+      state: "accepted",
+      status: response.status,
+      pushStatus:
+        typeof answer.status === "number" ? answer.status : undefined,
+    };
+  }
+  const reason =
+    answer && typeof answer.reason === "string" ? answer.reason : "";
+  // The worker reached a decision: rules/toggle refused
+  // (sem-acesso, desligado, origem, sem-token) or the push
+  // service itself refused (200 with ok:false + its status).
+  if (
+    reason === "sem-acesso" ||
+    reason === "desligado" ||
+    reason === "origem" ||
+    reason === "sem-token" ||
+    (response.status === 200 && answer && answer.ok === false)
+  ) {
+    return fail(
+      "refused",
+      reason || "push-" + (answer && answer.status),
+      response.status
+    );
+  }
+  return fail("error", reason || "relay", response.status);
+}

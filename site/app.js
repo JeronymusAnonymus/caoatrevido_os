@@ -84,7 +84,7 @@ import { applyLanguage, normalizeLanguage, t as tSite } from "./lang.js";
 // webpush.py): the site sends entry warnings and site-approval
 // requests to the owner's own phone subscription. Relative
 // import only — every web address here stays on the Firebase CDN.
-import { sendWebPush } from "./webpush.js";
+import { sendPushViaRelay, sendWebPush } from "./webpush.js";
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -1532,13 +1532,29 @@ function showAuthMessage(key) {
 }
 
 // Best-effort push to the owner's own phone subscription
-// (settings/push, owner-only). Browser push-send can be
-// refused by CORS; the alert/request document is the reliable
-// record, the app announces it live, and the running OS is
-// the fallback sender. Never blocks the sign-in flow.
+// (settings/push, owner-only). Relay first (Puter Worker,
+// server-side — the direct browser POST is refused by CORS at
+// Apple, confirmed live), direct browser send as fallback;
+// the alert/request document is the reliable record, the app
+// announces it live, and the running OS is the last fallback
+// sender. The relay URL lives in conta.html's data-push-relay
+// attribute (URL policy), never as a literal here. Never
+// blocks the sign-in flow.
 async function sendOwnPush(payload) {
   try {
     if (!currentUser) return;
+    const relayUrl = document.body
+      ? document.body.dataset.pushRelay || ""
+      : "";
+    if (relayUrl) {
+      const relay = await sendPushViaRelay(
+        relayUrl,
+        currentUser,
+        currentUser.uid,
+        payload
+      );
+      if (relay.state === "accepted") return;
+    }
     const snapshot = await getDoc(
       doc(db, "users", currentUser.uid, "settings", "push")
     );
