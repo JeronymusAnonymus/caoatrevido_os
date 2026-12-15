@@ -246,12 +246,15 @@ class SiteTests(unittest.TestCase):
         # pip is a prerequisite, listed next to Python 3.9+: it is
         # the installer itself, so it is not in requirements.txt,
         # but the setup assistant upgrades it before installing.
-        # Windows installer (.exe) is offered first, honestly marked
-        # as coming soon until the release asset is uploaded, with
-        # the SmartScreen warning stated (self-signed certificate).
+        # Windows installer (.exe) is offered first; the release
+        # v0.1 asset is published, so no "Em breve" marking, with
+        # the SmartScreen warning stated (self-signed certificate)
+        # and the honest not-yet-tested-on-real-Windows note.
         self.assertIn("C_A-OS-Setup-0.1.exe", download_html)
         self.assertIn("releases/download/v0.1/C_A-OS-Setup-0.1.exe", download_html)
-        self.assertIn("Em breve", download_html)
+        self.assertNotIn("Em breve", download_html)
+        self.assertIn("ainda não", download_html)
+        self.assertIn("testado num Windows real", download_html)
         self.assertIn("SmartScreen", download_html)
         self.assertIn("Python 3.9 ou superior</strong> com o", download_html)
         self.assertIn("<strong>pip</strong>", download_html)

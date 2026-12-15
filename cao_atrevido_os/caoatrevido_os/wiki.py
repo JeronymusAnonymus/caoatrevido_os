@@ -47,7 +47,9 @@ GUIDE_PAGES = {
         "administrador e cria atalhos — não precisas de Python, pip nem git. "
         "Está assinado pela C_A Studios (certificado self-signed), por isso o "
         "SmartScreen pode avisar na primeira execução: Mais informações, "
-        "Executar mesmo assim. Desinstalar mantém os dados locais.",
+        "Executar mesmo assim. Ainda não foi testado num Windows real; se "
+        "alguma coisa correr mal, usa a instalação manual. Desinstalar "
+        "mantém os dados locais.",
     ),
     "terminal": (
         "Terminal e comandos",

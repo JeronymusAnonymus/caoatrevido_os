@@ -1735,8 +1735,8 @@ do destinatário (45s).
   Windows real (sem Wine/Windows aqui) — confirmar num PC Windows
   antes de anunciar. Suite 559 OK (1 skipped), audit 22.
 - Publicação: .exe nunca se commita (gitignored em `installer/`).
-  Site `descarregar.html` já aponta para o asset
-  `releases/download/v0.1/C_A-OS-Setup-0.1.exe` marcado "Em breve";
-  Miguel cria a release v0.1 e arrasta o .exe (passos + notas PT no
-  `installer/README.md`), depois tirar o "Em breve". Wiki `instalar`
-  atualizada + `wiki.json` regenerado (22 páginas).
+  Miguel publicou a release v0.1 com o .exe (2026-12-15, ainda sem
+  testar em Windows real); branch `download-live` tira o "Em breve"
+  de `descarregar.html`, mantém o aviso SmartScreen e a nota honesta
+  de não testado. Wiki `instalar` atualizada + `wiki.json`
+  regenerado (22 páginas).
