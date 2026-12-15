@@ -1,0 +1,15 @@
+# Pacotes Debian instalados na imagem C_A OS (fase 1 — terminal).
+# Um por linha; linhas com # são comentários.
+linux-image-amd64
+live-boot
+systemd-sysv
+systemd-resolved
+python3
+python3-pil
+python3-cryptography
+ca-certificates
+kbd
+locales
+sudo
+wpasupplicant
+firmware-linux-free

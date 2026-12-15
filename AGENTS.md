@@ -1498,6 +1498,7 @@ do destinatário (45s).
 - **Estado:** branch local `push-relay` a partir de main
   `f1a6daa`, NADA publicado. Publicar só com autorização do
   Miguel, com `[skip netlify]`; depois fechar e reabrir a app.
+
 ## Modo de entrada «só aprovação» (2026-12-15, branch `2fa-only`)
 
 - Pedido do Miguel: «E em vez de só pass, mete opção de 2FA only».
@@ -1562,3 +1563,29 @@ do destinatário (45s).
   aprovação coexistem; teste do relay atualizado para as regras
   de 1110. Publicar com `[skip netlify]` (autorização permanente
   do Miguel de 2026-12-15 para trabalhar/publicar sem pedir).
+
+## C_A OS Linux arrancável — fase 1 terminal (2026-12-15, branch `cao-linux`)
+
+- Miguel pediu um OS a sério e escolheu distro Linux, foco no
+  terminal. `os-image/` tem a receita completa: Debian 13 minimal
+  (debootstrap + live-boot), ISO híbrida BIOS+UEFI via grub-mkrescue,
+  autologin do utilizador `cao` na tty1, terminal do C_A
+  (`main.py --terminal` em `/opt/cao-os`) arranca sozinho; sair cai
+  na shell, `cao` relança. DHCP por cabo (systemd-networkd),
+  Europe/Lisbon, teclado PT, hostname `cao-os`, os-release
+  "C_A OS 0.1 (baseado em Debian GNU/Linux 13)" — nunca dizer que é
+  kernel próprio.
+- Build: `cd os-image && sudo ./build.sh` → `out/cao-os-0.1-amd64.iso`
+  (~242 MB, gitignored, nunca commitar). `BUILD_DIR` externo se a
+  home não permitir chown. Atenção ao umask restritivo da máquina de
+  build: o script normaliza permissões (sem isso, "no shell:
+  Permission denied").
+- Verificado em QEMU (sem KVM, emulação): GRUB → live-boot →
+  systemd → autologin → MOTD → setup inicial do terminal → sair
+  para shell `cao@cao-os`. Não verificado: lease DHCP/login
+  Firebase ao vivo, UEFI real, hardware real/Wi-Fi.
+- Limites fase 1: sem persistência (sessão live), sem firmware
+  Wi-Fi proprietário, sem instalador, sem gráfico. Fases seguintes
+  no `os-image/README.md`.
+- **Estado:** branch local `cao-linux` a partir de main `f1a6daa`,
+  NADA publicado. Publicar só com autorização do Miguel.

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Arranca o terminal do C_A OS. Sair do terminal (exit) volta à shell;
+# escrever "cao" na shell arranca-o outra vez.
+cd /opt/cao-os || exit 1
+exec python3 main.py --terminal "$@"
