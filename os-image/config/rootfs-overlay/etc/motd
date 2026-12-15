@@ -8,4 +8,4 @@
  C_A OS 0.1 - baseado em Debian GNU/Linux
  Terminal: escreve "cao" para arrancar. Sair do terminal volta a esta shell.
  Wi-Fi: escreve "cao-wifi" para ver redes e "cao-wifi ligar SSID" para ligar.
- Instalar no disco: escreve "sudo cao-instalar" (apaga o disco destino!).
+ Instalar no disco: escreve "sudo cao-instalar" (dual-boot, partição à escolha ou apagar tudo).

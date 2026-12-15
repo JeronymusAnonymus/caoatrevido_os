@@ -1,4 +1,4 @@
-"""Marcadores da imagem Linux (os-image/): fases 1-5.
+"""Marcadores da imagem Linux (os-image/): fases 1-6.
 
 A prova a sério é o arranque em QEMU; estes testes garantem que as
 peças prometidas no README continuam na receita (pacotes, shell,
@@ -77,6 +77,33 @@ class UpdaterPatchesTests(unittest.TestCase):
                   "cao-antivirus").read_text()
         self.assertIn("EICAR-STANDARD", script)
         self.assertIn("quarantine", script)
+
+
+class Phase6InstallerTests(unittest.TestCase):
+    INSTALLER = (OS_IMAGE / "config/rootfs-overlay/usr/local/bin/cao-instalar")
+
+    def test_phase6_packages_present(self):
+        packages = (OS_IMAGE / "config/packages.txt").read_text()
+        for pkg in ("os-prober", "ntfs-3g", "cryptsetup",
+                    "cryptsetup-initramfs"):
+            self.assertIn(pkg, packages)
+
+    def test_installer_modes_and_safety(self):
+        script = self.INSTALLER.read_text()
+        for marker in ("Instalar ao lado de", "Escolher partição",
+                       "Apagar o disco inteiro", "prepare_lado",
+                       "prepare_particao", "prepare_apagar",
+                       "luksFormat --type luks2", "GRUB_DISABLE_OS_PROBER=false",
+                       "bootmgfw.efi", "BitLocker", "Diminuir",
+                       "nunca formato a ESP", "menos de 8 GB",
+                       "CAO_INSTALLER_MODE", "CAO_INSTALLER_PART",
+                       "CAO_INSTALLER_ENCRYPT"):
+            self.assertIn(marker, script)
+
+    def test_unlock_prompt_hook_pt(self):
+        hook = (OS_IMAGE / "config/rootfs-overlay/etc/initramfs-tools"
+                "/hooks/zz-cao-crypt-pt").read_text()
+        self.assertIn("Desbloqueia o disco encriptado", hook)
 
 
 if __name__ == "__main__":

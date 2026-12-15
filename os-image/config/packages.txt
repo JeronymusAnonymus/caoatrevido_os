@@ -65,3 +65,10 @@ upower
 ffmpeg
 # Fase 5: antivírus (ClamAV; assinaturas atualizam com rede via freshclam)
 clamav
+# Fase 6: dual-boot (os-prober, NTFS só leitura p/ detetar Windows)
+# + encriptação LUKS2 da raiz (cryptsetup + suporte na initrd)
+os-prober
+ntfs-3g
+cryptsetup
+cryptsetup-initramfs
+console-setup

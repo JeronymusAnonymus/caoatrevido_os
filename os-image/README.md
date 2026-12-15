@@ -115,7 +115,7 @@ e Marvell/Libertas. **Licença honesta:** são binários proprietários
 dos fabricantes — redistribuíveis, mas sem código-fonte; é o mesmo
 compromisso que o Debian faz para o hardware funcionar.
 
-## Instalar no disco (fase 3)
+## Instalar no disco (fases 3 + 6: dual-boot, partição à escolha, encriptação)
 
 Arranca pela pen/VM, sai do terminal para a shell (`exit`) e corre:
 
@@ -123,34 +123,70 @@ Arranca pela pen/VM, sai do terminal para a shell (`exit`) e corre:
 sudo cao-instalar
 ```
 
-O instalador:
+O instalador lista os discos, **recusa** o disco de onde o C_A OS
+arrancou (pen live), o disco do sistema atual e discos com menos de
+8 GB, deteta o sistema existente (Windows pela ESP/NTFS, Linux pelo
+`/etc/os-release`) e pede o **nome exato** do disco. Depois escolhes
+um de três modos:
 
-1. Lista os discos e **recusa** o disco de onde o C_A OS arrancou
-   (pen live), o disco do sistema atual e discos com menos de 8 GB.
-2. Pede o **nome exato** do disco de destino e depois `SIM`.
-3. Particiona em GPT: EFI (512 MiB, FAT32) + BIOS boot (1 MiB) +
-   raiz ext4 com o resto. Instala GRUB para **UEFI e BIOS**.
-4. Copia o sistema live tal como está — home, dados do C_A
-   (`/opt/cao-os/data`) e redes Wi-Fi guardadas migram, incluindo
-   dados da persistência se ela estiver ativa.
-5. `/etc/fstab` por UUID, hostname/utilizador preservados, marcador
-   `/etc/cao-installed` (o login anuncia "INSTALADO no disco").
+1. **Instalar ao lado de [sistema] (dual-boot)** — usa só o **espaço
+   livre não particionado** (mínimo 8 GiB; 16+ GiB recomendado). As
+   partições existentes **nunca são tocadas nem formatadas**; a ESP
+   existente é reutilizada (entrada GRUB própria `C_A_OS` na NVRAM,
+   sem substituir o bootloader do Windows) e o menu GRUB mostra os
+   dois sistemas (`os-prober`; se ele falhar o Windows, o instalador
+   adiciona uma entrada manual para `bootmgfw.efi`). Sem espaço
+   livre, o instalador **não encolhe o Windows por ti** — explica
+   como libertar espaço na Gestão de Discos do Windows (Diminuir
+   Volume) e sai sem alterar nada.
+2. **Escolher partição** — lista todas as partições (tamanho,
+   filesystem, etiqueta) e instalas numa à escolha: **só essa é
+   formatada**, as vizinhas ficam intactas. Recusa a partição do
+   meio live, a do sistema atual, partições montadas, a ESP, a
+   `bios_grub` e partições com menos de 8 GB. Exige o nome exato da
+   partição + `SIM`. Reutiliza a ESP existente (nunca a formata).
+3. **Apagar o disco inteiro** — GPT novo: EFI 512 MiB + BIOS boot
+   1 MiB + raiz com o resto, GRUB UEFI+BIOS (comportamento fase 3).
 
-Depois reinicia sem a pen: arranca do disco direto para o terminal.
-Atualizações do sistema instalado: `sudo apt update && sudo apt upgrade`
-(o código do C_A em `/opt/cao-os` atualiza-se reconstruindo a ISO ou
-copiando a pasta nova por cima, por agora).
+Em qualquer modo podes **encriptar a raiz com LUKS2** (opcional):
+palavra-passe de desbloqueio (mínimo 12 caracteres, escrita duas
+vezes) pedida em cada arranque, em português. Com encriptação há
+uma partição `/boot` separada de 1 GiB **não encriptada** (kernel +
+initrd) e a ESP também não é encriptada — é o que permite arrancar
+e pedir a palavra-passe; os teus dados e o sistema ficam na raiz
+encriptada. No modo partição, o espaço da partição escolhida é
+dividido em `/boot` + raiz LUKS (só esse espaço muda).
 
-> ⚠️ **Apaga o disco de destino inteiro. Não há dual-boot nesta
-> fase** — se esse disco tiver Windows ou outro Linux, desaparece.
-> Faz cópia do que importa e confirma o disco duas vezes.
+> ⚠️ **Antes de dual-boot/partição: faz cópia de segurança.** Mexer
+> em partições tem sempre algum risco (falha de energia, disco a
+> morrer). Se o Windows usa **BitLocker**, suspende-o primeiro
+> (Definições → Privacidade e segurança → Encriptação do
+> dispositivo) e guarda a chave de recuperação — o dual-boot pode
+> fazer o Windows pedi-la. **Secure Boot:** a ISO/GRUB não são
+> assinados; em PCs com Secure Boot ativo pode ser preciso
+> desligá-lo no firmware (ver limites).
+>
+> ⚠️ **Encriptação:** se esqueceres a palavra-passe de desbloqueio,
+> os dados perdem-se para sempre. Não há recuperação nem porta dos
+> fundos. Guarda-a bem e mantém cópias de segurança. Opcional:
+> chave-ficheiro numa pen como segunda chave —
+> `sudo cryptsetup luksAddKey /dev/sdXN /media/pen/chave.bin`
+> (quem tiver a pen abre o disco; trata-a como uma chave de casa).
+
+A cópia do sistema live migra home, dados do C_A (`/opt/cao-os/data`)
+e redes Wi-Fi guardadas (incluindo persistência ativa). `/etc/fstab`
+por UUID, marcador `/etc/cao-installed`. Depois reinicia sem a pen.
+Atualizações: `sudo apt update && sudo apt upgrade`.
 
 Modo de teste (só para provas automáticas em VM; não enfraquece o
-modo interativo, que continua a exigir nome exato + `SIM`):
+modo interativo, que continua a exigir nome exato + `SIM` +
+palavra-passe duas vezes):
 
 ```bash
 sudo env CAO_INSTALLER_TEST=1 CAO_INSTALLER_DISK=/dev/vda \
-  CAO_INSTALLER_CONFIRM=SIM cao-instalar
+  CAO_INSTALLER_CONFIRM=SIM CAO_INSTALLER_MODE=lado cao-instalar
+# modos: lado | particao (CAO_INSTALLER_PART=/dev/vda3) | apagar
+# encriptação: CAO_INSTALLER_ENCRYPT=1 CAO_INSTALLER_PASSPHRASE=...
 ```
 
 ## Loja — instalar apps de terceiros (fase 4)
@@ -239,9 +275,17 @@ no Desktop/Terminal C_A, como antes.
 - **Secure Boot:** a ISO arranca em BIOS e UEFI, mas não é assinada
   para Secure Boot; em PCs com Secure Boot ativo pode ser preciso
   desligá-lo no firmware.
-- **Instalador sem dual-boot nem encriptação:** apaga o disco
-  inteiro; disco encriptado (LUKS) fica para depois. Secure Boot
-  continua por assinar (ver acima).
+- **Dual-boot/encriptação (fase 6):** o dual-boot foi provado em
+  máquina virtual de ponta a ponta (menu GRUB com os dois sistemas,
+  partição do Windows intacta); o modo partição + LUKS2 ainda **não
+  foi provado de ponta a ponta** em VM — usa com cópia de segurança.
+  Dual-boot só em espaço livre
+  GPT (nunca encolhe NTFS nem toca em partições existentes; MBR é
+  recusado) e LUKS2 só na raiz (`/boot` e ESP não encriptados, por
+  necessidade de arranque). Encriptação protege os dados com o PC
+  desligado — **não é inviolável**: com o sistema desbloqueado, ou
+  com a palavra-passe fraca/adivinhada, não protege nada. Secure
+  Boot continua por assinar (ver acima).
 - **Gráfico:** Xorg + Openbox + shell Tkinter próprio. Drivers
   genéricos do kernel (modesetting/fbdev); sem drivers
   proprietários (NVIDIA etc.), sem Wayland (som PipeWire desde a fase 5). O "vidro" é simulado (cores translúcidas), sem
@@ -275,7 +319,7 @@ no Desktop/Terminal C_A, como antes.
 
 ## Fases seguintes (ideias)
 
-1. Dual-boot e disco encriptado (LUKS) no instalador.
+1. Assinatura Secure Boot e dual-boot em discos MBR (hoje recusado).
 2. Atualizações do C_A OS dentro da imagem/sistema instalado.
 3. Wayland e blur real no gráfico; som real em hardware.
-4. Assinatura Secure Boot.
+4. Hibernação com LUKS e desbloqueio por chave-ficheiro no instalador.

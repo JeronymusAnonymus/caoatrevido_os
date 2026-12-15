@@ -1786,3 +1786,45 @@ do destinatário (45s).
 - Implementações no repo ca-os-appstore (runtime partilhado, builders
   Tkinter PT, lógica pura testável; smoke Xvfb 50/50 a construir).
 - SW `cao-app-v20`. Contagens 19→69 no site/wiki/testes.
+
+## C_A OS Linux — fase 6 dual-boot + partição + LUKS (2026-12-15, branch `cao-linux-6`)
+
+- Versão 0.4 build 6. `cao-instalar` ganhou três modos (PT, nome
+  exato + `SIM` sempre): **lado** (dual-boot só no espaço livre GPT,
+  nunca encolhe NTFS — sem espaço explica a Gestão de Discos do
+  Windows e sai sem tocar em nada; ESP existente reutilizada sem
+  formatar, entrada NVRAM `C_A_OS`, GRUB com `os-prober` + entrada
+  manual `bootmgfw.efi` se o os-prober falhar o Windows),
+  **particao** (lista partições, formata SÓ a escolhida; recusa
+  live/sistema atual/montada/ESP/bios_grub/<8 GB; vizinhas intactas)
+  e **apagar** (fase 3). MBR recusado nos modos novos.
+- **LUKS2 opcional** em qualquer modo: frase-passe ≥12 escrita duas
+  vezes (esquecida = dados perdidos, dito no instalador/README),
+  `/boot` 1 GiB + ESP não encriptados (necessário para pedir a
+  passe), prompt de desbloqueio em PT (hook
+  `zz-cao-crypt-pt`), `crypttab` + `cryptdevice=` no GRUB. No modo
+  partição, o espaço escolhido divide-se em /boot + raiz LUKS.
+  Pacotes novos: os-prober, ntfs-3g, cryptsetup,
+  cryptsetup-initramfs, console-setup.
+- Armadilhas apanhadas em QEMU: `/var/tmp` em falta no instalado
+  fazia o `update-initramfs` falhar (mktemp) — instalador garante
+  `/var/tmp` 1777 + `TMPDIR=/tmp`; sem `efivarfs` montado no chroot
+  o grub-install não criava a entrada NVRAM e o firmware caía para
+  PXE — instalador monta efivarfs; `mkfs.ext4` pedia confirmação
+  sobre assinatura antiga ao dividir a partição escolhida —
+  `mkfs.ext4 -F`.
+- Prova QEMU (emulação, discos falsos): dual-boot ao lado de
+  ESP+NTFS "Windows" → menu GRUB PT com C_A OS + Windows, boot do
+  disco, NTFS e `bootmgfw.efi` com SHA-256 inalterados, ficheiro
+  migrado presente. Fotos em `~/workspace/linux6-photos/`
+  (menu GRUB dual-boot + desktop instalado).
+- **Por provar em QEMU (honesto):** o modo partição + LUKS2 chegou
+  a encriptar/formatar/copiar em VM, mas a prova completa (boot com
+  palavra-passe errada recusada e certa a abrir, vizinhas com
+  checksum inalterado) NÃO terminou — interrompida por tempo.
+  Tratar LUKS/partição como não provados até essa prova correr;
+  dual-boot (lado) está provado de ponta a ponta.
+- Limites honestos: dual-boot só GPT/espaço livre, Secure Boot por
+  assinar, LUKS só na raiz (não protege com o sistema desbloqueado
+  nem com passe fraca), BitLocker deve ser suspenso antes,
+  hardware real por provar.

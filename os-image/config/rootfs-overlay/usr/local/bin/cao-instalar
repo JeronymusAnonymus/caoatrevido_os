@@ -1,85 +1,212 @@
 #!/bin/bash
-# Instalador do C_A OS para disco (fase 3).
+# Instalador do C_A OS para disco (fases 3 + 6).
 #
-# Corre a partir da sessão live (pen USB ou VM) e instala o sistema
-# num disco inteiro: partição EFI + raiz ext4, GRUB para UEFI e BIOS.
-# Os dados da sessão (home, dados do C_A, redes Wi-Fi guardadas,
-# incluindo persistência se estiver ativa) são migrados.
+# Corre a partir da sessão live (pen USB ou VM). Três modos:
+#   1) lado     — dual-boot: instala no ESPAÇO LIVRE (não particionado)
+#                 ao lado do sistema existente (Windows/Linux). Nunca
+#                 toca nas partições existentes nem encolhe NTFS.
+#   2) particao — instala numa partição existente à escolha: formata
+#                 SÓ essa partição; as vizinhas ficam intactas.
+#   3) apagar   — apaga o disco inteiro (comportamento da fase 3).
+# Em qualquer modo a raiz pode ser encriptada com LUKS2 (opcional):
+# nesse caso há uma partição /boot separada NÃO encriptada (kernel +
+# initrd) e a ESP também não é encriptada — é assim que o arranque
+# consegue pedir a palavra-passe. Sem a palavra-passe, os dados da
+# raiz são irrecuperáveis: não há recuperação nem porta dos fundos.
 #
-# ⚠️ APAGA O DISCO DE DESTINO INTEIRO. Não há dual-boot nesta fase:
-# se o disco tiver outro sistema (Windows/Linux), ele desaparece.
-#
-# Uso interativo:  cao-instalar
+# Uso interativo:  sudo cao-instalar
 # Modo de teste (só para provas automáticas em VM, documentado no
-# README): CAO_INSTALLER_TEST=1 CAO_INSTALLER_DISK=/dev/vda \
-#          CAO_INSTALLER_CONFIRM=SIM cao-instalar
-# O modo de teste NÃO enfraquece o interativo: sem estas variáveis,
-# é sempre preciso escrever o nome exato do disco e depois SIM.
+# README; NÃO enfraquece o interativo, que continua a exigir nome
+# exato do disco/partição + SIM + palavra-passe escrita duas vezes):
+#   CAO_INSTALLER_TEST=1 CAO_INSTALLER_DISK=/dev/vda \
+#   CAO_INSTALLER_CONFIRM=SIM \
+#   CAO_INSTALLER_MODE=lado|particao|apagar \
+#   [CAO_INSTALLER_PART=/dev/vda3] \
+#   [CAO_INSTALLER_ENCRYPT=1 CAO_INSTALLER_PASSPHRASE=...] cao-instalar
 set -euo pipefail
 
 MIN_BYTES=$((8 * 1024 * 1024 * 1024))
+BOOT_BYTES=$((1 * 1024 * 1024 * 1024))
+ESP_BYTES=$((512 * 1024 * 1024))
 TARGET_MNT=/mnt/cao-target
 TEST_MODE="${CAO_INSTALLER_TEST:-}"
+ESP_GUID=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+BIOS_GUID=21686148-6449-6E6F-744E-656564454649
+LINUX_GUID=0FC63DAF-8483-4772-8E79-3D69D8477DE4
 
 die() { echo "Erro: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
+gib() { awk -v b="$1" 'BEGIN{printf "%.1f", b/1073741824}'; }
 
 [ "$(id -u)" -eq 0 ] || die "corre com sudo: sudo cao-instalar"
-for tool in lsblk sfdisk mkfs.ext4 mkfs.vfat rsync grub-install blkid; do
+for tool in lsblk sfdisk mkfs.ext4 mkfs.vfat rsync grub-install blkid python3; do
     command -v "$tool" >/dev/null || die "falta a ferramenta '$tool' nesta imagem"
 done
 
-# --- Disco da sessão live (nunca pode ser o destino) ---------------------
-# live-boot monta o meio de arranque em /run/live/medium. O disco pai
-# dessa partição é a pen/ISO de onde arrancámos.
-live_disk=""
+live_disk="" live_part=""
 medium_src=$(findmnt -no SOURCE /run/live/medium 2>/dev/null || true)
 if [ -n "$medium_src" ]; then
-    live_disk=$(lsblk -no PKNAME "$medium_src" 2>/dev/null | head -1 || true)
-    [ -n "$live_disk" ] && live_disk="/dev/$live_disk"
+    live_part="$medium_src"
+    pk=$(lsblk -no PKNAME "$medium_src" 2>/dev/null | head -1 || true)
+    [ -n "$pk" ] && live_disk="/dev/$pk"
 fi
-# Se já estamos num sistema instalado, o disco da raiz também é tabu.
+root_disk="" root_part=""
 root_src=$(findmnt -no SOURCE / 2>/dev/null || true)
-root_disk=""
 case "$root_src" in
     /dev/*)
-        root_disk=$(lsblk -no PKNAME "$root_src" 2>/dev/null | head -1 || true)
-        [ -n "$root_disk" ] && root_disk="/dev/$root_disk"
+        root_part="$root_src"
+        pk=$(lsblk -no PKNAME "$root_src" 2>/dev/null | head -1 || true)
+        [ -n "$pk" ] && root_disk="/dev/$pk"
         ;;
 esac
 
 disk_size() { lsblk -bdno SIZE "$1" 2>/dev/null | head -1; }
-is_disk() {
-    [ -b "$1" ] && [ "$(lsblk -dno TYPE "$1" 2>/dev/null)" = "disk" ]
+is_disk() { [ -b "$1" ] && [ "$(lsblk -dno TYPE "$1" 2>/dev/null)" = "disk" ]; }
+part_name() {
+    case "$1" in *[0-9]) echo "${1}p$2" ;; *) echo "${1}$2" ;; esac
 }
-part_name() {  # /dev/sda 1 -> /dev/sda1 ; /dev/nvme0n1 1 -> /dev/nvme0n1p1
-    case "$1" in
-        *[0-9]) echo "${1}p$2" ;;
-        *) echo "${1}$2" ;;
-    esac
-}
-check_disk() {  # valida um candidato; imprime o motivo se recusar
+part_number() { local rest="${2#$1}"; echo "${rest#p}"; }
+check_disk() {
     local dev="$1" size
     is_disk "$dev" || { echo "$dev não é um disco"; return 1; }
     if [ -n "$live_disk" ] && [ "$dev" = "$live_disk" ]; then
-        echo "$dev é o disco de onde o C_A OS arrancou (pen/ISO live). Recuso."
-        return 1
+        echo "$dev é o disco de onde o C_A OS arrancou (pen/ISO live). Recuso."; return 1
     fi
     if [ -n "$root_disk" ] && [ "$dev" = "$root_disk" ]; then
-        echo "$dev é o disco do sistema atual. Recuso."
-        return 1
+        echo "$dev é o disco do sistema atual. Recuso."; return 1
     fi
     size=$(disk_size "$dev")
     [ -n "$size" ] || { echo "não consegui ler o tamanho de $dev"; return 1; }
     if [ "$size" -lt "$MIN_BYTES" ]; then
-        echo "$dev tem menos de 8 GB. Recuso."
-        return 1
+        echo "$dev tem menos de 8 GB. Recuso."; return 1
     fi
     return 0
 }
 
-# --- Escolha do disco ------------------------------------------------------
-echo "C_A OS — instalador para disco"
+# Tabela de partições via sfdisk -J: LABEL/SECTORSIZE/DISKSECTORS/
+# PART num start size type nome / GAP start size (setores, só GPT)
+layout() {
+    sfdisk -J "$1" 2>/dev/null | python3 -c '
+import json, re, sys
+try:
+    pt = json.load(sys.stdin)["partitiontable"]
+except Exception:
+    print("LABEL nenhum"); sys.exit(0)
+print("LABEL", pt.get("label", "desconhecido"))
+print("SECTORSIZE", pt.get("sectorsize", 512))
+parts = sorted(pt.get("partitions", []), key=lambda p: p["start"])
+last = pt.get("lastlba")
+total = (last + 34) if last else max([p["start"] + p["size"] for p in parts] + [0])
+print("DISKSECTORS", total)
+for p in parts:
+    m = re.search(r"(\d+)$", p.get("node", ""))
+    print("PART", m.group(1) if m else "?", p["start"], p["size"],
+          p.get("type", "-"), (p.get("name") or "-").replace(" ", "_"))
+if pt.get("label") == "gpt":
+    cursor, end_limit = 2048, total - 33
+    for p in parts:
+        if p["start"] > cursor:
+            print("GAP", cursor, p["start"] - cursor)
+        cursor = max(cursor, p["start"] + p["size"])
+    if end_limit > cursor:
+        print("GAP", cursor, end_limit - cursor)
+'
+}
+
+EXISTING_OS="" EXISTING_ESP="" WINDOWS_EFI=0
+detect_existing() {
+    local disk="$1" dev fstype label partlabel parttype mnt
+    EXISTING_OS="" EXISTING_ESP="" WINDOWS_EFI=0
+    while read -r dev fstype label partlabel parttype; do
+        [ -n "$dev" ] || continue
+        case "$(echo "$parttype" | tr 'A-F' 'a-f')" in
+            "$(echo "$ESP_GUID" | tr 'A-F' 'a-f')")
+                [ -z "$EXISTING_ESP" ] && EXISTING_ESP="$dev" ;;
+        esac
+        case "$fstype" in
+            ntfs) [ -z "$EXISTING_OS" ] && EXISTING_OS="Windows" ;;
+            ext4|btrfs|xfs)
+                if [ -z "$EXISTING_OS" ] && [ "$dev" != "$live_part" ]; then
+                    mnt=$(mktemp -d)
+                    if mount -o ro "$dev" "$mnt" 2>/dev/null; then
+                        if [ -f "$mnt/etc/os-release" ]; then
+                            EXISTING_OS=$(grep -m1 '^PRETTY_NAME=' "$mnt/etc/os-release" \
+                                | cut -d= -f2- | tr -d '"' || true)
+                            [ -n "$EXISTING_OS" ] || EXISTING_OS="Linux"
+                        fi
+                        umount "$mnt" 2>/dev/null || true
+                    fi
+                    rmdir "$mnt" 2>/dev/null || true
+                fi ;;
+        esac
+    done <<EOF
+$(lsblk -J -o NAME,TYPE,FSTYPE,LABEL,PARTLABEL,PARTTYPE "$disk" | python3 -c '
+import json, sys
+def walk(devs):
+    for d in devs:
+        if d.get("type") == "part":
+            print("/dev/" + d["name"], d.get("fstype") or "-",
+                  (d.get("label") or "-").replace(" ", "_"),
+                  (d.get("partlabel") or "-").replace(" ", "_"),
+                  d.get("parttype") or "-")
+        walk(d.get("children") or [])
+try:
+    walk(json.load(sys.stdin).get("blockdevices", []))
+except Exception:
+    pass
+')
+EOF
+    if [ -n "$EXISTING_ESP" ]; then
+        mnt=$(mktemp -d)
+        if mount -o ro "$EXISTING_ESP" "$mnt" 2>/dev/null; then
+            if [ -f "$mnt/EFI/Microsoft/Boot/bootmgfw.efi" ]; then
+                WINDOWS_EFI=1; EXISTING_OS="Windows"
+            fi
+            umount "$mnt" 2>/dev/null || true
+        fi
+        rmdir "$mnt" 2>/dev/null || true
+    fi
+}
+
+show_partitions() {
+    echo "Partições em $1:"
+    lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTLABEL,MOUNTPOINTS "$1" || true
+}
+
+largest_gap() {
+    GAP_START=0 GAP_SIZE=0
+    local tag start size
+    while read -r tag start size; do
+        if [ "$tag" = "GAP" ] && [ "$size" -gt "$GAP_SIZE" ]; then
+            GAP_START="$start"; GAP_SIZE="$size"
+        fi
+    done <<EOF
+$(layout "$1" | grep '^GAP' || true)
+EOF
+}
+
+align_up() { echo $(( ($1 + 2047) / 2048 * 2048 )); }
+
+add_partition() {  # disk start size guid nome -> imprime device novo
+    local disk="$1" start="$2" size="$3" guid="$4" nome="$5" before after num dev n
+    before=$(layout "$disk" | awk '$1=="PART"{print $2}' | sort -n | tr '\n' ' ')
+    printf 'start=%s, size=%s, type=%s, name="%s"\n' "$start" "$size" "$guid" "$nome" \
+        | sfdisk --append "$disk" >/dev/null \
+        || die "não consegui criar a partição '$nome' em $disk"
+    partprobe "$disk" 2>/dev/null || blockdev --rereadpt "$disk" 2>/dev/null || true
+    after=$(layout "$disk" | awk '$1=="PART"{print $2}' | sort -n | tr '\n' ' ')
+    num=""
+    for n in $after; do
+        case " $before " in *" $n "*) ;; *) num="$n" ;; esac
+    done
+    [ -n "$num" ] || die "a partição '$nome' não apareceu na tabela"
+    dev=$(part_name "$disk" "$num")
+    for _ in 1 2 3 4 5; do [ -b "$dev" ] && break; sleep 1; done
+    [ -b "$dev" ] || die "o dispositivo $dev não apareceu"
+    echo "$dev"
+}
+
+echo "C_A OS — instalador para disco (dual-boot, partição à escolha ou apagar tudo)"
 echo
 echo "Discos encontrados:"
 lsblk -d -o NAME,SIZE,MODEL,TRAN,RM,TYPE | grep -v '^loop' || true
@@ -93,117 +220,346 @@ if [ -n "$TEST_MODE" ]; then
     [ "${CAO_INSTALLER_CONFIRM:-}" = "SIM" ] || die "modo de teste sem CAO_INSTALLER_CONFIRM=SIM"
     say "MODO DE TESTE: destino $DISK (confirmação por variáveis de ambiente)"
 else
-    echo "⚠️  Instalar APAGA O DISCO INTEIRO. Sem dual-boot nesta fase:"
-    echo "    outro sistema nesse disco (Windows/Linux) desaparece."
-    echo
     printf "Escreve o nome exato do disco de destino (ex.: sda ou /dev/sda): "
     read -r ANSWER
-    case "$ANSWER" in
-        /dev/*) DISK="$ANSWER" ;;
-        *) DISK="/dev/$ANSWER" ;;
+    case "$ANSWER" in /dev/*) DISK="$ANSWER" ;; *) DISK="/dev/$ANSWER" ;; esac
+fi
+if ! reason=$(check_disk "$DISK"); then die "$reason"; fi
+
+LABEL=$(layout "$DISK" | awk '$1=="LABEL"{print $2}')
+SECTORSIZE=$(layout "$DISK" | awk '$1=="SECTORSIZE"{print $2}'); SECTORSIZE=${SECTORSIZE:-512}
+detect_existing "$DISK"
+largest_gap "$DISK"
+GAP_BYTES=$((GAP_SIZE * SECTORSIZE))
+
+echo
+echo "Destino: $DISK ($(lsblk -dno SIZE "$DISK"), tabela: ${LABEL:-nenhuma})"
+show_partitions "$DISK"
+echo
+if [ -n "$EXISTING_OS" ]; then
+    echo "Sistema detetado neste disco: $EXISTING_OS"
+else
+    echo "Nenhum sistema detetado neste disco."
+fi
+[ -n "$EXISTING_ESP" ] && echo "Partição EFI (ESP) existente: $EXISTING_ESP (reutilizada, nunca formatada em dual-boot)"
+if [ "$LABEL" = "gpt" ] && [ "$GAP_BYTES" -gt 0 ]; then
+    echo "Maior espaço livre (não particionado): $(gib "$GAP_BYTES") GiB"
+fi
+echo
+
+MODE="${CAO_INSTALLER_MODE:-}"
+if [ -z "$TEST_MODE" ]; then
+    echo "Como queres instalar?"
+    if [ -n "$EXISTING_OS" ]; then
+        echo "  1) Instalar ao lado de $EXISTING_OS (dual-boot, só no espaço livre)"
+    else
+        echo "  1) Instalar no espaço livre (dual-boot)"
+    fi
+    echo "  2) Escolher partição (formata SÓ a partição escolhida)"
+    echo "  3) Apagar o disco inteiro (⚠️ apaga TODOS os sistemas e dados)"
+    echo "  0) Cancelar"
+    printf "Opção [1/2/3/0]: "
+    read -r OPT
+    case "$OPT" in
+        1) MODE=lado ;; 2) MODE=particao ;; 3) MODE=apagar ;;
+        *) die "cancelado" ;;
     esac
 fi
+case "$MODE" in lado|particao|apagar) ;; *) die "modo inválido: '$MODE' (lado|particao|apagar)" ;; esac
+[ -n "$TEST_MODE" ] && say "MODO DE TESTE: modo $MODE"
 
-if ! reason=$(check_disk "$DISK"); then
-    die "$reason"
+ENCRYPT=0 PASSPHRASE=""
+if [ -n "$TEST_MODE" ]; then
+    [ "${CAO_INSTALLER_ENCRYPT:-}" = "1" ] && ENCRYPT=1
+else
+    echo
+    echo "Encriptar o disco do C_A OS (LUKS2)?"
+    echo "  Sim: a raiz fica ilegível sem a palavra-passe de desbloqueio"
+    echo "       (pedida em cada arranque). /boot e a ESP ficam NÃO"
+    echo "       encriptados (é preciso para arrancar e pedir a passe)."
+    echo "  ⚠️ Se esqueceres a palavra-passe, os dados perdem-se para"
+    echo "     sempre. Não há recuperação. Guarda-a bem / faz cópias."
+    printf "Encriptar? [s/N]: "
+    read -r OPT
+    case "$OPT" in s|S|sim|SIM) ENCRYPT=1 ;; esac
+fi
+if [ "$ENCRYPT" = 1 ]; then
+    command -v cryptsetup >/dev/null || die "falta 'cryptsetup' nesta imagem"
+    if [ -n "$TEST_MODE" ]; then
+        PASSPHRASE="${CAO_INSTALLER_PASSPHRASE:-}"
+        [ -n "$PASSPHRASE" ] || die "modo de teste com encriptação sem CAO_INSTALLER_PASSPHRASE"
+    else
+        echo
+        echo "Palavra-passe de desbloqueio (mínimo 12 caracteres; mistura"
+        echo "maiúsculas, minúsculas, números e símbolos — uma frase longa"
+        echo "que só tu sabes é melhor que uma palavra curta):"
+        while :; do
+            printf "Palavra-passe: "; read -rs P1; echo
+            printf "Repete a palavra-passe: "; read -rs P2; echo
+            [ "$P1" = "$P2" ] || { echo "Não coincidem. Tenta outra vez."; continue; }
+            [ "${#P1}" -ge 12 ] || { echo "Demasiado curta (mínimo 12). Tenta outra vez."; continue; }
+            break
+        done
+        PASSPHRASE="$P1"; unset P1 P2
+    fi
+    [ "${#PASSPHRASE}" -ge 12 ] || die "palavra-passe de encriptação demasiado curta (mínimo 12)"
 fi
 
-echo
-echo "Destino: $DISK ($(lsblk -dno SIZE "$DISK"))"
-lsblk "$DISK" || true
-echo
-if [ -z "$TEST_MODE" ]; then
-    echo "⚠️  TUDO o que está em $DISK vai ser apagado para sempre."
-    printf "Escreve SIM (maiúsculas) para instalar: "
-    read -r ANSWER
-    [ "$ANSWER" = "SIM" ] || die "cancelado"
-fi
+ESP_DEV="" ESP_EXISTING=0 BOOT_DEV="" ROOT_DEV=""
 
-ESP=$(part_name "$DISK" 1)
-BIOSBOOT=$(part_name "$DISK" 2)
-ROOTPART=$(part_name "$DISK" 3)
+unmount_disk_parts() {
+    local part
+    for part in $(lsblk -lnpo NAME "$DISK" | tail -n +2); do
+        umount "$part" 2>/dev/null || true
+    done
+}
 
-# Desmontar qualquer coisa montada do destino.
-for part in $(lsblk -lnpo NAME "$DISK" | tail -n +2); do
-    umount "$part" 2>/dev/null || true
-done
+confirm_or_die() {
+    echo
+    echo "$1"
+    if [ -z "$TEST_MODE" ]; then
+        printf "Escreve SIM (maiúsculas) para instalar: "
+        read -r ANSWER
+        [ "$ANSWER" = "SIM" ] || die "cancelado (nada foi alterado)"
+    fi
+}
 
-say "A particionar $DISK (EFI 512MiB + BIOS boot 1MiB + raiz ext4)"
-# GPT: ESP para UEFI, bios_grub para GRUB BIOS, raiz com o resto.
-sfdisk --wipe always "$DISK" >/dev/null <<EOF
+prepare_apagar() {
+    confirm_or_die "⚠️  TUDO o que está em $DISK vai ser apagado para sempre (todos os sistemas e dados)."
+    unmount_disk_parts
+    if [ "$ENCRYPT" = 1 ]; then
+        say "A particionar $DISK (EFI 512MiB + BIOS boot 1MiB + /boot 1GiB + raiz LUKS2)"
+        sfdisk --wipe always "$DISK" >/dev/null <<EOF
 label: gpt
-size=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="CAO_ESP"
-size=1MiB, type=21686148-6449-6E6F-744E-656564454649, name="bios_grub"
-type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="cao-root"
+size=512MiB, type=$ESP_GUID, name="CAO_ESP"
+size=1MiB, type=$BIOS_GUID, name="bios_grub"
+size=1GiB, type=$LINUX_GUID, name="cao-boot"
+type=$LINUX_GUID, name="cao-root-luks"
 EOF
-partprobe "$DISK" 2>/dev/null || blockdev --rereadpt "$DISK" 2>/dev/null || true
-for _ in 1 2 3 4 5; do
-    [ -b "$ROOTPART" ] && break
-    sleep 1
-done
-[ -b "$ESP" ] && [ -b "$ROOTPART" ] || die "partições não apareceram ($ESP, $ROOTPART)"
+        ESP_DEV=$(part_name "$DISK" 1); BOOT_DEV=$(part_name "$DISK" 3); ROOT_DEV=$(part_name "$DISK" 4)
+    else
+        say "A particionar $DISK (EFI 512MiB + BIOS boot 1MiB + raiz ext4)"
+        sfdisk --wipe always "$DISK" >/dev/null <<EOF
+label: gpt
+size=512MiB, type=$ESP_GUID, name="CAO_ESP"
+size=1MiB, type=$BIOS_GUID, name="bios_grub"
+type=$LINUX_GUID, name="cao-root"
+EOF
+        ESP_DEV=$(part_name "$DISK" 1); ROOT_DEV=$(part_name "$DISK" 3)
+    fi
+    partprobe "$DISK" 2>/dev/null || blockdev --rereadpt "$DISK" 2>/dev/null || true
+    for _ in 1 2 3 4 5; do [ -b "$ROOT_DEV" ] && break; sleep 1; done
+    [ -b "$ESP_DEV" ] && [ -b "$ROOT_DEV" ] || die "partições não apareceram ($ESP_DEV, $ROOT_DEV)"
+    mkfs.vfat -F 32 -n CAO_ESP "$ESP_DEV" >/dev/null
+}
 
-say "A formatar (ESP FAT32, raiz ext4)"
-mkfs.vfat -F 32 -n CAO_ESP "$ESP" >/dev/null
-mkfs.ext4 -q -L cao-root "$ROOTPART"
+ensure_esp_in_gap() {
+    if [ -n "$EXISTING_ESP" ]; then
+        ESP_DEV="$EXISTING_ESP"; ESP_EXISTING=1
+        say "A reutilizar a ESP existente $ESP_DEV (não é formatada)"
+        return
+    fi
+    local esp_sectors=$((ESP_BYTES / SECTORSIZE)) bios_sectors=$((1024 * 1024 / SECTORSIZE))
+    ESP_DEV=$(add_partition "$DISK" "$CURSOR" "$esp_sectors" "$ESP_GUID" "CAO_ESP")
+    CURSOR=$((CURSOR + esp_sectors)); REST=$((REST - esp_sectors))
+    add_partition "$DISK" "$CURSOR" "$bios_sectors" "$BIOS_GUID" "bios_grub" >/dev/null
+    CURSOR=$((CURSOR + bios_sectors)); REST=$((REST - bios_sectors))
+    mkfs.vfat -F 32 -n CAO_ESP "$ESP_DEV" >/dev/null
+    say "ESP nova criada: $ESP_DEV"
+}
+
+prepare_lado() {
+    [ "$LABEL" = "gpt" ] || die "dual-boot precisa de tabela GPT (este disco: ${LABEL:-nenhuma}). Layout ambíguo/antigo (MBR): recuso mexer. Faz cópia de segurança e converte/usa outro disco."
+    if [ "$GAP_BYTES" -lt "$MIN_BYTES" ]; then
+        echo
+        echo "Não há espaço livre suficiente em $DISK (maior bloco: $(gib "$GAP_BYTES") GiB; preciso de pelo menos 8 GiB)."
+        echo "O instalador NUNCA encolhe partições do Windows por ti (risco"
+        echo "de perder dados). Liberta espaço primeiro:"
+        if [ "$EXISTING_OS" = "Windows" ]; then
+            echo "  No Windows: botão direito no menu Iniciar → Gestão de"
+            echo "  Discos → botão direito na partição do Windows (C:) →"
+            echo "  Diminuir Volume → liberta pelo menos 16 GiB"
+            echo "  (recomendado) → depois volta a correr o instalador."
+            echo "  ⚠️ Se usas BitLocker, suspende-o antes (Definições →"
+            echo "     Privacidade e segurança → Encriptação do dispositivo)"
+            echo "     e guarda a chave de recuperação."
+        else
+            echo "  Encolhe uma partição existente com a ferramenta do teu"
+            echo "  sistema (ex.: GParted a partir de uma pen live), deixando"
+            echo "  pelo menos 8 GiB NÃO particionados, e volta a tentar."
+        fi
+        die "sem espaço livre — nada foi alterado"
+    fi
+    local alvo="${EXISTING_OS:-o sistema existente}"
+    confirm_or_die "Instalar ao lado de $alvo: uso só os $(gib "$GAP_BYTES") GiB livres de $DISK. As partições existentes NÃO são tocadas nem formatadas. ⚠️ Faz cópia de segurança antes — mexer em partições tem sempre algum risco. Se o Windows usa BitLocker, suspende-o primeiro."
+    CURSOR=$(align_up "$GAP_START")
+    REST=$((GAP_START + GAP_SIZE - CURSOR))
+    ensure_esp_in_gap
+    if [ "$ENCRYPT" = 1 ]; then
+        local boot_sectors=$((BOOT_BYTES / SECTORSIZE))
+        BOOT_DEV=$(add_partition "$DISK" "$CURSOR" "$boot_sectors" "$LINUX_GUID" "cao-boot")
+        CURSOR=$((CURSOR + boot_sectors)); REST=$((REST - boot_sectors))
+        ROOT_DEV=$(add_partition "$DISK" "$CURSOR" "$REST" "$LINUX_GUID" "cao-root-luks")
+    else
+        ROOT_DEV=$(add_partition "$DISK" "$CURSOR" "$REST" "$LINUX_GUID" "cao-root")
+    fi
+    say "Partições novas do C_A OS: raiz=$ROOT_DEV${BOOT_DEV:+ /boot=$BOOT_DEV} ESP=$ESP_DEV"
+}
+
+prepare_particao() {
+    [ "$LABEL" = "gpt" ] || die "escolher partição precisa de tabela GPT (este disco: ${LABEL:-nenhuma}). Recuso layouts ambíguos."
+    show_partitions "$DISK"; echo
+    local PART=""
+    if [ -n "$TEST_MODE" ]; then
+        PART="${CAO_INSTALLER_PART:-}"
+        [ -n "$PART" ] || die "modo de teste (particao) sem CAO_INSTALLER_PART"
+        say "MODO DE TESTE: partição escolhida $PART"
+    else
+        echo "⚠️  A partição escolhida é FORMATADA (perde tudo o que tem)."
+        echo "    As outras partições não são tocadas."
+        printf "Escreve o nome exato da partição (ex.: sda3 ou /dev/sda3): "
+        read -r ANSWER
+        case "$ANSWER" in /dev/*) PART="$ANSWER" ;; *) PART="/dev/$ANSWER" ;; esac
+    fi
+    [ -b "$PART" ] || die "$PART não existe"
+    [ "$(lsblk -dno TYPE "$PART" 2>/dev/null)" = "part" ] || die "$PART não é uma partição"
+    local pk; pk=$(lsblk -no PKNAME "$PART" | head -1)
+    [ "/dev/$pk" = "$DISK" ] || die "$PART não pertence a $DISK"
+    [ "$PART" != "$live_part" ] || die "$PART é a partição do meio live. Recuso."
+    [ "$PART" != "$root_part" ] || die "$PART é a partição do sistema atual. Recuso."
+    local mounts; mounts=$(lsblk -dno MOUNTPOINTS "$PART" | tr -d ' \n')
+    [ -z "$mounts" ] || die "$PART está montada ($mounts). Desmonta-a primeiro. Recuso."
+    local ptype; ptype=$(lsblk -dno PARTTYPE "$PART" | tr 'A-F' 'a-f')
+    [ "$ptype" != "$(echo "$ESP_GUID" | tr 'A-F' 'a-f')" ] \
+        || die "$PART é a partição EFI (ESP) — nunca formato a ESP em dual-boot. Recuso."
+    [ "$ptype" != "$(echo "$BIOS_GUID" | tr 'A-F' 'a-f')" ] \
+        || die "$PART é a partição bios_grub. Recuso."
+    local psize; psize=$(disk_size "$PART")
+    [ -n "$psize" ] && [ "$psize" -ge "$MIN_BYTES" ] \
+        || die "$PART tem menos de 8 GB. Recuso."
+    local pfstype plabel
+    pfstype=$(lsblk -dno FSTYPE "$PART"); plabel=$(lsblk -dno LABEL "$PART")
+    confirm_or_die "⚠️  Vou FORMATAR só $PART ($(gib "$psize") GiB, ${pfstype:-sem filesystem}${plabel:+, etiqueta $plabel}) em $DISK. Tudo o que está NESSA partição perde-se; as vizinhas ficam intactas. Faz cópia de segurança do que importa."
+    if [ -n "$EXISTING_ESP" ]; then
+        ESP_DEV="$EXISTING_ESP"; ESP_EXISTING=1
+        say "A reutilizar a ESP existente $ESP_DEV (não é formatada)"
+    else
+        die "não há ESP neste disco e, no modo partição, não crio partições novas fora da escolhida. Usa o modo dual-boot (espaço livre) ou apagar tudo."
+    fi
+    if [ "$ENCRYPT" = 1 ]; then
+        local num start size boot_sectors
+        num=$(part_number "$DISK" "$PART")
+        read -r start size <<EOF
+$(layout "$DISK" | awk -v n="$num" '$1=="PART" && $2==n {print $3, $4}')
+EOF
+        [ -n "${start:-}" ] || die "não li a extensão de $PART"
+        boot_sectors=$((BOOT_BYTES / SECTORSIZE))
+        say "A dividir o espaço de $PART em /boot (1GiB) + raiz LUKS2 (resto); vizinhas intactas"
+        sfdisk --delete "$DISK" "$num" >/dev/null || die "não consegui remover $PART da tabela"
+        partprobe "$DISK" 2>/dev/null || true
+        BOOT_DEV=$(add_partition "$DISK" "$start" "$boot_sectors" "$LINUX_GUID" "cao-boot")
+        ROOT_DEV=$(add_partition "$DISK" $((start + boot_sectors)) \
+            $((size - boot_sectors)) "$LINUX_GUID" "cao-root-luks")
+    else
+        ROOT_DEV="$PART"
+    fi
+    say "Partição do C_A OS: raiz=$ROOT_DEV${BOOT_DEV:+ /boot=$BOOT_DEV} ESP=$ESP_DEV"
+}
+
+case "$MODE" in
+    apagar)   prepare_apagar ;;
+    lado)     prepare_lado ;;
+    particao) prepare_particao ;;
+esac
+
+ROOT_FS_DEV="$ROOT_DEV"
+LUKS_UUID=""
+if [ "$ENCRYPT" = 1 ]; then
+    say "A encriptar a raiz com LUKS2 (argon2id; pode demorar um pouco)"
+    printf '%s' "$PASSPHRASE" | cryptsetup luksFormat --type luks2 \
+        --cipher aes-xts-plain64 --key-size 512 --hash sha512 \
+        --batch-mode --key-file - "$ROOT_DEV"
+    LUKS_UUID=$(cryptsetup luksUUID "$ROOT_DEV")
+    printf '%s' "$PASSPHRASE" | cryptsetup open --key-file - "$ROOT_DEV" cao-root
+    ROOT_FS_DEV=/dev/mapper/cao-root
+    PASSPHRASE=""
+fi
+say "A formatar a raiz ext4${BOOT_DEV:+ e /boot ext4}"
+mkfs.ext4 -F -q -L cao-root "$ROOT_FS_DEV"
+[ -n "$BOOT_DEV" ] && mkfs.ext4 -F -q -L cao-boot "$BOOT_DEV"
 
 mkdir -p "$TARGET_MNT"
-mount "$ROOTPART" "$TARGET_MNT"
+mount "$ROOT_FS_DEV" "$TARGET_MNT"
+mkdir -p "$TARGET_MNT/boot"
+[ -n "$BOOT_DEV" ] && mount "$BOOT_DEV" "$TARGET_MNT/boot"
 mkdir -p "$TARGET_MNT/boot/efi"
-mount "$ESP" "$TARGET_MNT/boot/efi"
+mount "$ESP_DEV" "$TARGET_MNT/boot/efi"
 
 cleanup() {
-    for d in dev/pts dev sys proc; do
-        umount "$TARGET_MNT/$d" 2>/dev/null || true
-    done
+    umount "$TARGET_MNT/sys/firmware/efi/efivars" 2>/dev/null || true
+    for d in dev/pts dev sys proc; do umount "$TARGET_MNT/$d" 2>/dev/null || true; done
     umount "$TARGET_MNT/boot/efi" 2>/dev/null || true
+    [ -n "$BOOT_DEV" ] && umount "$TARGET_MNT/boot" 2>/dev/null || true
     umount "$TARGET_MNT" 2>/dev/null || true
+    [ "$ENCRYPT" = 1 ] && cryptsetup close cao-root 2>/dev/null || true
 }
 trap cleanup EXIT
 
 say "A copiar o sistema (inclui home, dados do C_A e redes Wi-Fi)"
-# Copia a raiz live tal como está: com persistência ativa, os dados
-# persistentes já estão montados por cima e migram com a cópia.
-rsync -aAXH --numeric-ids --info=progress2 \
+rsync -aAXH --numeric-ids \
     --exclude=/proc/ --exclude=/sys/ --exclude=/dev/ --exclude=/run/ \
     --exclude=/tmp/ --exclude=/mnt/ --exclude=/media/ \
     --exclude=/lost+found --exclude=/var/tmp/ \
     / "$TARGET_MNT/" >/dev/null
 mkdir -p "$TARGET_MNT"/{proc,sys,dev,run,tmp,mnt,media}
-chmod 1777 "$TARGET_MNT/tmp"
+# /var/tmp pode vir como symlink partido do live; o mkinitramfs
+# precisa dele para o mktemp (falha apanhada em QEMU, fase 6).
+[ -L "$TARGET_MNT/var/tmp" ] && rm -f "$TARGET_MNT/var/tmp"
+mkdir -p "$TARGET_MNT/var/tmp"
+chmod 1777 "$TARGET_MNT/tmp" "$TARGET_MNT/var/tmp"
 
-ROOT_UUID=$(blkid -s UUID -o value "$ROOTPART")
-ESP_UUID=$(blkid -s UUID -o value "$ESP")
+ROOT_UUID=$(blkid -s UUID -o value "$ROOT_FS_DEV")
+ESP_UUID=$(blkid -s UUID -o value "$ESP_DEV")
 say "A escrever /etc/fstab (raiz $ROOT_UUID)"
-cat > "$TARGET_MNT/etc/fstab" <<EOF
-# C_A OS instalado — gerado pelo cao-instalar
-UUID=$ROOT_UUID / ext4 defaults 0 1
-UUID=$ESP_UUID /boot/efi vfat umask=0077 0 2
-EOF
+{
+    echo "# C_A OS instalado — gerado pelo cao-instalar"
+    echo "UUID=$ROOT_UUID / ext4 defaults 0 1"
+    if [ -n "$BOOT_DEV" ]; then
+        echo "UUID=$(blkid -s UUID -o value "$BOOT_DEV") /boot ext4 defaults 0 2"
+    fi
+    echo "UUID=$ESP_UUID /boot/efi vfat umask=0077 0 2"
+} > "$TARGET_MNT/etc/fstab"
 
-# Identidade do sistema instalado (distinguível da sessão live).
+if [ "$ENCRYPT" = 1 ]; then
+    echo "cao-root UUID=$LUKS_UUID none luks" > "$TARGET_MNT/etc/crypttab"
+    mkdir -p "$TARGET_MNT/etc/cryptsetup-initramfs"
+    echo "CRYPTSETUP=y" > "$TARGET_MNT/etc/cryptsetup-initramfs/conf-hook"
+    if [ -f "$TARGET_MNT/etc/initramfs-tools/initramfs.conf" ]; then
+        sed -i 's/^KEYMAP=.*/KEYMAP=y/' "$TARGET_MNT/etc/initramfs-tools/initramfs.conf" || true
+    fi
+fi
+
 date -u +%Y-%m-%dT%H:%M:%SZ > "$TARGET_MNT/etc/cao-installed"
 if ! grep -q "instalado no disco" "$TARGET_MNT/etc/motd" 2>/dev/null; then
     echo " Sistema instalado no disco (atualizar: sudo apt update && sudo apt upgrade)." \
         >> "$TARGET_MNT/etc/motd"
 fi
-# machine-id novo para o sistema instalado.
 : > "$TARGET_MNT/etc/machine-id"
 rm -f "$TARGET_MNT/var/lib/dbus/machine-id"
 
-# GRUB: nome C_A OS, consola série também (provas em VM), timeout curto.
 mkdir -p "$TARGET_MNT/etc/default"
-cat > "$TARGET_MNT/etc/default/grub" <<'EOF'
+GRUB_TIMEOUT_VAL=5; [ "$MODE" != "apagar" ] && GRUB_TIMEOUT_VAL=10
+CMDLINE_EXTRA=""
+[ "$ENCRYPT" = 1 ] && CMDLINE_EXTRA=" cryptdevice=UUID=$LUKS_UUID:cao-root"
+cat > "$TARGET_MNT/etc/default/grub" <<EOF
 GRUB_DEFAULT=0
-GRUB_TIMEOUT=3
+GRUB_TIMEOUT=$GRUB_TIMEOUT_VAL
 GRUB_DISTRIBUTOR="C_A OS"
-GRUB_CMDLINE_LINUX_DEFAULT="cao.mode=graphical console=tty0 console=ttyS0,115200"
+GRUB_CMDLINE_LINUX_DEFAULT="cao.mode=graphical console=ttyS0,115200 console=tty0$CMDLINE_EXTRA"
 GRUB_CMDLINE_LINUX=""
+GRUB_DISABLE_OS_PROBER=false
 EOF
 
-# O kernel não vai dentro do squashfs live (está em /live na ISO),
-# por isso a cópia da raiz não o traz: copiar do meio de arranque
-# com o nome versionado que o update-grub/apt esperam.
 if ! ls "$TARGET_MNT"/boot/vmlinuz-* >/dev/null 2>&1; then
     KVER=$(ls "$TARGET_MNT/lib/modules" | sort -V | tail -1)
     [ -n "$KVER" ] || die "sem módulos de kernel no sistema copiado"
@@ -214,20 +570,61 @@ if ! ls "$TARGET_MNT"/boot/vmlinuz-* >/dev/null 2>&1; then
     cp /run/live/medium/live/initrd.img "$TARGET_MNT/boot/initrd.img-$KVER"
 fi
 
-say "A instalar o GRUB (UEFI + BIOS) e a regenerar a initrd"
+say "A instalar o GRUB e a regenerar a initrd"
 mount -t proc proc "$TARGET_MNT/proc"
 mount -t sysfs sys "$TARGET_MNT/sys" 2>/dev/null || true
+# Sem efivarfs no chroot, o grub-install não cria a entrada NVRAM
+# C_A_OS e o firmware não arranca do disco (apanhado em QEMU).
+if [ -d /sys/firmware/efi/efivars ]; then
+    mkdir -p "$TARGET_MNT/sys/firmware/efi/efivars"
+    mount -t efivarfs efivarfs "$TARGET_MNT/sys/firmware/efi/efivars" 2>/dev/null || true
+fi
 mount --rbind /dev "$TARGET_MNT/dev"
-# Sem isto o grub-probe dentro do chroot não encontra a raiz.
 cp /proc/mounts "$TARGET_MNT/etc/mtab" 2>/dev/null || true
-chroot "$TARGET_MNT" update-initramfs -u >/dev/null 2>&1 || true
-chroot "$TARGET_MNT" grub-install --target=x86_64-efi \
-    --efi-directory=/boot/efi --bootloader-id=C_A_OS --removable >/dev/null
-chroot "$TARGET_MNT" grub-install --target=i386-pc "$DISK" >/dev/null
-chroot "$TARGET_MNT" update-grub >/dev/null 2>&1
-grep -q "menuentry 'C_A OS" "$TARGET_MNT/boot/grub/grub.cfg" \
-    || grep -Eq "^[[:space:]]*linux[[:space:]]+/boot/vmlinuz" "$TARGET_MNT/boot/grub/grub.cfg" \
+TMPDIR=/tmp chroot "$TARGET_MNT" update-initramfs -u >/dev/null 2>&1 \
+    || die "update-initramfs falhou no sistema instalado"
+if [ "$ESP_EXISTING" = 1 ]; then
+    if ! chroot "$TARGET_MNT" grub-install --target=x86_64-efi \
+        --efi-directory=/boot/efi --bootloader-id=C_A_OS >/dev/null 2>&1; then
+        # Pen arrancada em modo BIOS: sem variáveis EFI para criar a
+        # entrada NVRAM. Recurso --removable (substitui só o
+        # EFI/BOOT/BOOTX64.EFI; o bootloader do Windows fica intacto).
+        say "aviso: sem variáveis EFI (pen em modo BIOS?); GRUB em modo removível"
+        chroot "$TARGET_MNT" grub-install --target=x86_64-efi \
+            --efi-directory=/boot/efi --bootloader-id=C_A_OS --removable >/dev/null \
+            || die "grub-install (UEFI) falhou"
+    fi
+else
+    chroot "$TARGET_MNT" grub-install --target=x86_64-efi \
+        --efi-directory=/boot/efi --bootloader-id=C_A_OS --removable >/dev/null \
+        || die "grub-install (UEFI) falhou"
+    chroot "$TARGET_MNT" grub-install --target=i386-pc "$DISK" >/dev/null \
+        || say "aviso: GRUB BIOS não instalado (UEFI chega neste PC)"
+fi
+chroot "$TARGET_MNT" update-grub >/dev/null 2>&1 || die "update-grub falhou"
+grep -Eq "menuentry 'C_A OS|^[[:space:]]*linux[[:space:]]+(/boot)?/vmlinuz" \
+    "$TARGET_MNT/boot/grub/grub.cfg" \
     || die "o GRUB não gerou entrada Linux de arranque"
+
+if [ "$WINDOWS_EFI" = 1 ] && ! grep -qi "bootmgfw" "$TARGET_MNT/boot/grub/grub.cfg"; then
+    say "os-prober não listou o Windows; a adicionar entrada manual no GRUB"
+    cat >> "$TARGET_MNT/etc/grub.d/40_custom" <<'EOF'
+
+menuentry "Windows (bootloader na ESP)" {
+    insmod part_gpt
+    insmod fat
+    search --no-floppy --fs-uuid --set=root ESPUUIDPLACEHOLDER
+    chainloader /EFI/Microsoft/Boot/bootmgfw.efi
+}
+EOF
+    sed -i "s/ESPUUIDPLACEHOLDER/$ESP_UUID/" "$TARGET_MNT/etc/grub.d/40_custom"
+    chmod +x "$TARGET_MNT/etc/grub.d/40_custom"
+    chroot "$TARGET_MNT" update-grub >/dev/null 2>&1 || die "update-grub (Windows manual) falhou"
+fi
+if [ "$MODE" != "apagar" ]; then
+    say "Entradas no menu GRUB:"
+    grep -E "^menuentry " "$TARGET_MNT/boot/grub/grub.cfg" | sed 's/^/    /' || true
+fi
 rm -f "$TARGET_MNT/etc/mtab"
 ln -sf /proc/mounts "$TARGET_MNT/etc/mtab"
 
@@ -236,6 +633,11 @@ cleanup
 trap - EXIT
 
 echo
-echo "✅ C_A OS instalado em $DISK."
-echo "   Reinicia e tira a pen: o PC arranca do disco, direto para o"
-echo "   terminal do C_A OS. Atualizações: sudo apt update && sudo apt upgrade"
+echo "✅ C_A OS instalado em $DISK (modo: $MODE$([ "$ENCRYPT" = 1 ] && echo ', raiz encriptada LUKS2'))."
+case "$MODE" in
+    lado)     echo "   Reinicia sem a pen: o menu GRUB deixa escolher entre o C_A OS e ${EXISTING_OS:-o outro sistema}." ;;
+    particao) echo "   Reinicia sem a pen: o menu GRUB mostra o C_A OS e os outros sistemas detetados." ;;
+    apagar)   echo "   Reinicia e tira a pen: o PC arranca do disco, direto para o C_A OS." ;;
+esac
+[ "$ENCRYPT" = 1 ] && echo "   No arranque pede a palavra-passe de desbloqueio. Sem ela, os dados não abrem — não há recuperação."
+echo "   Atualizações: sudo apt update && sudo apt upgrade"

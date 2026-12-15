@@ -1,0 +1,25 @@
+#!/bin/sh
+# C_A OS (fase 6): prompt de desbloqueio LUKS em português.
+# Corre depois do hook cryptroot e traduz as mensagens que ele
+# copiou para a initrd. Se uma string mudar de versão, fica em
+# inglês — nunca parte o arranque.
+PREREQ="cryptroot"
+prereqs() { echo "$PREREQ"; }
+case "$1" in
+    prereqs) prereqs; exit 0 ;;
+esac
+. /usr/share/initramfs-tools/hook-functions
+for f in "$DESTDIR"/scripts/local-top/cryptroot \
+         "$DESTDIR"/scripts/local-block/cryptroot \
+         "$DESTDIR"/lib/cryptsetup/functions \
+         "$DESTDIR"/usr/lib/cryptsetup/functions \
+         "$DESTDIR"/bin/cryptroot-unlock; do
+    [ -f "$f" ] || continue
+    sed -i \
+        -e 's/Please unlock disk/Desbloqueia o disco encriptado do C_A OS:/g' \
+        -e 's/Enter passphrase/Palavra-passe de desbloqueio/g' \
+        -e 's/No key available with this passphrase/Palavra-passe errada/g' \
+        -e 's/Waiting for encrypted source device/A aguardar o disco encriptado/g' \
+        "$f" 2>/dev/null || true
+done
+exit 0

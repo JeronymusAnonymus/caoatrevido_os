@@ -88,7 +88,7 @@ systemctl --global enable pipewire.service wireplumber.service pipewire-pulse.se
 # polui o arranque com serviços falhados; atualizar manualmente com
 # rede: sudo freshclam. O clamscan continua disponível.
 systemctl disable clamav-freshclam.service clamav-freshclam-once.service 2>/dev/null || true
-chmod +x /usr/local/bin/cao-gravar /usr/local/bin/cao-antivirus /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar /usr/local/bin/cao-desktop /usr/local/bin/cao-shell /usr/local/bin/cao-loja /usr/local/bin/cao-lunar /usr/local/bin/cao-update /home/cao/.xinitrc
+chmod +x /etc/initramfs-tools/hooks/zz-cao-crypt-pt /usr/local/bin/cao-gravar /usr/local/bin/cao-antivirus /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar /usr/local/bin/cao-desktop /usr/local/bin/cao-shell /usr/local/bin/cao-loja /usr/local/bin/cao-lunar /usr/local/bin/cao-update /home/cao/.xinitrc
 # Utilizador existente (rootfs reutilizado): garantir grupos gráficos.
 usermod -aG sudo,video,input,render,audio cao 2>/dev/null || true
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
