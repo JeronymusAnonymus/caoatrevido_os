@@ -764,7 +764,7 @@ service cloud.firestore {
     }
 
     // A remote install request: only the validated fields, with the
-    // right types. The app id must be one of the 15 published store
+    // right types. The app id must be one of the 69 published store
     // apps; 'status' is 'pending' when queued and 'failed' when the
     // OS could not install it (the site shows the failure, the OS
     // never re-attempts a failed request). 'targetDeviceId' is
@@ -774,7 +774,7 @@ service cloud.firestore {
       let data = request.resource.data;
       return data.keys().hasOnly(['appId', 'requestedAt', 'status', 'error', 'failedAt', 'targetDeviceId'])
         && data.keys().hasAll(['appId', 'requestedAt', 'status'])
-        && data.appId in ['codepode', 'calculator', 'games', 'calendar', 'tasks', 'timer', 'stopwatch', 'converter', 'colors', 'text_stats', 'random', 'system', 'images', 'pomodoro', 'paixel', 'memory', 'passwords', 'morse', 'snake']
+        && data.appId in ['codepode', 'calculator', 'games', 'calendar', 'tasks', 'timer', 'stopwatch', 'converter', 'colors', 'text_stats', 'random', 'system', 'images', 'pomodoro', 'paixel', 'memory', 'passwords', 'morse', 'snake', 'notas_rapidas', 'lista_compras', 'habitos', 'diario', 'despesas', 'orcamento', 'moedas', 'bases', 'binario', 'romano', 'percentagens', 'regra_tres', 'imc', 'idade', 'datas', 'fuso', 'uuid', 'nomes', 'dados', 'cara_coroa', 'roleta', 'frase_passe', 'json_format', 'regex', 'markdown', 'maiusculas', 'inverter', 'lorem', 'hash_texto', 'base64', 'codigo_barras', 'ip_local', 'disco', 'agua', 'tabuada', 'flashcards', 'quiz_mat', 'capitais', 'forca', 'adivinha', 'reacao', 'campo_minado', 'grelha2048', 'sudoku', 'desenho', 'piano', 'metronomo', 'nether_coords', 'encantamentos', 'receitas_mc']
         && data.requestedAt is timestamp
         && data.status in ['pending', 'failed']
         && (!('error' in data) || (data.error is string && data.error.size() <= 500))
@@ -793,7 +793,7 @@ service cloud.firestore {
       let data = request.resource.data;
       return data.keys().hasOnly(['appId', 'deviceId', 'deviceName', 'installedAt'])
         && data.keys().hasAll(['appId', 'deviceId', 'deviceName', 'installedAt'])
-        && data.appId in ['codepode', 'calculator', 'games', 'calendar', 'tasks', 'timer', 'stopwatch', 'converter', 'colors', 'text_stats', 'random', 'system', 'images', 'pomodoro', 'paixel', 'memory', 'passwords', 'morse', 'snake']
+        && data.appId in ['codepode', 'calculator', 'games', 'calendar', 'tasks', 'timer', 'stopwatch', 'converter', 'colors', 'text_stats', 'random', 'system', 'images', 'pomodoro', 'paixel', 'memory', 'passwords', 'morse', 'snake', 'notas_rapidas', 'lista_compras', 'habitos', 'diario', 'despesas', 'orcamento', 'moedas', 'bases', 'binario', 'romano', 'percentagens', 'regra_tres', 'imc', 'idade', 'datas', 'fuso', 'uuid', 'nomes', 'dados', 'cara_coroa', 'roleta', 'frase_passe', 'json_format', 'regex', 'markdown', 'maiusculas', 'inverter', 'lorem', 'hash_texto', 'base64', 'codigo_barras', 'ip_local', 'disco', 'agua', 'tabuada', 'flashcards', 'quiz_mat', 'capitais', 'forca', 'adivinha', 'reacao', 'campo_minado', 'grelha2048', 'sudoku', 'desenho', 'piano', 'metronomo', 'nether_coords', 'encantamentos', 'receitas_mc']
         && data.deviceId is string
         && data.deviceId.size() >= 1 && data.deviceId.size() <= 128
         && data.deviceName is string

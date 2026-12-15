@@ -1775,3 +1775,14 @@ do destinatário (45s).
   relatório da tarefa. Limites: som/Wi-Fi/bloqueio reais por provar
   em hardware; notificações da conta dependem da caixa partilhada;
   lock é do shell (não é LUKS nem substitui palavra-passe do sistema).
+
+## Loja: +50 apps (2026-12-15, branch `store-50-apps`)
+
+- Catálogo passa de 19 para **69 apps** nos quatro sítios em paridade:
+  `STORE_APPS` (site/app.js + site/app/app.js), `STORE_CATALOG`
+  (app_store.py) e as duas listas de appId em `site/firestore.rules`
+  (continuam **1110 linhas** — listas mais longas nas mesmas linhas;
+  Miguel cola de novo para instalações remotas das novas apps).
+- Implementações no repo ca-os-appstore (runtime partilhado, builders
+  Tkinter PT, lógica pura testável; smoke Xvfb 50/50 a construir).
+- SW `cao-app-v20`. Contagens 19→69 no site/wiki/testes.
