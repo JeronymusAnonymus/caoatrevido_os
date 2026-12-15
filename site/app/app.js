@@ -97,6 +97,7 @@ import {
   applyAppLanguage,
   normalizeAppLanguage,
 } from "./app-lang.js";
+import { initFakeOs } from "./fake-os.js";
 
 // The admin account (Miguel) holds the highest elevation: Premium
 // Plus. ADMIN_UID is imported from ../admin-terminal.js (single
@@ -519,7 +520,7 @@ function printTerminalLine(text) {
 // .active class moved (Miguel's iPhone showed the pill stuck on
 // Início with Shield open), and the tab count changes with the
 // admin Terminal tab. JS counts the visible tabs and the active
-// one's place among them, so 6- and 7-tab bars both line up.
+// one's place among them, so 6- and 8-tab bars both line up (admin adds OS + Terminal).
 function updateTabIndicator() {
   const bar = document.querySelector(".tab-bar");
   if (!bar) return;
@@ -538,6 +539,9 @@ function updateAdminTerminalVisibility(user) {
   const admin = isAdminUser(user);
   const button = $("tab-terminal-button");
   if (button) button.hidden = !admin;
+  const osButton = $("tab-os-button");
+  if (osButton) osButton.hidden = !admin;
+  if (!admin) fakeOs.close();
   const bar = document.querySelector(".tab-bar");
   if (bar) bar.classList.toggle("admin-tabs", admin);
   updateTabIndicator();
@@ -595,8 +599,69 @@ function switchTab(name) {
 }
 
 for (const tabButton of document.querySelectorAll(".tab-button")) {
+  if (!tabButton.dataset.tab) continue;
   tabButton.addEventListener("click", () => switchTab(tabButton.dataset.tab));
 }
+
+// Fake OS (admin-only home screen): presentation over the real
+// app — every window control calls the same code as the tabs.
+const fakeOs = initFakeOs({
+  isAdmin: () => isAdminUser(currentUser),
+  language: () => currentLanguage,
+  theme: () => currentThemePreference,
+  authMode: () => currentAuthMode,
+  notificationsCount: () =>
+    messageNotificationCount + pendingApprovalCount + securityAlertCount,
+  friendsOnline: () =>
+    acceptedFriendUids()
+      .filter((uid) => {
+        const presence = presenceByUid.get(uid);
+        return presence && presence.online;
+      })
+      .map((uid) => ({
+        name: profileLabel(friendProfiles.get(uid), friendLabel(uid)),
+        presence: presenceText(uid),
+      })),
+  conversations: () =>
+    [...conversations.values()].map((conversation) => ({
+      name: conversationFallbackName(conversation),
+      preview: conversation.lastMessage
+        ? conversation.lastMessage.text
+        : "",
+      unread: conversationIsUnread(conversation),
+    })),
+  devicesCount: () => devices.length,
+  runCommand: (command, printLine, clearLog) =>
+    runAdminCommand(command, {
+      db, rtdb, user: currentUser, printLine, clearLog,
+    }),
+  openTab: (name) => switchTab(name),
+  setTheme: (value) => {
+    applyThemePreference(value);
+    void savePreferences();
+  },
+  setLanguage: (value) => {
+    applyLanguagePreference(value);
+    void savePreferences();
+  },
+  friendPushState: () => {
+    const toggle = $("friend-push-toggle");
+    return {
+      checked: Boolean(toggle && toggle.checked),
+      disabled: Boolean(!toggle || toggle.disabled),
+    };
+  },
+  setFriendPush: (on) => {
+    const toggle = $("friend-push-toggle");
+    if (!toggle || toggle.disabled) return;
+    toggle.checked = on;
+    toggle.dispatchEvent(new Event("change"));
+  },
+  testNotification: () => void sendTestNotification(),
+  githubApi:
+    document.getElementById("app-shell")?.dataset.githubApi || "",
+});
+$("tab-os-button")?.addEventListener("click", () => fakeOs.open());
 for (const action of document.querySelectorAll("[data-goto]")) {
   action.addEventListener("click", () => switchTab(action.dataset.goto));
 }

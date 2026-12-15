@@ -317,6 +317,27 @@ GUIDE_PAGES = {
         "Firestore ainda não foram publicadas, o SO não consegue ler "
         "a punição e a entrada não é bloqueada.",
     ),
+    "fake-os": (
+        "Fake OS — ecrã principal na app (só admin)",
+        "Na app, a sessão do administrador tem um botão OS na barra "
+        "de navegação que abre um ecrã principal fingido por cima da "
+        "app: papel de parede, barra de estado com relógio e bateria, "
+        "ícones, widgets (relógio, notificações por ver, amigos "
+        "online), dock, gaveta de apps e janelas arrastáveis com "
+        "minimizar, maximizar e fechar. As janelas controlam coisas "
+        "reais: Terminal e Relatórios usam os comandos de "
+        "administração, Utilizadores atribui e retira premium, pune e "
+        "levanta punições e vê registos de acessos pelo @nick, "
+        "Shield mostra modo de entrada e dispositivos e envia a "
+        "notificação de teste, Mensagens e Amigos mostram dados ao "
+        "vivo, Estatísticas lê o GitHub, e Definições muda tema, "
+        "idioma e push direto de amigos. Premir e segurar no "
+        "ambiente de trabalho muda o papel de parede e os widgets. "
+        "O botão de bloquear mostra um ecrã de bloqueio apenas "
+        "visual — a sessão continua iniciada, não é segurança. Só o "
+        "admin vê o botão; esconder é apresentação e quem impõe "
+        "continuam a ser as regras do Firebase.",
+    ),
     "multijogador": (
         "Multijogador — jogo do galo",
         "Joga ao galo com um amigo, na app ou no terminal — são as "
@@ -639,6 +660,7 @@ PAGE_TAGS = {
     "aprovacao-inicio-sessao": ["segurança", "aprovação", "2FA", "início de sessão"],
     "avisos-punicoes": ["segurança", "hack", "punições", "aviso"],
     "idioma": ["idioma", "língua", "inglês", "português", "conta", "tema", "claro", "escuro"],
+    "fake-os": ["fake os", "ecrã principal", "home screen", "admin", "janelas"],
     "multijogador": ["multijogador", "jogos", "galo", "amigos", "realtime"],
     "amigos": ["amigos", "pedidos", "amizade", "uid", "firestore", "presença", "online", "descobrir", "minecraft", "foto"],
     "conversas": ["conversas", "chat", "mensagens", "amigos", "realtime"],

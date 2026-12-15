@@ -160,6 +160,21 @@
       ]
     },
     {
+      "id": "fake-os",
+      "kind": "guia",
+      "title": "Fake OS — ecrã principal na app (só admin)",
+      "summary": "Na app, a sessão do administrador tem um botão OS na barra de navegação que abre um ecrã principal fingido por cima da app: papel de parede, barra de estado com relógio e bateria, ícones, widgets (relógio, notificações por ver, amigos online), dock, gaveta de apps e janelas arrastáveis com minimizar, maximizar e fechar.",
+      "body": "Na app, a sessão do administrador tem um botão OS na barra de navegação que abre um ecrã principal fingido por cima da app: papel de parede, barra de estado com relógio e bateria, ícones, widgets (relógio, notificações por ver, amigos online), dock, gaveta de apps e janelas arrastáveis com minimizar, maximizar e fechar. As janelas controlam coisas reais: Terminal e Relatórios usam os comandos de administração, Utilizadores atribui e retira premium, pune e levanta punições e vê registos de acessos pelo @nick, Shield mostra modo de entrada e dispositivos e envia a notificação de teste, Mensagens e Amigos mostram dados ao vivo, Estatísticas lê o GitHub, e Definições muda tema, idioma e push direto de amigos. Premir e segurar no ambiente de trabalho muda o papel de parede e os widgets. O botão de bloquear mostra um ecrã de bloqueio apenas visual — a sessão continua iniciada, não é segurança. Só o admin vê o botão; esconder é apresentação e quem impõe continuam a ser as regras do Firebase.",
+      "updated": "2026-12-11",
+      "tags": [
+        "fake os",
+        "ecrã principal",
+        "home screen",
+        "admin",
+        "janelas"
+      ]
+    },
+    {
       "id": "multijogador",
       "kind": "guia",
       "title": "Multijogador — jogo do galo",

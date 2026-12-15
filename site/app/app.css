@@ -729,14 +729,14 @@ code {
    (updateTabIndicator): CSS :has() did not reliably track the
    .active class on Miguel's iPhone — the pill stayed on Início
    with Shield open. Six tabs for everyone (Mensagens joined
-   the bar); the admin session adds a seventh (Terminal).
+   the bar); the admin session adds OS + Terminal (eight).
    Label size follows the viewport so "Mensagens" fits its
    slot at 360px without overlapping its neighbours. */
 .tab-bar .tab-button { font-size: min(0.6rem, 2.35vw);
   letter-spacing: -0.02em; }
 .tab-bar .tab-button svg { width: 22px; height: 22px; }
 .tab-bar.admin-tabs .tab-button {
-  font-size: min(0.54rem, 2.05vw);
+  font-size: min(0.5rem, 1.85vw);
   letter-spacing: -0.03em;
 }
 .tab-bar.admin-tabs .tab-button svg { width: 20px; height: 20px; }

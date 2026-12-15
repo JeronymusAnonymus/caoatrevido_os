@@ -1589,3 +1589,24 @@ do destinatário (45s).
   no `os-image/README.md`.
 - **Estado:** branch local `cao-linux` a partir de main `f1a6daa`,
   NADA publicado. Publicar só com autorização do Miguel.
+
+## Fake OS na app — ecrã principal só admin (2026-12-15, branch `fake-os`)
+
+- Botão **OS** na barra de navegação da PWA, só visível na sessão
+  admin (8 separadores admin / 6 restantes; indicador JS conta os
+  visíveis). Abre overlay fullscreen `site/app/fake-os.js` +
+  `fake-os.css`: papel de parede (5 acentos, localStorage), barra
+  de estado (relógio, data, online, bateria via getBattery),
+  widgets (relógio/notificações/amigos online), ícones, dock,
+  gaveta de apps, menu de premir-e-segurar/clique direito, ecrã de
+  bloqueio **apenas visual** (sessão continua iniciada) e janelas
+  arrastáveis (touch+mouse) com minimizar/maximizar/fechar e
+  botões na dock para restaurar.
+- Apps da janela controlam coisas reais via contexto de `app.js`:
+  Terminal/Relatórios/Utilizadores usam `runAdminCommand`
+  (premium grant/revoke/show, punish/unpunish, accesslog, reports,
+  warnings); Shield mostra modo/dispositivos e envia teste de
+  notificação; Mensagens/Amigos dados ao vivo; Galo/PAixel abrem
+  os ecrãs da app; Estatísticas lê GitHub (`data-github-api`);
+  Definições muda tema/idioma/push direto; Relógio com calendário.
+  Sem regras novas. SW `cao-app-v19`, wiki `fake-os` (22 páginas).
