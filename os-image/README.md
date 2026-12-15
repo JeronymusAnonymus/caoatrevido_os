@@ -1,4 +1,4 @@
-# C_A OS — imagem Linux arrancável (gráfico + terminal + persistência + Wi-Fi + instalador)
+# C_A OS — imagem Linux arrancável (gráfico + terminal + persistência + Wi-Fi + instalador + som)
 
 O C_A OS como sistema operativo de verdade: uma imagem que arranca
 de pen USB ou máquina virtual e entra **direto no terminal do C_A OS**,
@@ -169,6 +169,64 @@ Apps instaladas com ícone `.desktop` aparecem sozinhas no
 Launchpad e no Spotlight. As apps da Loja do C_A OS (conta) vivem
 no Desktop/Terminal C_A, como antes.
 
+## Fase 5 — sistema mais completo (0.3, build 5)
+
+- **Som:** PipeWire + WirePlumber + pipewire-pulse/alsa, volume e
+  mute no centro de controlo e em Definições → Som (slider real via
+  `wpctl`/`pactl`), misturador `pavucontrol` incluído. Sem placa de
+  som, diz isso honestamente em vez de fingir volume.
+- **Energia/sessão:** menu C_A OS (canto superior esquerdo) com
+  Sobre, Definições, **Bloquear ecrã** (palavra-passe de bloqueio em
+  Definições → Conta; omissão `cao`), Suspender, Reiniciar e
+  Desligar (com confirmação), via `loginctl`/`systemctl`.
+- **Notificações:** sino na barra com contador, centro de
+  notificações e toasts. Notificações do sistema (captura, Wi-Fi,
+  updates) entram sempre; as da conta C_A (amigos/mensagens)
+  aparecem quando o Terminal/Desktop C_A as deixa na caixa
+  partilhada `~/.cache/cao/notifications.json`.
+- **Definições completas:** Aspeto (destaque, tema claro/escuro,
+  papel de parede Olá/gradiente), Rede (procurar/ligar Wi-Fi em
+  GUI sobre o `cao-wifi`), Som, Ecrã (resoluções `xrandr`), Conta
+  (bloqueio + Terminal C_A), Updater e Sobre (versão/build/CPU/
+  RAM/disco/kernel).
+- **Ficheiros úteis:** procurar, nova pasta/ficheiro, renomear,
+  apagar para o lixo, abrir com a app predefinida. **Captura de
+  ecrã** com a tecla PrintScreen (ou botão em Ficheiros) para
+  `~/Imagens`, com toast.
+- **Polish:** snap de janelas às metades (arrastar ao lado ou
+  Super+←/→), Alt-Tab, ponto de app em execução na dock +
+  clique direito (abrir/fechar), pesquisa no Launchpad,
+  Spotlight com calculadora e ações (bloquear, desligar, …).
+- **Definições tipo Windows 11:** barra lateral com perfil
+  (Cao_Atrevido/@cao_atrevido), pesquisa de definições e categorias
+  Sistema, Bluetooth e dispositivos, Rede e Internet,
+  Personalização, Aplicações, Contas, Hora e idioma,
+  Acessibilidade, Privacidade e segurança e C_A Update — cartões
+  ligados às ações reais (Wi-Fi, som, ecrã, tema, bloqueio…);
+  o que não está implementado diz isso, sem fingir.
+- **Gravador de desktop built-in:** app **Captura** (dock/Launchpad)
+  e CLI `cao-gravar iniciar|parar|estado` (ffmpeg x11grab, MP4 em
+  `~/Vídeos`, microfone opcional `--microfone`), indicador ● REC
+  na barra de menus. Captura de ecrã na mesma app/PrintScreen.
+- **C_A Shield Antivírus:** app no Launchpad/dock + CLI
+  `cao-antivirus verificar|quarentena|estado`. Verificação real:
+  EICAR, hashes conhecidos, heurísticas (executáveis em Downloads,
+  scripts `curl|sh`, persistência, portas à escuta) e ClamAV
+  (`clamscan`) incluído na imagem; deteções vão para quarentena.
+  **Limites honestos:** não é proteção completa nem inviolável;
+  assinaturas ClamAV podem estar desatualizadas offline
+  (`sudo freshclam` com rede atualiza; o serviço automático está
+  desligado para não falhar o arranque sem rede).
+- **Patches no Updater:** "Atualizar" faz as duas coisas — update
+  do C_A OS (repo GitHub) **e patches do sistema Debian**
+  (segurança/stable, upstream, não do nosso repo). Definições →
+  C_A Update mostra "Patches do sistema: N disponíveis" com lista,
+  aplica com progresso e avisa se é preciso reiniciar; Flatpak
+  atualiza também se estiver presente. Sem rede, diz honestamente
+  que não conseguiu verificar. CLI: `cao-update patches
+  verificar|aplicar`.
+
+
 ## Limites honestos desta fase
 
 - **Persistência é seletiva** (só os três diretórios acima) e **não
@@ -186,8 +244,7 @@ no Desktop/Terminal C_A, como antes.
   continua por assinar (ver acima).
 - **Gráfico:** Xorg + Openbox + shell Tkinter próprio. Drivers
   genéricos do kernel (modesetting/fbdev); sem drivers
-  proprietários (NVIDIA etc.), sem Wayland e sem som configurado
-  nesta fase. O "vidro" é simulado (cores translúcidas), sem
+  proprietários (NVIDIA etc.), sem Wayland (som PipeWire desde a fase 5). O "vidro" é simulado (cores translúcidas), sem
   blur real do compositor.
 - **Apps de terceiros:** Loja gráfica e `cao-loja` instalam
   pacotes reais dos repositórios Debian (`apt`); qualquer pacote
@@ -220,5 +277,5 @@ no Desktop/Terminal C_A, como antes.
 
 1. Dual-boot e disco encriptado (LUKS) no instalador.
 2. Atualizações do C_A OS dentro da imagem/sistema instalado.
-3. Som, Wayland e blur real no gráfico.
+3. Wayland e blur real no gráfico; som real em hardware.
 4. Assinatura Secure Boot.

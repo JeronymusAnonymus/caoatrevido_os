@@ -51,3 +51,17 @@ xdg-utils
 # não entrou: download do .deb oficial bloqueado/fragil no build.
 fuse3
 python3-pil.imagetk
+# Fase 5: som (PipeWire), captura, ecrã, energia
+pipewire
+wireplumber
+pipewire-pulse
+pipewire-alsa
+alsa-utils
+pavucontrol
+scrot
+x11-xserver-utils
+upower
+# Fase 5: gravação do desktop (cao-gravar, ffmpeg x11grab)
+ffmpeg
+# Fase 5: antivírus (ClamAV; assinaturas atualizam com rede via freshclam)
+clamav

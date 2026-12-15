@@ -23,7 +23,6 @@ apt-get clean
 mkdir -p /usr/share/cao
 python3 /tmp/make-wallpaper.py /usr/share/cao/wallpaper.png
 chmod 644 /usr/share/cao/wallpaper.png
-rm -rf /var/lib/apt/lists/*
 
 # --- Google Chrome (built-in, pedido do Miguel) -------------------------
 # .deb oficial da Google descarregado no build. Software proprietário
@@ -44,6 +43,7 @@ else
     echo "AVISO: Google Chrome nao instalado (download falhou)." >&2
 fi
 rm -f /tmp/google-chrome.deb
+rm -rf /var/lib/apt/lists/*
 
 # --- Identidade ----------------------------------------------------------
 cat > /etc/os-release <<'EOF'
@@ -72,19 +72,25 @@ update-locale LANG=pt_PT.UTF-8
 # --- Utilizador ----------------------------------------------------------
 # Sessão live: autologin na consola, sudo sem palavra-passe.
 # Palavra-passe do utilizador: cao (documentada; é uma imagem live).
-id cao >/dev/null 2>&1 || useradd -m -s /bin/bash -G sudo,video,input,render cao
+id cao >/dev/null 2>&1 || useradd -m -s /bin/bash -G sudo,video,input,render,audio cao
 echo "cao:cao" | chpasswd
 chown -R root:root /etc/sudoers.d /etc/systemd/system/cao-wifi-autoconnect.service \
-    /etc/systemd/system/cao-persistence-fix.service /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar /usr/local/bin/cao-desktop /usr/local/bin/cao-shell /usr/local/bin/cao-loja /usr/local/bin/cao-lunar /usr/local/bin/cao-update
+    /etc/systemd/system/cao-persistence-fix.service /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar /usr/local/bin/cao-desktop /usr/local/bin/cao-shell /usr/local/bin/cao-loja /usr/local/bin/cao-lunar /usr/local/bin/cao-update /usr/local/bin/cao-gravar /usr/local/bin/cao-antivirus
 chmod 0440 /etc/sudoers.d/cao
 mkdir -p /opt/cao-os/data
 chown -R cao:cao /home/cao /opt/cao-os
 
 # --- Rede (DHCP por cabo e Wi-Fi; cao-wifi para ligar) -------------------
 systemctl enable systemd-networkd systemd-resolved cao-wifi-autoconnect.service cao-persistence-fix.service
-chmod +x /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar /usr/local/bin/cao-desktop /usr/local/bin/cao-shell /usr/local/bin/cao-loja /usr/local/bin/cao-lunar /usr/local/bin/cao-update /home/cao/.xinitrc
+# Som (fase 5): PipeWire por utilizador em todas as sessões.
+systemctl --global enable pipewire.service wireplumber.service pipewire-pulse.service 2>/dev/null || true
+# ClamAV: freshclam automático falha sem rede/assinaturas na live e
+# polui o arranque com serviços falhados; atualizar manualmente com
+# rede: sudo freshclam. O clamscan continua disponível.
+systemctl disable clamav-freshclam.service clamav-freshclam-once.service 2>/dev/null || true
+chmod +x /usr/local/bin/cao-gravar /usr/local/bin/cao-antivirus /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar /usr/local/bin/cao-desktop /usr/local/bin/cao-shell /usr/local/bin/cao-loja /usr/local/bin/cao-lunar /usr/local/bin/cao-update /home/cao/.xinitrc
 # Utilizador existente (rootfs reutilizado): garantir grupos gráficos.
-usermod -aG sudo,video,input,render cao 2>/dev/null || true
+usermod -aG sudo,video,input,render,audio cao 2>/dev/null || true
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
 
 # --- Initramfs com live-boot ---------------------------------------------

@@ -1741,13 +1741,37 @@ do destinatário (45s).
   de não testado. Wiki `instalar` atualizada + `wiki.json`
   regenerado (22 páginas).
 
-## Loja: +50 apps (2026-12-15, branch `store-50-apps`)
+## C_A OS Linux — fase 5 sistema mais completo (2026-12-15, branch `cao-linux-5`)
 
-- Catálogo passa de 19 para **69 apps** nos quatro sítios em paridade:
-  `STORE_APPS` (site/app.js + site/app/app.js), `STORE_CATALOG`
-  (app_store.py) e as duas listas de appId em `site/firestore.rules`
-  (continuam **1110 linhas** — listas mais longas nas mesmas linhas;
-  Miguel cola de novo para instalações remotas das novas apps).
-- Implementações no repo ca-os-appstore (runtime partilhado, builders
-  Tkinter PT, lógica pura testável; smoke Xvfb 50/50 a construir).
-- SW `cao-app-v20`. Contagens 19→69 no site/wiki/testes.
+- Versão 0.3 build 5 (`os-image/VERSION.json` + `/etc/cao-os-release`
+  sincronizados, teste `test_linux_image.py` impõe). Shell
+  (`cao-shell`) ganhou: som PipeWire/WirePlumber/pulse/alsa +
+  pavucontrol (volume/mute reais via wpctl/pactl no centro de
+  controlo e Definições→Som; serviços user `--global enable` +
+  start no `.xinitrc` com XDG_RUNTIME_DIR; grupo audio); menu de
+  energia no logo (Sobre/Definições/Bloquear/Suspender/Reiniciar/
+  Desligar com confirmação, loginctl/systemctl) e lock screen
+  (hash sha256 em `~/.config/cao-shell.json`, omissão `cao`,
+  definido em Definições→Conta); notificações (sino+contador,
+  centro, toasts; store local + caixa partilhada
+  `~/.cache/cao/notifications.json` para a conta C_A); Definições
+  com sidebar Aspeto/Rede (GUI sobre cao-wifi, password via stdin)/
+  Som/Ecrã (xrandr)/Conta/Updater/Sobre; Ficheiros com procurar,
+  criar/renomear/apagar-para-lixo; captura PrintScreen (scrot) para
+  ~/Imagens; snap metades (arrastar/Super+setas via Mod4 — `<Super-Left>`
+  rebenta o Tk, apanhado em QEMU), Alt-Tab, dock com ponto de
+  execução + menu clique direito, Launchpad com pesquisa, Spotlight
+  calculadora+ações.
+- Armadilhas: `<Super-Left>` é keysym inválido no Tk (usar Mod4) —
+  o shell morria e o X caía para a consola; apt lists eram apagadas
+  antes do Chromium (corrigido: só depois do browser); nesta VM o
+  Chromium continua 403 no debian-security via proxy e o Chrome
+  .deb bloqueado — build avisa e continua, nunca chamar Chrome ao
+  Chromium. Build precisa de BUILD_DIR fora da home (chown) e com
+  espaço (rootfs ~1.4 GB; /var/tmp tmpfs 2 GB chega apagando iso/).
+- Prova: ISO reconstruída, boot QEMU gráfico + serial
+  (`systemctl --failed` vazio), fotos em `~/workspace/linux5-photos/`
+  (desktop QEMU + painéis Xvfb do shell real). Suite/audit no
+  relatório da tarefa. Limites: som/Wi-Fi/bloqueio reais por provar
+  em hardware; notificações da conta dependem da caixa partilhada;
+  lock é do shell (não é LUKS nem substitui palavra-passe do sistema).

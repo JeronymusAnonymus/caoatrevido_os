@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""C_A Shield Antivírus — verificação honesta, sem promessas falsas.
+
+Não é um antivírus comercial nem torna o sistema inviolável. Faz:
+- deteção da string de teste EICAR (ficheiro inofensivo padrão);
+- hashes SHA-256 conhecidos (lista pequena, embutida);
+- heurísticas: executáveis/scripts suspeitos em Downloads,
+  scripts com "curl ... | sh", persistência (cron/systemd do
+  utilizador), ficheiros de sistema graváveis por todos;
+- usa o ClamAV (clamscan) se estiver instalado na imagem;
+- quarentena: move deteções para ~/.local/share/cao/quarantine
+  (sem executar, com registo), nunca apaga sem dizer.
+
+Uso: cao-antivirus [verificar [caminho] | quarentena | estado]
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+QUARANTINE = HOME / ".local" / "share" / "cao" / "quarantine"
+LOG_FILE = HOME / ".local" / "share" / "cao" / "antivirus.json"
+
+# String de teste EICAR (inofensiva, padrão da indústria).
+EICAR = (b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-"
+         b"ANTIVIRUS-TEST-FILE!$H+H*")
+KNOWN_BAD_SHA256 = {
+    # EICAR test file
+    "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f":
+        "EICAR-Test-File (teste inofensivo)",
+}
+SUSPICIOUS_PATTERNS = [
+    (re.compile(rb"curl[^|\n]*\|\s*(sudo\s+)?(ba)?sh"), "curl | sh"),
+    (re.compile(rb"wget[^|\n]*\|\s*(sudo\s+)?(ba)?sh"), "wget | sh"),
+    (re.compile(rb"base64\s+-d[^|\n]*\|\s*(ba)?sh"), "base64 | sh"),
+    (re.compile(rb"chmod\s+\+x\s+.*&&"), "chmod +x e executar"),
+    (re.compile(rb"rm\s+-rf\s+/(?!\w)"), "rm -rf /"),
+]
+EXEC_SUFFIXES = {".sh", ".bash", ".py", ".pl", ".rb", ".exe", ".dll",
+                 ".so", ".elf", ".bin", ".run", ".AppImage", ".deb"}
+MAX_FILE = 64 * 1024 * 1024
+
+
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def scan_file(path):
+    """Devolve lista de motivos (vazia = limpo)."""
+    reasons = []
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return reasons
+    if size > MAX_FILE:
+        return reasons
+    try:
+        head = path.read_bytes()[:8192]
+    except OSError:
+        return reasons
+    if EICAR in head or EICAR in path.read_bytes():
+        reasons.append("EICAR-Test-File (teste inofensivo)")
+        return reasons
+    try:
+        digest = sha256_of(path)
+    except OSError:
+        digest = ""
+    if digest in KNOWN_BAD_SHA256:
+        reasons.append(KNOWN_BAD_SHA256[digest])
+        return reasons
+    # Heurísticas (avisos, não certezas).
+    downloads = HOME / "Downloads"
+    if downloads in path.parents and path.suffix in EXEC_SUFFIXES:
+        if os.access(path, os.X_OK) or path.suffix in (".exe", ".deb"):
+            reasons.append("executável em Downloads (verifica a origem)")
+    if path.suffix in (".sh", ".bash", ".py", ""):
+        for pattern, label in SUSPICIOUS_PATTERNS:
+            if pattern.search(head):
+                reasons.append(f"script suspeito: {label}")
+                break
+    return reasons
+
+
+def clamav_scan(target):
+    """ClamAV se instalado; devolve linhas de deteção ou None."""
+    if not shutil.which("clamscan"):
+        return None
+    proc = subprocess.run(
+        ["clamscan", "-r", "--no-summary", "--infected", str(target)],
+        capture_output=True, text=True)
+    return [l for l in proc.stdout.splitlines() if "FOUND" in l]
+
+
+def quarantine(path, reason):
+    QUARANTINE.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    dest = QUARANTINE / f"{stamp}-{path.name}.quarentena"
+    shutil.move(str(path), str(dest))
+    dest.chmod(0o600)
+    record = {"original": str(path), "quarantine": str(dest),
+              "reason": reason, "time": time.time()}
+    log = []
+    try:
+        log = json.loads(LOG_FILE.read_text())
+    except Exception:
+        pass
+    log.append(record)
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    LOG_FILE.write_text(json.dumps(log, ensure_ascii=False, indent=1))
+    return dest
+
+
+def heuristic_system_checks():
+    notes = []
+    # Persistência do utilizador
+    for folder in (HOME / ".config/systemd/user",
+                   Path("/var/spool/cron/crontabs")):
+        try:
+            for entry in folder.iterdir():
+                notes.append(f"persistência: {entry}")
+        except OSError:
+            pass
+    # Ficheiros de sistema graváveis por todos (amostra)
+    for folder in (Path("/etc"), Path("/usr/local/bin")):
+        try:
+            for entry in folder.iterdir():
+                if entry.is_file() and entry.stat().st_mode & 0o002:
+                    notes.append(f"gravável por todos: {entry}")
+        except OSError:
+            pass
+    # Portas à escuta
+    try:
+        out = subprocess.run(["ss", "-tlnp"], capture_output=True,
+                             text=True, timeout=5).stdout
+        listening = [l.split()[3] for l in out.splitlines()[1:]
+                     if len(l.split()) > 3]
+        if listening:
+            notes.append("portas TCP à escuta: " + ", ".join(listening[:12]))
+    except Exception:
+        pass
+    return notes
+
+
+def verificar(target):
+    target = Path(target).expanduser()
+    if not target.exists():
+        print(f"Não existe: {target}")
+        return 2
+    print(f"C_A Shield Antivírus — a verificar {target}")
+    print("(verificação honesta: EICAR + hashes + heurísticas"
+          + (" + ClamAV" if shutil.which("clamscan") else
+             "; ClamAV não instalado") + ")")
+    detections = []
+    files = [target] if target.is_file() else [
+        p for p in target.rglob("*") if p.is_file()
+        and QUARANTINE not in p.parents]
+    for path in files:
+        reasons = scan_file(path)
+        for reason in reasons:
+            detections.append((path, reason))
+    clam = clamav_scan(target)
+    if clam:
+        for line in clam:
+            print(f"  ClamAV: {line}")
+    scanned = len(files)
+    if not detections and not clam:
+        print(f"Limpo: {scanned} ficheiros verificados, "
+              "nenhuma deteção.")
+    for path, reason in detections:
+        dest = quarantine(path, reason)
+        print(f"  DETETADO: {path} — {reason}")
+        print(f"    → quarentena: {dest}")
+    for note in heuristic_system_checks():
+        print(f"  Nota: {note}")
+    print("Isto não garante proteção completa: mantém o sistema "
+          "atualizado (Updater) e não executes ficheiros de origem "
+          "desconhecida.")
+    return 1 if detections or clam else 0
+
+
+def estado():
+    print("C_A Shield Antivírus")
+    print("  ClamAV:", "instalado" if shutil.which("clamscan")
+          else "não instalado (verificação embutida ativa)")
+    try:
+        log = json.loads(LOG_FILE.read_text())
+    except Exception:
+        log = []
+    print(f"  Em quarentena: {len(log)} ficheiro(s) em {QUARANTINE}")
+    for note in heuristic_system_checks():
+        print(f"  Nota: {note}")
+    return 0
+
+
+def quarentena():
+    try:
+        log = json.loads(LOG_FILE.read_text())
+    except Exception:
+        log = []
+    if not log:
+        print("Quarentena vazia.")
+        return 0
+    for record in log:
+        when = time.strftime("%d %b %H:%M",
+                             time.localtime(record.get("time", 0)))
+        print(f"{when}  {record.get('original')} — "
+              f"{record.get('reason')}")
+        print(f"         em {record.get('quarantine')}")
+    print("Para restaurar (com cuidado): move o ficheiro de volta "
+          "manualmente; o Shield nunca executa o que está aqui.")
+    return 0
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "estado"
+    if cmd in ("verificar", "scan"):
+        target = argv[2] if len(argv) > 2 else str(HOME / "Downloads")
+        return verificar(target)
+    if cmd in ("quarentena", "quarantine"):
+        return quarentena()
+    if cmd in ("estado", "status"):
+        return estado()
+    print("Uso: cao-antivirus [verificar [caminho] | quarentena | estado]",
+          file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

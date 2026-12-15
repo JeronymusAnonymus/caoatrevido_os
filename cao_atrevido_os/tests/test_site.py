@@ -269,7 +269,7 @@ class SiteTests(unittest.TestCase):
                 self.assertNotIn("codeload.github.com", text, path.name)
                 self.assertNotIn("caoatrevido_os-main", text, path.name)
 
-    def test_store_apps_catalog_lists_all_69_apps(self):
+    def test_store_apps_catalog_lists_all_19_apps(self):
         app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
         expected = {
             "codepode",
@@ -291,56 +291,6 @@ class SiteTests(unittest.TestCase):
             "passwords",
             "morse",
             "snake",
-            "notas_rapidas",
-            "lista_compras",
-            "habitos",
-            "diario",
-            "despesas",
-            "orcamento",
-            "moedas",
-            "bases",
-            "binario",
-            "romano",
-            "percentagens",
-            "regra_tres",
-            "imc",
-            "idade",
-            "datas",
-            "fuso",
-            "uuid",
-            "nomes",
-            "dados",
-            "cara_coroa",
-            "roleta",
-            "frase_passe",
-            "json_format",
-            "regex",
-            "markdown",
-            "maiusculas",
-            "inverter",
-            "lorem",
-            "hash_texto",
-            "base64",
-            "codigo_barras",
-            "ip_local",
-            "disco",
-            "agua",
-            "tabuada",
-            "flashcards",
-            "quiz_mat",
-            "capitais",
-            "forca",
-            "adivinha",
-            "reacao",
-            "campo_minado",
-            "grelha2048",
-            "sudoku",
-            "desenho",
-            "piano",
-            "metronomo",
-            "nether_coords",
-            "encantamentos",
-            "receitas_mc",
         }
         for app_id in expected:
             self.assertIn(f'"{app_id}"', app_js, app_id)
@@ -467,9 +417,9 @@ class SiteTests(unittest.TestCase):
             "data.requestedAt is timestamp",
         ):
             self.assertIn(marker, rules, marker)
-        # Only the 69 published store apps can be queued.
+        # Only the 19 published store apps can be queued.
         self.assertIn("'codepode', 'calculator', 'games'", rules)
-        self.assertIn("'morse', 'snake', 'notas_rapidas'", rules)
+        self.assertIn("'pomodoro', 'paixel', 'memory', 'passwords', 'morse', 'snake'", rules)
         # Owner-only: no admin read on install queues (there is no
         # admin view for them) and no open read.
         pending = rules.split("match /pendingInstalls/{appId}")[1].split(
@@ -673,7 +623,7 @@ class SiteTests(unittest.TestCase):
         status = html.split('id="status"')[1].split("</section>")[0]
         self.assertIn("0.1", status)
         self.assertIn("Python 3.9", html)
-        self.assertIn("<dd>69</dd>", status)
+        self.assertIn("<dd>19</dd>", status)
         self.assertIn(f"<dd>{len(wiki_pages)}</dd>", status)
         self.assertIn("testes a passar", status)
         self.assertIn("14 dez 2026", status)
@@ -1937,11 +1887,11 @@ class PwaAppTests(unittest.TestCase):
     def test_pwa_store_catalogue_and_admin_uid_match_the_site(self):
         app_js = self._read("app.js")
         site_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
-        pattern = r'\{ id: "([a-z0-9_]+)", name:'
+        pattern = r'\{ id: "([a-z_]+)", name:'
         self.assertEqual(
             re.findall(pattern, app_js), re.findall(pattern, site_js)
         )
-        self.assertEqual(len(re.findall(pattern, app_js)), 69)
+        self.assertEqual(len(re.findall(pattern, app_js)), 19)
         # The app imports ADMIN_UID from the shared admin
         # terminal module (single source); the site keeps its
         # own copy, and both must name the same admin.
@@ -3266,7 +3216,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertEqual(len(firestore.splitlines()), 1110)
         self.assertEqual(len(rtdb.splitlines()), 253)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v20", sw)
+        self.assertIn("cao-app-v19", sw)
         self.assertIn("./app-lang.js", sw)
         wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
         for marker in (
@@ -3365,7 +3315,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertIn("push direto de amigos", wiki)
         self.assertIn("notificações falsas", wiki)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v20", sw)
+        self.assertIn("cao-app-v19", sw)
 
 
     def test_tictactoe_live_fixes(self):
@@ -3378,7 +3328,7 @@ class PwaAppTests(unittest.TestCase):
         # reload, zombie waiting games, and an invite whose
         # code fell outside the 80-char notification preview.
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v20", sw)
+        self.assertIn("cao-app-v19", sw)
         self.assertIn('cache: "reload"', sw)
         # Same-origin shell is network-first now.
         self.assertIn("Shell files: network-first", sw)
@@ -3535,7 +3485,7 @@ class PwaAppTests(unittest.TestCase):
 
         # Shell changed, so the SW cache bumps.
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v20", sw)
+        self.assertIn("cao-app-v19", sw)
         firestore = (SITE_ROOT / "firestore.rules").read_text(
             encoding="utf-8"
         )
@@ -3650,7 +3600,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertIn("relay gratuito no Puter", wiki)
         self.assertIn("só existe na memória desse", wiki)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v20", sw)
+        self.assertIn("cao-app-v19", sw)
 
         # Behaviour: mock the relay in node and check the
         # request shape + honest states end to end.
@@ -3871,7 +3821,7 @@ console.log(JSON.stringify({ results, calls: calls.map((c) => ({
         self.assertIn("servidor de confiança", wiki)
         self.assertIn("palavra-passe continua a existir como recuperação", wiki)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v20", sw)
+        self.assertIn("cao-app-v19", sw)
 
 
     def test_fake_os_admin_home_screen(self):
@@ -3935,7 +3885,7 @@ console.log(JSON.stringify({ results, calls: calls.map((c) => ({
         ):
             self.assertIn(marker, css, marker)
         sw = self._read("sw.js")
-        self.assertIn("cao-app-v20", sw)
+        self.assertIn("cao-app-v19", sw)
         self.assertIn("./fake-os.js", sw)
         self.assertIn("./fake-os.css", sw)
         wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")

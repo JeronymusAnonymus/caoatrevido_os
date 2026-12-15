@@ -1,0 +1,91 @@
+#!/bin/sh
+# cao-gravar — gravar o desktop do C_A OS em vídeo (MP4).
+#
+# Uso:
+#   cao-gravar iniciar [--microfone]   começa a gravar (~/Vídeos)
+#   cao-gravar parar                   para e guarda o MP4
+#   cao-gravar estado                  diz se está a gravar
+#
+# Usa ffmpeg x11grab sobre a sessão gráfica atual ($DISPLAY).
+# O ficheiro fica em ~/Vídeos/Gravacao-AAAAMMDD-HHMMSS.mp4.
+set -u
+
+STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/cao-gravar"
+PID_FILE="$STATE_DIR/pid"
+FILE_FILE="$STATE_DIR/file"
+mkdir -p "$STATE_DIR" "$HOME/Vídeos"
+
+recording_pid() {
+    [ -f "$PID_FILE" ] || return 1
+    pid=$(cat "$PID_FILE" 2>/dev/null) || return 1
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
+    echo "$pid"
+}
+
+case "${1:-estado}" in
+    iniciar|start)
+        if pid=$(recording_pid); then
+            echo "Já está a gravar (pid $pid): $(cat "$FILE_FILE" 2>/dev/null)"
+            exit 0
+        fi
+        if ! command -v ffmpeg >/dev/null 2>&1; then
+            echo "ffmpeg não está instalado (cao-loja instalar ffmpeg)."
+            exit 1
+        fi
+        DISPLAY="${DISPLAY:-:0}"
+        export DISPLAY
+        # Resolução atual do ecrã (xrandr), reserva 1280x800.
+        SIZE=$(xrandr 2>/dev/null | awk '/\*/{print $1; exit}')
+        [ -n "$SIZE" ] || SIZE="1280x800"
+        OUT="$HOME/Vídeos/Gravacao-$(date +%Y%m%d-%H%M%S).mp4"
+        if [ "${2:-}" = "--microfone" ]; then
+            # Áudio do microfone via PulseAudio/PipeWire (default source).
+            nohup ffmpeg -y -f x11grab -framerate 25 -video_size "$SIZE" \
+                -i "$DISPLAY" -f pulse -i default \
+                -c:v libx264 -preset veryfast -pix_fmt yuv420p \
+                -c:a aac -shortest "$OUT" \
+                >"$STATE_DIR/ffmpeg.log" 2>&1 &
+        else
+            nohup ffmpeg -y -f x11grab -framerate 25 -video_size "$SIZE" \
+                -i "$DISPLAY" \
+                -c:v libx264 -preset veryfast -pix_fmt yuv420p \
+                "$OUT" >"$STATE_DIR/ffmpeg.log" 2>&1 &
+        fi
+        echo $! > "$PID_FILE"
+        echo "$OUT" > "$FILE_FILE"
+        sleep 1
+        if recording_pid >/dev/null; then
+            echo "A gravar para $OUT"
+        else
+            echo "A gravação falhou ao arrancar. Log: $STATE_DIR/ffmpeg.log"
+            tail -5 "$STATE_DIR/ffmpeg.log" 2>/dev/null
+            exit 1
+        fi
+        ;;
+    parar|stop)
+        if pid=$(recording_pid); then
+            # SIGINT deixa o ffmpeg fechar o MP4 corretamente.
+            kill -INT "$pid" 2>/dev/null || kill "$pid" 2>/dev/null
+            i=0
+            while kill -0 "$pid" 2>/dev/null && [ $i -lt 50 ]; do
+                sleep 0.2; i=$((i + 1))
+            done
+            OUT=$(cat "$FILE_FILE" 2>/dev/null)
+            rm -f "$PID_FILE" "$FILE_FILE"
+            echo "Gravação guardada: $OUT"
+        else
+            echo "Não está a gravar."
+        fi
+        ;;
+    estado|status)
+        if pid=$(recording_pid); then
+            echo "A gravar (pid $pid): $(cat "$FILE_FILE" 2>/dev/null)"
+        else
+            echo "Não está a gravar."
+        fi
+        ;;
+    *)
+        echo "Uso: cao-gravar [iniciar [--microfone] | parar | estado]"
+        exit 1
+        ;;
+esac
