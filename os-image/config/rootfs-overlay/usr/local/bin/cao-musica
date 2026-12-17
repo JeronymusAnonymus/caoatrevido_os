@@ -1,0 +1,483 @@
+#!/usr/bin/env python3
+"""cao-musica - leitor de musica local (fase 25).
+
+Biblioteca = ficheiros de audio na pasta de musica
+(~/Musica, CAO_MUSICA_PASTA), sem streaming nem conta.
+Reproducao com ffplay (ffmpeg, ja na imagem; paplay/aplay
+como reserva p/ .wav). Playlists guardadas em JSON em
+~/.local/share/cao/musica (CAO_MUSICA_DIR), estado do
+reprodutor (pid/fila) no mesmo sitio, 0600.
+
+Comandos:
+  estado                  reprodutor, biblioteca, playlists
+  listar [--procurar TXT] biblioteca TSV num/duracao/nome/caminho
+  info FICHEIRO|NUM       titulo/artista/duracao (ffprobe)
+  tocar FICHEIRO|NUM [--volume 0-100] [--dry-run]
+  tocar-lista NOME [--baralhar] [--repetir] [--dry-run]
+  pausa | continuar       SIGSTOP/SIGCONT no reprodutor
+  parar                   para o reprodutor
+  seguinte | anterior     avanca/recua na fila
+  a-tocar                 o que esta a tocar (ou parado)
+  playlists               listar playlists (nome, faixas)
+  playlist-criar NOME
+  playlist-adicionar NOME FICHEIRO|NUM
+  playlist-mostrar NOME   faixas TSV
+  playlist-remover NOME --confirmar
+  nota                    limites honestos
+
+Honesto: so ficheiros locais; sem streaming, sem letras,
+sem capa embutida na app; procurar posicao (seek) nao esta
+disponivel com ffplay -nodisp; pausa congela o processo.
+CAO_MUSICA_FFPLAY muda o reprodutor (testes).
+"""
+import argparse
+import json
+import os
+import random
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+PASTA = Path(os.environ.get("CAO_MUSICA_PASTA", HOME / "Musica"))
+DIR = Path(os.environ.get(
+    "CAO_MUSICA_DIR", HOME / ".local/share/cao/musica"))
+EXTS = {".mp3", ".ogg", ".oga", ".wav", ".flac", ".m4a",
+        ".opus", ".aac", ".wma"}
+
+
+def biblioteca():
+    if not PASTA.is_dir():
+        return []
+    found = []
+    for root, dirs, files in os.walk(PASTA):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for name in files:
+            p = Path(root) / name
+            if p.suffix.lower() in EXTS and not p.is_symlink():
+                found.append(p)
+    return sorted(found, key=lambda p: str(p).lower())
+
+
+def _load(nome, omissao):
+    try:
+        data = json.loads((DIR / nome).read_text())
+        return data if isinstance(data, type(omissao)) else omissao
+    except Exception:
+        return omissao
+
+
+def _save(nome, data):
+    DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(DIR, 0o700)
+    except OSError:
+        pass
+    path = DIR / nome
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def playlists():
+    data = _load("playlists.json", {})
+    return {k: [str(x) for x in v] for k, v in data.items()
+            if isinstance(v, list)}
+
+
+def estado_rep():
+    return _load("reprodutor.json", {})
+
+
+def _vivo(pid):
+    if not pid:
+        return False
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except Exception:
+        return False
+
+
+def resolver(ref):
+    """FICHEIRO existente ou NUM da biblioteca (1-based)."""
+    p = Path(ref).expanduser()
+    if p.is_file():
+        if p.suffix.lower() not in EXTS:
+            return None, f"Nao e audio conhecido: {p.name}"
+        return p, ""
+    if str(ref).isdigit():
+        lib = biblioteca()
+        idx = int(ref) - 1
+        if 0 <= idx < len(lib):
+            return lib[idx], ""
+        return None, f"Numero fora da biblioteca (1-{len(lib)})."
+    return None, f"Ficheiro nao encontrado: {ref}"
+
+
+def duracao(path):
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return None
+    try:
+        out = subprocess.run(
+            [ffprobe, "-v", "error", "-show_entries",
+             "format=duration:format_tags=title,artist",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=15)
+        fmt = json.loads(out.stdout or "{}").get("format", {})
+        tags = fmt.get("tags", {}) or {}
+        return {"segundos": float(fmt.get("duration") or 0),
+                "titulo": tags.get("title", ""),
+                "artista": tags.get("artist", "")}
+    except Exception:
+        return None
+
+
+def _mmss(seg):
+    if not seg:
+        return "--:--"
+    seg = int(seg)
+    return f"{seg // 60}:{seg % 60:02d}"
+
+
+def comando_reprodutor(path, volume=80):
+    ffplay = os.environ.get("CAO_MUSICA_FFPLAY") \
+        or shutil.which("ffplay")
+    if ffplay:
+        return [ffplay, "-nodisp", "-autoexit", "-loglevel",
+                "error", "-volume", str(volume), str(path)]
+    if path.suffix.lower() == ".wav":
+        for nome in ("paplay", "aplay"):
+            exe = shutil.which(nome)
+            if exe:
+                return [exe, str(path)]
+    return None
+
+
+def tocar_fila(fila, indice=0, volume=80, repetir=False,
+               dry=False):
+    fila = [str(x) for x in fila]
+    if not fila or not (0 <= indice < len(fila)):
+        print("Fila vazia ou indice invalido.")
+        return 2
+    path = Path(fila[indice])
+    if not path.is_file():
+        print(f"Ficheiro em falta: {path}")
+        return 1
+    cmd = comando_reprodutor(path, volume)
+    if cmd is None:
+        print("Sem reprodutor (ffplay da ffmpeg). Instala "
+              "ffmpeg pela Loja.")
+        return 1
+    if dry:
+        print("[dry-run]", " ".join(cmd))
+        print(f"A tocar (simulado): {path.name}")
+        return 0
+    parar(silencioso=True)
+    try:
+        proc = subprocess.Popen(
+            cmd, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True)
+    except Exception as exc:
+        print(f"Nao consegui arrancar o reprodutor: {exc}")
+        return 1
+    _save("reprodutor.json", {
+        "pid": proc.pid, "fila": fila, "indice": indice,
+        "volume": volume, "repetir": bool(repetir),
+        "pausado": False, "desde": time.time()})
+    print(f"A tocar: {path.name} "
+          f"({indice + 1}/{len(fila)})")
+    return 0
+
+
+def parar(silencioso=False):
+    st = estado_rep()
+    pid = st.get("pid")
+    if pid and _vivo(pid):
+        try:
+            os.kill(int(pid), signal.SIGCONT)
+        except Exception:
+            pass
+        try:
+            os.kill(int(pid), signal.SIGTERM)
+        except Exception:
+            pass
+    if st:
+        _save("reprodutor.json", {})
+    if not silencioso:
+        print("Reprodutor parado." if pid else
+              "Nada estava a tocar.")
+    return 0
+
+
+def cmd_estado(_args):
+    lib = biblioteca()
+    pls = playlists()
+    st = estado_rep()
+    tocando = _vivo(st.get("pid"))
+    print(f"Biblioteca: {PASTA} ({len(lib)} faixas)")
+    print(f"Playlists: {len(pls)}"
+          + (": " + ", ".join(sorted(pls)) if pls else ""))
+    if tocando and st.get("fila"):
+        atual = Path(st["fila"][st.get("indice", 0)]).name
+        print(f"A tocar: {atual}"
+              + (" (pausado)" if st.get("pausado") else ""))
+    else:
+        print("A tocar: nada")
+    print("Reprodutor: " + ("ffplay" if shutil.which("ffplay")
+                            or os.environ.get("CAO_MUSICA_FFPLAY")
+                            else "em falta (instala ffmpeg)"))
+    return 0
+
+
+def cmd_listar(args):
+    lib = biblioteca()
+    if args.procurar:
+        termo = args.procurar.lower()
+        lib = [p for p in lib if termo in p.name.lower()]
+    if not lib:
+        print(f"Sem musica em {PASTA}. Poe la ficheiros "
+              "mp3/ogg/wav/flac/m4a/opus.")
+        return 0
+    for i, p in enumerate(lib, 1):
+        info = duracao(p) if args.duracoes else None
+        print(f"{i}\t{_mmss(info['segundos']) if info else '--:--'}"
+              f"\t{p.stem}\t{p}")
+    return 0
+
+
+def cmd_info(args):
+    path, erro = resolver(args.ref)
+    if path is None:
+        print(erro)
+        return 2
+    info = duracao(path)
+    print(f"Ficheiro: {path}")
+    print(f"Tamanho: {path.stat().st_size} bytes")
+    if info:
+        print(f"Titulo: {info['titulo'] or path.stem}")
+        print(f"Artista: {info['artista'] or '(sem tag)'}")
+        print(f"Duracao: {_mmss(info['segundos'])}")
+    else:
+        print("Duracao/tags: ffprobe nao disponivel ou sem dados.")
+    return 0
+
+
+def cmd_tocar(args):
+    path, erro = resolver(args.ref)
+    if path is None:
+        print(erro)
+        return 2
+    return tocar_fila([path], 0, args.volume, dry=args.dry_run)
+
+
+def cmd_tocar_lista(args):
+    pls = playlists()
+    fila = pls.get(args.nome)
+    if fila is None:
+        print(f"Playlist nao existe: {args.nome}")
+        return 2
+    fila = [x for x in fila if Path(x).is_file()]
+    if not fila:
+        print("Playlist vazia (ou ficheiros em falta).")
+        return 1
+    if args.baralhar:
+        random.shuffle(fila)
+    return tocar_fila(fila, 0, args.volume, args.repetir,
+                      dry=args.dry_run)
+
+
+def _mover(delta):
+    st = estado_rep()
+    fila = st.get("fila") or []
+    if not fila:
+        print("Nada na fila. Toca uma faixa ou playlist primeiro.")
+        return 1
+    indice = int(st.get("indice", 0)) + delta
+    if indice >= len(fila):
+        if st.get("repetir"):
+            indice = 0
+        else:
+            parar(silencioso=True)
+            print("Fim da fila.")
+            return 0
+    if indice < 0:
+        indice = 0
+    return tocar_fila(fila, indice, st.get("volume", 80),
+                      st.get("repetir", False))
+
+
+def cmd_pausa(args, pausar=True):
+    st = estado_rep()
+    pid = st.get("pid")
+    if not _vivo(pid):
+        print("Nada esta a tocar.")
+        return 1
+    try:
+        os.kill(int(pid),
+                signal.SIGSTOP if pausar else signal.SIGCONT)
+    except Exception as exc:
+        print(f"Nao consegui: {exc}")
+        return 1
+    st["pausado"] = pausar
+    _save("reprodutor.json", st)
+    print("Pausado." if pausar else "A continuar.")
+    return 0
+
+
+def cmd_a_tocar(_args):
+    st = estado_rep()
+    if _vivo(st.get("pid")) and st.get("fila"):
+        idx = st.get("indice", 0)
+        print(f"{idx + 1}/{len(st['fila'])}\t"
+              f"{'pausado' if st.get('pausado') else 'a tocar'}"
+              f"\t{Path(st['fila'][idx]).name}")
+    else:
+        print("parado")
+    return 0
+
+
+def cmd_playlists(_args):
+    pls = playlists()
+    if not pls:
+        print("Sem playlists. Cria: cao-musica playlist-criar NOME")
+        return 0
+    for nome in sorted(pls):
+        print(f"{nome}\t{len(pls[nome])}")
+    return 0
+
+
+def cmd_playlist_criar(args):
+    pls = playlists()
+    if args.nome in pls:
+        print(f"Playlist ja existe: {args.nome}")
+        return 2
+    pls[args.nome] = []
+    _save("playlists.json", pls)
+    print(f"Playlist criada: {args.nome}")
+    return 0
+
+
+def cmd_playlist_adicionar(args):
+    pls = playlists()
+    if args.nome not in pls:
+        print(f"Playlist nao existe: {args.nome}")
+        return 2
+    path, erro = resolver(args.ref)
+    if path is None:
+        print(erro)
+        return 2
+    if str(path) in pls[args.nome]:
+        print("Ja esta na playlist.")
+        return 0
+    pls[args.nome].append(str(path))
+    _save("playlists.json", pls)
+    print(f"Adicionado a {args.nome}: {path.name} "
+          f"({len(pls[args.nome])} faixas)")
+    return 0
+
+
+def cmd_playlist_mostrar(args):
+    pls = playlists()
+    if args.nome not in pls:
+        print(f"Playlist nao existe: {args.nome}")
+        return 2
+    for i, item in enumerate(pls[args.nome], 1):
+        existe = "ok" if Path(item).is_file() else "em falta"
+        print(f"{i}\t{existe}\t{Path(item).stem}\t{item}")
+    return 0
+
+
+def cmd_playlist_remover(args):
+    pls = playlists()
+    if args.nome not in pls:
+        print(f"Playlist nao existe: {args.nome}")
+        return 2
+    if not args.confirmar:
+        print("Confirma com --confirmar.")
+        return 2
+    del pls[args.nome]
+    _save("playlists.json", pls)
+    print(f"Playlist removida: {args.nome}")
+    return 0
+
+
+def cmd_nota(_args):
+    print("Musica so local: ficheiros em " + str(PASTA) +
+          " (mp3/ogg/wav/flac/m4a/opus/aac). Sem streaming, "
+          "sem conta, sem letras nem capas. ffplay (ffmpeg) "
+          "toca; pausa congela o processo; seek nao esta "
+          "disponivel. Playlists sao listas de caminhos: se "
+          "moveres os ficheiros, as entradas ficam 'em falta'.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="cao-musica")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    p = sub.add_parser("listar")
+    p.add_argument("--procurar", default="")
+    p.add_argument("--duracoes", action="store_true")
+    p = sub.add_parser("info")
+    p.add_argument("ref")
+    p = sub.add_parser("tocar")
+    p.add_argument("ref")
+    p.add_argument("--volume", type=int, default=80)
+    p.add_argument("--dry-run", action="store_true")
+    p = sub.add_parser("tocar-lista")
+    p.add_argument("nome")
+    p.add_argument("--volume", type=int, default=80)
+    p.add_argument("--baralhar", action="store_true")
+    p.add_argument("--repetir", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    sub.add_parser("pausa")
+    sub.add_parser("continuar")
+    sub.add_parser("parar")
+    sub.add_parser("seguinte")
+    sub.add_parser("anterior")
+    sub.add_parser("a-tocar")
+    sub.add_parser("playlists")
+    p = sub.add_parser("playlist-criar")
+    p.add_argument("nome")
+    p = sub.add_parser("playlist-adicionar")
+    p.add_argument("nome")
+    p.add_argument("ref")
+    p = sub.add_parser("playlist-mostrar")
+    p.add_argument("nome")
+    p = sub.add_parser("playlist-remover")
+    p.add_argument("nome")
+    p.add_argument("--confirmar", action="store_true")
+    sub.add_parser("nota")
+    args = parser.parse_args(argv)
+    volume = getattr(args, "volume", None)
+    if volume is not None and not (0 <= volume <= 100):
+        print("Volume entre 0 e 100.")
+        return 2
+    handlers = {
+        "estado": cmd_estado, "listar": cmd_listar,
+        "info": cmd_info, "tocar": cmd_tocar,
+        "tocar-lista": cmd_tocar_lista,
+        "pausa": lambda a: cmd_pausa(a, True),
+        "continuar": lambda a: cmd_pausa(a, False),
+        "parar": lambda a: parar(),
+        "seguinte": lambda a: _mover(1),
+        "anterior": lambda a: _mover(-1),
+        "a-tocar": cmd_a_tocar, "playlists": cmd_playlists,
+        "playlist-criar": cmd_playlist_criar,
+        "playlist-adicionar": cmd_playlist_adicionar,
+        "playlist-mostrar": cmd_playlist_mostrar,
+        "playlist-remover": cmd_playlist_remover,
+        "nota": cmd_nota,
+    }
+    return handlers[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""cao-calculadora - calculadora avancada + grafica (fase 26).
+
+Avaliador seguro por AST (sem eval): numeros, + - * / // % **
+e parenteses, funcoes sin cos tan asin acos atan sinh cosh
+tanh log (base 10) ln sqrt exp abs floor ceil round fact,
+constantes pi e tau. Na grafica, a variavel e x.
+
+Comandos:
+  estado                    historico guardado, modo angulos
+  calcular EXPR [--graus]   resultado (trig em radianos;
+                            --graus usa graus)
+  grafica EXPR [--de A] [--ate B] [--pontos N] [--graus]
+                            pontos TSV x/y (a app desenha)
+  tabela EXPR [--de A] [--ate B] [--passo P] [--graus]
+                            tabela de valores de f(x)
+  historico [--limpar]      ultimos calculos (locais)
+  nota                      limites honestos
+
+Historico em ~/.local/share/cao/calculadora
+(CAO_CALCULADORA_DIR), 0600, maximo 100 entradas.
+Honesto: virgula flutuante normal (0.1+0.2 nao e exato);
+sem calculo simbolico (nao resolve equacoes nem
+simplifica); expoentes/resultados enormes sao recusados
+para nao encravar.
+"""
+import argparse
+import ast
+import json
+import math
+import os
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+DIR = Path(os.environ.get(
+    "CAO_CALCULADORA_DIR",
+    HOME / ".local/share/cao/calculadora"))
+MAX_HIST = 100
+MAX_ABS = 1e308
+
+
+class ErroCalc(Exception):
+    pass
+
+
+def _funcoes(graus):
+    conv = math.radians if graus else (lambda v: v)
+    inv = math.degrees if graus else (lambda v: v)
+    return {
+        "sin": lambda v: math.sin(conv(v)),
+        "cos": lambda v: math.cos(conv(v)),
+        "tan": lambda v: math.tan(conv(v)),
+        "asin": lambda v: inv(math.asin(v)),
+        "acos": lambda v: inv(math.acos(v)),
+        "atan": lambda v: inv(math.atan(v)),
+        "sinh": math.sinh, "cosh": math.cosh,
+        "tanh": math.tanh,
+        "log": math.log10, "ln": math.log,
+        "sqrt": math.sqrt, "exp": math.exp,
+        "abs": abs, "floor": math.floor, "ceil": math.ceil,
+        "round": lambda v: round(v),
+        "fact": lambda v: math.gamma(v + 1),
+    }
+
+
+CONSTANTES = {"pi": math.pi, "e": math.e, "tau": math.tau}
+
+
+def _avaliar(no, funcoes, variaveis):
+    if isinstance(no, ast.Expression):
+        return _avaliar(no.body, funcoes, variaveis)
+    if isinstance(no, ast.Constant):
+        if isinstance(no.value, (int, float)) and \
+                not isinstance(no.value, bool):
+            return float(no.value)
+        raise ErroCalc("So numeros sao permitidos.")
+    if isinstance(no, ast.Name):
+        if no.id in variaveis:
+            return float(variaveis[no.id])
+        if no.id in CONSTANTES:
+            return CONSTANTES[no.id]
+        raise ErroCalc(f"Nome desconhecido: {no.id}")
+    if isinstance(no, ast.UnaryOp) and isinstance(
+            no.op, (ast.UAdd, ast.USub)):
+        valor = _avaliar(no.operand, funcoes, variaveis)
+        return valor if isinstance(no.op, ast.UAdd) else -valor
+    if isinstance(no, ast.BinOp):
+        a = _avaliar(no.left, funcoes, variaveis)
+        b = _avaliar(no.right, funcoes, variaveis)
+        if isinstance(no.op, ast.Add):
+            return a + b
+        if isinstance(no.op, ast.Sub):
+            return a - b
+        if isinstance(no.op, ast.Mult):
+            return a * b
+        if isinstance(no.op, ast.Div):
+            if b == 0:
+                raise ErroCalc("Divisao por zero.")
+            return a / b
+        if isinstance(no.op, ast.FloorDiv):
+            if b == 0:
+                raise ErroCalc("Divisao por zero.")
+            return a // b
+        if isinstance(no.op, ast.Mod):
+            if b == 0:
+                raise ErroCalc("Divisao por zero.")
+            return a % b
+        if isinstance(no.op, ast.Pow):
+            if abs(b) > 1000:
+                raise ErroCalc("Expoente demasiado grande.")
+            if a < 0 and b != int(b):
+                raise ErroCalc("Raiz de numero negativo.")
+            return a ** b
+        raise ErroCalc("Operador nao suportado.")
+    if isinstance(no, ast.Call):
+        if not isinstance(no.func, ast.Name) or \
+                no.func.id not in funcoes:
+            raise ErroCalc("Funcao nao suportada "
+                           "(sin/cos/log/sqrt/...).")
+        if len(no.args) != 1 or no.keywords:
+            raise ErroCalc("As funcoes levam 1 argumento.")
+        return float(funcoes[no.func.id](
+            _avaliar(no.args[0], funcoes, variaveis)))
+    raise ErroCalc("Expressao nao suportada.")
+
+
+def calcular(expr, graus=False, x=None):
+    expr = expr.strip().replace(",", ".").replace("^", "**")
+    if not expr or len(expr) > 500:
+        raise ErroCalc("Expressao vazia ou demasiado longa.")
+    try:
+        arvore = ast.parse(expr, mode="eval")
+    except SyntaxError:
+        raise ErroCalc("Expressao invalida (parenteses?).")
+    variaveis = {} if x is None else {"x": x}
+    try:
+        valor = _avaliar(arvore, _funcoes(graus), variaveis)
+    except ErroCalc:
+        raise
+    except (ValueError, OverflowError, ZeroDivisionError):
+        raise ErroCalc("Fora do dominio (ex.: sqrt/log de "
+                       "negativo, resultado enorme).")
+    if not math.isfinite(valor) or abs(valor) > MAX_ABS:
+        raise ErroCalc("Resultado demasiado grande.")
+    return valor
+
+
+def _fmt(valor):
+    if valor == int(valor) and abs(valor) < 1e15:
+        return str(int(valor))
+    return f"{valor:.10g}"
+
+
+def _historico():
+    try:
+        data = json.loads((DIR / "historico.json").read_text())
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _guardar_historico(entradas):
+    DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(DIR, 0o700)
+    except OSError:
+        pass
+    path = DIR / "historico.json"
+    path.write_text(json.dumps(entradas[-MAX_HIST:],
+                               ensure_ascii=False, indent=1))
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def cmd_estado(_args):
+    print(f"Historico: {len(_historico())} calculos guardados")
+    print("Funcoes: sin cos tan asin acos atan sinh cosh "
+          "tanh log ln sqrt exp abs floor ceil round fact")
+    print("Constantes: pi e tau; grafica usa a variavel x")
+    return 0
+
+
+def cmd_calcular(args):
+    try:
+        valor = calcular(args.expr, graus=args.graus)
+    except ErroCalc as exc:
+        print(f"Erro: {exc}")
+        return 1
+    print(_fmt(valor))
+    hist = _historico()
+    hist.append({"expr": args.expr, "resultado": _fmt(valor),
+                 "graus": bool(args.graus),
+                 "quando": time.strftime("%Y-%m-%d %H:%M")})
+    _guardar_historico(hist)
+    return 0
+
+
+def _pontos(args, passo=None):
+    if args.ate <= args.de:
+        raise ErroCalc("--ate tem de ser maior que --de.")
+    if passo:
+        if passo <= 0:
+            raise ErroCalc("--passo tem de ser positivo.")
+        xs = []
+        x = args.de
+        while x <= args.ate + 1e-12 and len(xs) < 1000:
+            xs.append(x)
+            x += passo
+    else:
+        n = max(2, min(2000, args.pontos))
+        xs = [args.de + (args.ate - args.de) * i / (n - 1)
+              for i in range(n)]
+    for x in xs:
+        try:
+            y = calcular(args.expr, graus=args.graus, x=x)
+            print(f"{_fmt(x)}\t{_fmt(y)}")
+        except ErroCalc:
+            print(f"{_fmt(x)}\t-")   # fora do dominio
+    return 0
+
+
+def cmd_grafica(args):
+    try:
+        return _pontos(args)
+    except ErroCalc as exc:
+        print(f"Erro: {exc}")
+        return 1
+
+
+def cmd_tabela(args):
+    try:
+        return _pontos(args, passo=args.passo)
+    except ErroCalc as exc:
+        print(f"Erro: {exc}")
+        return 1
+
+
+def cmd_historico(args):
+    if args.limpar:
+        _guardar_historico([])
+        print("Historico limpo.")
+        return 0
+    hist = _historico()
+    if not hist:
+        print("Historico vazio.")
+        return 0
+    for entrada in hist[-30:]:
+        print(f"{entrada.get('quando', '')}\t"
+              f"{entrada.get('expr', '')} = "
+              f"{entrada.get('resultado', '')}")
+    return 0
+
+
+def cmd_nota(_args):
+    print("Calculadora avancada local: avaliador seguro "
+          "(sem eval), trigonometria em radianos ou graus, "
+          "grafica de f(x) desenhada na app. Honesto: "
+          "virgula flutuante (0.1+0.2 nao e exato), sem "
+          "calculo simbolico (nao resolve equacoes), "
+          "resultados enormes recusados.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="cao-calculadora",
+        description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    p = sub.add_parser("calcular")
+    p.add_argument("expr")
+    p.add_argument("--graus", action="store_true")
+    p = sub.add_parser("grafica")
+    p.add_argument("expr")
+    p.add_argument("--de", type=float, default=-10)
+    p.add_argument("--ate", type=float, default=10)
+    p.add_argument("--pontos", type=int, default=200)
+    p.add_argument("--graus", action="store_true")
+    p = sub.add_parser("tabela")
+    p.add_argument("expr")
+    p.add_argument("--de", type=float, default=0)
+    p.add_argument("--ate", type=float, default=10)
+    p.add_argument("--passo", type=float, default=1)
+    p.add_argument("--graus", action="store_true")
+    p = sub.add_parser("historico")
+    p.add_argument("--limpar", action="store_true")
+    sub.add_parser("nota")
+    args = parser.parse_args(argv)
+    handlers = {
+        "estado": cmd_estado, "calcular": cmd_calcular,
+        "grafica": cmd_grafica, "tabela": cmd_tabela,
+        "historico": cmd_historico, "nota": cmd_nota,
+    }
+    return handlers[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

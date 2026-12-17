@@ -1,0 +1,382 @@
+#!/usr/bin/env python3
+"""cao-cofre - gestor de palavras-passe local (fase 25).
+
+Cofre encriptado so neste computador: AES-256-GCM
+(cryptography, ja na imagem) com chave derivada da
+palavra-passe mestra por PBKDF2-HMAC-SHA256, 600000
+iteracoes, sal aleatorio. Ficheiro
+~/.local/share/cao/cofre/cofre.json (CAO_COFRE_DIR),
+pasta 0700, ficheiro 0600. Sem nuvem, sem conta, sem
+exportacao em texto simples.
+
+A palavra-passe mestra NUNCA vai em argv (outros
+processos veem argv): vem de CAO_COFRE_SENHA (a app usa
+isto) ou e pedida no terminal com getpass. A senha de
+uma entrada nova vem de CAO_COFRE_ENTRADA_SENHA ou
+getpass, pelo mesmo motivo.
+
+Comandos:
+  estado                  cofre existe? (sem desbloquear)
+  criar                   cria cofre vazio (mestra >= 10)
+  listar                  nomes/utilizadores/urls (sem senhas)
+  adicionar NOME [--utilizador U] [--url URL] [--notas TXT]
+  mostrar NOME [--revelar]  sem --revelar a senha fica ••••
+  copiar NOME             copia a senha (xclip)
+  apagar NOME --confirmar
+  gerar [--comprimento N] [--sem-simbolos]
+  mudar-mestra            nova mestra via CAO_COFRE_NOVA_SENHA
+                          ou getpass
+  nota                    limites honestos
+
+Honesto: se esqueceres a mestra, o cofre nao abre -
+nao ha recuperacao nem porta dos fundos. Quem tiver a
+sessao desbloqueada e a mestra ve tudo; bloquear o ecra
+continua a importar. Copiar poe a senha na area de
+transferencia (outras apps podem le-la).
+"""
+import argparse
+import base64
+import getpass
+import json
+import os
+import secrets
+import shutil
+import string
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+DIR = Path(os.environ.get(
+    "CAO_COFRE_DIR", HOME / ".local/share/cao/cofre"))
+FICHEIRO = DIR / "cofre.json"
+ITERACOES = 600_000
+MIN_MESTRA = 10
+
+
+def _crypto():
+    try:
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.ciphers.aead \
+            import AESGCM
+        from cryptography.hazmat.primitives.kdf.pbkdf2 \
+            import PBKDF2HMAC
+        return hashes, AESGCM, PBKDF2HMAC
+    except Exception:
+        return None, None, None
+
+
+def _chave(mestra, sal, iteracoes):
+    hashes, _a, PBKDF2HMAC = _crypto()
+    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32,
+                     salt=sal, iterations=iteracoes)
+    return kdf.derive(mestra.encode("utf-8"))
+
+
+def _mestra(env="CAO_COFRE_SENHA", prompt="Palavra-passe mestra: "):
+    valor = os.environ.get(env)
+    if valor:
+        return valor
+    if sys.stdin.isatty():
+        return getpass.getpass(prompt)
+    return ""
+
+
+def _guardar(mestra, entradas):
+    _h, AESGCM, _k = _crypto()
+    sal = os.urandom(16)
+    nonce = os.urandom(12)
+    claro = json.dumps({"entradas": entradas},
+                       ensure_ascii=False).encode("utf-8")
+    cifrado = AESGCM(_chave(mestra, sal, ITERACOES)).encrypt(
+        nonce, claro, b"cao-cofre-v1")
+    DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(DIR, 0o700)
+    except OSError:
+        pass
+    dados = {
+        "versao": 1, "kdf": "PBKDF2-HMAC-SHA256",
+        "iteracoes": ITERACOES,
+        "sal": base64.b64encode(sal).decode(),
+        "nonce": base64.b64encode(nonce).decode(),
+        "cifrado": base64.b64encode(cifrado).decode(),
+    }
+    tmp = FICHEIRO.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dados, indent=1))
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, FICHEIRO)
+    try:
+        os.chmod(FICHEIRO, 0o600)
+    except OSError:
+        pass
+
+
+def _abrir(mestra):
+    """Entradas ou None (mestra errada/cofre adulterado)."""
+    _h, AESGCM, _k = _crypto()
+    try:
+        dados = json.loads(FICHEIRO.read_text())
+        sal = base64.b64decode(dados["sal"])
+        nonce = base64.b64decode(dados["nonce"])
+        cifrado = base64.b64decode(dados["cifrado"])
+        iteracoes = int(dados.get("iteracoes", ITERACOES))
+        claro = AESGCM(_chave(mestra, sal, iteracoes)).decrypt(
+            nonce, cifrado, b"cao-cofre-v1")
+        entradas = json.loads(claro.decode("utf-8"))["entradas"]
+        return entradas if isinstance(entradas, list) else None
+    except Exception:
+        return None
+
+
+def _desbloquear():
+    """(mestra, entradas) ou (None, codigo) com mensagem."""
+    if _crypto()[1] is None:
+        print("cryptography nao instalado "
+              "(python3-cryptography).")
+        return None, 1
+    if not FICHEIRO.is_file():
+        print("Ainda nao ha cofre. Cria: cao-cofre criar")
+        return None, 1
+    mestra = _mestra()
+    if not mestra:
+        print("Sem palavra-passe mestra (CAO_COFRE_SENHA ou "
+              "terminal interativo).")
+        return None, 2
+    entradas = _abrir(mestra)
+    if entradas is None:
+        print("Palavra-passe mestra errada (ou cofre "
+              "adulterado).")
+        return None, 1
+    return (mestra, entradas), 0
+
+
+def _procurar(entradas, nome):
+    for entrada in entradas:
+        if entrada.get("nome", "").lower() == nome.lower():
+            return entrada
+    return None
+
+
+def cmd_estado(_args):
+    if FICHEIRO.is_file():
+        print(f"Cofre existe: {FICHEIRO} (encriptado, "
+              "bloqueado). Desbloqueia com a mestra.")
+    else:
+        print("Sem cofre ainda. Cria: cao-cofre criar")
+    print("Encriptacao: AES-256-GCM + PBKDF2-HMAC-SHA256 "
+          f"({ITERACOES} iteracoes). So local, sem nuvem.")
+    return 0
+
+
+def cmd_criar(_args):
+    if _crypto()[1] is None:
+        print("cryptography nao instalado "
+              "(python3-cryptography).")
+        return 1
+    if FICHEIRO.is_file():
+        print("Ja existe um cofre. Nao vou apagar o atual.")
+        return 2
+    mestra = _mestra(prompt="Nova palavra-passe mestra: ")
+    if len(mestra) < MIN_MESTRA:
+        print(f"A mestra precisa de pelo menos {MIN_MESTRA} "
+              "caracteres.")
+        return 2
+    _guardar(mestra, [])
+    print(f"Cofre criado: {FICHEIRO}")
+    print("Guarda bem a mestra: sem ela nao ha recuperacao.")
+    return 0
+
+
+def cmd_listar(_args):
+    aberto, codigo = _desbloquear()
+    if aberto is None:
+        return codigo
+    _mestra_v, entradas = aberto
+    if not entradas:
+        print("Cofre vazio.")
+        return 0
+    for entrada in sorted(entradas,
+                          key=lambda e: e.get("nome", "").lower()):
+        print(f"{entrada.get('nome', '')}\t"
+              f"{entrada.get('utilizador', '')}\t"
+              f"{entrada.get('url', '')}")
+    return 0
+
+
+def cmd_adicionar(args):
+    aberto, codigo = _desbloquear()
+    if aberto is None:
+        return codigo
+    mestra, entradas = aberto
+    if _procurar(entradas, args.nome):
+        print(f"Ja existe uma entrada: {args.nome}")
+        return 2
+    senha = os.environ.get("CAO_COFRE_ENTRADA_SENHA", "")
+    if not senha and sys.stdin.isatty():
+        senha = getpass.getpass(f"Senha para {args.nome}: ")
+    if not senha:
+        print("Sem senha da entrada "
+              "(CAO_COFRE_ENTRADA_SENHA ou terminal).")
+        return 2
+    agora = time.strftime("%Y-%m-%d %H:%M")
+    entradas.append({
+        "nome": args.nome, "utilizador": args.utilizador,
+        "senha": senha, "url": args.url, "notas": args.notas,
+        "criado": agora, "atualizado": agora})
+    _guardar(mestra, entradas)
+    print(f"Guardado no cofre: {args.nome}")
+    return 0
+
+
+def cmd_mostrar(args):
+    aberto, codigo = _desbloquear()
+    if aberto is None:
+        return codigo
+    _m, entradas = aberto
+    entrada = _procurar(entradas, args.nome)
+    if entrada is None:
+        print(f"Entrada nao encontrada: {args.nome}")
+        return 2
+    print(f"Nome: {entrada.get('nome', '')}")
+    print(f"Utilizador: {entrada.get('utilizador', '')}")
+    print(f"URL: {entrada.get('url', '')}")
+    if args.revelar:
+        print(f"Senha: {entrada.get('senha', '')}")
+    else:
+        print("Senha: •••••••• (usa --revelar para ver)")
+    if entrada.get("notas"):
+        print(f"Notas: {entrada['notas']}")
+    return 0
+
+
+def cmd_copiar(args):
+    aberto, codigo = _desbloquear()
+    if aberto is None:
+        return codigo
+    _m, entradas = aberto
+    entrada = _procurar(entradas, args.nome)
+    if entrada is None:
+        print(f"Entrada nao encontrada: {args.nome}")
+        return 2
+    xclip = shutil.which("xclip")
+    if not xclip:
+        print("xclip nao instalado; nao copiei nada.")
+        return 1
+    try:
+        subprocess.run([xclip, "-selection", "clipboard"],
+                       input=entrada.get("senha", ""),
+                       text=True, timeout=10, check=True)
+    except Exception as exc:
+        print(f"Nao consegui copiar: {exc}")
+        return 1
+    print(f"Senha de {args.nome} copiada. Outras apps podem "
+          "ler a area de transferencia: limpa-a depois.")
+    return 0
+
+
+def cmd_apagar(args):
+    aberto, codigo = _desbloquear()
+    if aberto is None:
+        return codigo
+    mestra, entradas = aberto
+    entrada = _procurar(entradas, args.nome)
+    if entrada is None:
+        print(f"Entrada nao encontrada: {args.nome}")
+        return 2
+    if not args.confirmar:
+        print("Confirma com --confirmar.")
+        return 2
+    entradas.remove(entrada)
+    _guardar(mestra, entradas)
+    print(f"Apagado do cofre: {args.nome}")
+    return 0
+
+
+def cmd_gerar(args):
+    if not (8 <= args.comprimento <= 128):
+        print("Comprimento entre 8 e 128.")
+        return 2
+    alfabeto = string.ascii_letters + string.digits
+    if not args.sem_simbolos:
+        alfabeto += "!@#$%^&*()-_=+[]{}"
+    # Garante pelo menos um de cada classe pedida.
+    classes = [string.ascii_lowercase, string.ascii_uppercase,
+               string.digits]
+    if not args.sem_simbolos:
+        classes.append("!@#$%^&*()-_=+[]{}")
+    chars = [secrets.choice(c) for c in classes]
+    chars += [secrets.choice(alfabeto)
+              for _ in range(args.comprimento - len(chars))]
+    secrets.SystemRandom().shuffle(chars)
+    print("".join(chars))
+    return 0
+
+
+def cmd_mudar_mestra(_args):
+    aberto, codigo = _desbloquear()
+    if aberto is None:
+        return codigo
+    _m, entradas = aberto
+    nova = _mestra("CAO_COFRE_NOVA_SENHA",
+                   "Nova palavra-passe mestra: ")
+    if len(nova) < MIN_MESTRA:
+        print(f"A nova mestra precisa de pelo menos "
+              f"{MIN_MESTRA} caracteres.")
+        return 2
+    _guardar(nova, entradas)
+    print("Palavra-passe mestra mudada (cofre re-encriptado).")
+    return 0
+
+
+def cmd_nota(_args):
+    print("Cofre so local, AES-256-GCM + PBKDF2 (600 mil "
+          "iteracoes), ficheiro 0600. Sem nuvem nem "
+          "exportacao em texto simples. Se esqueceres a "
+          "mestra, nao ha recuperacao. A mestra nunca vai "
+          "em argv. Copiar poe a senha na area de "
+          "transferencia, que outras apps podem ler.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="cao-cofre")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    sub.add_parser("criar")
+    sub.add_parser("listar")
+    p = sub.add_parser("adicionar")
+    p.add_argument("nome")
+    p.add_argument("--utilizador", default="")
+    p.add_argument("--url", default="")
+    p.add_argument("--notas", default="")
+    p = sub.add_parser("mostrar")
+    p.add_argument("nome")
+    p.add_argument("--revelar", action="store_true")
+    p = sub.add_parser("copiar")
+    p.add_argument("nome")
+    p = sub.add_parser("apagar")
+    p.add_argument("nome")
+    p.add_argument("--confirmar", action="store_true")
+    p = sub.add_parser("gerar")
+    p.add_argument("--comprimento", type=int, default=20)
+    p.add_argument("--sem-simbolos", action="store_true")
+    sub.add_parser("mudar-mestra")
+    sub.add_parser("nota")
+    args = parser.parse_args(argv)
+    handlers = {
+        "estado": cmd_estado, "criar": cmd_criar,
+        "listar": cmd_listar, "adicionar": cmd_adicionar,
+        "mostrar": cmd_mostrar, "copiar": cmd_copiar,
+        "apagar": cmd_apagar, "gerar": cmd_gerar,
+        "mudar-mestra": cmd_mudar_mestra, "nota": cmd_nota,
+    }
+    return handlers[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

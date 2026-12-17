@@ -64,6 +64,7 @@ cp config/packages.txt "$ROOTFS/tmp/packages.txt"
 cp config/chroot-setup.sh "$ROOTFS/tmp/chroot-setup.sh"
 cp config/make-wallpaper.py "$ROOTFS/tmp/make-wallpaper.py"
 cp config/make-lock-wallpaper.py "$ROOTFS/tmp/make-lock-wallpaper.py"
+cp config/make-icons.py "$ROOTFS/tmp/make-icons.py"
 cp /etc/resolv.conf "$ROOTFS/etc/resolv.conf.build" 2>/dev/null || true
 # Montagens para o chroot. Em VMs restritas o bind de /dev e o sysfs
 # podem falhar: usa-se tmpfs + bind dos dispositivos essenciais.
@@ -98,7 +99,8 @@ if [ -n "${http_proxy:-}" ]; then
 fi
 chroot "$ROOTFS" /bin/sh /tmp/chroot-setup.sh
 rm -f "$ROOTFS/tmp/chroot-setup.sh" "$ROOTFS/tmp/make-wallpaper.py" \
-      "$ROOTFS/tmp/make-lock-wallpaper.py" "$ROOTFS/etc/resolv.conf.build" \
+      "$ROOTFS/tmp/make-lock-wallpaper.py" "$ROOTFS/tmp/make-icons.py" \
+      "$ROOTFS/etc/resolv.conf.build" \
       "$ROOTFS/usr/sbin/policy-rc.d"
 cleanup_mounts
 trap - EXIT

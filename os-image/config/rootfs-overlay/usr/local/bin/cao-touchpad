@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""cao-touchpad - touchpad e gestos (fase 22, libinput).
+
+Definicoes guardadas em ~/.config/cao/touchpad.json
+(CAO_TOUCHPAD_DIR muda a pasta). Aplicar de verdade:
+  - sessao X atual: xinput set-prop nas propriedades libinput
+    do touchpad (toque, scroll natural, dois dedos, desativar
+    ao escrever, velocidade);
+  - arranques seguintes: gerar-xorg escreve o bloco
+    InputClass libinput para instalares com sudo em
+    /etc/X11/xorg.conf.d/40-cao-touchpad.conf (o cao-shell
+    tambem reaplica via xinput ao entrar, se houver touchpad).
+
+Comandos:
+  estado                touchpad detetado? definicoes atuais
+  definir CHAVE VALOR   toque|scroll-natural|dois-dedos|
+                        desativar-ao-escrever|tres-dedos
+                        = ligado|desligado; velocidade -1..1
+  aplicar [--dry-run]   xinput set-prop agora (ou so mostrar)
+  gerar-xorg [FICHEIRO] bloco InputClass libinput
+  gestos                o que cada gesto faz / nao faz
+  nota
+
+Limites honestos (libinput): o libinput faz toque-para-clicar,
+scroll de dois dedos, scroll natural e desativar-ao-escrever.
+Gestos de 3/4 dedos (deslizar entre janelas/areas) NAO sao do
+libinput nem do Xorg - precisam de um daemon extra
+(libinput-gestures/Touchegg), que nao vem na imagem; a opcao
+tres-dedos guarda a preferencia e gera a config, mas so passa
+a funcionar se instalares esse daemon (cao-loja). Sem touchpad
+(VM/desktop) o estado diz isso e nada e inventado.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+OMISSAO = {"toque": True, "scroll-natural": False,
+           "dois-dedos": True, "desativar-ao-escrever": True,
+           "tres-dedos": False, "velocidade": 0.0}
+# chave -> (propriedade xinput libinput, opcao Xorg)
+PROPRIEDADES = {
+    "toque": ("libinput Tapping Enabled", "Tapping"),
+    "scroll-natural": ("libinput Natural Scrolling Enabled",
+                       "NaturalScrolling"),
+    "dois-dedos": ("libinput Scroll Method Enabled",
+                   "ScrollMethod"),
+    "desativar-ao-escrever": (
+        "libinput Disable While Typing Enabled",
+        "DisableWhileTyping"),
+    "velocidade": ("libinput Accel Speed", "AccelSpeed"),
+}
+
+
+def config_dir():
+    base = os.environ.get("CAO_TOUCHPAD_DIR")
+    return Path(base) if base else Path.home() / ".config" / "cao"
+
+
+def config_path():
+    return config_dir() / "touchpad.json"
+
+
+def load_config():
+    cfg = dict(OMISSAO)
+    try:
+        data = json.loads(config_path().read_text())
+        if isinstance(data, dict):
+            for chave in OMISSAO:
+                if chave in data:
+                    cfg[chave] = data[chave]
+    except (OSError, ValueError):
+        pass
+    for chave in OMISSAO:
+        if chave != "velocidade":
+            cfg[chave] = bool(cfg[chave])
+    try:
+        cfg["velocidade"] = max(-1.0, min(1.0,
+                                          float(cfg["velocidade"])))
+    except (TypeError, ValueError):
+        cfg["velocidade"] = 0.0
+    return cfg
+
+
+def save_config(cfg):
+    config_dir().mkdir(parents=True, exist_ok=True)
+    tmp = config_path().with_suffix(".tmp")
+    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=1))
+    tmp.replace(config_path())
+
+
+def dispositivos_xinput():
+    """Nomes de dispositivos apontadores via xinput (ou [])."""
+    if not shutil.which("xinput") or not os.environ.get("DISPLAY"):
+        return []
+    try:
+        proc = subprocess.run(["xinput", "list", "--name-only"],
+                              capture_output=True, text=True,
+                              timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if proc.returncode != 0:
+        return []
+    return [l.strip() for l in proc.stdout.splitlines()
+            if l.strip()]
+
+
+def touchpads():
+    padrao = re.compile(r"touchpad|trackpad|glidepoint|"
+                        r"synaptics|elan.*input|alps", re.I)
+    return [d for d in dispositivos_xinput() if padrao.search(d)]
+
+
+def comandos_xinput(cfg, dispositivo):
+    comandos = []
+    for chave, (prop, _xorg) in PROPRIEDADES.items():
+        if chave == "velocidade":
+            valor = [f"{cfg[chave]:.2f}"]
+        elif chave == "dois-dedos":
+            # Scroll Method: dois-dedos, borda, botao.
+            valor = ["1", "0", "0"] if cfg[chave] else \
+                ["0", "1", "0"]
+        else:
+            valor = ["1" if cfg[chave] else "0"]
+        comandos.append(["xinput", "set-prop", dispositivo, prop]
+                        + valor)
+    return comandos
+
+
+def bloco_xorg(cfg):
+    def onoff(chave):
+        return "on" if cfg[chave] else "off"
+    return (
+        "# C_A OS (cao-touchpad gerar-xorg) - libinput\n"
+        "# Instalar: sudo cp este-ficheiro "
+        "/etc/X11/xorg.conf.d/40-cao-touchpad.conf\n"
+        'Section "InputClass"\n'
+        '    Identifier "C_A OS touchpad"\n'
+        '    MatchIsTouchpad "on"\n'
+        '    Driver "libinput"\n'
+        f'    Option "Tapping" "{onoff("toque")}"\n'
+        f'    Option "NaturalScrolling" '
+        f'"{onoff("scroll-natural")}"\n'
+        f'    Option "ScrollMethod" '
+        f'"{"twofinger" if cfg["dois-dedos"] else "edge"}"\n'
+        f'    Option "DisableWhileTyping" '
+        f'"{onoff("desativar-ao-escrever")}"\n'
+        f'    Option "AccelSpeed" "{cfg["velocidade"]:.2f}"\n'
+        "EndSection\n")
+
+
+def _ligado(valor):
+    return "ligado" if valor else "desligado"
+
+
+def cmd_estado(_args):
+    cfg = load_config()
+    pads = touchpads()
+    if pads:
+        print("Touchpad detetado: " + ", ".join(pads))
+    elif not shutil.which("xinput"):
+        print("Touchpad: xinput nao instalado - nao consigo "
+              "detetar nem aplicar nesta sessao (as definicoes "
+              "ficam guardadas).")
+    elif not os.environ.get("DISPLAY"):
+        print("Touchpad: sem sessao grafica (DISPLAY vazio) - "
+              "nao consigo detetar; as definicoes ficam "
+              "guardadas para o ambiente grafico.")
+    else:
+        print("Touchpad: nenhum detetado nesta sessao "
+              "(desktop/VM sem touchpad?). As definicoes ficam "
+              "guardadas.")
+    for chave in ("toque", "scroll-natural", "dois-dedos",
+                  "desativar-ao-escrever", "tres-dedos"):
+        print(f"  {chave}: {_ligado(cfg[chave])}")
+    print(f"  velocidade: {cfg['velocidade']:.2f} (-1 a 1)")
+    print(f"Ficheiro: {config_path()}")
+    return 0
+
+
+def cmd_definir(args):
+    cfg = load_config()
+    if args.chave == "velocidade":
+        try:
+            valor = float(args.valor.replace(",", "."))
+        except ValueError:
+            print("Velocidade: numero entre -1 e 1.",
+                  file=sys.stderr)
+            return 2
+        if not -1.0 <= valor <= 1.0:
+            print("Velocidade: numero entre -1 e 1.",
+                  file=sys.stderr)
+            return 2
+        cfg["velocidade"] = valor
+    elif args.chave in OMISSAO:
+        if args.valor not in ("ligado", "desligado"):
+            print(f"{args.chave}: usa ligado ou desligado.",
+                  file=sys.stderr)
+            return 2
+        cfg[args.chave] = args.valor == "ligado"
+    else:
+        print(f"Chave desconhecida: {args.chave}. Chaves: "
+              + ", ".join(OMISSAO), file=sys.stderr)
+        return 2
+    save_config(cfg)
+    print(f"{args.chave}: {args.valor} (guardado; usa aplicar "
+          "para a sessao atual)")
+    if args.chave == "tres-dedos" and cfg["tres-dedos"]:
+        print("Aviso honesto: gestos de 3 dedos precisam de um "
+              "daemon extra (libinput-gestures/Touchegg) que nao "
+              "vem na imagem - a preferencia fica guardada, mas "
+              "o gesto ainda nao funciona sozinho.")
+    return 0
+
+
+def cmd_aplicar(args):
+    cfg = load_config()
+    pads = touchpads()
+    if args.dry_run:
+        alvo = pads[0] if pads else "<touchpad>"
+        for cmd in comandos_xinput(cfg, alvo):
+            print(" ".join(cmd))
+        if not pads:
+            print("(sem touchpad detetado: isto e so o plano)")
+        return 0
+    if not pads:
+        print("Sem touchpad detetado nesta sessao - nada "
+              "aplicado. As definicoes estao guardadas e o "
+              "ambiente grafico reaplica-as ao entrar se houver "
+              "touchpad.", file=sys.stderr)
+        return 1
+    falhas = 0
+    for pad in pads:
+        for cmd in comandos_xinput(cfg, pad):
+            proc = subprocess.run(cmd, capture_output=True,
+                                  text=True, timeout=10)
+            if proc.returncode != 0:
+                falhas += 1
+                print(f"Falhou: {' '.join(cmd)} "
+                      f"({proc.stderr.strip()[:120]})",
+                      file=sys.stderr)
+    if falhas:
+        print(f"Aplicado com {falhas} falha(s) - o driver pode "
+              "nao expor todas as propriedades libinput.",
+              file=sys.stderr)
+        return 1
+    print(f"Aplicado a: {', '.join(pads)}")
+    return 0
+
+
+def cmd_gerar_xorg(args):
+    bloco = bloco_xorg(load_config())
+    if args.ficheiro:
+        path = Path(args.ficheiro).expanduser()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(bloco)
+        print(f"Escrito {path}. Para valer em todos os "
+              "arranques: sudo cp "
+              f"{path} /etc/X11/xorg.conf.d/40-cao-touchpad.conf"
+              " e reinicia a sessao grafica.")
+    else:
+        print(bloco, end="")
+    return 0
+
+
+def cmd_gestos(_args):
+    print("Gestos do libinput (funcionam com estas definicoes):")
+    print("  toque com 1 dedo = clique; 2 dedos = clique "
+          "direito; 3 dedos = clique do meio (com toque ligado)")
+    print("  deslizar 2 dedos = scroll (dois-dedos ligado)")
+    print("  scroll natural inverte a direcao do scroll")
+    print("Nao sao do libinput: deslizar 3/4 dedos para mudar "
+          "de janela/area de trabalho. Isso precisa de um "
+          "daemon de gestos (libinput-gestures ou Touchegg), "
+          "que nao vem na imagem do C_A OS - instala-o na Loja "
+          "(cao-loja) se o quiseres; a opcao tres-dedos daqui "
+          "so guarda a preferencia.")
+    return 0
+
+
+def cmd_nota(_args):
+    print("O driver e o libinput (xserver-xorg-input-libinput). "
+          "Aplicar usa xinput na sessao atual; gerar-xorg cria "
+          "o bloco InputClass para os proximos arranques "
+          "(precisa de sudo para instalar). Gestos de 3/4 dedos "
+          "nao sao do libinput e nao fingimos que sao.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="cao-touchpad")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    p = sub.add_parser("definir")
+    p.add_argument("chave")
+    p.add_argument("valor")
+    p = sub.add_parser("aplicar")
+    p.add_argument("--dry-run", action="store_true")
+    p = sub.add_parser("gerar-xorg")
+    p.add_argument("ficheiro", nargs="?")
+    sub.add_parser("gestos")
+    sub.add_parser("nota")
+    args = parser.parse_args(argv)
+    return {"estado": cmd_estado, "definir": cmd_definir,
+            "aplicar": cmd_aplicar,
+            "gerar-xorg": cmd_gerar_xorg,
+            "gestos": cmd_gestos, "nota": cmd_nota}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

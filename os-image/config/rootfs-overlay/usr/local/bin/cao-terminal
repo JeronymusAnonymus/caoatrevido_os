@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""cao-terminal - temas do Terminal C_A (fase 22).
+
+O terminal grafico e o xterm; o tema escolhido guarda-se em
+~/.config/cao/terminal.json (CAO_TERMINAL_DIR muda a pasta) e
+o cao-shell le-o ao abrir o Terminal C_A (e as janelas de
+comando). Mudar o tema nao muda janelas ja abertas.
+
+Comandos:
+  temas                 lista os temas (* = atual)
+  atual                 tema atual e as cores
+  definir TEMA [--tamanho N] [--fonte NOME]
+  comando               argumentos xterm do tema atual
+  nota
+
+Limites honestos: sao cores/fonte do xterm, nao um emulador
+novo - sem separadores, sem ligaduras, sem imagem de fundo.
+O terminal de texto do C_A (comando cao) mantem as cores
+proprias dele.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+TEMAS = {
+    "cao": {"nome": "C_A Laranja", "fundo": "#140b06",
+            "texto": "#f5e9dd", "cursor": "#ff7a1a"},
+    "noite": {"nome": "Noite", "fundo": "#0b0e14",
+              "texto": "#d6deeb", "cursor": "#82aaff"},
+    "matrix": {"nome": "Matrix", "fundo": "#000000",
+               "texto": "#33ff66", "cursor": "#33ff66"},
+    "ambar": {"nome": "Ambar retro", "fundo": "#1a0f00",
+              "texto": "#ffb000", "cursor": "#ffb000"},
+    "gelo": {"nome": "Gelo claro", "fundo": "#eef2f5",
+             "texto": "#1c2733", "cursor": "#0e7490"},
+    "uva": {"nome": "Uva", "fundo": "#1e1033",
+            "texto": "#e9d5ff", "cursor": "#c084fc"},
+    "oceano": {"nome": "Oceano", "fundo": "#04202b",
+               "texto": "#c9f2ff", "cursor": "#22d3ee"},
+    "papel": {"nome": "Papel", "fundo": "#f7f0dd",
+              "texto": "#33302a", "cursor": "#b45309"},
+}
+OMISSAO = {"tema": "cao", "tamanho": 12,
+           "fonte": "DejaVu Sans Mono"}
+
+
+def config_dir():
+    base = os.environ.get("CAO_TERMINAL_DIR")
+    return Path(base) if base else Path.home() / ".config" / "cao"
+
+
+def config_path():
+    return config_dir() / "terminal.json"
+
+
+def load_config():
+    cfg = dict(OMISSAO)
+    try:
+        data = json.loads(config_path().read_text())
+        if isinstance(data, dict):
+            cfg.update({k: data[k] for k in OMISSAO if k in data})
+    except (OSError, ValueError):
+        pass
+    if cfg["tema"] not in TEMAS:
+        cfg["tema"] = OMISSAO["tema"]
+    try:
+        cfg["tamanho"] = max(8, min(32, int(cfg["tamanho"])))
+    except (TypeError, ValueError):
+        cfg["tamanho"] = OMISSAO["tamanho"]
+    if not re.fullmatch(r"[A-Za-z0-9 .\-]{1,60}",
+                        str(cfg["fonte"])):
+        cfg["fonte"] = OMISSAO["fonte"]
+    return cfg
+
+
+def save_config(cfg):
+    config_dir().mkdir(parents=True, exist_ok=True)
+    tmp = config_path().with_suffix(".tmp")
+    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=1))
+    tmp.replace(config_path())
+
+
+def xterm_args(cfg=None):
+    cfg = cfg or load_config()
+    tema = TEMAS[cfg["tema"]]
+    return ["-fa", cfg["fonte"], "-fs", str(cfg["tamanho"]),
+            "-bg", tema["fundo"], "-fg", tema["texto"],
+            "-cr", tema["cursor"]]
+
+
+def cmd_temas(_args):
+    atual = load_config()["tema"]
+    for chave, tema in TEMAS.items():
+        marca = "*" if chave == atual else " "
+        print(f"{marca} {chave}\t{tema['nome']}\t"
+              f"fundo {tema['fundo']} texto {tema['texto']} "
+              f"cursor {tema['cursor']}")
+    return 0
+
+
+def cmd_atual(_args):
+    cfg = load_config()
+    tema = TEMAS[cfg["tema"]]
+    print(f"Tema: {cfg['tema']} ({tema['nome']})")
+    print(f"Fundo {tema['fundo']} · texto {tema['texto']} · "
+          f"cursor {tema['cursor']}")
+    print(f"Fonte: {cfg['fonte']} {cfg['tamanho']}")
+    print(f"Ficheiro: {config_path()}")
+    return 0
+
+
+def cmd_definir(args):
+    if args.tema not in TEMAS:
+        print(f"Tema desconhecido: {args.tema}. "
+              f"Temas: {', '.join(TEMAS)}", file=sys.stderr)
+        return 2
+    cfg = load_config()
+    cfg["tema"] = args.tema
+    if args.tamanho is not None:
+        if not 8 <= args.tamanho <= 32:
+            print("Tamanho entre 8 e 32.", file=sys.stderr)
+            return 2
+        cfg["tamanho"] = args.tamanho
+    if args.fonte:
+        if not re.fullmatch(r"[A-Za-z0-9 .\-]{1,60}", args.fonte):
+            print("Nome de fonte invalido.", file=sys.stderr)
+            return 2
+        cfg["fonte"] = args.fonte
+    save_config(cfg)
+    print(f"Tema do terminal: {TEMAS[cfg['tema']]['nome']} "
+          f"({cfg['fonte']} {cfg['tamanho']}). "
+          "Vale para as proximas janelas do Terminal C_A.")
+    return 0
+
+
+def cmd_comando(_args):
+    print("xterm " + " ".join(xterm_args()))
+    return 0
+
+
+def cmd_nota(_args):
+    print("Temas sao cores e fonte do xterm que o C_A OS ja "
+          "usa - nao e um emulador novo (sem separadores nem "
+          "imagem de fundo) e nao muda janelas ja abertas. O "
+          "terminal de texto cao mantem as cores proprias.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="cao-terminal")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("temas")
+    sub.add_parser("atual")
+    p = sub.add_parser("definir")
+    p.add_argument("tema")
+    p.add_argument("--tamanho", type=int, default=None)
+    p.add_argument("--fonte", default="")
+    sub.add_parser("comando")
+    sub.add_parser("nota")
+    args = parser.parse_args(argv)
+    return {"temas": cmd_temas, "atual": cmd_atual,
+            "definir": cmd_definir, "comando": cmd_comando,
+            "nota": cmd_nota}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

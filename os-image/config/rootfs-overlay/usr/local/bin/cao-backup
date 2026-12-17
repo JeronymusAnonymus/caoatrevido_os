@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+"""cao-backup - copias de seguranca da configuracao (fase 16).
+
+Cria um .tar.gz com a configuracao da home (nao e uma imagem do
+disco nem copia o sistema inteiro):
+  ~/.config/cao/            (identidade, personalizacao, foco, ...)
+  ~/.config/cao-shell.json  (tema, accent, toggles do shell)
+  ~/.local/share/cao/       (memorias e dados das apps C_A)
+  ~/.bash_profile, ~/.xinitrc
+Com --com-documentos junta tambem ~/Documentos e ~/Imagens.
+Fora de proposito: historico da area de transferencia e
+notificacoes (privacidade), caches e o token do AutoBuild (vive no
+cofre secret-tool, nunca num ficheiro).
+
+Comandos:
+  estado                    onde ficam, o que entra, quantos ha
+  criar [--nome NOME] [--com-documentos]
+  listar                    copias existentes (data e tamanho)
+  verificar <ficheiro|ultimo>
+                            valida estrutura + hashes do manifesto
+  restaurar <ficheiro|ultimo> [--confirmar]
+                            mostra o conteudo, pede confirmacao,
+                            guarda primeiro uma copia de seguranca
+                            da configuracao atual e so depois repoe
+                            (funde: nao apaga ficheiros que nao
+                            estejam na copia)
+  nota                      o que isto e / nao e
+
+Copias em ~/Backups/cao/ (CAO_BACKUP_DIR muda; CAO_BACKUP_HOME
+muda a home base, para testes). Ficheiro com permissoes 0600.
+Restaurar recusa arquivos com caminhos absolutos, '..', links ou
+ficheiros fora de home/ - um .tar.gz malicioso nao escreve fora
+da home.
+"""
+import argparse
+import datetime
+import hashlib
+import io
+import json
+import os
+import shutil
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+HOME = Path(os.environ.get("CAO_BACKUP_HOME", Path.home()))
+BACKUP_DIR = Path(os.environ.get("CAO_BACKUP_DIR",
+                                 HOME / "Backups" / "cao"))
+INCLUDES = [".config/cao", ".config/cao-shell.json",
+            ".local/share/cao", ".bash_profile", ".xinitrc"]
+DOC_INCLUDES = ["Documentos", "Imagens"]
+# Privacidade: nunca entram, mesmo dentro das pastas incluidas.
+EXCLUDES = {".local/share/cao/clipboard.json",
+            ".local/share/cao/notifications.json"}
+MAX_RESTORE_BYTES = 2 * 1024 ** 3
+MANIFEST = "cao-backup.json"
+
+
+def collect(com_documentos=False):
+    """[(caminho_absoluto, caminho_relativo_a_home)] a incluir."""
+    found = []
+    for rel in INCLUDES + (DOC_INCLUDES if com_documentos else []):
+        base = HOME / rel
+        if base.is_file() and not base.is_symlink():
+            if rel not in EXCLUDES:
+                found.append((base, rel))
+        elif base.is_dir():
+            for path in sorted(base.rglob("*")):
+                if path.is_symlink() or not path.is_file():
+                    continue
+                rel_path = str(path.relative_to(HOME))
+                if rel_path in EXCLUDES:
+                    continue
+                # Nunca incluir as proprias copias dentro da copia.
+                try:
+                    path.resolve().relative_to(BACKUP_DIR.resolve())
+                    continue
+                except ValueError:
+                    pass
+                found.append((path, rel_path))
+    return found
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def create_backup(nome=None, com_documentos=False, prefixo="cao-backup"):
+    files = collect(com_documentos)
+    if not files:
+        print("Nada para guardar: nao encontrei configuracao C_A em "
+              f"{HOME} ({', '.join(INCLUDES)}).")
+        return None
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    safe = "".join(c if c.isalnum() or c in "-_" else "-"
+                   for c in (nome or "").lower()).strip("-")
+    base = f"{prefixo}-{stamp}" + (f"-{safe}" if safe else "")
+    dest = BACKUP_DIR / f"{base}.tar.gz"
+    n = 2
+    while dest.exists():
+        dest = BACKUP_DIR / f"{base}-{n}.tar.gz"
+        n += 1
+    manifest = {
+        "formato": 1,
+        "criado": datetime.datetime.now().isoformat(timespec="seconds"),
+        "com_documentos": bool(com_documentos),
+        "ficheiros": [],
+    }
+    tmp = dest.with_suffix(".tmp")
+    try:
+        with tarfile.open(tmp, "w:gz") as tar:
+            for path, rel in files:
+                data = path.read_bytes()
+                info = tarfile.TarInfo(f"home/{rel}")
+                info.size = len(data)
+                info.mtime = int(path.stat().st_mtime)
+                info.mode = 0o600
+                tar.addfile(info, io.BytesIO(data))
+                manifest["ficheiros"].append(
+                    {"caminho": rel, "bytes": len(data),
+                     "sha256": sha256(data)})
+            blob = json.dumps(manifest, indent=2,
+                              ensure_ascii=False).encode()
+            info = tarfile.TarInfo(MANIFEST)
+            info.size = len(blob)
+            info.mode = 0o600
+            tar.addfile(info, io.BytesIO(blob))
+        tmp.chmod(0o600)
+        tmp.replace(dest)
+    except OSError as exc:
+        tmp.unlink(missing_ok=True)
+        print(f"Falha ao criar a copia: {exc}")
+        return None
+    print(f"Copia criada: {dest}")
+    print(f"  {len(files)} ficheiro(s), "
+          f"{dest.stat().st_size // 1024} KB"
+          + (" (com Documentos/Imagens)" if com_documentos else
+             " (so configuracao)"))
+    return dest
+
+
+def list_backups():
+    try:
+        files = [f for f in BACKUP_DIR.iterdir()
+                 if f.is_file() and f.name.endswith(".tar.gz")]
+    except OSError:
+        return []
+    return sorted(files, key=lambda f: f.stat().st_mtime, reverse=True)
+
+
+def resolve(arg):
+    """Nome solto -> dentro de BACKUP_DIR; 'ultimo' -> mais recente."""
+    if arg == "ultimo":
+        backups = list_backups()
+        return backups[0] if backups else None
+    path = Path(arg).expanduser()
+    if path.is_file():
+        return path
+    candidate = BACKUP_DIR / arg
+    if candidate.is_file():
+        return candidate
+    if not arg.endswith(".tar.gz"):
+        candidate = BACKUP_DIR / f"{arg}.tar.gz"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def inspect(path):
+    """Valida o arquivo. Devolve (manifesto, membros) ou (None, erro)."""
+    try:
+        tar = tarfile.open(path, "r:gz")
+    except (OSError, tarfile.TarError) as exc:
+        return None, f"nao e um .tar.gz legivel: {exc}"
+    with tar:
+        members = tar.getmembers()
+        total = 0
+        manifest = None
+        payload = []
+        for member in members:
+            name = member.name
+            if name == MANIFEST:
+                fh = tar.extractfile(member)
+                try:
+                    manifest = json.loads(fh.read().decode())
+                except Exception:
+                    return None, "manifesto cao-backup.json ilegivel"
+                continue
+            if (not name.startswith("home/") or name.startswith("/")
+                    or ".." in Path(name).parts):
+                return None, f"caminho recusado no arquivo: {name!r}"
+            if member.issym() or member.islnk() or member.isdev():
+                return None, f"link/dispositivo recusado: {name!r}"
+            if not member.isfile():
+                continue
+            total += member.size
+            if total > MAX_RESTORE_BYTES:
+                return None, "arquivo demasiado grande para repor"
+            payload.append(member)
+        if manifest is None:
+            return None, ("sem manifesto cao-backup.json - nao parece "
+                          "uma copia do cao-backup")
+        # Hashes do manifesto contra o conteudo real.
+        expected = {f["caminho"]: f for f in
+                    manifest.get("ficheiros", [])}
+        seen = set()
+        for member in payload:
+            rel = member.name[len("home/"):]
+            seen.add(rel)
+            entry = expected.get(rel)
+            if entry is None:
+                return None, f"ficheiro fora do manifesto: {rel}"
+            data = tar.extractfile(member).read()
+            if sha256(data) != entry.get("sha256"):
+                return None, f"hash nao bate certo: {rel} (copia danificada?)"
+        missing = set(expected) - seen
+        if missing:
+            return None, f"ficheiros em falta no arquivo: {sorted(missing)}"
+        return manifest, payload
+
+
+def restore(path, confirmar=False):
+    manifest, result = inspect(path)
+    if manifest is None:
+        print(f"Restauracao recusada: {result}")
+        return 1
+    files = manifest.get("ficheiros", [])
+    print(f"Copia: {path}")
+    print(f"Criada: {manifest.get('criado', '?')} | "
+          f"{len(files)} ficheiro(s) | "
+          + ("com Documentos/Imagens"
+             if manifest.get("com_documentos") else "so configuracao"))
+    for entry in files[:20]:
+        print(f"  home/{entry['caminho']} ({entry['bytes']} bytes)")
+    if len(files) > 20:
+        print(f"  ... e mais {len(files) - 20}")
+    print(f"Destino: {HOME} (funde com o que la esta; nao apaga "
+          "ficheiros que nao estejam na copia).")
+    print("Antes de repor, guardo uma copia de seguranca da "
+          "configuracao atual.")
+    if not confirmar:
+        try:
+            ans = input("Restaurar esta copia? [s/N] ").strip().lower()
+        except EOFError:
+            ans = ""
+        if ans not in ("s", "sim", "y", "yes"):
+            print("Cancelado. Nada foi alterado.")
+            return 0
+    safety = create_backup(nome="antes-de-restaurar",
+                           prefixo="cao-backup-seguranca")
+    if safety is None:
+        print("(sem configuracao atual para salvaguardar - continuo)")
+    # Extrair para staging e so depois copiar para a home.
+    with tempfile.TemporaryDirectory() as tmp:
+        staging = Path(tmp)
+        with tarfile.open(path, "r:gz") as tar:
+            for member in result:
+                rel = member.name[len("home/"):]
+                target = staging / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                data = tar.extractfile(member).read()
+                target.write_bytes(data)
+        for entry in files:
+            rel = entry["caminho"]
+            src = staging / rel
+            dest = HOME / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dest)
+            dest.chmod(0o600)
+    print(f"Restaurado: {len(files)} ficheiro(s) repostos em {HOME}.")
+    print("Reinicia o ambiente grafico para o shell reler a "
+          "configuracao (Sair do ambiente grafico e voltar a entrar).")
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-backup")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    criar = sub.add_parser("criar")
+    criar.add_argument("--nome")
+    criar.add_argument("--com-documentos", action="store_true",
+                       help="incluir tambem ~/Documentos e ~/Imagens")
+    sub.add_parser("listar")
+    ver = sub.add_parser("verificar"); ver.add_argument("ficheiro")
+    res = sub.add_parser("restaurar"); res.add_argument("ficheiro")
+    res.add_argument("--confirmar", action="store_true",
+                     help="restaurar sem perguntar (uso explicito)")
+    sub.add_parser("nota")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+
+    if cmd == "estado":
+        files = collect()
+        print(f"Home: {HOME}")
+        print(f"Copias em: {BACKUP_DIR} ({len(list_backups())} copia(s))")
+        print("Entra na copia (configuracao):")
+        for rel in INCLUDES:
+            mark = "sim" if (HOME / rel).exists() else "nao existe ainda"
+            print(f"  ~/{rel}  ({mark})")
+        print(f"Ficheiros agora: {len(files)}")
+        print("Nao entra: historico da area de transferencia, "
+              "notificacoes, caches, token do AutoBuild (cofre).")
+        print("Criar: cao-backup criar | com documentos: "
+              "cao-backup criar --com-documentos")
+        return 0
+    if cmd == "criar":
+        return 0 if create_backup(args.nome, args.com_documentos) else 1
+    if cmd == "listar":
+        backups = list_backups()
+        if not backups:
+            print(f"Sem copias em {BACKUP_DIR} ainda. "
+                  "Cria uma: cao-backup criar")
+            return 0
+        for f in backups:
+            when = datetime.datetime.fromtimestamp(
+                f.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+            print(f"{f.name}\t{when}\t{f.stat().st_size // 1024} KB")
+        return 0
+    if cmd in ("verificar", "restaurar"):
+        path = resolve(args.ficheiro)
+        if path is None:
+            print(f"Copia nao encontrada: {args.ficheiro} "
+                  f"(procurei em {BACKUP_DIR}; 'cao-backup listar')")
+            return 1
+        if cmd == "verificar":
+            manifest, result = inspect(path)
+            if manifest is None:
+                print(f"INVALIDA: {path} - {result}")
+                return 1
+            print(f"OK: {path} - {len(manifest.get('ficheiros', []))} "
+                  f"ficheiro(s), criada {manifest.get('criado', '?')}, "
+                  "hashes certos.")
+            return 0
+        return restore(path, confirmar=args.confirmar)
+    if cmd == "nota":
+        print("cao-backup guarda a CONFIGURACAO da home num .tar.gz "
+              f"em {BACKUP_DIR} - nao e uma imagem do disco, nao "
+              "guarda o sistema nem apps instaladas, e nao envia "
+              "nada para a nuvem: o ficheiro fica neste computador "
+              "(copia-o para uma pen/disco externo para estar "
+              "seguro a serio). Restaurar pede confirmacao, guarda "
+              "antes uma copia da configuracao atual e funde sem "
+              "apagar o resto. --com-documentos junta Documentos "
+              "e Imagens. Historico da area de transferencia, "
+              "notificacoes e o token do AutoBuild nunca entram.")
+        return 0
+    p.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

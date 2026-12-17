@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+"""cao-parental - controlos parentais do shell C_A (fase 19).
+
+Um adulto define um PIN de administrador (hash PBKDF2, nunca em
+texto simples) e com ele liga limites que o shell (cao-shell)
+aplica: tempo de ecra por dia, horario permitido e lista de apps
+permitidas (allowlist). Mudar qualquer regra pede o PIN.
+
+Comandos:
+  estado                       regras + uso de hoje (sem PIN)
+  definir-pin                  1a vez livre; depois pede o atual
+  ligar | desligar             (PIN)
+  limite MINUTOS|sem           tempo de ecra/dia (PIN)
+  horario HH:MM HH:MM|sem      janela permitida (PIN)
+  apps permitir APP [APP...]   allowlist (PIN)
+  apps todas                   sem allowlist (PIN)
+  apps                         mostra a allowlist
+  tempo-extra MINUTOS          mais tempo hoje (PIN)
+  verificar [APP]              0=permitido, 3=bloqueado (+motivo)
+  uso                          minutos usados hoje
+  nota
+
+PIN: pedido no terminal (getpass) ou, com --pin-stdin, lido de
+stdin (1 linha; definir-pin com PIN atual le 2 linhas) - e assim
+que a GUI das Definicoes chama isto sem por o PIN em argv/logs.
+
+Estado em ~/.config/cao/parental.json (0600;
+CAO_PARENTAL_CONFIG muda p/ testes). Definicoes e Ajuda ficam
+sempre acessiveis (e la que o adulto entra com o PIN).
+
+Limites honestos: isto e um controlo DO SHELL C_A, nao do
+sistema. Quem abrir um terminal/apps diretamente, entrar com
+outro utilizador ou tiver sudo/root consegue contornar. Nao e
+MDM nem substitui contas separadas do Debian.
+"""
+import argparse
+import datetime
+import getpass
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+CONFIG = Path(os.environ.get(
+    "CAO_PARENTAL_CONFIG",
+    HOME / ".config" / "cao" / "parental.json"))
+ALWAYS_ALLOWED = ("definicoes", "ajuda")
+DEFAULT = {"ligado": False, "pin_salt": None, "pin_hash": None,
+           "limite_minutos": None, "horario": None,
+           "apps_permitidas": [], "uso": {}, "extra": {}}
+
+
+def load():
+    cfg = json.loads(json.dumps(DEFAULT))
+    try:
+        data = json.loads(CONFIG.read_text())
+        if isinstance(data, dict):
+            cfg.update(data)
+    except Exception:
+        pass
+    if not isinstance(cfg.get("apps_permitidas"), list):
+        cfg["apps_permitidas"] = []
+    for key in ("uso", "extra"):
+        if not isinstance(cfg.get(key), dict):
+            cfg[key] = {}
+    return cfg
+
+
+def save(cfg):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2))
+    try:
+        CONFIG.chmod(0o600)
+    except OSError:
+        pass
+
+
+def hash_pin(pin, salt_hex):
+    return hashlib.pbkdf2_hmac(
+        "sha256", pin.encode(), bytes.fromhex(salt_hex),
+        200_000).hex()
+
+
+def pin_ok(cfg, pin):
+    if not cfg.get("pin_hash") or not cfg.get("pin_salt"):
+        return False
+    return hmac.compare_digest(
+        hash_pin(pin or "", cfg["pin_salt"]), cfg["pin_hash"])
+
+
+def _read_pin(prompt, pin_stdin, lines):
+    if pin_stdin:
+        line = lines.pop(0) if lines else ""
+        return line.strip()
+    if sys.stdin.isatty():
+        return getpass.getpass(prompt).strip()
+    return sys.stdin.readline().strip()
+
+
+def require_pin(cfg, pin_stdin, lines):
+    """True se autorizado; imprime o motivo e False se nao."""
+    if not cfg.get("pin_hash"):
+        print("Ainda nao ha PIN de administrador. Define um "
+              "primeiro: cao-parental definir-pin")
+        return False
+    pin = _read_pin("PIN de administrador: ", pin_stdin, lines)
+    if not pin_ok(cfg, pin):
+        print("PIN errado. Nada foi alterado.")
+        return False
+    return True
+
+
+def today():
+    return datetime.date.today().isoformat()
+
+
+def usage_minutes(cfg, day=None):
+    return float(cfg["uso"].get(day or today(), 0)) / 60.0
+
+
+def extra_minutes(cfg, day=None):
+    return float(cfg["extra"].get(day or today(), 0))
+
+
+def parse_hhmm(text):
+    m = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)", str(text or ""))
+    if not m:
+        return None
+    return int(m.group(1)) * 60 + int(m.group(2))
+
+
+def in_window(cfg, now=None):
+    """True sem horario ou dentro dele (pode cruzar meia-noite)."""
+    horario = cfg.get("horario")
+    if not horario:
+        return True
+    start, end = parse_hhmm(horario[0]), parse_hhmm(horario[1])
+    if start is None or end is None or start == end:
+        return True
+    now = now or datetime.datetime.now()
+    cur = now.hour * 60 + now.minute
+    if start < end:
+        return start <= cur < end
+    return cur >= start or cur < end
+
+
+def check(cfg, app=None, now=None):
+    """(permitido, motivo). Desligado = tudo permitido."""
+    if not cfg.get("ligado"):
+        return True, "controlos parentais desligados"
+    if app and app not in ALWAYS_ALLOWED:
+        allowed = cfg.get("apps_permitidas") or []
+        if allowed and app not in allowed:
+            return False, (f"a app '{app}' nao esta na lista de "
+                           "apps permitidas")
+    # Desbloqueio temporario com PIN no ecra de bloqueio do shell
+    # (15 min): salta horario/limite, nao a allowlist de apps.
+    import time as _time
+    if float(cfg.get("desbloqueio_ate") or 0) > _time.time():
+        return True, "desbloqueado com PIN (temporario)"
+    if not in_window(cfg, now):
+        ini, fim = cfg["horario"]
+        return False, (f"fora do horario permitido "
+                       f"({ini}-{fim})")
+    limite = cfg.get("limite_minutos")
+    if limite:
+        total = float(limite) + extra_minutes(cfg)
+        usado = usage_minutes(cfg)
+        if usado >= total:
+            return False, (f"tempo de ecra de hoje esgotado "
+                           f"({usado:.0f}/{total:.0f} min)")
+    return True, "permitido"
+
+
+def estado(cfg=None):
+    cfg = cfg or load()
+    print(f"Controlos parentais: "
+          f"{'LIGADOS' if cfg['ligado'] else 'desligados'}")
+    print("PIN de administrador: "
+          + ("definido" if cfg.get("pin_hash") else
+             "NAO definido (cao-parental definir-pin)"))
+    limite = cfg.get("limite_minutos")
+    print("Limite diario: " + (
+        f"{limite} min (+{extra_minutes(cfg):g} extra hoje)"
+        if limite else "sem limite"))
+    horario = cfg.get("horario")
+    print("Horario permitido: " + (
+        f"{horario[0]}-{horario[1]}"
+        + ("" if in_window(cfg) else " (fora do horario agora)")
+        if horario else "sem restricao"))
+    allowed = cfg.get("apps_permitidas") or []
+    print("Apps permitidas: " + (
+        ", ".join(allowed) + " (+ definicoes/ajuda sempre)"
+        if allowed else "todas (sem allowlist)"))
+    print(f"Uso hoje: {usage_minutes(cfg):.1f} min")
+    ok, motivo = check(cfg)
+    print("Agora: " + ("permitido" if ok else f"BLOQUEADO - {motivo}"))
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-parental")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    for name in ("definir-pin", "ligar", "desligar", "uso",
+                 "nota"):
+        sp = sub.add_parser(name)
+        sp.add_argument("--pin-stdin", action="store_true")
+    sp = sub.add_parser("limite")
+    sp.add_argument("valor")
+    sp.add_argument("--pin-stdin", action="store_true")
+    sp = sub.add_parser("horario")
+    sp.add_argument("valores", nargs="+")
+    sp.add_argument("--pin-stdin", action="store_true")
+    sp = sub.add_parser("apps")
+    sp.add_argument("acao", nargs="?",
+                    choices=("permitir", "todas"))
+    sp.add_argument("apps", nargs="*")
+    sp.add_argument("--pin-stdin", action="store_true")
+    sp = sub.add_parser("tempo-extra")
+    sp.add_argument("minutos", type=float)
+    sp.add_argument("--pin-stdin", action="store_true")
+    sp = sub.add_parser("verificar")
+    sp.add_argument("app", nargs="?")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+    cfg = load()
+    pin_stdin = getattr(args, "pin_stdin", False)
+    lines = sys.stdin.read().splitlines() if pin_stdin else []
+
+    if cmd == "estado":
+        return estado(cfg)
+    if cmd == "uso":
+        print(f"Uso hoje: {usage_minutes(cfg):.1f} min"
+              + (f" de {float(cfg['limite_minutos']) + extra_minutes(cfg):g}"
+                 if cfg.get("limite_minutos") else " (sem limite)"))
+        return 0
+    if cmd == "verificar":
+        ok, motivo = check(cfg, args.app)
+        print(("Permitido: " if ok else "Bloqueado: ") + motivo)
+        return 0 if ok else 3
+    if cmd == "nota":
+        print("Controlos parentais do shell C_A: PIN de "
+              "administrador (hash PBKDF2), limite de tempo/dia, "
+              "horario permitido e lista de apps permitidas; o "
+              "shell esconde apps fora da lista, recusa abrir e "
+              "mostra ecra de bloqueio quando o tempo/horario "
+              "acaba (PIN da +15 min). Limite honesto: quem "
+              "abrir apps/terminal fora do shell, usar outro "
+              "utilizador ou tiver sudo contorna isto - nao e "
+              "controlo do sistema inteiro.")
+        return 0
+    if cmd == "definir-pin":
+        if cfg.get("pin_hash") and not require_pin(
+                cfg, pin_stdin, lines):
+            return 1
+        pin = _read_pin("PIN novo (4-8 digitos): ", pin_stdin,
+                        lines)
+        if not (pin.isdigit() and 4 <= len(pin) <= 8):
+            print("PIN invalido: 4 a 8 digitos. Nada foi alterado.")
+            return 2
+        if not pin_stdin and sys.stdin.isatty():
+            again = getpass.getpass("Repete o PIN: ").strip()
+            if again != pin:
+                print("Os PINs nao coincidem. Nada foi alterado.")
+                return 2
+        cfg["pin_salt"] = secrets.token_hex(16)
+        cfg["pin_hash"] = hash_pin(pin, cfg["pin_salt"])
+        save(cfg)
+        print("PIN de administrador guardado (so o hash). "
+              "Liga os controlos com: cao-parental ligar")
+        return 0
+
+    # Daqui para baixo tudo muda regras: PIN obrigatorio.
+    if cmd == "apps" and not args.acao:
+        allowed = cfg.get("apps_permitidas") or []
+        print("Apps permitidas: " + (
+            ", ".join(allowed) if allowed
+            else "todas (sem allowlist)"))
+        return 0
+    if not require_pin(cfg, pin_stdin, lines):
+        return 1
+    if cmd in ("ligar", "desligar"):
+        cfg["ligado"] = cmd == "ligar"
+        save(cfg)
+        print("Controlos parentais "
+              + ("LIGADOS." if cfg["ligado"] else "desligados."))
+        return 0
+    if cmd == "limite":
+        if args.valor == "sem":
+            cfg["limite_minutos"] = None
+        else:
+            try:
+                minutos = int(args.valor)
+            except Exception:
+                print("Limite invalido: minutos (15-1440) ou 'sem'.")
+                return 2
+            if not 15 <= minutos <= 1440:
+                print("Limite fora do intervalo: 15 a 1440 min.")
+                return 2
+            cfg["limite_minutos"] = minutos
+        save(cfg)
+        print("Limite diario: " + (
+            f"{cfg['limite_minutos']} min"
+            if cfg["limite_minutos"] else "sem limite"))
+        return 0
+    if cmd == "horario":
+        if args.valores == ["sem"]:
+            cfg["horario"] = None
+        elif len(args.valores) == 2 and all(
+                parse_hhmm(v) is not None for v in args.valores) \
+                and args.valores[0] != args.valores[1]:
+            cfg["horario"] = args.valores
+        else:
+            print("Horario invalido: HH:MM HH:MM (inicio != fim) "
+                  "ou 'sem'.")
+            return 2
+        save(cfg)
+        print("Horario permitido: " + (
+            f"{cfg['horario'][0]}-{cfg['horario'][1]}"
+            if cfg["horario"] else "sem restricao"))
+        return 0
+    if cmd == "apps":
+        if args.acao == "todas":
+            cfg["apps_permitidas"] = []
+        else:
+            apps = [a.strip().lower() for a in args.apps
+                    if re.fullmatch(r"[a-z0-9_-]+", a.strip().lower())]
+            if not apps:
+                print("Diz pelo menos uma app: cao-parental apps "
+                      "permitir notas calculadora ...")
+                return 2
+            cfg["apps_permitidas"] = sorted(set(apps))
+        save(cfg)
+        print("Apps permitidas: " + (
+            ", ".join(cfg["apps_permitidas"])
+            if cfg["apps_permitidas"] else "todas (sem allowlist)"))
+        return 0
+    if cmd == "tempo-extra":
+        if not 1 <= args.minutos <= 480:
+            print("Tempo extra fora do intervalo: 1 a 480 min.")
+            return 2
+        cfg["extra"][today()] = extra_minutes(cfg) + args.minutos
+        save(cfg)
+        print(f"+{args.minutos:g} min hoje "
+              f"(extra total: {cfg['extra'][today()]:g} min).")
+        return 0
+    p.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

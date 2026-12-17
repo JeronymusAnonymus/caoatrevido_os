@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""cao-minijogos - pacote de jogos pequenos (fase 29).
+
+Logica pura (sem GUI) dos tres jogos da app Jogos do
+cao-shell, para ser testavel: Snake, Campo minado
+(minesweeper) e 2048. Recordes locais em
+~/.config/cao/minijogos.json (CAO_MINIJOGOS_FICHEIRO
+muda). Sem rede, sem contas, sem compras.
+
+Comandos:
+  estado                 os 3 jogos + recordes
+  recorde JOGO PONTOS    guarda se for maior (snake/2048;
+                         campo = segundos, menor ganha)
+  recordes
+  nota                   limites honestos
+
+Honesto: jogos classicos pequenos e locais. Nao ha
+multiplayer, niveis infinitos nem graficos 3D; o
+campo minado e 9x9/10 minas e o 2048 e o tabuleiro
+classico 4x4.
+"""
+import argparse
+import json
+import os
+import random
+import sys
+from pathlib import Path
+
+JOGOS = ("snake", "campo", "2048")
+
+
+def ficheiro():
+    env = os.environ.get("CAO_MINIJOGOS_FICHEIRO")
+    return Path(env) if env else (
+        Path.home() / ".config/cao/minijogos.json")
+
+
+def carregar():
+    try:
+        dados = json.loads(ficheiro().read_text())
+        if isinstance(dados, dict):
+            return {j: dados.get(j) for j in JOGOS}
+    except Exception:
+        pass
+    return {j: None for j in JOGOS}
+
+
+def guardar_record(dados):
+    destino = ficheiro()
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_text(json.dumps(dados, indent=2) + "\n")
+
+
+# ----- Snake: passo puro -----
+def snake_passo(cobra, direcao, comida, largura=20, altura=15):
+    """Um passo. Devolve (cobra, comeu, morreu).
+
+    cobra: lista de (x, y), cabeca primeiro. Bater na
+    parede ou no proprio corpo = morreu (cobra fica).
+    """
+    dx, dy = direcao
+    cabeca = (cobra[0][0] + dx, cobra[0][1] + dy)
+    if not (0 <= cabeca[0] < largura
+            and 0 <= cabeca[1] < altura):
+        return list(cobra), False, True
+    comeu = cabeca == tuple(comida)
+    corpo = cobra if comeu else cobra[:-1]
+    if cabeca in [tuple(p) for p in corpo]:
+        return list(cobra), False, True
+    nova = [cabeca] + [tuple(p) for p in cobra]
+    if not comeu:
+        nova.pop()
+    return nova, comeu, False
+
+
+def snake_comida(cobra, largura=20, altura=15, rng=None):
+    rng = rng or random
+    livres = [(x, y) for x in range(largura)
+              for y in range(altura)
+              if (x, y) not in [tuple(p) for p in cobra]]
+    return rng.choice(livres) if livres else None
+
+
+# ----- Campo minado 9x9 / 10 minas -----
+def campo_tabuleiro(largura=9, altura=9, minas=10,
+                    seguro=(4, 4), rng=None):
+    """Conjunto de minas; a 1a casa (seguro) e vizinhas
+    nunca tem mina, para o 1o clique nao explodir."""
+    rng = rng or random
+    proibidas = {(seguro[0] + dx, seguro[1] + dy)
+                 for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+    casas = [(x, y) for x in range(largura)
+             for y in range(altura)
+             if (x, y) not in proibidas]
+    return set(rng.sample(casas, min(minas, len(casas))))
+
+
+def campo_numero(minas, x, y):
+    return sum((x + dx, y + dy) in minas
+               for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+               if (dx, dy) != (0, 0))
+
+
+def campo_revelar(minas, x, y, largura=9, altura=9):
+    """Casas reveladas ao clicar (x, y): flood nas vazias.
+    Devolve set vazio se for mina (explodiu)."""
+    if (x, y) in minas:
+        return set()
+    vistas, fila = set(), [(x, y)]
+    while fila:
+        cx, cy = fila.pop()
+        if (cx, cy) in vistas or not (
+                0 <= cx < largura and 0 <= cy < altura):
+            continue
+        vistas.add((cx, cy))
+        if campo_numero(minas, cx, cy) == 0:
+            fila += [(cx + dx, cy + dy)
+                     for dx in (-1, 0, 1)
+                     for dy in (-1, 0, 1)]
+    return vistas
+
+
+# ----- 2048: deslizar/fundir -----
+def _fundir_linha(linha):
+    nums = [n for n in linha if n]
+    saida, pontos, i = [], 0, 0
+    while i < len(nums):
+        if i + 1 < len(nums) and nums[i] == nums[i + 1]:
+            saida.append(nums[i] * 2)
+            pontos += nums[i] * 2
+            i += 2
+        else:
+            saida.append(nums[i])
+            i += 1
+    return saida + [0] * (len(linha) - len(saida)), pontos
+
+
+def jogo2048_mover(grelha, direcao):
+    """direcao: esquerda/direita/cima/baixo.
+    Devolve (nova grelha 4x4, pontos ganhos, mudou)."""
+    g = [list(l) for l in grelha]
+    if direcao in ("cima", "baixo"):
+        g = [list(c) for c in zip(*g)]
+    invertido = direcao in ("direita", "baixo")
+    pontos, nova = 0, []
+    for linha in g:
+        if invertido:
+            linha = linha[::-1]
+        fundida, p = _fundir_linha(linha)
+        pontos += p
+        nova.append(fundida[::-1] if invertido else fundida)
+    if direcao in ("cima", "baixo"):
+        nova = [list(c) for c in zip(*nova)]
+    return nova, pontos, nova != [list(l) for l in grelha]
+
+
+def jogo2048_nova_peca(grelha, rng=None):
+    rng = rng or random
+    livres = [(x, y) for y in range(4) for x in range(4)
+              if not grelha[y][x]]
+    if not livres:
+        return [list(l) for l in grelha]
+    x, y = rng.choice(livres)
+    nova = [list(l) for l in grelha]
+    nova[y][x] = 4 if rng.random() < 0.1 else 2
+    return nova
+
+
+def jogo2048_fim(grelha):
+    if any(not n for linha in grelha for n in linha):
+        return False
+    return not any(jogo2048_mover(grelha, d)[2] for d in
+                   ("esquerda", "direita", "cima", "baixo"))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="cao-minijogos")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    sub.add_parser("recordes")
+    sub.add_parser("nota")
+    p = sub.add_parser("recorde")
+    p.add_argument("jogo", choices=JOGOS)
+    p.add_argument("pontos", type=int)
+    args = parser.parse_args(argv)
+    dados = carregar()
+    if args.cmd == "estado":
+        print("Jogos: Snake, Campo minado (9x9, 10 minas), "
+              "2048 (4x4). Locais, sem rede.")
+        for jogo in JOGOS:
+            valor = dados[jogo]
+            rotulo = ("melhor tempo" if jogo == "campo"
+                      else "recorde")
+            print(f"{jogo}: {rotulo} "
+                  f"{valor if valor is not None else '—'}")
+        return 0
+    if args.cmd == "recordes":
+        for jogo in JOGOS:
+            print(f"{jogo}={dados[jogo]}")
+        return 0
+    if args.cmd == "recorde":
+        if args.pontos < 0:
+            print("Pontos negativos nao fazem sentido.",
+                  file=sys.stderr)
+            return 1
+        atual = dados[args.jogo]
+        melhor = (atual is None
+                  or (args.pontos < atual
+                      if args.jogo == "campo"
+                      else args.pontos > atual))
+        if melhor:
+            dados[args.jogo] = args.pontos
+            guardar_record(dados)
+            print(f"Novo recorde {args.jogo}: {args.pontos}")
+        else:
+            print(f"Recorde {args.jogo} continua {atual} "
+                  f"(fizeste {args.pontos}).")
+        return 0
+    print("Jogos classicos pequenos e locais: Snake, "
+          "Campo minado 9x9/10 minas e 2048 4x4. "
+          "sem multiplayer, sem contas, sem compras, sem "
+          "rede; recordes so neste PC.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

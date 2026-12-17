@@ -1,0 +1,447 @@
+#!/usr/bin/env python3
+"""cao-livro - leitor de ebooks txt/epub (fase 26).
+
+Biblioteca = ~/Livros (CAO_LIVRO_PASTA): .txt/.md/.epub.
+EPUB e lido em memoria (zipfile + XML/HTML da stdlib,
+sem extrair para disco): container.xml -> OPF -> spine,
+texto dos capitulos sem tags. Progresso (capitulo/linha)
+guardado em ~/.local/share/cao/livros (CAO_LIVRO_DIR),
+0600, para retomar onde ficaste.
+
+Comandos:
+  estado                  biblioteca e progresso guardado
+  listar [--procurar TXT] biblioteca TSV num/formato/nome/caminho
+  info FICHEIRO|NUM       titulo/autor/capitulos (epub: OPF)
+  capitulos FICHEIRO|NUM  lista de capitulos (epub) / secoes
+  ler FICHEIRO|NUM [--capitulo N] [--desde LINHA]
+                   [--linhas N] [--retomar]
+  procurar FICHEIRO|NUM TERMO   ocorrencias cap/linha/texto
+  progresso FICHEIRO|NUM [--capitulo N --linha N]
+                          mostra ou guarda a posicao
+  nota                    limites honestos
+
+Honesto: basico - sem DRM (epub encriptado e recusado
+com aviso), sem imagens/CSS do epub (so texto), sem
+sincronizacao nem loja; .txt grande e paginado por
+linhas. Nada e enviado para a rede.
+"""
+import argparse
+import hashlib
+import html.parser
+import json
+import os
+import posixpath
+import re
+import sys
+import zipfile
+from pathlib import Path
+from xml.etree import ElementTree
+
+HOME = Path.home()
+PASTA = Path(os.environ.get("CAO_LIVRO_PASTA", HOME / "Livros"))
+DIR = Path(os.environ.get(
+    "CAO_LIVRO_DIR", HOME / ".local/share/cao/livros"))
+EXTS = {".txt", ".md", ".epub"}
+MAX_ENTRADA = 20 * 1024 * 1024     # por ficheiro dentro do epub
+MAX_TEXTO = 60 * 1024 * 1024       # texto total do livro
+
+
+def biblioteca():
+    if not PASTA.is_dir():
+        return []
+    found = []
+    for root, dirs, files in os.walk(PASTA):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for name in files:
+            p = Path(root) / name
+            if p.suffix.lower() in EXTS and not p.is_symlink():
+                found.append(p)
+    return sorted(found, key=lambda p: str(p).lower())
+
+
+def resolver(ref):
+    p = Path(ref).expanduser()
+    if p.is_file():
+        if p.suffix.lower() not in EXTS:
+            return None, (f"Formato nao suportado: {p.name} "
+                          "(txt/md/epub).")
+        return p, ""
+    if str(ref).isdigit():
+        lib = biblioteca()
+        idx = int(ref) - 1
+        if 0 <= idx < len(lib):
+            return lib[idx], ""
+        return None, f"Numero fora da biblioteca (1-{len(lib)})."
+    return None, f"Ficheiro nao encontrado: {ref}"
+
+
+def _progresso():
+    try:
+        data = json.loads((DIR / "progresso.json").read_text())
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _guardar_progresso(dados):
+    DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(DIR, 0o700)
+    except OSError:
+        pass
+    path = DIR / "progresso.json"
+    path.write_text(json.dumps(dados, ensure_ascii=False,
+                               indent=1))
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def _chave(path):
+    return hashlib.sha256(
+        str(path.resolve()).encode()).hexdigest()[:16]
+
+
+class _Texto(html.parser.HTMLParser):
+    """XHTML -> texto simples (paragrafos = linhas)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.partes = []
+        self._ignorar = 0
+
+    def handle_starttag(self, tag, _attrs):
+        if tag in ("script", "style", "head"):
+            self._ignorar += 1
+        elif tag in ("p", "div", "br", "h1", "h2", "h3",
+                     "h4", "li", "tr", "blockquote"):
+            self.partes.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style", "head") and self._ignorar:
+            self._ignorar -= 1
+        elif tag in ("p", "div", "h1", "h2", "h3", "h4", "li"):
+            self.partes.append("\n")
+
+    def handle_data(self, data):
+        if not self._ignorar:
+            self.partes.append(data)
+
+    def texto(self):
+        bruto = "".join(self.partes)
+        linhas = [re.sub(r"\s+", " ", linha).strip()
+                  for linha in bruto.splitlines()]
+        limpo = []
+        for linha in linhas:
+            if linha or (limpo and limpo[-1]):
+                limpo.append(linha)
+        return "\n".join(limpo).strip()
+
+
+def _local(tag):
+    return tag.rsplit("}", 1)[-1]
+
+
+def _ler_epub(path):
+    """Devolve (meta, capitulos[(titulo, texto)]) ou erro str."""
+    try:
+        zf = zipfile.ZipFile(path)
+    except Exception:
+        return None, "Nao e um epub valido (zip ilegivel)."
+    nomes = set(zf.namelist())
+    if "META-INF/encryption.xml" in nomes:
+        return None, ("Este epub esta encriptado (DRM). "
+                      "O leitor basico nao o abre.")
+    try:
+        container = ElementTree.fromstring(
+            zf.read("META-INF/container.xml"))
+    except Exception:
+        return None, "Epub sem META-INF/container.xml valido."
+    opf_nome = ""
+    for el in container.iter():
+        if _local(el.tag) == "rootfile":
+            opf_nome = el.get("full-path", "")
+            break
+    if not opf_nome or opf_nome not in nomes:
+        return None, "Epub sem ficheiro OPF indicado."
+    try:
+        opf = ElementTree.fromstring(zf.read(opf_nome))
+    except Exception:
+        return None, "OPF do epub ilegivel."
+    meta = {"titulo": "", "autor": "", "lingua": ""}
+    manifest = {}
+    spine = []
+    for el in opf.iter():
+        nome = _local(el.tag)
+        if nome == "title" and not meta["titulo"]:
+            meta["titulo"] = (el.text or "").strip()
+        elif nome == "creator" and not meta["autor"]:
+            meta["autor"] = (el.text or "").strip()
+        elif nome == "language" and not meta["lingua"]:
+            meta["lingua"] = (el.text or "").strip()
+        elif nome == "item":
+            manifest[el.get("id", "")] = el.get("href", "")
+        elif nome == "itemref":
+            spine.append(el.get("idref", ""))
+    base = posixpath.dirname(opf_nome)
+    capitulos = []
+    total = 0
+    for idref in spine:
+        href = manifest.get(idref, "")
+        if not href:
+            continue
+        alvo = posixpath.normpath(
+            posixpath.join(base, href.split("#")[0]))
+        if alvo not in nomes:
+            continue
+        info = zf.getinfo(alvo)
+        if info.file_size > MAX_ENTRADA:
+            continue
+        bruto = zf.read(alvo)
+        total += len(bruto)
+        if total > MAX_TEXTO:
+            return None, "Livro demasiado grande para o leitor."
+        parser = _Texto()
+        try:
+            parser.feed(bruto.decode("utf-8", "replace"))
+        except Exception:
+            continue
+        texto = parser.texto()
+        if not texto:
+            continue
+        titulo = texto.splitlines()[0][:80]
+        capitulos.append((titulo, texto))
+    if not capitulos:
+        return None, "Epub sem capitulos de texto legiveis."
+    return (meta, capitulos), ""
+
+
+def _ler_texto(path):
+    bruto = path.read_bytes()
+    if len(bruto) > MAX_TEXTO:
+        return None, "Ficheiro demasiado grande para o leitor."
+    try:
+        texto = bruto.decode("utf-8")
+    except UnicodeDecodeError:
+        texto = bruto.decode("latin-1")
+    # Secoes por titulos markdown (# ...) ou capitulo unico.
+    linhas = texto.splitlines()
+    secoes = []
+    titulo = path.stem
+    atual = []
+    for linha in linhas:
+        if linha.startswith("# ") and atual:
+            secoes.append((titulo, "\n".join(atual).strip()))
+            titulo = linha[2:].strip()[:80] or path.stem
+            atual = [linha]
+        else:
+            if linha.startswith("# ") and not atual:
+                titulo = linha[2:].strip()[:80] or titulo
+            atual.append(linha)
+    secoes.append((titulo, "\n".join(atual).strip()))
+    secoes = [(t, x) for t, x in secoes if x] or \
+        [(path.stem, "")]
+    meta = {"titulo": secoes[0][0], "autor": "", "lingua": ""}
+    return (meta, secoes), ""
+
+
+def abrir(path):
+    if path.suffix.lower() == ".epub":
+        return _ler_epub(path)
+    return _ler_texto(path)
+
+
+def cmd_estado(_args):
+    lib = biblioteca()
+    print(f"Biblioteca: {PASTA} ({len(lib)} livros)")
+    prog = _progresso()
+    if prog:
+        print(f"Progresso guardado: {len(prog)} livro(s)")
+    else:
+        print("Progresso guardado: nenhum")
+    return 0
+
+
+def cmd_listar(args):
+    lib = biblioteca()
+    if args.procurar:
+        termo = args.procurar.lower()
+        lib = [p for p in lib if termo in p.name.lower()]
+    if not lib:
+        print(f"Sem livros em {PASTA}. Poe la .txt/.md/.epub.")
+        return 0
+    for i, p in enumerate(lib, 1):
+        print(f"{i}\t{p.suffix.lower()[1:]}\t{p.stem}\t{p}")
+    return 0
+
+
+def cmd_info(args):
+    path, erro = resolver(args.ref)
+    if erro:
+        print(erro)
+        return 1
+    dados, erro = abrir(path)
+    if erro:
+        print(erro)
+        return 1
+    meta, capitulos = dados
+    print(f"Titulo: {meta['titulo'] or path.stem}")
+    if meta["autor"]:
+        print(f"Autor: {meta['autor']}")
+    if meta["lingua"]:
+        print(f"Lingua: {meta['lingua']}")
+    print(f"Formato: {path.suffix.lower()[1:]}")
+    print(f"Capitulos: {len(capitulos)}")
+    palavras = sum(len(t.split()) for _t, t in capitulos)
+    print(f"Palavras (aprox.): {palavras}")
+    return 0
+
+
+def cmd_capitulos(args):
+    path, erro = resolver(args.ref)
+    if erro:
+        print(erro)
+        return 1
+    dados, erro = abrir(path)
+    if erro:
+        print(erro)
+        return 1
+    _meta, capitulos = dados
+    for i, (titulo, texto) in enumerate(capitulos, 1):
+        print(f"{i}\t{len(texto.splitlines())} linhas\t{titulo}")
+    return 0
+
+
+def cmd_ler(args):
+    path, erro = resolver(args.ref)
+    if erro:
+        print(erro)
+        return 1
+    dados, erro = abrir(path)
+    if erro:
+        print(erro)
+        return 1
+    _meta, capitulos = dados
+    cap = args.capitulo
+    desde = args.desde
+    if args.retomar:
+        guardado = _progresso().get(_chave(path)) or {}
+        cap = int(guardado.get("capitulo", 1))
+        desde = int(guardado.get("linha", 1))
+    cap = max(1, min(cap, len(capitulos)))
+    titulo, texto = capitulos[cap - 1]
+    linhas = texto.splitlines()
+    desde = max(1, min(desde, max(1, len(linhas))))
+    fim = min(len(linhas), desde - 1 + max(1, args.linhas))
+    print(f"# Capitulo {cap}/{len(capitulos)}: {titulo}")
+    for n in range(desde, fim + 1):
+        print(f"{n}\t{linhas[n - 1]}")
+    if fim < len(linhas):
+        print(f"# continua: ler --capitulo {cap} "
+              f"--desde {fim + 1}")
+    elif cap < len(capitulos):
+        print(f"# proximo: ler --capitulo {cap + 1}")
+    # Guardar progresso automaticamente ao ler.
+    prog = _progresso()
+    prog[_chave(path)] = {"ficheiro": str(path),
+                          "capitulo": cap, "linha": desde}
+    _guardar_progresso(prog)
+    return 0
+
+
+def cmd_procurar(args):
+    path, erro = resolver(args.ref)
+    if erro:
+        print(erro)
+        return 1
+    dados, erro = abrir(path)
+    if erro:
+        print(erro)
+        return 1
+    _meta, capitulos = dados
+    termo = args.termo.lower()
+    achados = 0
+    for cap, (_titulo, texto) in enumerate(capitulos, 1):
+        for n, linha in enumerate(texto.splitlines(), 1):
+            if termo in linha.lower():
+                print(f"{cap}\t{n}\t{linha.strip()[:160]}")
+                achados += 1
+                if achados >= 100:
+                    print("# (primeiras 100 ocorrencias)")
+                    return 0
+    if not achados:
+        print(f"Sem ocorrencias de {args.termo!r}.")
+    return 0
+
+
+def cmd_progresso(args):
+    path, erro = resolver(args.ref)
+    if erro:
+        print(erro)
+        return 1
+    prog = _progresso()
+    if args.capitulo:
+        prog[_chave(path)] = {
+            "ficheiro": str(path),
+            "capitulo": max(1, args.capitulo),
+            "linha": max(1, args.linha)}
+        _guardar_progresso(prog)
+        print(f"Progresso guardado: capitulo {args.capitulo}, "
+              f"linha {args.linha}.")
+        return 0
+    guardado = prog.get(_chave(path))
+    if guardado:
+        print(f"Capitulo {guardado.get('capitulo', 1)}, "
+              f"linha {guardado.get('linha', 1)} "
+              f"({path.name})")
+    else:
+        print("Sem progresso guardado para este livro.")
+    return 0
+
+
+def cmd_nota(_args):
+    print("Leitor basico txt/md/epub, so local: sem DRM "
+          "(epub encriptado e recusado), sem imagens nem "
+          "CSS do epub (so o texto dos capitulos), sem "
+          "loja nem sincronizacao. O progresso "
+          "(capitulo/linha) fica neste PC.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="cao-livro", description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    p = sub.add_parser("listar")
+    p.add_argument("--procurar", default="")
+    for nome in ("info", "capitulos"):
+        p = sub.add_parser(nome)
+        p.add_argument("ref")
+    p = sub.add_parser("ler")
+    p.add_argument("ref")
+    p.add_argument("--capitulo", type=int, default=1)
+    p.add_argument("--desde", type=int, default=1)
+    p.add_argument("--linhas", type=int, default=60)
+    p.add_argument("--retomar", action="store_true")
+    p = sub.add_parser("procurar")
+    p.add_argument("ref")
+    p.add_argument("termo")
+    p = sub.add_parser("progresso")
+    p.add_argument("ref")
+    p.add_argument("--capitulo", type=int, default=0)
+    p.add_argument("--linha", type=int, default=1)
+    sub.add_parser("nota")
+    args = parser.parse_args(argv)
+    handlers = {
+        "estado": cmd_estado, "listar": cmd_listar,
+        "info": cmd_info, "capitulos": cmd_capitulos,
+        "ler": cmd_ler, "procurar": cmd_procurar,
+        "progresso": cmd_progresso, "nota": cmd_nota,
+    }
+    return handlers[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

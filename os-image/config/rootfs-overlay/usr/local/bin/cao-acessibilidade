@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""cao-acessibilidade - lupa + leitor de ecra basico (fase 19).
+
+Lupa: janela-lente do shell (cao-shell) que segue o ponteiro e
+amplia a zona a volta (zoom 1.25x-4x). Leitor de ecra basico: o
+shell le em voz alta as suas notificacoes e o nome das apps que
+abres, usando o espeak-ng SE estiver instalado (pacote opcional
+na imagem; sem ele, diz isso e nao finge falar).
+
+Comandos:
+  estado
+  lupa ligar|desligar|alternar
+  lupa zoom FATOR            1.25 a 4
+  leitor ligar|desligar|alternar
+  leitor voz VOZ             ex.: pt, pt+f2, en
+  leitor velocidade WPM      80 a 300 palavras/min
+  falar TEXTO... [--dry-run] le texto agora (espeak-ng)
+  testar-voz                 frase de teste
+  nota
+
+Estado partilhado com o shell em
+~/.config/cao/acessibilidade.json (CAO_ACESSIBILIDADE_CONFIG).
+
+Limites honestos: o leitor le notificacoes/apps DO SHELL C_A; nao
+e um leitor de ecra completo (nao le janelas de apps de terceiros
+nem texto no ecra - para isso seria preciso o Orca, que nao vem
+nesta imagem). A lupa amplia pixels do X11 (fica desfocada em
+zoom alto) e nao funciona em Wayland.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+CONFIG = Path(os.environ.get(
+    "CAO_ACESSIBILIDADE_CONFIG",
+    HOME / ".config" / "cao" / "acessibilidade.json"))
+DEFAULT = {"lupa": {"ligada": False, "zoom": 2.0},
+           "leitor": {"ligado": False, "voz": "pt",
+                      "velocidade": 160}}
+
+
+def load():
+    cfg = json.loads(json.dumps(DEFAULT))
+    try:
+        data = json.loads(CONFIG.read_text())
+        if isinstance(data, dict):
+            for key in cfg:
+                if isinstance(data.get(key), dict):
+                    cfg[key].update(data[key])
+    except Exception:
+        pass
+    try:
+        cfg["lupa"]["zoom"] = max(
+            1.25, min(4.0, float(cfg["lupa"]["zoom"])))
+    except Exception:
+        cfg["lupa"]["zoom"] = 2.0
+    return cfg
+
+
+def save(cfg):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2))
+
+
+def speech_engine():
+    """espeak-ng (preferido) ou espeak; None se nenhum instalado."""
+    return shutil.which("espeak-ng") or shutil.which("espeak")
+
+
+def speak(text, cfg=None, dry_run=False):
+    cfg = cfg or load()
+    leitor = cfg["leitor"]
+    engine = speech_engine()
+    if engine is None and not dry_run:
+        print("Sem motor de voz: o espeak-ng nao esta instalado "
+              "nesta sessao, por isso nao consigo falar. E um "
+              "pacote opcional da imagem (espeak-ng); instala com "
+              "a Loja/apt ou reconstroi a imagem. Nada foi lido.")
+        return 1
+    cmd = [engine or "espeak-ng", "-v", str(leitor["voz"]),
+           "-s", str(int(leitor["velocidade"])), text]
+    if dry_run:
+        print("Comando (dry-run, nada foi falado): "
+              + " ".join(cmd[:5]) + " <texto>")
+        print("Texto: " + text)
+        return 0
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=120)
+    except Exception as exc:
+        print(f"Nao consegui falar: {exc}")
+        return 1
+    if proc.returncode != 0:
+        print("O motor de voz falhou: "
+              + (proc.stderr.strip() or f"codigo {proc.returncode}"))
+        return 1
+    print("Lido em voz alta: " + text)
+    return 0
+
+
+def estado(cfg=None):
+    cfg = cfg or load()
+    lupa, leitor = cfg["lupa"], cfg["leitor"]
+    engine = speech_engine()
+    print(f"Lupa: {'LIGADA' if lupa['ligada'] else 'desligada'} "
+          f"(zoom {lupa['zoom']:g}x; Ctrl+Alt+Z alterna no shell)")
+    print(f"Leitor de ecra: "
+          f"{'LIGADO' if leitor['ligado'] else 'desligado'} "
+          f"(voz {leitor['voz']}, {leitor['velocidade']} "
+          f"palavras/min; Ctrl+Alt+V alterna no shell)")
+    print("Motor de voz: " + (
+        f"{Path(engine).name} instalado ({engine})" if engine else
+        "espeak-ng NAO instalado (opcional) - o leitor fica mudo "
+        "ate o instalares"))
+    print("Le notificacoes e apps do shell C_A; nao le janelas de "
+          "terceiros (nao e o Orca).")
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-acessibilidade")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    sp = sub.add_parser("lupa")
+    sp.add_argument("acao", choices=("ligar", "desligar",
+                                     "alternar", "zoom"))
+    sp.add_argument("valor", nargs="?")
+    sp = sub.add_parser("leitor")
+    sp.add_argument("acao", choices=("ligar", "desligar",
+                                     "alternar", "voz",
+                                     "velocidade"))
+    sp.add_argument("valor", nargs="?")
+    sp = sub.add_parser("falar")
+    sp.add_argument("texto", nargs="+")
+    sp.add_argument("--dry-run", action="store_true")
+    sub.add_parser("testar-voz")
+    sub.add_parser("nota")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+    cfg = load()
+
+    if cmd == "estado":
+        return estado(cfg)
+    if cmd == "lupa":
+        if args.acao == "zoom":
+            try:
+                zoom = float(str(args.valor).replace(",", ".")
+                             .rstrip("x"))
+            except Exception:
+                print("Zoom invalido: usa um numero entre 1.25 e 4 "
+                      "(ex.: cao-acessibilidade lupa zoom 2.5).")
+                return 2
+            if not 1.25 <= zoom <= 4.0:
+                print("Zoom fora do intervalo: 1.25 a 4.")
+                return 2
+            cfg["lupa"]["zoom"] = zoom
+        elif args.acao == "alternar":
+            cfg["lupa"]["ligada"] = not cfg["lupa"]["ligada"]
+        else:
+            cfg["lupa"]["ligada"] = args.acao == "ligar"
+        save(cfg)
+        print(f"Lupa {'LIGADA' if cfg['lupa']['ligada'] else 'desligada'}"
+              f" (zoom {cfg['lupa']['zoom']:g}x). O shell aplica "
+              "em ~1 segundo.")
+        return 0
+    if cmd == "leitor":
+        if args.acao == "voz":
+            voz = str(args.valor or "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9_+.-]{1,24}", voz):
+                print("Voz invalida: ex. pt, pt+f2, en.")
+                return 2
+            cfg["leitor"]["voz"] = voz
+        elif args.acao == "velocidade":
+            try:
+                wpm = int(args.valor)
+            except Exception:
+                print("Velocidade invalida: 80 a 300.")
+                return 2
+            if not 80 <= wpm <= 300:
+                print("Velocidade fora do intervalo: 80 a 300.")
+                return 2
+            cfg["leitor"]["velocidade"] = wpm
+        elif args.acao == "alternar":
+            cfg["leitor"]["ligado"] = not cfg["leitor"]["ligado"]
+        else:
+            cfg["leitor"]["ligado"] = args.acao == "ligar"
+        save(cfg)
+        print(f"Leitor de ecra "
+              f"{'LIGADO' if cfg['leitor']['ligado'] else 'desligado'}"
+              f" (voz {cfg['leitor']['voz']}, "
+              f"{cfg['leitor']['velocidade']} palavras/min).")
+        if cfg["leitor"]["ligado"] and not speech_engine():
+            print("Aviso: espeak-ng nao instalado - fica mudo ate "
+                  "o instalares (pacote opcional).")
+        return 0
+    if cmd == "falar":
+        return speak(" ".join(args.texto), cfg, args.dry_run)
+    if cmd == "testar-voz":
+        return speak("Ola! Sou o leitor de ecra do C A OS.", cfg)
+    if cmd == "nota":
+        print("Lupa (Ctrl+Alt+Z): lente do shell que segue o "
+              "ponteiro, zoom 1.25x-4x. Leitor basico "
+              "(Ctrl+Alt+V): le notificacoes e o nome das apps "
+              "do shell com espeak-ng, se instalado (opcional, "
+              "sem ele diz que esta mudo). Nao le conteudo de "
+              "apps de terceiros nem substitui um leitor "
+              "completo como o Orca, que nao vem na imagem. "
+              "Definicoes > Acessibilidade tem os mesmos "
+              "interruptores.")
+        return 0
+    p.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

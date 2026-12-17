@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""cao-bateria - saude da bateria do C_A OS (fase 20).
+
+Le o que o kernel expoe em /sys/class/power_supply (o mesmo que
+o upower usa): carga, estado, capacidade atual vs. de fabrica
+(saude = energia/ carga maxima atual a dividir pela de desenho),
+ciclos, tensao, potencia e estimativa de tempo. Sem bateria
+(desktop, maquina virtual), diz isso - nao inventa percentagens.
+
+Comandos:
+  estado    baterias e carregador: carga, saude, ciclos, tempo
+  saude     so o veredito de saude por bateria
+  nota      como ler estes numeros
+
+Limites honestos: a "saude" e uma estimativa do firmware da
+bateria (capacidade maxima atual / capacidade de desenho); nem
+todas as baterias expoem os dois valores nem os ciclos - quando
+faltam, o OS diz "nao expoe" em vez de adivinhar. O tempo
+restante e uma projecao ao consumo do momento e muda com o uso.
+"""
+import argparse
+import os
+import sys
+from pathlib import Path
+
+
+def sys_dir():
+    override = os.environ.get("CAO_BATERIA_SYS")
+    return Path(override) if override else Path(
+        "/sys/class/power_supply")
+
+
+def read_field(folder, name):
+    try:
+        return (folder / name).read_text(errors="ignore").strip()
+    except OSError:
+        return None
+
+
+def read_int(folder, name):
+    valor = read_field(folder, name)
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        return None
+
+
+def batteries(base=None):
+    """Baterias e carregadores de /sys/class/power_supply."""
+    base = base or sys_dir()
+    bats = []
+    chargers = []
+    try:
+        entries = sorted(base.iterdir())
+    except OSError:
+        return bats, chargers
+    for entry in entries:
+        if not entry.is_dir():
+            continue
+        tipo = read_field(entry, "type") or ""
+        if tipo == "Battery" or entry.name.upper().startswith(
+                "BAT"):
+            bats.append(parse_battery(entry))
+        elif tipo in ("Mains", "USB", "USB_C", "Wireless"):
+            chargers.append({
+                "nome": entry.name,
+                "ligado": read_field(entry, "online") == "1",
+            })
+    return bats, chargers
+
+
+def parse_battery(folder):
+    """Um /sys/class/power_supply/BATx -> dict (sem n. de serie)."""
+    bat = {
+        "nome": folder.name,
+        "carga": read_int(folder, "capacity"),
+        "estado": read_field(folder, "status"),
+        "ciclos": read_int(folder, "cycle_count"),
+        "fabricante": read_field(folder, "manufacturer"),
+        "modelo": read_field(folder, "model_name"),
+        "tecnologia": read_field(folder, "technology"),
+        "tensao_uv": read_int(folder, "voltage_now"),
+        "potencia_uw": read_int(folder, "power_now"),
+        "corrente_ua": read_int(folder, "current_now"),
+        "temp_decic": read_int(folder, "temp"),
+        "saude": None,
+        "capacidade_wh": None,
+        "desenho_wh": None,
+        "energia_wh": None,
+        "tempo_h": None,
+    }
+    # Energia (uWh) tem prioridade; carga (uAh) como alternativa.
+    for atual, desenho, agora, escala in (
+            ("energy_full", "energy_full_design", "energy_now",
+             1_000_000),
+            ("charge_full", "charge_full_design", "charge_now",
+             None)):
+        full = read_int(folder, atual)
+        design = read_int(folder, desenho)
+        now = read_int(folder, agora)
+        if full and design:
+            bat["saude"] = full / design * 100
+            if escala:
+                bat["capacidade_wh"] = full / escala
+                bat["desenho_wh"] = design / escala
+                if now is not None:
+                    bat["energia_wh"] = now / escala
+            break
+    # Estimativa de tempo ao ritmo atual (so com energia+potencia).
+    if bat["energia_wh"] is not None and bat["potencia_uw"]:
+        watts = abs(bat["potencia_uw"]) / 1_000_000
+        if watts > 0.1:
+            estado = (bat["estado"] or "").lower()
+            if estado == "discharging":
+                bat["tempo_h"] = bat["energia_wh"] / watts
+            elif estado == "charging" and bat["capacidade_wh"]:
+                falta = bat["capacidade_wh"] - bat["energia_wh"]
+                if falta > 0:
+                    bat["tempo_h"] = falta / watts
+    return bat
+
+
+def veredito(saude):
+    if saude is None:
+        return "desconhecida (o firmware nao expoe a capacidade "\
+               "de desenho)"
+    if saude >= 80:
+        return "boa"
+    if saude >= 60:
+        return "com desgaste (autonomia visivelmente menor)"
+    return "fraca (considera substituir a bateria)"
+
+
+def fmt_tempo(horas):
+    total_min = int(round(horas * 60))
+    return f"{total_min // 60} h {total_min % 60:02d} min"
+
+
+ESTADOS_PT = {"charging": "a carregar",
+              "discharging": "a descarregar",
+              "full": "cheia", "not charging": "sem carregar",
+              "unknown": "estado desconhecido"}
+
+
+def describe(bat):
+    linhas = []
+    titulo = bat["nome"]
+    extra = " ".join(x for x in (bat["fabricante"],
+                                 bat["modelo"]) if x)
+    if extra:
+        titulo += f" ({extra})"
+    linhas.append(titulo + ":")
+    carga = (f"{bat['carga']}%" if bat["carga"] is not None
+             else "carga nao exposta")
+    estado = ESTADOS_PT.get((bat["estado"] or "").lower(),
+                            bat["estado"] or "estado desconhecido")
+    linhas.append(f"  Carga: {carga} - {estado}")
+    if bat["saude"] is not None:
+        detalhe = ""
+        if bat["capacidade_wh"] and bat["desenho_wh"]:
+            detalhe = (f" ({bat['capacidade_wh']:.1f} Wh de "
+                       f"{bat['desenho_wh']:.1f} Wh de fabrica)")
+        linhas.append(f"  Saude: {bat['saude']:.0f}% - "
+                      f"{veredito(bat['saude'])}{detalhe}")
+    else:
+        linhas.append(f"  Saude: {veredito(None)}")
+    if bat["ciclos"] is not None and bat["ciclos"] > 0:
+        linhas.append(f"  Ciclos de carga: {bat['ciclos']}")
+    else:
+        linhas.append("  Ciclos de carga: nao expostos pelo "
+                      "firmware")
+    if bat["tensao_uv"]:
+        linhas.append(f"  Tensao: {bat['tensao_uv'] / 1e6:.2f} V")
+    if bat["potencia_uw"]:
+        linhas.append("  Potencia agora: "
+                      f"{abs(bat['potencia_uw']) / 1e6:.1f} W")
+    if bat["temp_decic"]:
+        linhas.append(f"  Temperatura: "
+                      f"{bat['temp_decic'] / 10:.0f} C")
+    if bat["tempo_h"] is not None:
+        rotulo = ("Tempo ate cheia (estimativa)"
+                  if (bat["estado"] or "").lower() == "charging"
+                  else "Autonomia restante (estimativa)")
+        linhas.append(f"  {rotulo}: {fmt_tempo(bat['tempo_h'])}"
+                      " ao ritmo atual")
+    if bat["tecnologia"]:
+        linhas.append(f"  Tecnologia: {bat['tecnologia']}")
+    return linhas
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-bateria")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    sub.add_parser("saude")
+    sub.add_parser("nota")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+
+    if cmd == "nota":
+        print("Saude da bateria (cao-bateria / Definicoes > "
+              "Energia e bateria):\n"
+              "Saude = capacidade maxima atual / capacidade de "
+              "desenho (fabrica), lida de /sys/class/power_supply. "
+              "80%+ boa; 60-80% desgaste visivel; abaixo de 60% "
+              "fraca. Ciclos: cada 100% de carga acumulada conta "
+              "1 ciclo (duas cargas de 50% = 1 ciclo). Nem todas "
+              "as baterias expoem saude/ciclos - quando falta, o "
+              "OS diz isso. Em desktop ou maquina virtual nao ha "
+              "bateria para medir. Para cuidar dela: evita calor "
+              "e nao a deixes meses a 0% nem sempre a 100% se o "
+              "portatil vive ligado a corrente (alguns fabricantes "
+              "tem limite de carga na BIOS).")
+        return 0
+
+    bats, chargers = batteries()
+    if not bats:
+        print("Sem bateria detetada (desktop ou maquina "
+              "virtual?): /sys/class/power_supply nao expoe "
+              "nenhuma bateria, por isso nao ha carga nem saude "
+              "para mostrar - nada foi inventado.")
+        if chargers:
+            ligados = [c["nome"] for c in chargers if c["ligado"]]
+            print("Alimentacao: " + (
+                "ligada (" + ", ".join(ligados) + ")"
+                if ligados else "sem carregador ligado"))
+        return 1
+
+    if cmd == "saude":
+        for bat in bats:
+            if bat["saude"] is not None:
+                print(f"{bat['nome']}: saude {bat['saude']:.0f}%"
+                      f" - {veredito(bat['saude'])}")
+            else:
+                print(f"{bat['nome']}: saude {veredito(None)}")
+        return 0
+
+    for bat in bats:
+        for linha in describe(bat):
+            print(linha)
+    if chargers:
+        ligados = [c["nome"] for c in chargers if c["ligado"]]
+        print("Carregador: " + ("ligado (" + ", ".join(ligados)
+                                 + ")" if ligados
+                                 else "desligado"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

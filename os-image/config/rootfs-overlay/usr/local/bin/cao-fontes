@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""cao-fontes - gestor de fontes do C_A OS (fase 24).
+
+Comandos:
+  estado
+  listar [--procurar TEXTO] [--utilizador]
+  instalar FICHEIRO.ttf/.otf/.ttc [--sobrescrever]
+  remover NOME-DO-FICHEIRO --confirmar
+  atualizar-cache
+  nota
+
+Fontes do sistema sao lidas com o fontconfig (fc-list, pacote
+fontconfig). Instalar copia a fonte para ~/.local/share/fonts/cao
+(so a tua conta; sem sudo) e atualiza a cache (fc-cache). Remover
+so apaga fontes dessa pasta, nunca fontes do sistema.
+
+Limites honestos: apps ja abertas podem precisar de reiniciar
+para ver a fonte nova; a pre-visualizacao da app usa o nome da
+familia no Tk e pode cair para uma fonte parecida se o Tk nao a
+conhecer ainda. Nao descarrega fontes da internet nem verifica
+licencas: instala so ficheiros que ja tens. CAO_FONTES_DIR muda
+a pasta do utilizador (testes).
+"""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+USO = __doc__
+EXTENSOES = {".ttf", ".otf", ".ttc", ".woff", ".woff2"}
+MAGIAS = (b"\x00\x01\x00\x00", b"OTTO", b"ttcf", b"true",
+          b"typ1", b"wOFF", b"wOF2")
+PASTAS_SISTEMA = ("/usr/share/fonts", "/usr/local/share/fonts")
+
+
+def erro(msg, codigo=1):
+    print(msg)
+    return codigo
+
+
+def pasta_utilizador():
+    base = os.environ.get("CAO_FONTES_DIR")
+    return Path(base) if base else \
+        Path.home() / ".local/share/fonts/cao"
+
+
+def _origem(caminho):
+    try:
+        Path(caminho).resolve().relative_to(
+            Path.home().resolve())
+        return "utilizador"
+    except Exception:
+        return "sistema"
+
+
+def listar_fontes():
+    """[(familia, estilo, ficheiro, origem)] via fc-list.
+
+    Sem fc-list, varre as pastas conhecidas e usa o nome do
+    ficheiro como familia (dito no cabecalho de quem chama).
+    """
+    if shutil.which("fc-list"):
+        proc = subprocess.run(
+            ["fc-list", "-f",
+             "%{file}\t%{family}\t%{style}\n"],
+            capture_output=True, text=True, timeout=60)
+        fontes, vistos = [], set()
+        for linha in proc.stdout.splitlines():
+            partes = linha.split("\t")
+            if len(partes) < 3 or partes[0] in vistos:
+                continue
+            vistos.add(partes[0])
+            familia = partes[1].split(",")[0].strip()
+            fontes.append((familia, partes[2].strip(),
+                           partes[0], _origem(partes[0])))
+        return sorted(fontes), True
+    fontes = []
+    pastas = [pasta_utilizador(),
+              Path.home() / ".local/share/fonts",
+              Path.home() / ".fonts"] + \
+        [Path(p) for p in PASTAS_SISTEMA]
+    for pasta in pastas:
+        if not pasta.is_dir():
+            continue
+        for ficheiro in sorted(pasta.rglob("*")):
+            if ficheiro.suffix.lower() in EXTENSOES and \
+                    ficheiro.is_file():
+                fontes.append((ficheiro.stem, "",
+                               str(ficheiro),
+                               _origem(str(ficheiro))))
+    return sorted(fontes), False
+
+
+def atualizar_cache():
+    if not shutil.which("fc-cache"):
+        return "fc-cache em falta: a cache nao foi atualizada."
+    proc = subprocess.run(["fc-cache", "-f",
+                           str(pasta_utilizador())],
+                          capture_output=True, text=True,
+                          timeout=120)
+    if proc.returncode != 0:
+        return ("fc-cache falhou: "
+                + (proc.stderr or proc.stdout).strip())
+    return "Cache de fontes atualizada (fc-cache)."
+
+
+def cmd_estado():
+    fontes, via_fc = listar_fontes()
+    utilizador = [f for f in fontes if f[3] == "utilizador"]
+    print(f"Fontes visiveis: {len(fontes)} "
+          f"({len(utilizador)} do utilizador, "
+          f"{len(fontes) - len(utilizador)} do sistema)"
+          + ("" if via_fc else
+             " [sem fc-list: lista por nome de ficheiro]"))
+    print(f"Pasta das tuas fontes: {pasta_utilizador()}")
+    print("fc-list: " + ("ok" if shutil.which("fc-list")
+                         else "em falta (pacote fontconfig)"))
+    return 0
+
+
+def cmd_listar(procurar, so_utilizador):
+    fontes, via_fc = listar_fontes()
+    if so_utilizador:
+        fontes = [f for f in fontes if f[3] == "utilizador"]
+    if procurar:
+        termo = procurar.lower()
+        fontes = [f for f in fontes
+                  if termo in f[0].lower()
+                  or termo in Path(f[2]).name.lower()]
+    if not via_fc:
+        print("# sem fc-list: familias sao nomes de ficheiro")
+    for familia, estilo, ficheiro, origem in fontes:
+        print(f"{familia}\t{estilo}\t{origem}\t{ficheiro}")
+    print(f"# {len(fontes)} fonte(s)")
+    return 0
+
+
+def cmd_instalar(origem_txt, sobrescrever):
+    origem = Path(origem_txt)
+    if not origem.is_file():
+        return erro(f"Nao existe: {origem}")
+    if origem.suffix.lower() not in EXTENSOES:
+        return erro("So instalo .ttf/.otf/.ttc/.woff/.woff2.",
+                    2)
+    try:
+        with open(origem, "rb") as fh:
+            magia = fh.read(4)
+    except OSError as exc:
+        return erro(f"Nao li {origem}: {exc}")
+    if magia not in MAGIAS:
+        return erro(f"{origem.name} nao parece uma fonte "
+                    "(assinatura desconhecida); recuso.")
+    if origem.stat().st_size > 50 * 1024 * 1024:
+        return erro("Fonte com mais de 50 MB; recuso.", 2)
+    pasta = pasta_utilizador()
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / origem.name
+    if destino.exists() and not sobrescrever:
+        return erro(f"Ja tens {destino.name} instalada "
+                    "(usa --sobrescrever).", 2)
+    tmp = pasta / (origem.name + ".tmp-cao")
+    shutil.copyfile(origem, tmp)
+    tmp.replace(destino)
+    print(f"Fonte instalada: {destino}")
+    print(atualizar_cache())
+    print("Apps ja abertas podem precisar de reiniciar para a "
+          "ver.")
+    return 0
+
+
+def cmd_remover(nome, confirmar):
+    if not confirmar:
+        return erro("Remover apaga a fonte da tua pasta; "
+                    "confirma com --confirmar.")
+    if Path(nome).name != nome or nome in (".", ".."):
+        return erro("Da so o nome do ficheiro (ex.: "
+                    "MinhaFonte.ttf).", 2)
+    alvo = pasta_utilizador() / nome
+    if not alvo.is_file():
+        return erro(f"Nao tens {nome} na tua pasta de fontes. "
+                    "Fontes do sistema nao se removem aqui.")
+    alvo.unlink()
+    print(f"Fonte removida: {nome}")
+    print(atualizar_cache())
+    return 0
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "ajuda"):
+        print(USO)
+        return 0
+    cmd, resto = argv[0], argv[1:]
+    pos, opts, i = [], {}, 0
+    while i < len(resto):
+        arg = resto[i]
+        if arg == "--procurar":
+            if i + 1 >= len(resto):
+                print(USO)
+                return 2
+            opts["procurar"] = resto[i + 1]
+            i += 2
+        elif arg in ("--utilizador", "--sobrescrever",
+                     "--confirmar"):
+            opts[arg[2:]] = True
+            i += 1
+        elif arg.startswith("--"):
+            print(USO)
+            return 2
+        else:
+            pos.append(arg)
+            i += 1
+    if cmd == "estado" and not pos:
+        return cmd_estado()
+    if cmd == "nota" and not pos:
+        print("Fontes tuas em ~/.local/share/fonts/cao, sem "
+              "sudo; sistema so se lista, nunca se apaga aqui. "
+              "Nao descarrego fontes nem vejo licencas, e apps "
+              "abertas podem precisar de reiniciar.")
+        return 0
+    if cmd == "listar" and not pos:
+        return cmd_listar(opts.get("procurar"),
+                          opts.get("utilizador", False))
+    if cmd == "instalar" and len(pos) == 1:
+        return cmd_instalar(pos[0],
+                            opts.get("sobrescrever", False))
+    if cmd == "remover" and len(pos) == 1:
+        return cmd_remover(pos[0], opts.get("confirmar", False))
+    if cmd == "atualizar-cache" and not pos:
+        print(atualizar_cache())
+        return 0
+    print(USO)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

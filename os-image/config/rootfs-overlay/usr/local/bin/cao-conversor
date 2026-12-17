@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""cao-conversor - unidades + moeda offline (fase 26).
+
+Unidades (fatores exatos das definicoes): comprimento,
+massa, volume, area, velocidade, tempo, dados e
+temperatura (C/F/K, com deslocamento). Moeda: tabela
+de referencia GUARDADA NA APP (aproximada, sem rede) -
+nao e taxa em tempo real; podes definir a tua taxa
+(taxa-definir) e ela passa a ser usada, guardada em
+~/.local/share/cao/conversor (CAO_CONVERSOR_DIR), 0600.
+
+Comandos:
+  estado                       categorias e taxas proprias
+  categorias                   lista de categorias
+  unidades CATEGORIA           unidades da categoria
+  converter VALOR DE PARA      ex.: converter 10 km milha
+  moeda VALOR DE PARA          ex.: moeda 50 EUR USD
+  taxas                        tabela usada (origem de cada)
+  taxa-definir DE PARA TAXA    1 DE = TAXA PARA (a tua taxa)
+  taxa-remover DE PARA         volta a taxa de referencia
+  nota                         limites honestos
+
+Honesto: moeda e OFFLINE e aproximada - confirma a
+taxa real antes de qualquer pagamento/troca; a app
+nunca vai buscar taxas a rede. Unidades usam os
+fatores de definicao (milha = 1609.344 m exatos, etc.).
+"""
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+DIR = Path(os.environ.get(
+    "CAO_CONVERSOR_DIR",
+    HOME / ".local/share/cao/conversor"))
+
+# categoria -> {unidade: fator para a unidade base}
+UNIDADES = {
+    "comprimento": {          # base: metro
+        "mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0,
+        "polegada": 0.0254, "pe": 0.3048, "jarda": 0.9144,
+        "milha": 1609.344, "milha-nautica": 1852.0},
+    "massa": {                # base: grama
+        "mg": 0.001, "g": 1.0, "kg": 1000.0,
+        "tonelada": 1e6, "libra": 453.59237,
+        "onca": 28.349523125},
+    "volume": {               # base: litro
+        "ml": 0.001, "cl": 0.01, "l": 1.0, "m3": 1000.0,
+        "galao-us": 3.785411784, "galao-uk": 4.54609,
+        "xicara": 0.2365882365},
+    "area": {                 # base: m2
+        "cm2": 0.0001, "m2": 1.0, "hectare": 10000.0,
+        "km2": 1e6, "acre": 4046.8564224,
+        "pe2": 0.09290304},
+    "velocidade": {           # base: m/s
+        "m-s": 1.0, "km-h": 1 / 3.6, "milha-h": 0.44704,
+        "no": 1852 / 3600},
+    "tempo": {                # base: segundo
+        "ms": 0.001, "s": 1.0, "min": 60.0, "h": 3600.0,
+        "dia": 86400.0, "semana": 604800.0},
+    "dados": {                # base: byte (KB=1000, KiB=1024)
+        "b": 1.0, "kb": 1000.0, "mb": 1000.0 ** 2,
+        "gb": 1000.0 ** 3, "tb": 1000.0 ** 4,
+        "kib": 1024.0, "mib": 1024.0 ** 2,
+        "gib": 1024.0 ** 3, "tib": 1024.0 ** 4},
+}
+TEMPERATURA = {"c", "f", "k"}
+
+# Taxas de referencia aproximadas guardadas na app:
+# 1 EUR = X moeda. NAO sao taxas de mercado em tempo real.
+MOEDAS_REF = {
+    "EUR": 1.0, "USD": 1.08, "GBP": 0.85, "CHF": 0.94,
+    "BRL": 5.90, "JPY": 160.0, "CAD": 1.47, "AUD": 1.65,
+    "CNY": 7.80, "INR": 90.0, "ZAR": 19.7, "AOA": 985.0,
+    "MZN": 69.0, "CVE": 110.265,
+}
+
+
+def _taxas_proprias():
+    try:
+        data = json.loads((DIR / "taxas.json").read_text())
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _guardar_taxas(dados):
+    DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(DIR, 0o700)
+    except OSError:
+        pass
+    path = DIR / "taxas.json"
+    path.write_text(json.dumps(dados, ensure_ascii=False,
+                               indent=1))
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def _fmt(valor):
+    if valor == int(valor) and abs(valor) < 1e15:
+        return str(int(valor))
+    return f"{valor:.8g}"
+
+
+def _categoria_de(unidade):
+    u = unidade.lower()
+    if u in TEMPERATURA:
+        return "temperatura"
+    for categoria, unidades in UNIDADES.items():
+        if u in unidades:
+            return categoria
+    return None
+
+
+def _temperatura(valor, de, para):
+    if de == "c":
+        celsius = valor
+    elif de == "f":
+        celsius = (valor - 32) * 5 / 9
+    else:
+        celsius = valor - 273.15
+    if para == "c":
+        return celsius
+    if para == "f":
+        return celsius * 9 / 5 + 32
+    return celsius + 273.15
+
+
+def cmd_estado(_args):
+    print("Categorias:", ", ".join(
+        list(UNIDADES) + ["temperatura", "moeda"]))
+    proprias = _taxas_proprias()
+    print(f"Taxas proprias guardadas: {len(proprias)}")
+    print("Moeda: offline, taxas de referencia aproximadas "
+          "(sem rede).")
+    return 0
+
+
+def cmd_categorias(_args):
+    for categoria in list(UNIDADES) + ["temperatura", "moeda"]:
+        print(categoria)
+    return 0
+
+
+def cmd_unidades(args):
+    categoria = args.categoria.lower()
+    if categoria == "temperatura":
+        print("c f k")
+        return 0
+    if categoria == "moeda":
+        print(" ".join(sorted(MOEDAS_REF)))
+        return 0
+    if categoria not in UNIDADES:
+        print(f"Categoria desconhecida: {categoria} "
+              f"({', '.join(UNIDADES)}, temperatura, moeda)")
+        return 1
+    print(" ".join(UNIDADES[categoria]))
+    return 0
+
+
+def cmd_converter(args):
+    de, para = args.de.lower(), args.para.lower()
+    cat_de, cat_para = _categoria_de(de), _categoria_de(para)
+    if not cat_de or not cat_para:
+        print("Unidade desconhecida: "
+              f"{de if not cat_de else para} "
+              "(ve: cao-conversor categorias / unidades CAT)")
+        return 1
+    if cat_de != cat_para:
+        print(f"Nao da para converter {cat_de} em {cat_para}.")
+        return 1
+    if cat_de == "temperatura":
+        resultado = _temperatura(args.valor, de, para)
+    else:
+        resultado = args.valor * UNIDADES[cat_de][de] / \
+            UNIDADES[cat_de][para]
+    print(f"{_fmt(args.valor)} {de} = {_fmt(resultado)} {para}")
+    return 0
+
+
+def _taxa(de, para):
+    """(taxa, origem): propria > referencia via EUR."""
+    proprias = _taxas_proprias()
+    chave = f"{de}->{para}"
+    if chave in proprias:
+        return float(proprias[chave]), "a tua taxa guardada"
+    inversa = f"{para}->{de}"
+    if inversa in proprias and float(proprias[inversa]):
+        return 1 / float(proprias[inversa]), \
+            "a tua taxa guardada (inversa)"
+    if de in MOEDAS_REF and para in MOEDAS_REF:
+        return MOEDAS_REF[para] / MOEDAS_REF[de], \
+            "taxa de referencia da app (aproximada, offline)"
+    return None, ""
+
+
+def cmd_moeda(args):
+    de, para = args.de.upper(), args.para.upper()
+    taxa, origem = _taxa(de, para)
+    if taxa is None:
+        print(f"Moeda desconhecida: {de}/{para} "
+              f"({', '.join(sorted(MOEDAS_REF))}). "
+              "Podes definir a tua: taxa-definir DE PARA TAXA.")
+        return 1
+    resultado = args.valor * taxa
+    print(f"{_fmt(args.valor)} {de} = {_fmt(resultado)} {para}")
+    print(f"(1 {de} = {_fmt(taxa)} {para}; {origem}; "
+          "confirma a taxa real antes de pagar/trocar)")
+    return 0
+
+
+def cmd_taxas(_args):
+    proprias = _taxas_proprias()
+    print("Referencia da app (1 EUR = X; aproximada, "
+          "offline, NAO e tempo real):")
+    for moeda in sorted(MOEDAS_REF):
+        print(f"EUR->{moeda}\t{_fmt(MOEDAS_REF[moeda])}")
+    if proprias:
+        print("As tuas taxas (tem prioridade):")
+        for chave in sorted(proprias):
+            print(f"{chave}\t{_fmt(float(proprias[chave]))}")
+    return 0
+
+
+def cmd_taxa_definir(args):
+    de, para = args.de.upper(), args.para.upper()
+    if args.taxa <= 0:
+        print("A taxa tem de ser positiva.")
+        return 1
+    if de == para:
+        print("De e para tem de ser moedas diferentes.")
+        return 1
+    proprias = _taxas_proprias()
+    proprias[f"{de}->{para}"] = args.taxa
+    _guardar_taxas(proprias)
+    print(f"Guardada: 1 {de} = {_fmt(args.taxa)} {para} "
+          "(passa a ser usada em vez da referencia).")
+    return 0
+
+
+def cmd_taxa_remover(args):
+    de, para = args.de.upper(), args.para.upper()
+    proprias = _taxas_proprias()
+    if proprias.pop(f"{de}->{para}", None) is None:
+        print("Nao havia taxa propria para esse par.")
+        return 1
+    _guardar_taxas(proprias)
+    print(f"Removida a tua taxa {de}->{para}; volta a "
+          "referencia da app.")
+    return 0
+
+
+def cmd_nota(_args):
+    print("Unidades com fatores de definicao exatos "
+          "(milha = 1609.344 m, libra = 453.59237 g, "
+          "KB = 1000 B e KiB = 1024 B). Moeda e OFFLINE: "
+          "taxas de referencia aproximadas guardadas na "
+          "app, nunca buscadas a rede e NAO em tempo "
+          "real - confirma a taxa real antes de qualquer "
+          "pagamento, ou define a tua com taxa-definir.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="cao-conversor",
+        description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    sub.add_parser("categorias")
+    p = sub.add_parser("unidades")
+    p.add_argument("categoria")
+    p = sub.add_parser("converter")
+    p.add_argument("valor", type=float)
+    p.add_argument("de")
+    p.add_argument("para")
+    p = sub.add_parser("moeda")
+    p.add_argument("valor", type=float)
+    p.add_argument("de")
+    p.add_argument("para")
+    sub.add_parser("taxas")
+    p = sub.add_parser("taxa-definir")
+    p.add_argument("de")
+    p.add_argument("para")
+    p.add_argument("taxa", type=float)
+    p = sub.add_parser("taxa-remover")
+    p.add_argument("de")
+    p.add_argument("para")
+    sub.add_parser("nota")
+    args = parser.parse_args(argv)
+    handlers = {
+        "estado": cmd_estado, "categorias": cmd_categorias,
+        "unidades": cmd_unidades, "converter": cmd_converter,
+        "moeda": cmd_moeda, "taxas": cmd_taxas,
+        "taxa-definir": cmd_taxa_definir,
+        "taxa-remover": cmd_taxa_remover, "nota": cmd_nota,
+    }
+    return handlers[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""cao-firewall - firewall do C_A OS (fase 20).
+
+Wrapper honesto do ufw (Uncomplicated Firewall, sobre nftables/
+iptables do Debian): estado, regras numeradas, ligar/desligar,
+permitir/negar portas, apagar regras e politica predefinida.
+Sem ufw instalado, ou sem permissoes (root/sudo), diz isso e nao
+finge protecao nenhuma.
+
+Comandos:
+  estado                  ativo? politica predefinida? n. de regras
+  listar                  regras numeradas (numero<TAB>destino
+                          <TAB>acao<TAB>origem)
+  ligar [--confirmar]     ativa o ufw (ufw --force enable)
+  desligar [--confirmar]  desativa (as regras ficam guardadas)
+  permitir PORTA[/tcp|udp]  permite entrada (ex.: 22/tcp, ssh,
+                          8080, 53/udp)
+  negar PORTA[/tcp|udp]   nega entrada nessa porta
+  apagar NUMERO --confirmar  apaga a regra numero NUMERO
+                          (ve 'listar'; os numeros mudam depois)
+  predefinido entrada|saida negar|permitir|rejeitar --confirmar
+                          politica quando nenhuma regra se aplica
+  nota                    o que a firewall faz e nao faz
+
+Limites honestos: o ufw protege sobretudo ligacoes de ENTRADA;
+nao e antivirus, nao ve o conteudo do trafego e nao impede apps
+que tu corres de ligarem para fora (a saida vem permitida por
+omissao). Ligar com politica de entrada "negar" sem permitir o
+SSH (22/tcp) corta o acesso remoto a esta maquina - se geres o
+PC por SSH, permite 22/tcp ANTES de ligar. As alteracoes pedem
+root: na imagem C_A OS o utilizador cao tem sudo sem palavra-passe
+(documentado, imagem live); noutros sistemas pode pedir a tua.
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+SERVICOS = {"ssh": (22, "tcp"), "http": (80, "tcp"),
+            "https": (443, "tcp"), "dns": (53, "udp"),
+            "mdns": (5353, "udp"), "ipp": (631, "tcp")}
+RULE_RE = re.compile(
+    r"^\[\s*(\d+)\]\s+(\S+(?:\s+\(v6\))?)\s+"
+    r"(ALLOW|DENY|REJECT|LIMIT)(?:\s+(IN|OUT|FWD))?\s+(.+)$")
+PLAIN_RULE_RE = re.compile(
+    r"^(\S+(?:\s+\(v6\))?)\s+(ALLOW|DENY|REJECT|LIMIT)"
+    r"(?:\s+(IN|OUT|FWD))?\s+(.+)$")
+
+
+def run(cmd, timeout=30):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(cmd, 1, "", str(exc))
+
+
+def ufw_cmd(args):
+    """Comando completo: ufw direto como root, senao sudo -n.
+
+    sudo -n nunca fica a espera de palavra-passe num terminal que
+    nao existe (GUI): ou o sudo esta autorizado ou falha a dizer
+    isso. CAO_FIREWALL_DIRETO=1 forca sem sudo (testes)."""
+    if os.environ.get("CAO_FIREWALL_DIRETO") == "1":
+        return ["ufw"] + args
+    try:
+        euid = os.geteuid()
+    except AttributeError:
+        euid = 0
+    if euid != 0 and shutil.which("sudo"):
+        return ["sudo", "-n", "ufw"] + args
+    return ["ufw"] + args
+
+
+def run_ufw(args, timeout=30):
+    return run(ufw_cmd(args), timeout=timeout)
+
+
+def parse_status(text):
+    """`ufw status verbose` -> dict (ativo, politicas, regras)."""
+    info = {"ativo": False, "conhecido": False, "entrada": None,
+            "saida": None, "encaminhado": None, "logging": None,
+            "regras": []}
+    if not text:
+        return info
+    m = re.search(r"^Status:\s*(active|inactive)", text, re.M)
+    if m:
+        info["conhecido"] = True
+        info["ativo"] = m.group(1) == "active"
+    m = re.search(r"^Logging:\s*(.+)$", text, re.M)
+    if m:
+        info["logging"] = m.group(1).strip()
+    m = re.search(r"^Default:\s*(.+)$", text, re.M)
+    if m:
+        for valor, direcao in re.findall(
+                r"(allow|deny|reject|disabled)\s*\((\w+)\)",
+                m.group(1)):
+            chave = {"incoming": "entrada", "outgoing": "saida",
+                     "routed": "encaminhado"}.get(direcao)
+            if chave:
+                info[chave] = valor
+    info["regras"] = parse_rules(text)
+    return info
+
+
+def parse_rules(text):
+    """Regras de `ufw status [numbered]` -> lista de dicts."""
+    regras = []
+    for line in (text or "").splitlines():
+        line = line.rstrip()
+        m = RULE_RE.match(line)
+        if m:
+            numero, destino, acao, direcao, origem = m.groups()
+            regras.append({"numero": int(numero),
+                           "destino": destino.strip(),
+                           "acao": acao,
+                           "direcao": direcao or "IN",
+                           "origem": origem.strip()})
+            continue
+        m = PLAIN_RULE_RE.match(line)
+        if m and not line.startswith(("To ", "--")):
+            destino, acao, direcao, origem = m.groups()
+            regras.append({"numero": len(regras) + 1,
+                           "destino": destino.strip(),
+                           "acao": acao,
+                           "direcao": direcao or "IN",
+                           "origem": origem.strip()})
+    return regras
+
+
+def parse_porta(texto):
+    """'22', '22/tcp', '53/udp', 'ssh' -> (porta, proto) ou None."""
+    texto = (texto or "").strip().lower()
+    if texto in SERVICOS:
+        return SERVICOS[texto]
+    m = re.match(r"^(\d{1,5})(?:/(tcp|udp))?$", texto)
+    if not m:
+        return None
+    porta = int(m.group(1))
+    if not 1 <= porta <= 65535:
+        return None
+    return porta, m.group(2) or "tcp"
+
+
+def missing_ufw():
+    print("ufw nao esta instalado/disponivel. Na imagem C_A OS vem "
+          "com o pacote ufw; fora dela instala 'ufw' (apt). Sem "
+          "ufw nao ha firewall nenhuma a gerir aqui - nada foi "
+          "alterado.")
+    return 1
+
+
+def status_or_error():
+    """(info, codigo) - imprime o erro honesto se nao der."""
+    if not shutil.which("ufw"):
+        return None, missing_ufw()
+    res = run_ufw(["status", "verbose"])
+    info = parse_status(res.stdout + res.stderr)
+    if not info["conhecido"]:
+        detalhe = (res.stdout + res.stderr).strip()
+        print("Nao consegui ler o estado do ufw"
+              + (f": {detalhe.splitlines()[-1]}" if detalhe else ".")
+              + " O ufw pede root/sudo; na imagem C_A OS o "
+              "utilizador cao tem sudo sem palavra-passe.")
+        return None, 1
+    return info, 0
+
+
+def confirm(what):
+    try:
+        ans = input(f"{what} [s/N] ").strip().lower()
+    except EOFError:
+        return False
+    return ans in ("s", "sim", "y", "yes")
+
+
+def politica_pt(valor):
+    return {"allow": "permitir", "deny": "negar",
+            "reject": "rejeitar", "disabled": "desligado",
+            None: "?"}.get(valor, valor or "?")
+
+
+def apply(args, ok_msg, timeout=60):
+    """Corre uma alteracao ufw e interpreta a resposta."""
+    if not shutil.which("ufw"):
+        return missing_ufw()
+    res = run_ufw(args, timeout=timeout)
+    text = (res.stdout + res.stderr).strip()
+    if res.returncode == 0:
+        print(ok_msg)
+        if text:
+            print(text)
+        return 0
+    print("Nao consegui aplicar (ufw " + " ".join(args) + "): "
+          + (text.splitlines()[-1] if text else "sem resposta")
+          + ". Nada foi alterado por esta ordem; o ufw pede "
+          "root/sudo.")
+    return 1
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-firewall")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    sub.add_parser("listar")
+    sub.add_parser("regras")
+    for name in ("ligar", "desligar"):
+        sp = sub.add_parser(name)
+        sp.add_argument("--confirmar", action="store_true")
+    for name in ("permitir", "negar"):
+        sp = sub.add_parser(name)
+        sp.add_argument("porta")
+    ap = sub.add_parser("apagar")
+    ap.add_argument("numero", type=int)
+    ap.add_argument("--confirmar", action="store_true")
+    pre = sub.add_parser("predefinido")
+    pre.add_argument("direcao", choices=("entrada", "saida"))
+    pre.add_argument("politica",
+                     choices=("negar", "permitir", "rejeitar"))
+    pre.add_argument("--confirmar", action="store_true")
+    sub.add_parser("nota")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+
+    if cmd == "nota":
+        print("Firewall do C_A OS (ufw):\n"
+              "1. cao-firewall estado     (ativo? politica? regras)\n"
+              "2. cao-firewall permitir ssh   (se usas SSH, ANTES\n"
+              "   de ligar - senao cortas o teu acesso remoto)\n"
+              "3. cao-firewall ligar      (entrada negada por\n"
+              "   omissao, saida permitida)\n"
+              "4. cao-firewall listar / apagar NUMERO\n"
+              "Ou usa Definicoes > Firewall e VPN.\n"
+              "Honesto: a firewall filtra ligacoes de entrada; nao "
+              "e antivirus, nao le o trafego e nao impede apps "
+              "que corres de ligarem para fora. Partilhas de "
+              "rede (impressora, ficheiros) podem precisar de "
+              "permitir a porta delas. Desligar a firewall expoe "
+              "os servicos que estiverem a escutar na rede.")
+        return 0
+
+    if cmd in ("estado", "listar", "regras"):
+        if cmd == "estado":
+            info, code = status_or_error()
+            if info is None:
+                return code
+            if info["ativo"]:
+                print("Firewall: LIGADA (ufw ativo)")
+            else:
+                print("Firewall: DESLIGADA (ufw inativo) - as "
+                      "regras guardadas nao estao a filtrar nada. "
+                      "Liga com: cao-firewall ligar")
+            print("Politica predefinida: entrada "
+                  + politica_pt(info["entrada"]) + ", saida "
+                  + politica_pt(info["saida"]) + ", encaminhado "
+                  + politica_pt(info["encaminhado"]))
+            if info["logging"]:
+                print(f"Registo (logging): {info['logging']}")
+            print(f"Regras: {len(info['regras'])}"
+                  " (cao-firewall listar)")
+            return 0
+        if not shutil.which("ufw"):
+            return missing_ufw()
+        res = run_ufw(["status", "numbered"])
+        regras = parse_rules(res.stdout + res.stderr)
+        if not regras:
+            info, code = status_or_error()
+            if info is None:
+                return code
+            print("# sem regras" + ("" if info["ativo"] else
+                  " (e a firewall esta DESLIGADA)"))
+            return 0
+        for regra in regras:
+            print(f"{regra['numero']}\t{regra['destino']}\t"
+                  f"{regra['acao']} {regra['direcao']}\t"
+                  f"{regra['origem']}")
+        return 0
+
+    if cmd == "ligar":
+        info, code = status_or_error()
+        if info is None:
+            return code
+        if info["ativo"]:
+            print("A firewall ja esta LIGADA. Nada mudou.")
+            return 0
+        ssh = any(r["destino"].startswith(("22/", "22 ", "22"))
+                  and r["acao"] == "ALLOW"
+                  for r in info["regras"])
+        if not args.confirmar and not confirm(
+                "Ligar a firewall (entrada "
+                + politica_pt(info["entrada"]) + " por omissao"
+                + ("" if ssh else "; SSH 22/tcp NAO esta "
+                   "permitido - acesso remoto pode cair")
+                + ")?"):
+            print("Cancelado. A firewall continua desligada.")
+            return 0
+        return apply(["--force", "enable"],
+                     "Firewall LIGADA. Ve as regras: "
+                     "cao-firewall listar")
+
+    if cmd == "desligar":
+        if not args.confirmar and not confirm(
+                "Desligar a firewall (os servicos a escutar "
+                "ficam expostos na rede)?"):
+            print("Cancelado. A firewall continua como estava.")
+            return 0
+        return apply(["--force", "disable"],
+                     "Firewall DESLIGADA (regras guardadas, sem "
+                     "filtrar). Liga outra vez: cao-firewall ligar")
+
+    if cmd in ("permitir", "negar"):
+        parsed = parse_porta(args.porta)
+        if parsed is None:
+            print(f"Porta invalida: {args.porta!r}. Usa 1-65535, "
+                  "opcional /tcp ou /udp (ex.: 8080, 53/udp), ou "
+                  "um servico conhecido: "
+                  + ", ".join(sorted(SERVICOS)) + ".")
+            return 2
+        porta, proto = parsed
+        verb = "allow" if cmd == "permitir" else "deny"
+        return apply(
+            [verb, f"{porta}/{proto}"],
+            f"Regra adicionada: {'permitir' if cmd == 'permitir' else 'negar'}"
+            f" entrada {porta}/{proto}."
+            + ("" if _is_active() else
+               " ATENCAO: a firewall esta DESLIGADA, por isso a "
+               "regra ainda nao filtra nada (cao-firewall ligar)."))
+
+    if cmd == "apagar":
+        if args.numero < 1:
+            print("Numero de regra invalido: ve 'cao-firewall "
+                  "listar'.")
+            return 2
+        if not args.confirmar and not confirm(
+                f"Apagar a regra numero {args.numero} (os "
+                "numeros das outras mudam)?"):
+            print("Cancelado. Nenhuma regra foi apagada.")
+            return 0
+        return apply(["--force", "delete", str(args.numero)],
+                     f"Regra {args.numero} apagada. Confirma a "
+                     "lista: cao-firewall listar")
+
+    if cmd == "predefinido":
+        direcao = {"entrada": "incoming", "saida": "outgoing"}[
+            args.direcao]
+        politica = {"negar": "deny", "permitir": "allow",
+                    "rejeitar": "reject"}[args.politica]
+        aviso = ""
+        if args.direcao == "saida" and args.politica != "permitir":
+            aviso = (" Negar a saida pode partir navegacao, "
+                     "atualizacoes e a maioria das apps.")
+        if not args.confirmar and not confirm(
+                f"Politica predefinida de {args.direcao}: "
+                f"{args.politica}?{aviso}"):
+            print("Cancelado. A politica nao mudou.")
+            return 0
+        return apply(["default", politica, direcao],
+                     f"Politica predefinida de {args.direcao}: "
+                     f"{args.politica}.")
+
+    p.print_help()
+    return 2
+
+
+def _is_active():
+    if not shutil.which("ufw"):
+        return False
+    info = parse_status(
+        (lambda r: r.stdout + r.stderr)(run_ufw(["status"])))
+    return bool(info["ativo"])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

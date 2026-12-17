@@ -1,0 +1,500 @@
+#!/usr/bin/env python3
+"""cao-pdf - PDF viewer/editor basics do C_A OS (fase 24).
+
+Ver: a app PDF desenha cada pagina como imagem (pdftoppm do
+Poppler) e mostra o texto extraido (pdftotext). Editar (basico):
+juntar PDFs, extrair paginas, rodar paginas e anotar texto por
+cima de uma pagina (qpdf), e criar um PDF simples a partir de
+texto (escritor PDF minimo da stdlib, sem dependencias).
+
+Comandos:
+  estado
+  info FICHEIRO.pdf
+  texto FICHEIRO.pdf [--pagina N] [--saida texto.txt]
+  render FICHEIRO.pdf PAGINA SAIDA.png [--dpi 150]
+  criar-texto SAIDA.pdf (--texto "..." | --ficheiro t.txt)
+              [--titulo T]
+  juntar SAIDA.pdf ENTRADA1.pdf ENTRADA2.pdf [...]
+  extrair-paginas ENTRADA.pdf SAIDA.pdf INTERVALO   (ex.: 1-3,5)
+  rodar ENTRADA.pdf SAIDA.pdf GRAUS [--paginas INTERVALO]
+  anotar ENTRADA.pdf SAIDA.pdf --texto "..." [--pagina N]
+         [--x 40 --y 40]
+  nota
+
+Limites honestos: nao e um editor completo (nao edita o texto nem
+as imagens que ja estao no PDF, nao preenche formularios nem
+assina). Juntar/extrair/rodar/anotar usam o qpdf; ver/texto usam
+o Poppler (poppler-utils). Sem essas ferramentas diz isso e nao
+finge. Nunca sobrescreve a entrada; a saida existente so e
+substituida com --sobrescrever. Nao protege com palavra-passe:
+passa-la ao qpdf em argv expo-la-ia a outros processos.
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+USO = __doc__
+
+
+def erro(msg, codigo=1):
+    print(msg)
+    return codigo
+
+
+def e_pdf(path):
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(5) == b"%PDF-"
+    except OSError:
+        return False
+
+
+def paginas(path):
+    """Numero de paginas via pdfinfo; None se nao der para saber."""
+    if shutil.which("pdfinfo"):
+        try:
+            out = subprocess.run(["pdfinfo", str(path)],
+                                 capture_output=True, text=True,
+                                 timeout=30)
+            for linha in out.stdout.splitlines():
+                if linha.startswith("Pages:"):
+                    return int(linha.split(":", 1)[1])
+        except Exception:
+            pass
+    try:
+        dados = Path(path).read_bytes()
+    except OSError:
+        return None
+    contagens = [int(n) for n in
+                 re.findall(rb"/Count\s+(\d+)", dados)]
+    return max(contagens) if contagens else None
+
+
+def tamanho_pagina(path):
+    """(largura, altura) em pontos da 1a pagina; A4 por omissao."""
+    if shutil.which("pdfinfo"):
+        try:
+            out = subprocess.run(["pdfinfo", str(path)],
+                                 capture_output=True, text=True,
+                                 timeout=30)
+            m = re.search(r"Page size:\s+([\d.]+) x ([\d.]+)",
+                          out.stdout)
+            if m:
+                return float(m.group(1)), float(m.group(2))
+        except Exception:
+            pass
+    return 595.0, 842.0
+
+
+def _saida_ok(entrada, saida, sobrescrever):
+    entrada = Path(entrada).resolve() if entrada else None
+    saida = Path(saida)
+    if entrada and saida.resolve() == entrada:
+        return "A saida nao pode ser o proprio ficheiro de entrada."
+    if saida.exists() and not sobrescrever:
+        return (f"Ja existe: {saida} "
+                "(usa --sobrescrever para substituir).")
+    if saida.suffix.lower() != ".pdf":
+        return "A saida tem de acabar em .pdf."
+    return None
+
+
+def _qpdf(args, saida):
+    if not shutil.which("qpdf"):
+        return erro("qpdf nao instalado nesta sessao: nao consigo "
+                    "editar PDFs sem ele (pacote qpdf na imagem).")
+    proc = subprocess.run(["qpdf"] + args, capture_output=True,
+                          text=True, timeout=180)
+    if proc.returncode not in (0, 3) or not Path(saida).exists():
+        detalhe = (proc.stderr or proc.stdout).strip()
+        return erro(f"qpdf falhou: {detalhe or proc.returncode}")
+    return 0
+
+
+def _intervalo_ok(texto, total):
+    """Valida '1-3,5' contra o total de paginas (se conhecido)."""
+    if not re.fullmatch(r"\d+(-\d+)?(,\d+(-\d+)?)*", texto or ""):
+        return False
+    for parte in texto.split(","):
+        nums = [int(n) for n in parte.split("-")]
+        if min(nums) < 1 or nums != sorted(nums):
+            return False
+        if total and max(nums) > total:
+            return False
+    return True
+
+
+def _pdf_texto(linhas, titulo="", largura=595, altura=842,
+               x=48, y_topo=None, fonte=11, entrelinha=15):
+    """PDF minimo valido (Helvetica) com as linhas dadas.
+
+    Pagina nova a cada 48 linhas quando y_topo e None (documento);
+    com y_topo definido e uma so pagina (carimbo de anotacao).
+    """
+    def esc(t):
+        t = t.encode("latin-1", "replace").decode("latin-1")
+        return (t.replace("\\", "\\\\").replace("(", "\\(")
+                 .replace(")", "\\)"))
+
+    if y_topo is None:
+        paginas_linhas = [linhas[i:i + 48]
+                          for i in range(0, max(1, len(linhas)), 48)]
+    else:
+        paginas_linhas = [linhas]
+    objetos = []
+
+    def obj(corpo):
+        objetos.append(corpo if isinstance(corpo, bytes)
+                       else corpo.encode("latin-1"))
+        return len(objetos)
+
+    # 1 catalogo, 2 paginas, 3 fonte; paginas/conteudos a seguir.
+    obj("<< /Type /Catalog /Pages 2 0 R >>")
+    obj("")  # preenchido no fim
+    obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+        "/Encoding /WinAnsiEncoding >>")
+    ids_paginas = []
+    for linhas_pag in paginas_linhas:
+        y = y_topo if y_topo is not None else altura - 56
+        fluxo = [f"BT /F1 {fonte} Tf 0.75 0.25 0.02 rg"
+                 if y_topo is not None else
+                 f"BT /F1 {fonte} Tf 0.1 0.1 0.1 rg"]
+        for linha in linhas_pag:
+            fluxo.append(f"1 0 0 1 {x} {y:.0f} Tm "
+                         f"({esc(linha)}) Tj")
+            y -= entrelinha
+        fluxo.append("ET")
+        dados = "\n".join(fluxo).encode("latin-1")
+        id_conteudo = obj(b"<< /Length %d >>\nstream\n" % len(dados)
+                          + dados + b"\nendstream")
+        id_pagina = obj(
+            f"<< /Type /Page /Parent 2 0 R "
+            f"/MediaBox [0 0 {largura:.0f} {altura:.0f}] "
+            f"/Resources << /Font << /F1 3 0 R >> >> "
+            f"/Contents {id_conteudo} 0 R >>")
+        ids_paginas.append(id_pagina)
+    filhos = " ".join(f"{i} 0 R" for i in ids_paginas)
+    objetos[1] = (f"<< /Type /Pages /Kids [{filhos}] "
+                  f"/Count {len(ids_paginas)} >>").encode()
+    if titulo:
+        id_info = obj(f"<< /Title ({esc(titulo)}) "
+                      "/Producer (C_A OS cao-pdf) >>")
+    else:
+        id_info = obj("<< /Producer (C_A OS cao-pdf) >>")
+
+    saida = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, corpo in enumerate(objetos, 1):
+        offsets.append(len(saida))
+        saida += f"{i} 0 obj\n".encode() + corpo + b"\nendobj\n"
+    xref = len(saida)
+    saida += f"xref\n0 {len(objetos) + 1}\n".encode()
+    saida += b"0000000000 65535 f \n"
+    for off in offsets:
+        saida += f"{off:010d} 00000 n \n".encode()
+    saida += (f"trailer\n<< /Size {len(objetos) + 1} /Root 1 0 R "
+              f"/Info {id_info} 0 R >>\nstartxref\n{xref}\n"
+              "%%EOF\n").encode()
+    return bytes(saida)
+
+
+def _opcoes(args, com_valor):
+    """Separa posicionais de --opcao valor / --flag."""
+    pos, opts, i = [], {}, 0
+    while i < len(args):
+        arg = args[i]
+        if arg in com_valor:
+            if i + 1 >= len(args):
+                return None, None
+            opts[arg[2:].replace("-", "_")] = args[i + 1]
+            i += 2
+        elif arg.startswith("--"):
+            opts[arg[2:].replace("-", "_")] = True
+            i += 1
+        else:
+            pos.append(arg)
+            i += 1
+    return pos, opts
+
+
+def cmd_estado():
+    print("PDF (cao-pdf, fase 24):")
+    for ferramenta, uso in (("pdfinfo", "info/paginas"),
+                            ("pdftotext", "extrair texto"),
+                            ("pdftoppm", "desenhar paginas"),
+                            ("qpdf", "juntar/extrair/rodar/anotar")):
+        print(f"  {ferramenta}: "
+              f"{'ok' if shutil.which(ferramenta) else 'em falta'}"
+              f" ({uso})")
+    print("Criar PDF de texto: ok (stdlib, sem ferramenta).")
+    return 0
+
+
+def cmd_info(path):
+    if not Path(path).is_file():
+        return erro(f"Nao existe: {path}")
+    if not e_pdf(path):
+        return erro(f"Nao parece um PDF (sem cabecalho %PDF-): {path}")
+    print(f"Ficheiro: {path} "
+          f"({Path(path).stat().st_size} bytes)")
+    if shutil.which("pdfinfo"):
+        proc = subprocess.run(["pdfinfo", path], capture_output=True,
+                              text=True, timeout=30)
+        if proc.returncode == 0:
+            print(proc.stdout.strip())
+            return 0
+        print("pdfinfo nao conseguiu ler (PDF protegido/"
+              "danificado?): " + (proc.stderr or "").strip())
+    total = paginas(path)
+    print(f"Paginas: {total if total else 'nao sei'}")
+    return 0
+
+
+def cmd_texto(path, opts):
+    if not e_pdf(path):
+        return erro(f"Nao parece um PDF: {path}")
+    if not shutil.which("pdftotext"):
+        return erro("pdftotext nao instalado (pacote poppler-utils): "
+                    "nao extraio texto sem ele.")
+    args = ["pdftotext", "-layout"]
+    if opts.get("pagina"):
+        try:
+            pagina = int(opts["pagina"])
+        except ValueError:
+            return erro("--pagina tem de ser um numero.", 2)
+        total = paginas(path)
+        if pagina < 1 or (total and pagina > total):
+            return erro(f"Pagina {pagina} fora do PDF "
+                        f"({total or '?'} paginas).", 2)
+        args += ["-f", str(pagina), "-l", str(pagina)]
+    args += [path, "-"]
+    proc = subprocess.run(args, capture_output=True, text=True,
+                          timeout=120)
+    if proc.returncode != 0:
+        return erro("pdftotext falhou: "
+                    + (proc.stderr or "").strip())
+    if opts.get("saida"):
+        Path(opts["saida"]).write_text(proc.stdout)
+        print(f"Texto guardado em {opts['saida']} "
+              f"({len(proc.stdout)} caracteres).")
+    else:
+        print(proc.stdout, end="" if proc.stdout.endswith("\n")
+              else "\n")
+        if not proc.stdout.strip():
+            print("(sem texto extraivel: pode ser um PDF de "
+                  "imagens/digitalizado; ve o OCR, cao-ocr.)")
+    return 0
+
+
+def cmd_render(path, pagina_txt, saida, opts):
+    if not e_pdf(path):
+        return erro(f"Nao parece um PDF: {path}")
+    try:
+        pagina = int(pagina_txt)
+        dpi = int(opts.get("dpi", 150))
+    except ValueError:
+        return erro("PAGINA e --dpi tem de ser numeros.", 2)
+    total = paginas(path)
+    if pagina < 1 or (total and pagina > total):
+        return erro(f"Pagina {pagina} fora do PDF "
+                    f"({total or '?'} paginas).", 2)
+    if not 36 <= dpi <= 600:
+        return erro("--dpi entre 36 e 600.", 2)
+    if not shutil.which("pdftoppm"):
+        return erro("pdftoppm nao instalado (pacote poppler-utils): "
+                    "nao desenho paginas sem ele.")
+    destino = Path(saida)
+    if destino.suffix.lower() != ".png":
+        return erro("A saida do render tem de acabar em .png.", 2)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    prefixo = str(destino.with_suffix(""))
+    proc = subprocess.run(
+        ["pdftoppm", "-png", "-singlefile", "-r", str(dpi),
+         "-f", str(pagina), "-l", str(pagina), path, prefixo],
+        capture_output=True, text=True, timeout=180)
+    if proc.returncode != 0 or not destino.exists():
+        return erro("pdftoppm falhou: "
+                    + (proc.stderr or "").strip())
+    print(f"Pagina {pagina} desenhada em {destino} ({dpi} dpi).")
+    return 0
+
+
+def cmd_criar_texto(saida, opts):
+    if opts.get("texto") and opts.get("ficheiro"):
+        return erro("Usa --texto OU --ficheiro, nao os dois.", 2)
+    if opts.get("ficheiro"):
+        try:
+            texto = Path(opts["ficheiro"]).read_text(
+                errors="replace")
+        except OSError as exc:
+            return erro(f"Nao li {opts['ficheiro']}: {exc}")
+    elif opts.get("texto"):
+        texto = str(opts["texto"])
+    else:
+        return erro("Falta --texto \"...\" ou --ficheiro t.txt.", 2)
+    problema = _saida_ok(None, saida, opts.get("sobrescrever"))
+    if problema:
+        return erro(problema, 2)
+    import textwrap
+    linhas = []
+    for paragrafo in texto.splitlines() or [""]:
+        linhas += textwrap.wrap(paragrafo, 92) or [""]
+    dados = _pdf_texto(linhas, titulo=str(opts.get("titulo", "")))
+    Path(saida).parent.mkdir(parents=True, exist_ok=True)
+    Path(saida).write_bytes(dados)
+    total = paginas(saida)
+    print(f"PDF criado: {saida} ({total or '?'} pagina(s), "
+          f"{len(dados)} bytes).")
+    return 0
+
+
+def cmd_juntar(saida, entradas, opts):
+    if len(entradas) < 2:
+        return erro("juntar precisa de pelo menos 2 PDFs.", 2)
+    for entrada in entradas:
+        if not e_pdf(entrada):
+            return erro(f"Nao parece um PDF: {entrada}")
+    problema = _saida_ok(None, saida, opts.get("sobrescrever"))
+    if problema or Path(saida).resolve() in {
+            Path(e).resolve() for e in entradas}:
+        return erro(problema or
+                    "A saida nao pode ser uma das entradas.", 2)
+    args = ["--empty", "--pages"]
+    for entrada in entradas:
+        args += [entrada, "1-z"]
+    args += ["--", saida]
+    rc = _qpdf(args, saida)
+    if rc == 0:
+        print(f"Juntados {len(entradas)} PDFs em {saida} "
+              f"({paginas(saida) or '?'} paginas).")
+    return rc
+
+
+def cmd_extrair(entrada, saida, intervalo, opts):
+    if not e_pdf(entrada):
+        return erro(f"Nao parece um PDF: {entrada}")
+    if not _intervalo_ok(intervalo, paginas(entrada)):
+        return erro(f"Intervalo invalido: {intervalo} "
+                    "(ex.: 1-3,5; dentro das paginas do PDF).", 2)
+    problema = _saida_ok(entrada, saida, opts.get("sobrescrever"))
+    if problema:
+        return erro(problema, 2)
+    rc = _qpdf([entrada, "--pages", ".", intervalo, "--", saida],
+               saida)
+    if rc == 0:
+        print(f"Paginas {intervalo} de {entrada} -> {saida}.")
+    return rc
+
+
+def cmd_rodar(entrada, saida, graus_txt, opts):
+    if not e_pdf(entrada):
+        return erro(f"Nao parece um PDF: {entrada}")
+    try:
+        graus = int(graus_txt)
+    except ValueError:
+        return erro("GRAUS tem de ser 90, 180 ou 270 "
+                    "(ou -90).", 2)
+    if graus % 90 or graus == 0 or abs(graus) > 270:
+        return erro("GRAUS tem de ser 90, 180 ou 270 "
+                    "(ou -90).", 2)
+    intervalo = str(opts.get("paginas", "1-z"))
+    if intervalo != "1-z" and not _intervalo_ok(
+            intervalo, paginas(entrada)):
+        return erro(f"Intervalo invalido: {intervalo}.", 2)
+    problema = _saida_ok(entrada, saida, opts.get("sobrescrever"))
+    if problema:
+        return erro(problema, 2)
+    sinal = "+" if graus > 0 else ""
+    rc = _qpdf([f"--rotate={sinal}{graus}:{intervalo}",
+                entrada, saida], saida)
+    if rc == 0:
+        print(f"Rodado {graus} graus ({intervalo}): {saida}. "
+              "O original ficou intacto.")
+    return rc
+
+
+def cmd_anotar(entrada, saida, opts):
+    if not e_pdf(entrada):
+        return erro(f"Nao parece um PDF: {entrada}")
+    texto = str(opts.get("texto", "")).strip()
+    if not texto:
+        return erro("Falta --texto \"...\".", 2)
+    try:
+        pagina = int(opts.get("pagina", 1))
+        x = float(opts.get("x", 40))
+        y = float(opts.get("y", 40))
+    except ValueError:
+        return erro("--pagina/--x/--y tem de ser numeros.", 2)
+    total = paginas(entrada)
+    if pagina < 1 or (total and pagina > total):
+        return erro(f"Pagina {pagina} fora do PDF "
+                    f"({total or '?'} paginas).", 2)
+    problema = _saida_ok(entrada, saida, opts.get("sobrescrever"))
+    if problema:
+        return erro(problema, 2)
+    largura, altura = tamanho_pagina(entrada)
+    if not (0 <= x < largura and 0 <= y < altura):
+        return erro(f"Posicao fora da pagina "
+                    f"({largura:.0f}x{altura:.0f} pt).", 2)
+    import tempfile
+    carimbo = _pdf_texto(texto.splitlines(), largura=largura,
+                         altura=altura, x=x, y_topo=y, fonte=14,
+                         entrelinha=18)
+    with tempfile.TemporaryDirectory() as tmp:
+        stamp = Path(tmp) / "carimbo.pdf"
+        stamp.write_bytes(carimbo)
+        rc = _qpdf([entrada, "--overlay", str(stamp),
+                    "--from=1", f"--to={pagina}", "--", saida],
+                   saida)
+    if rc == 0:
+        print(f"Anotacao na pagina {pagina} de {saida}. "
+              "O original ficou intacto.")
+    return rc
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "ajuda"):
+        print(USO)
+        return 0
+    cmd, resto = argv[0], argv[1:]
+    pos, opts = _opcoes(resto, {"--pagina", "--saida", "--dpi",
+                                "--texto", "--ficheiro", "--titulo",
+                                "--paginas", "--x", "--y"})
+    if pos is None:
+        print("Falta o valor de uma opcao.\n" + USO)
+        return 2
+    if cmd == "estado" and not pos:
+        return cmd_estado()
+    if cmd == "nota" and not pos:
+        print("PDF basico, honesto: ver paginas/texto (Poppler), "
+              "juntar/extrair/rodar/anotar texto por cima (qpdf) "
+              "e criar PDF de texto. Nao edita o conteudo que ja "
+              "esta no PDF, nao preenche formularios, nao assina "
+              "nem poe palavra-passe. O original nunca e mexido: "
+              "tudo escreve um ficheiro novo.")
+        return 0
+    if cmd == "info" and len(pos) == 1:
+        return cmd_info(pos[0])
+    if cmd == "texto" and len(pos) == 1:
+        return cmd_texto(pos[0], opts)
+    if cmd == "render" and len(pos) == 3:
+        return cmd_render(pos[0], pos[1], pos[2], opts)
+    if cmd == "criar-texto" and len(pos) == 1:
+        return cmd_criar_texto(pos[0], opts)
+    if cmd == "juntar" and len(pos) >= 2:
+        return cmd_juntar(pos[0], pos[1:], opts)
+    if cmd == "extrair-paginas" and len(pos) == 3:
+        return cmd_extrair(pos[0], pos[1], pos[2], opts)
+    if cmd == "rodar" and len(pos) == 3:
+        return cmd_rodar(pos[0], pos[1], pos[2], opts)
+    if cmd == "anotar" and len(pos) == 2:
+        return cmd_anotar(pos[0], pos[1], opts)
+    print(USO)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

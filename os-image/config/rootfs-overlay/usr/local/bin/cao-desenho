@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""cao-desenho - desenho basico raster (fase 28).
+
+A app Desenho desenha a mao livre (cores, espessura,
+borracha, formas, desfazer) e guarda PNG; esta CLI cria
+telas, renderiza tracos guardados em JSON para PNG e
+mostra informacao de imagens.
+
+Comandos:
+  estado                       o que suporta
+  novo SAIDA [--largura N] [--altura N] [--fundo #rrggbb]
+             [--sobrescrever]
+  tracos JSON SAIDA [--sobrescrever]
+             JSON: {"largura":..,"altura":..,"fundo":"#fff",
+             "tracos":[{"cor":"#000","espessura":4,
+             "pontos":[[x,y],...]}],
+             "formas":[{"tipo":"retangulo|elipse|linha",
+             "cor":"#f00","espessura":3,
+             "caixa":[x1,y1,x2,y2]}]}
+  info FICHEIRO                formato/tamanho/modo
+  nota                         limites honestos
+
+Honesto: desenho raster basico - sem camadas, sem
+vetores editaveis, sem pressao da caneta, sem filtros
+profissionais. PNG via Pillow (ja na imagem). Sem rede.
+"""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+MAX_LADO = 4096
+MIN_LADO = 16
+COR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _cor(valor, omissao="#ffffff"):
+    valor = str(valor or omissao)
+    if not COR_RE.match(valor):
+        raise ValueError(f"Cor invalida (usa #rrggbb): {valor}")
+    return valor.lower()
+
+
+def _lado(valor, nome):
+    valor = int(valor)
+    if not MIN_LADO <= valor <= MAX_LADO:
+        raise ValueError(
+            f"{nome} fora de {MIN_LADO}-{MAX_LADO}: {valor}")
+    return valor
+
+
+def _guardar(img, saida, sobrescrever):
+    destino = Path(saida).expanduser()
+    if destino.exists() and not sobrescrever:
+        print("A saida ja existe: usa --sobrescrever "
+              "(nada foi escrito).")
+        return 1
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    img.save(destino, "PNG")
+    print(f"PNG guardado: {destino} "
+          f"({img.width}x{img.height})")
+    return 0
+
+
+def renderizar(dados):
+    """Tracos/formas JSON -> imagem Pillow (RGB)."""
+    from PIL import Image, ImageDraw
+    if not isinstance(dados, dict):
+        raise ValueError("JSON tem de ser um objeto.")
+    largura = _lado(dados.get("largura", 960), "largura")
+    altura = _lado(dados.get("altura", 640), "altura")
+    img = Image.new("RGB", (largura, altura),
+                    _cor(dados.get("fundo")))
+    desenho = ImageDraw.Draw(img)
+    tracos = dados.get("tracos") or []
+    if not isinstance(tracos, list) or len(tracos) > 5000:
+        raise ValueError("tracos: lista ate 5000.")
+    for traco in tracos:
+        pontos = [(float(p[0]), float(p[1]))
+                  for p in (traco.get("pontos") or [])]
+        if not pontos:
+            continue
+        esp = max(1, min(80, int(traco.get("espessura", 4))))
+        cor = _cor(traco.get("cor"), "#111111")
+        if len(pontos) == 1:
+            x, y = pontos[0]
+            desenho.ellipse([x - esp / 2, y - esp / 2,
+                             x + esp / 2, y + esp / 2],
+                            fill=cor)
+        else:
+            desenho.line(pontos, fill=cor, width=esp,
+                         joint="curve")
+    for forma in dados.get("formas") or []:
+        caixa = [float(v) for v in forma.get("caixa") or []]
+        if len(caixa) != 4:
+            raise ValueError("forma sem caixa [x1,y1,x2,y2].")
+        esp = max(1, min(80, int(forma.get("espessura", 3))))
+        cor = _cor(forma.get("cor"), "#111111")
+        tipo = str(forma.get("tipo", "retangulo"))
+        if tipo == "retangulo":
+            desenho.rectangle(caixa, outline=cor, width=esp)
+        elif tipo == "elipse":
+            desenho.ellipse(caixa, outline=cor, width=esp)
+        elif tipo == "linha":
+            desenho.line(caixa, fill=cor, width=esp)
+        else:
+            raise ValueError(f"Forma desconhecida: {tipo} "
+                             "(retangulo|elipse|linha)")
+    return img
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    sub.add_parser("nota")
+    n = sub.add_parser("novo")
+    n.add_argument("saida")
+    n.add_argument("--largura", type=int, default=960)
+    n.add_argument("--altura", type=int, default=640)
+    n.add_argument("--fundo", default="#ffffff")
+    n.add_argument("--sobrescrever", action="store_true")
+    t = sub.add_parser("tracos")
+    t.add_argument("json")
+    t.add_argument("saida")
+    t.add_argument("--sobrescrever", action="store_true")
+    i = sub.add_parser("info")
+    i.add_argument("ficheiro")
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "estado":
+            print("Desenho basico (fase 28): mao livre, "
+                  "cores, espessura, borracha, formas e "
+                  "desfazer na app; PNG via Pillow; CLI "
+                  "cria telas e renderiza tracos JSON.")
+            return 0
+        if args.cmd == "nota":
+            print("Honesto: raster basico, sem camadas, "
+                  "sem vetores editaveis, sem pressao da "
+                  "caneta nem filtros profissionais. "
+                  "Guardar e PNG (achatado). Sem rede.")
+            return 0
+        if args.cmd == "novo":
+            from PIL import Image
+            img = Image.new(
+                "RGB",
+                (_lado(args.largura, "largura"),
+                 _lado(args.altura, "altura")),
+                _cor(args.fundo))
+            return _guardar(img, args.saida,
+                            args.sobrescrever)
+        if args.cmd == "tracos":
+            origem = Path(args.json).expanduser()
+            if not origem.is_file():
+                raise ValueError(f"Nao existe: {origem}")
+            if origem.stat().st_size > 8 * 1024 * 1024:
+                raise ValueError("JSON maior que 8 MB.")
+            dados = json.loads(
+                origem.read_text(encoding="utf-8"))
+            return _guardar(renderizar(dados), args.saida,
+                            args.sobrescrever)
+        if args.cmd == "info":
+            from PIL import Image
+            caminho = Path(args.ficheiro).expanduser()
+            if not caminho.is_file():
+                raise ValueError(f"Nao existe: {caminho}")
+            try:
+                with Image.open(caminho) as img:
+                    print(f"formato: {img.format}")
+                    print(f"tamanho: {img.width}x{img.height}")
+                    print(f"modo: {img.mode}")
+            except Exception:
+                raise ValueError(
+                    "Nao e uma imagem que o Pillow leia.")
+            return 0
+    except (ValueError, TypeError, KeyError,
+            json.JSONDecodeError) as exc:
+        print(f"Erro: {exc}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""cao-markdown - Markdown basico + HTML seguro (fase 27).
+
+Converte Markdown simples para HTML autonomo e seguro:
+titulos, paragrafos, negrito/italico, codigo inline e em
+bloco, listas, citacoes, ligacoes e linhas horizontais.
+A app Markdown mostra a pre-visualizacao ao lado do
+editor e exporta com esta CLI.
+
+Comandos:
+  estado                       o que suporta
+  converter FICHEIRO [--saida HTML] [--sobrescrever]
+                               FICHEIRO pode ser - (stdin)
+  estrutura FICHEIRO           titulos (indice)
+  contar FICHEIRO              palavras/titulos/ligacoes
+  nota                         limites honestos
+
+Seguranca: HTML cru do Markdown e ESCAPADO (scripts
+nunca passam), ligacoes so http/https/mailto (javascript:
+e recusado e fica texto), imagens nao sao carregadas
+(so o texto alternativo). Sem rede.
+Honesto: subconjunto basico - sem tabelas, notas de
+rodape, matematica nem extensoes tipo GitHub completas.
+"""
+import argparse
+import html
+import re
+import sys
+from pathlib import Path
+
+MAX_BYTES = 2 * 1024 * 1024
+LIGACAO_OK = ("http://", "https://", "mailto:")
+
+
+def _inline(texto):
+    """Inline seguro: escapar primeiro, depois marcar."""
+    saida = []
+    # codigo inline primeiro (sem marcacao dentro)
+    partes = re.split(r"(`[^`\n]+`)", texto)
+    for parte in partes:
+        if parte.startswith("`") and parte.endswith("`") \
+                and len(parte) > 2:
+            saida.append("<code>" + html.escape(parte[1:-1])
+                         + "</code>")
+            continue
+        t = html.escape(parte)
+        # imagem: so alt, nunca carrega (sem rede/rastreio)
+        t = re.sub(r"!\[([^\]]*)\]\(([^)]*)\)",
+                   r"[imagem: \1]", t)
+
+        def ligacao(m):
+            rotulo, url = m.group(1), m.group(2).strip()
+            if url.lower().startswith(LIGACAO_OK):
+                return (f'<a href="{url}" rel="noopener '
+                        f'noreferrer">{rotulo}</a>')
+            return f"{rotulo} ({url})"  # recusada: texto
+
+        t = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", ligacao, t)
+        t = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", t)
+        t = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)",
+                   r"<em>\1</em>", t)
+        t = re.sub(r"~~([^~]+)~~", r"<del>\1</del>", t)
+        saida.append(t)
+    return "".join(saida)
+
+
+def markdown_para_html(texto, titulo="Documento C_A"):
+    linhas = texto.splitlines()
+    corpo = []
+    i = 0
+    lista = None  # "ul" | "ol"
+
+    def fechar_lista():
+        nonlocal lista
+        if lista:
+            corpo.append(f"</{lista}>")
+            lista = None
+
+    while i < len(linhas):
+        linha = linhas[i]
+        despida = linha.strip()
+        if despida.startswith("```"):
+            fechar_lista()
+            bloco = []
+            i += 1
+            while i < len(linhas) and not linhas[i].strip() \
+                    .startswith("```"):
+                bloco.append(linhas[i])
+                i += 1
+            corpo.append("<pre><code>" + html.escape(
+                "\n".join(bloco)) + "</code></pre>")
+        elif re.match(r"^#{1,6}\s", despida):
+            fechar_lista()
+            nivel = len(despida) - len(despida.lstrip("#"))
+            corpo.append(f"<h{nivel}>"
+                         + _inline(despida[nivel:].strip())
+                         + f"</h{nivel}>")
+        elif re.fullmatch(r"(-{3,}|\*{3,}|_{3,})", despida):
+            fechar_lista()
+            corpo.append("<hr>")
+        elif despida.startswith(">"):
+            fechar_lista()
+            corpo.append("<blockquote>"
+                         + _inline(despida.lstrip("> "))
+                         + "</blockquote>")
+        elif re.match(r"^[-*+]\s", despida):
+            if lista != "ul":
+                fechar_lista()
+                corpo.append("<ul>")
+                lista = "ul"
+            corpo.append("<li>" + _inline(despida[2:].strip())
+                         + "</li>")
+        elif re.match(r"^\d+[.)]\s", despida):
+            if lista != "ol":
+                fechar_lista()
+                corpo.append("<ol>")
+                lista = "ol"
+            corpo.append("<li>" + _inline(
+                re.sub(r"^\d+[.)]\s", "", despida)) + "</li>")
+        elif not despida:
+            fechar_lista()
+        else:
+            fechar_lista()
+            corpo.append("<p>" + _inline(despida) + "</p>")
+        i += 1
+    fechar_lista()
+    return ("<!DOCTYPE html>\n<html lang=\"pt\">\n<head>\n"
+            "<meta charset=\"utf-8\">\n<title>"
+            + html.escape(titulo) + "</title>\n<style>"
+            "body{font-family:sans-serif;max-width:44em;"
+            "margin:2em auto;padding:0 1em;line-height:1.55}"
+            "code{background:#eee;padding:.1em .3em}"
+            "pre{background:#111;color:#eee;padding:1em;"
+            "overflow:auto}pre code{background:none}"
+            "blockquote{border-left:4px solid #ff7a1a;"
+            "margin-left:0;padding-left:1em;color:#444}"
+            "</style>\n</head>\n<body>\n"
+            + "\n".join(corpo) + "\n</body>\n</html>\n")
+
+
+def _ler(nome):
+    if nome == "-":
+        texto = sys.stdin.read()
+    else:
+        p = Path(nome).expanduser()
+        if not p.is_file():
+            raise ValueError(f"Nao existe: {p}")
+        if p.stat().st_size > MAX_BYTES:
+            raise ValueError("Maior que 2 MB: recusado.")
+        texto = p.read_text(encoding="utf-8",
+                            errors="replace")
+    if len(texto.encode()) > MAX_BYTES:
+        raise ValueError("Maior que 2 MB: recusado.")
+    return texto
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    sub.add_parser("nota")
+    c = sub.add_parser("converter")
+    c.add_argument("ficheiro")
+    c.add_argument("--saida", default=None)
+    c.add_argument("--sobrescrever", action="store_true")
+    for nome in ("estrutura", "contar"):
+        s = sub.add_parser(nome)
+        s.add_argument("ficheiro")
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "estado":
+            print("Markdown basico (fase 27): titulos, "
+                  "negrito/italico, codigo, listas, "
+                  "citacoes, ligacoes http/https/mailto; "
+                  "exporta HTML seguro e autonomo.")
+            return 0
+        if args.cmd == "nota":
+            print("Honesto: subconjunto basico (sem tabelas, "
+                  "notas de rodape, matematica nem "
+                  "extensoes completas). HTML cru e "
+                  "escapado, ligacoes javascript: recusadas, "
+                  "imagens nao carregam (so o alt). Sem rede.")
+            return 0
+        texto = _ler(args.ficheiro)
+        if args.cmd == "converter":
+            titulo = "Documento C_A"
+            m = re.search(r"(?m)^#\s+(.+)$", texto)
+            if m:
+                titulo = m.group(1).strip()
+            pagina = markdown_para_html(texto, titulo)
+            if not args.saida:
+                sys.stdout.write(pagina)
+                return 0
+            saida = Path(args.saida).expanduser()
+            if saida.exists() and not args.sobrescrever:
+                print("A saida ja existe: usa --sobrescrever "
+                      "(nada foi escrito).")
+                return 1
+            saida.parent.mkdir(parents=True, exist_ok=True)
+            saida.write_text(pagina, encoding="utf-8")
+            print(f"HTML guardado: {saida} "
+                  f"({len(pagina)} caracteres)")
+        elif args.cmd == "estrutura":
+            achou = 0
+            for linha in texto.splitlines():
+                m = re.match(r"^(#{1,6})\s+(.+)$",
+                             linha.strip())
+                if m:
+                    print("  " * (len(m.group(1)) - 1)
+                          + m.group(2).strip())
+                    achou += 1
+            if not achou:
+                print("(sem titulos # neste documento)")
+        elif args.cmd == "contar":
+            print(f"palavras: {len(texto.split())}")
+            print("titulos:", len(re.findall(
+                r"(?m)^#{1,6}\s", texto)))
+            print("ligacoes:", len(re.findall(
+                r"\[[^\]]+\]\([^)]+\)", texto)))
+            print(f"caracteres: {len(texto)}")
+        return 0
+    except ValueError as exc:
+        print(f"Erro: {exc}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

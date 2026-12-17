@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""cao-captura - editor de capturas de ecra (fase 19).
+
+Cortar, anotar (texto/seta/retangulo) e desfocar zonas de uma
+captura (ex.: esconder um nome/codigo antes de partilhar), com
+Pillow. A GUI e a app "Editor de captura" do shell; esta CLI faz
+o mesmo sem GUI e e o motor testavel.
+
+Comandos:
+  estado | listar [PASTA]     capturas em ~/Imagens
+  ultima                      caminho da captura mais recente
+  cortar IMG --caixa X,Y,W,H [--saida F]
+  desfocar IMG --caixa X,Y,W,H [--raio 12] [--saida F]
+  anotar IMG [--texto T --pos X,Y] [--seta X1,Y1,X2,Y2]
+             [--retangulo X,Y,W,H] [--cor #ff7a1a] [--saida F]
+  nota
+
+Caixas: X,Y = canto superior esquerdo, W,H = largura/altura, em
+pixeis da imagem (sao recortadas aos limites da imagem).
+Por omissao NUNCA mexe no original: grava <nome>-editada.png ao
+lado. --substituir so com --confirmar.
+
+Limite honesto: desfocar e irreversivel na copia gravada (bom
+para privacidade), mas o original continua no disco ate o
+apagares - partilha a copia desfocada, nao o original.
+"""
+import argparse
+import os
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+FOLDER = Path(os.environ.get("CAO_CAPTURA_PASTA", HOME / "Imagens"))
+EXTS = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def screenshots(folder=None):
+    folder = Path(folder) if folder else FOLDER
+    try:
+        files = [f for f in folder.iterdir()
+                 if f.is_file() and f.suffix.lower() in EXTS]
+    except Exception:
+        return []
+    return sorted(files, key=lambda f: f.stat().st_mtime,
+                  reverse=True)
+
+
+def parse_box(text, size):
+    """'X,Y,W,H' -> (x1,y1,x2,y2) dentro da imagem, ou None."""
+    try:
+        x, y, w, h = (int(float(v)) for v in str(text).split(","))
+    except Exception:
+        return None
+    if w <= 0 or h <= 0:
+        return None
+    x1 = max(0, min(x, size[0] - 1))
+    y1 = max(0, min(y, size[1] - 1))
+    x2 = max(x1 + 1, min(x + w, size[0]))
+    y2 = max(y1 + 1, min(y + h, size[1]))
+    return x1, y1, x2, y2
+
+
+def parse_point(text):
+    try:
+        x, y = (int(float(v)) for v in str(text).split(","))
+        return x, y
+    except Exception:
+        return None
+
+
+def parse_line(text):
+    try:
+        vals = [int(float(v)) for v in str(text).split(",")]
+        return tuple(vals) if len(vals) == 4 else None
+    except Exception:
+        return None
+
+
+def crop(img, box):
+    return img.crop(box)
+
+
+def blur_region(img, box, radius=12):
+    """Desfoca + pixeliza a zona (privacidade); devolve copia."""
+    from PIL import Image, ImageFilter
+    out = img.copy()
+    region = out.crop(box)
+    w, h = region.size
+    small = region.resize(
+        (max(1, w // 16), max(1, h // 16)),
+        Image.BILINEAR).resize((w, h), Image.NEAREST)
+    small = small.filter(ImageFilter.GaussianBlur(radius))
+    out.paste(small, (box[0], box[1]))
+    return out
+
+
+def annotate(img, texto=None, pos=(24, 24), seta=None,
+             retangulo=None, cor="#ff7a1a"):
+    from PIL import ImageDraw, ImageFont
+    out = img.convert("RGB").copy()
+    draw = ImageDraw.Draw(out)
+    width = max(3, out.size[0] // 320)
+    if retangulo:
+        draw.rectangle(retangulo, outline=cor, width=width)
+    if seta:
+        x1, y1, x2, y2 = seta
+        draw.line([x1, y1, x2, y2], fill=cor, width=width)
+        import math
+        ang = math.atan2(y2 - y1, x2 - x1)
+        head = max(14, width * 5)
+        for delta in (2.65, -2.65):
+            draw.line([x2, y2,
+                       x2 + head * math.cos(ang + delta),
+                       y2 + head * math.sin(ang + delta)],
+                      fill=cor, width=width)
+    if texto:
+        size = max(18, out.size[0] // 36)
+        font = None
+        for path in ("/usr/share/fonts/truetype/dejavu/"
+                     "DejaVuSans-Bold.ttf", "DejaVuSans-Bold.ttf"):
+            try:
+                font = ImageFont.truetype(path, size)
+                break
+            except Exception:
+                continue
+        font = font or ImageFont.load_default()
+        x, y = pos
+        pad = max(6, size // 3)
+        bbox = draw.textbbox((x, y), texto, font=font)
+        draw.rounded_rectangle(
+            [bbox[0] - pad, bbox[1] - pad, bbox[2] + pad,
+             bbox[3] + pad], radius=pad, fill=(20, 20, 24))
+        draw.text((x, y), texto, font=font, fill="white")
+    return out
+
+
+def output_path(src, saida, substituir):
+    if saida:
+        return Path(saida).expanduser()
+    if substituir:
+        return src
+    return src.with_name(src.stem + "-editada.png")
+
+
+def _load_image(path):
+    from PIL import Image
+    src = Path(path).expanduser()
+    if not src.is_file():
+        print(f"Imagem nao encontrada: {src}")
+        return None, None
+    try:
+        return src, Image.open(src).convert("RGB")
+    except Exception as exc:
+        print(f"Nao consegui abrir {src}: {exc}")
+        return None, None
+
+
+def _save(img, src, args, what):
+    if args.substituir and not args.confirmar:
+        print("Recusado: --substituir mexe no original e pede "
+              "--confirmar. Sem isso gravo uma copia -editada.")
+        return 1
+    dest = output_path(src, args.saida, args.substituir)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    img.save(dest, "PNG")
+    print(f"{what}: {dest} ({img.size[0]}x{img.size[1]})"
+          + ("" if dest == src else f" - original intacto: {src}"))
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-captura")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    sp = sub.add_parser("listar")
+    sp.add_argument("pasta", nargs="?")
+    sub.add_parser("ultima")
+    for name in ("cortar", "desfocar", "anotar"):
+        sp = sub.add_parser(name)
+        sp.add_argument("imagem")
+        sp.add_argument("--saida")
+        sp.add_argument("--substituir", action="store_true")
+        sp.add_argument("--confirmar", action="store_true")
+        if name in ("cortar", "desfocar"):
+            sp.add_argument("--caixa", required=True,
+                            help="X,Y,W,H em pixeis")
+        if name == "desfocar":
+            sp.add_argument("--raio", type=int, default=12)
+        if name == "anotar":
+            sp.add_argument("--texto")
+            sp.add_argument("--pos", default="24,24")
+            sp.add_argument("--seta", help="X1,Y1,X2,Y2")
+            sp.add_argument("--retangulo", help="X,Y,W,H")
+            sp.add_argument("--cor", default="#ff7a1a")
+    sub.add_parser("nota")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+
+    if cmd in ("estado", "listar"):
+        files = screenshots(getattr(args, "pasta", None))
+        print(f"Capturas em {FOLDER}: {len(files)}")
+        for f in files[:10]:
+            print(f"  {f.name}")
+        if not files:
+            print("Sem capturas ainda: tecla Print ou app Captura.")
+        print("Editar: app Editor de captura ou cao-captura "
+              "cortar|desfocar|anotar IMG --caixa X,Y,W,H")
+        return 0
+    if cmd == "ultima":
+        files = screenshots()
+        if not files:
+            print("Sem capturas em " + str(FOLDER))
+            return 1
+        print(files[0])
+        return 0
+    if cmd == "nota":
+        print("Editor de captura: cortar, anotar (texto/seta/"
+              "retangulo) e desfocar zonas (privacidade) com "
+              "Pillow; por omissao grava copia -editada e nunca "
+              "mexe no original. Desfocar nao se desfaz na "
+              "copia - mas apaga o original se ele tiver o que "
+              "queres esconder.")
+        return 0
+
+    src, img = _load_image(args.imagem)
+    if img is None:
+        return 1
+    if cmd == "cortar":
+        box = parse_box(args.caixa, img.size)
+        if not box:
+            print("Caixa invalida: usa X,Y,W,H com W,H > 0.")
+            return 2
+        return _save(crop(img, box), src, args, "Cortado")
+    if cmd == "desfocar":
+        box = parse_box(args.caixa, img.size)
+        if not box or not 1 <= args.raio <= 60:
+            print("Caixa invalida ou raio fora de 1-60.")
+            return 2
+        return _save(blur_region(img, box, args.raio), src, args,
+                     "Zona desfocada")
+    if cmd == "anotar":
+        pos = parse_point(args.pos)
+        seta = parse_line(args.seta) if args.seta else None
+        ret = (parse_box(args.retangulo, img.size)
+               if args.retangulo else None)
+        if not (args.texto or seta or ret) or pos is None or (
+                args.seta and not seta) or (
+                args.retangulo and not ret):
+            print("Nada para anotar: usa --texto T --pos X,Y, "
+                  "--seta X1,Y1,X2,Y2 e/ou --retangulo X,Y,W,H.")
+            return 2
+        return _save(annotate(img, args.texto, pos, seta, ret,
+                              args.cor),
+                     src, args, "Anotado")
+    p.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

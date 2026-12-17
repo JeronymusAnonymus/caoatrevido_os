@@ -27,6 +27,16 @@ chmod 644 /usr/share/cao/wallpaper.png
 # JPEG em base64 em config/make-lock-wallpaper.py, gerado aqui.
 python3 /tmp/make-lock-wallpaper.py /usr/share/cao/lock-wallpaper.png
 chmod 644 /usr/share/cao/lock-wallpaper.png
+# Fase 17: icones exclusivos C_A OS (PNG gerados, nao commitados):
+# um por app/categoria/tipo de ficheiro + manifest.json. Tambem no
+# tema hicolor (cao-<id>) para apps de terceiros os poderem usar.
+python3 /tmp/make-icons.py /usr/share/cao/icons
+chmod 644 /usr/share/cao/icons/*.png /usr/share/cao/icons/manifest.json
+mkdir -p /usr/share/icons/hicolor/256x256/apps
+for icon in /usr/share/cao/icons/*.png; do
+    cp "$icon" "/usr/share/icons/hicolor/256x256/apps/cao-$(basename "$icon")"
+done
+chmod 644 /usr/share/icons/hicolor/256x256/apps/cao-*.png
 
 # --- Google Chrome (built-in, pedido do Miguel) -------------------------
 # .deb oficial da Google descarregado no build. Software proprietário
@@ -79,20 +89,60 @@ update-locale LANG=pt_PT.UTF-8
 id cao >/dev/null 2>&1 || useradd -m -s /bin/bash -G sudo,video,input,render,audio cao
 echo "cao:cao" | chpasswd
 chown -R root:root /etc/sudoers.d /etc/systemd/system/cao-wifi-autoconnect.service \
-    /etc/systemd/system/cao-persistence-fix.service /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar /usr/local/bin/cao-desktop /usr/local/bin/cao-shell /usr/local/bin/cao-loja /usr/local/bin/cao-lunar /usr/local/bin/cao-update /usr/local/bin/cao-gravar /usr/local/bin/cao-antivirus /usr/local/bin/cao-autobuild
+    /etc/systemd/system/cao-persistence-fix.service /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar /usr/local/bin/cao-desktop /usr/local/bin/cao-shell /usr/local/bin/cao-loja /usr/local/bin/cao-lunar /usr/local/bin/cao-update /usr/local/bin/cao-gravar /usr/local/bin/cao-antivirus /usr/local/bin/cao-autobuild /usr/local/bin/cao-jogos /usr/local/bin/cao-imprimir /usr/local/bin/cao-scanner /usr/local/bin/cao-backup /usr/local/bin/cao-clipboard /usr/local/bin/cao-foco /usr/local/bin/cao-bluetooth /usr/local/bin/cao-ecra /usr/local/bin/cao-acessibilidade /usr/local/bin/cao-parental /usr/local/bin/cao-captura /usr/local/bin/cao-firewall /usr/local/bin/cao-vpn /usr/local/bin/cao-disco /usr/local/bin/cao-bateria /usr/local/bin/cao-partilha /usr/local/bin/cao-ocr /usr/local/bin/cao-voz /usr/local/bin/cao-calendario /usr/local/bin/cao-notas /usr/local/bin/cao-terminal /usr/local/bin/cao-touchpad /usr/local/bin/cao-tempo /usr/local/bin/cao-monitor /usr/local/bin/cao-pdf /usr/local/bin/cao-arquivos /usr/local/bin/cao-fontes /usr/local/bin/cao-arranque /usr/local/bin/cao-musica /usr/local/bin/cao-imagem /usr/local/bin/cao-cofre /usr/local/bin/cao-pomodoro /usr/local/bin/cao-video /usr/local/bin/cao-livro /usr/local/bin/cao-calculadora /usr/local/bin/cao-conversor /usr/local/bin/cao-codigo /usr/local/bin/cao-git /usr/local/bin/cao-markdown /usr/local/bin/cao-qr
 chmod 0440 /etc/sudoers.d/cao
 mkdir -p /opt/cao-os/data
 chown -R cao:cao /home/cao /opt/cao-os
 
 # --- Rede (DHCP por cabo e Wi-Fi; cao-wifi para ligar) -------------------
 systemctl enable systemd-networkd systemd-resolved cao-wifi-autoconnect.service cao-persistence-fix.service
+# Fase 14: CUPS para impressoras (cao-imprimir); avahi p/ descoberta rede.
+systemctl enable cups.service avahi-daemon.service 2>/dev/null || true
+usermod -aG lpadmin cao 2>/dev/null || true
+# Fase 15: SANE p/ scanners (cao-scanner); grupo scanner p/ USB.
+usermod -aG scanner cao 2>/dev/null || true
+# Fase 18: Bluetooth (cao-bluetooth/bluez) + ecra/luz noturna
+# (cao-ecra/xrandr, ja em x11-xserver-utils).
+systemctl enable bluetooth.service 2>/dev/null || true
+usermod -aG bluetooth cao 2>/dev/null || true
+# Fase 19: lupa/leitor (espeak-ng opcional) + parental + editor
+# de captura: so CLIs do overlay + Pillow/X11 ja na imagem.
+# Fase 23: tempo Open-Meteo opcional (cao-tempo, rede so a pedido,
+# local manual) + monitor /proc (cao-monitor) + loja atualizacoes:
+# stdlib/ca-certificates ja na imagem, nenhum servico novo.
+# Fase 24: PDF (cao-pdf, poppler-utils+qpdf), arquivos zip/tar
+# (cao-arquivos, stdlib), fontes (cao-fontes, fontconfig) e apps
+# de arranque XDG (cao-arranque, corre no .xinitrc da sessao).
+# Fase 25: musica local (cao-musica/ffplay), imagens
+# (cao-imagem/Pillow), cofre encriptado (cao-cofre/
+# cryptography) e pomodoro/habitos (cao-pomodoro, stdlib).
+# Fase 29: jogos pequenos (cao-minijogos, stdlib) +
+# pagina Sobre polida. Sem servico novo.
+# Fase 28: desenho (cao-desenho/Pillow), mapa mental
+# (cao-mapamental), cartoes (cao-cartoes) e tradutor
+# offline (cao-tradutor), tudo local/stdlib.
+# Fase 27: codigo (cao-codigo, regex), Git local (cao-git/git),
+# Markdown (cao-markdown) e QR (cao-qr proprio + zbarimg).
+# Fase 26: video local (cao-video/ffplay), livros txt/epub
+# (cao-livro, stdlib), calculadora avancada/grafica
+# (cao-calculadora, stdlib) e conversor unidades/moeda
+# offline (cao-conversor, stdlib). Nenhum servico novo.
+# Fase 21: partilha local (HTTP+PIN, stdlib) + OCR
+# tesseract por/eng + notas de voz (ffmpeg/arecord).
+# Nenhum servico novo: a partilha so corre quando o
+# utilizador a comeca, e para sozinha ao fim do tempo.
+# Fase 20: firewall ufw + VPN WireGuard + disco + bateria.
+# O servico ufw fica ativo para repor regras SE o utilizador
+# ligar a firewall (cao-firewall ligar); nao filtra nada sozinho
+# nem liga a firewall por omissao.
+systemctl enable ufw.service 2>/dev/null || true
 # Som (fase 5): PipeWire por utilizador em todas as sessões.
 systemctl --global enable pipewire.service wireplumber.service pipewire-pulse.service 2>/dev/null || true
 # ClamAV: freshclam automático falha sem rede/assinaturas na live e
 # polui o arranque com serviços falhados; atualizar manualmente com
 # rede: sudo freshclam. O clamscan continua disponível.
 systemctl disable clamav-freshclam.service clamav-freshclam-once.service 2>/dev/null || true
-chmod +x /etc/initramfs-tools/hooks/zz-cao-crypt-pt /usr/local/bin/cao-gravar /usr/local/bin/cao-antivirus /usr/local/bin/cao-autobuild /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar /usr/local/bin/cao-desktop /usr/local/bin/cao-shell /usr/local/bin/cao-loja /usr/local/bin/cao-lunar /usr/local/bin/cao-update /home/cao/.xinitrc
+chmod +x /usr/local/bin/cao-minijogos /usr/local/bin/cao-desenho /usr/local/bin/cao-mapamental /usr/local/bin/cao-cartoes /usr/local/bin/cao-tradutor /usr/local/bin/cao-codigo /usr/local/bin/cao-git /usr/local/bin/cao-markdown /usr/local/bin/cao-qr /usr/local/bin/cao-video /usr/local/bin/cao-livro /usr/local/bin/cao-calculadora /usr/local/bin/cao-conversor /usr/local/bin/cao-musica /usr/local/bin/cao-imagem /usr/local/bin/cao-cofre /usr/local/bin/cao-pomodoro /usr/local/bin/cao-pdf /usr/local/bin/cao-arquivos /usr/local/bin/cao-fontes /usr/local/bin/cao-arranque /usr/local/bin/cao-tempo /usr/local/bin/cao-monitor /usr/local/bin/cao-partilha /usr/local/bin/cao-ocr /usr/local/bin/cao-voz /usr/local/bin/cao-calendario /usr/local/bin/cao-notas /usr/local/bin/cao-terminal /usr/local/bin/cao-touchpad /usr/local/bin/cao-calendario /usr/local/bin/cao-notas /usr/local/bin/cao-terminal /usr/local/bin/cao-touchpad /usr/local/bin/cao-firewall /usr/local/bin/cao-vpn /usr/local/bin/cao-disco /usr/local/bin/cao-bateria /usr/local/bin/cao-acessibilidade /usr/local/bin/cao-parental /usr/local/bin/cao-captura /usr/local/bin/cao-bluetooth /usr/local/bin/cao-ecra /usr/local/bin/cao-jogos /usr/local/bin/cao-imprimir /usr/local/bin/cao-scanner /usr/local/bin/cao-backup /usr/local/bin/cao-clipboard /usr/local/bin/cao-foco /etc/initramfs-tools/hooks/zz-cao-crypt-pt /usr/local/bin/cao-gravar /usr/local/bin/cao-antivirus /usr/local/bin/cao-autobuild /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar /usr/local/bin/cao-desktop /usr/local/bin/cao-shell /usr/local/bin/cao-loja /usr/local/bin/cao-lunar /usr/local/bin/cao-update /home/cao/.xinitrc
 # Utilizador existente (rootfs reutilizado): garantir grupos gráficos.
 usermod -aG sudo,video,input,render,audio cao 2>/dev/null || true
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf

@@ -1,0 +1,483 @@
+#!/usr/bin/env python3
+"""cao-vpn - VPN WireGuard do C_A OS (fase 20).
+
+Importa configuracoes WireGuard (.conf) de um fornecedor ou do
+teu servidor, guarda-as com permissoes 0600 em
+~/.config/cao/vpn/ e liga/desliga com o wg-quick
+(wireguard-tools). A chave privada NUNCA e impressa.
+
+Comandos:
+  estado [NOME]       ferramentas? configuracoes? ligadas?
+                      (ultimo handshake e trafego, se houver)
+  listar              nome<TAB>ligada|desligada<TAB>servidor
+                      <TAB>rotas (AllowedIPs)
+  importar FICHEIRO [--nome NOME] [--substituir]
+                      valida e guarda um .conf WireGuard
+  ligar NOME          sobe o tunel (wg-quick up; pede root/sudo)
+  desligar [NOME]     desce o tunel (sem NOME: a que estiver
+                      ligada, se for so uma)
+  alternar [NOME]     liga se estiver desligada e vice-versa
+                      (sem NOME: a unica configuracao, ou a
+                      que estiver ligada)
+  remover NOME [--confirmar]  apaga a configuracao guardada
+  nota                de onde vem uma configuracao e limites
+
+Limites honestos: o C_A OS NAO inclui servidor VPN nenhum nem
+conta em fornecedor nenhum - precisas de um .conf de um servico
+VPN ou do teu proprio servidor WireGuard. Uma VPN esconde o
+trafego da rede local/fornecedor de internet, mas o fornecedor
+da VPN passa a ve-lo; nao te torna anonimo nem inviolavel. Nao
+ha "kill switch" prometido: se o tunel cair, o trafego pode
+voltar a sair pela ligacao normal. Configuracoes com comandos
+PreUp/PostUp/PreDown/PostDown sao RECUSADAS na importacao,
+porque o wg-quick os correria como root.
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_=+.-]{0,14}$")
+KEY_RE = re.compile(r"^[A-Za-z0-9+/]{43}=$")
+HOOKS = ("preup", "postup", "predown", "postdown")
+
+
+def pasta():
+    override = os.environ.get("CAO_VPN_PASTA")
+    if override:
+        return Path(override)
+    return Path.home() / ".config" / "cao" / "vpn"
+
+
+def run(cmd, timeout=60):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(cmd, 1, "", str(exc))
+
+
+def privileged(cmd):
+    if os.environ.get("CAO_VPN_DIRETO") == "1":
+        return cmd
+    try:
+        euid = os.geteuid()
+    except AttributeError:
+        euid = 0
+    if euid != 0 and shutil.which("sudo"):
+        return ["sudo", "-n"] + cmd
+    return cmd
+
+
+def parse_config(text):
+    """Valida um .conf WireGuard.
+
+    Devolve (resumo, erro). O resumo NUNCA traz a chave privada:
+    so endereco, DNS (se houver), servidor(es) e rotas."""
+    seccao = None
+    interface = {}
+    peers = []
+    atual = None
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            seccao = line[1:-1].strip().lower()
+            if seccao == "peer":
+                atual = {}
+                peers.append(atual)
+            elif seccao == "interface":
+                atual = interface
+            else:
+                return None, (f"seccao desconhecida [{seccao}] - "
+                              "um .conf WireGuard so tem "
+                              "[Interface] e [Peer]")
+            continue
+        if "=" not in line or atual is None:
+            return None, f"linha nao reconhecida: {line[:60]!r}"
+        chave, valor = line.split("=", 1)
+        chave = chave.strip().lower()
+        valor = valor.strip()
+        if chave in HOOKS:
+            return None, (f"a configuracao traz {chave} (comandos "
+                          "que o wg-quick correria como root). Por "
+                          "seguranca nao importo; remove essa linha "
+                          "se confias mesmo na origem.")
+        atual[chave] = valor
+    if not interface:
+        return None, "falta a seccao [Interface]"
+    if not KEY_RE.match(interface.get("privatekey", "")):
+        return None, ("falta PrivateKey valida em [Interface] "
+                      "(chave WireGuard de 44 caracteres base64)")
+    if not interface.get("address"):
+        return None, "falta Address em [Interface] (ex.: 10.0.0.2/32)"
+    if not peers:
+        return None, "falta a seccao [Peer] (o servidor)"
+    for peer in peers:
+        if not KEY_RE.match(peer.get("publickey", "")):
+            return None, "falta PublicKey valida num [Peer]"
+        if not peer.get("allowedips"):
+            return None, ("falta AllowedIPs num [Peer] (ex.: "
+                          "0.0.0.0/0, ::/0 para tudo pelo tunel)")
+    resumo = {
+        "endereco": interface.get("address"),
+        "dns": interface.get("dns"),
+        "servidores": [p.get("endpoint") or "(sem endpoint)"
+                       for p in peers],
+        "rotas": ", ".join(p.get("allowedips", "") for p in peers),
+        "peers": len(peers),
+    }
+    return resumo, None
+
+
+def configs():
+    """[(nome, caminho, resumo_ou_None)] das configuracoes guardadas."""
+    found = []
+    try:
+        files = sorted(pasta().glob("*.conf"))
+    except OSError:
+        files = []
+    for path in files:
+        try:
+            resumo, _erro = parse_config(
+                path.read_text(errors="ignore"))
+        except OSError:
+            resumo = None
+        found.append((path.stem, path, resumo))
+    return found
+
+
+def active_interfaces():
+    """Interfaces WireGuard de pe (wg show interfaces) ou None."""
+    if not shutil.which("wg"):
+        return None
+    res = run(["wg", "show", "interfaces"], timeout=15)
+    if res.returncode != 0:
+        return None
+    return res.stdout.split()
+
+
+def handshake_info(nome):
+    """(idade_segundos_ou_None, rx, tx) via wg show; sem chaves."""
+    idade = None
+    rx = tx = None
+    if shutil.which("wg"):
+        res = run(["wg", "show", nome, "latest-handshakes"],
+                  timeout=15)
+        stamps = []
+        for line in res.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[-1].isdigit():
+                stamps.append(int(parts[-1]))
+        stamps = [s for s in stamps if s > 0]
+        if stamps:
+            idade = max(0, int(time.time()) - max(stamps))
+        res = run(["wg", "show", nome, "transfer"], timeout=15)
+        total_rx = total_tx = 0
+        viu = False
+        for line in res.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 3 and parts[-2].isdigit() \
+                    and parts[-1].isdigit():
+                total_rx += int(parts[-2])
+                total_tx += int(parts[-1])
+                viu = True
+        if viu:
+            rx, tx = total_rx, total_tx
+    return idade, rx, tx
+
+
+def fmt_bytes(nbytes):
+    size = float(nbytes)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if size < 1024 or unit == "TB":
+            return (f"{size:.0f} {unit}" if unit == "B"
+                    else f"{size:.1f} {unit}")
+        size /= 1024
+
+
+def valid_name(nome):
+    return bool(nome and NAME_RE.match(nome)
+                and ".." not in nome)
+
+
+def config_path(nome):
+    return pasta() / (nome + ".conf")
+
+
+def require_config(nome):
+    if not valid_name(nome or ""):
+        print(f"Nome invalido: {nome!r}. Usa 1-15 caracteres "
+              "(letras, numeros, - _ . = +), como em "
+              "'cao-vpn listar'.")
+        return None
+    path = config_path(nome)
+    if not path.is_file():
+        print(f"Sem configuracao chamada '{nome}'. Importa uma: "
+              "cao-vpn importar FICHEIRO.conf (ve 'cao-vpn nota').")
+        return None
+    return path
+
+
+def confirm(what):
+    try:
+        ans = input(f"{what} [s/N] ").strip().lower()
+    except EOFError:
+        return False
+    return ans in ("s", "sim", "y", "yes")
+
+
+def wg_quick(acao, nome, path):
+    """wg-quick up/down com mensagens honestas."""
+    if not shutil.which("wg-quick"):
+        print("wg-quick nao esta instalado/disponivel. Na imagem "
+              "C_A OS vem com o pacote wireguard-tools; fora dela "
+              "instala 'wireguard-tools'. Nada foi ligado.")
+        return 1
+    res = run(privileged(["wg-quick", acao, str(path)]),
+              timeout=90)
+    text = (res.stdout + res.stderr).strip()
+    if res.returncode == 0:
+        if acao == "up":
+            print(f"VPN LIGADA: {nome} (tunel WireGuard de pe; "
+                  "confirma o handshake em 'cao-vpn estado').")
+        else:
+            print(f"VPN DESLIGADA: {nome} (trafego volta a sair "
+                  "pela ligacao normal).")
+        return 0
+    print(f"Nao consegui {'ligar' if acao == 'up' else 'desligar'}"
+          f" a VPN {nome}: "
+          + (text.splitlines()[-1] if text else "sem resposta")
+          + ". O wg-quick pede root/sudo e um kernel com "
+          "WireGuard (o Debian 13 traz).")
+    return 1
+
+
+def pick_name(nome, ativas):
+    """Resolve o NOME opcional de desligar/alternar."""
+    if nome:
+        return nome, None
+    guardadas = [n for n, _p, _r in configs()]
+    ligadas = [n for n in guardadas if ativas and n in ativas]
+    if len(ligadas) == 1:
+        return ligadas[0], None
+    if len(guardadas) == 1:
+        return guardadas[0], None
+    if not guardadas:
+        return None, ("Sem configuracoes VPN guardadas. Importa "
+                      "um .conf WireGuard: cao-vpn importar "
+                      "FICHEIRO.conf (ve 'cao-vpn nota').")
+    return None, ("Ha varias configuracoes (" +
+                  ", ".join(guardadas) +
+                  "); diz qual: cao-vpn alternar NOME")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-vpn")
+    sub = p.add_subparsers(dest="cmd")
+    est = sub.add_parser("estado")
+    est.add_argument("nome", nargs="?")
+    sub.add_parser("listar")
+    imp = sub.add_parser("importar")
+    imp.add_argument("ficheiro")
+    imp.add_argument("--nome")
+    imp.add_argument("--substituir", action="store_true")
+    lig = sub.add_parser("ligar")
+    lig.add_argument("nome")
+    for name in ("desligar", "alternar"):
+        sp = sub.add_parser(name)
+        sp.add_argument("nome", nargs="?")
+    rem = sub.add_parser("remover")
+    rem.add_argument("nome")
+    rem.add_argument("--confirmar", action="store_true")
+    sub.add_parser("nota")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+
+    if cmd == "nota":
+        print("VPN WireGuard no C_A OS:\n"
+              "1. Arranja um .conf WireGuard: o teu fornecedor de "
+              "VPN (area de cliente > WireGuard) ou o teu "
+              "servidor. O C_A OS nao inclui servidor nem conta.\n"
+              "2. cao-vpn importar FICHEIRO.conf\n"
+              "   (guardado em ~/.config/cao/vpn, permissoes "
+              "0600; a chave privada nunca e mostrada)\n"
+              "3. cao-vpn ligar NOME / desligar / estado\n"
+              "Ou usa Definicoes > Firewall e VPN (importar + "
+              "interruptor) ou o Centro de Controlo.\n"
+              "Honesto: a VPN esconde o trafego da rede local e "
+              "do fornecedor de internet, mas o fornecedor da "
+              "VPN ve-o; nao e anonimato total. Sem kill switch: "
+              "se o tunel cair, o trafego pode voltar a sair "
+              "normal. Configs com PreUp/PostUp sao recusadas "
+              "(correriam comandos como root).")
+        return 0
+
+    if cmd == "importar":
+        origem = Path(args.ficheiro).expanduser()
+        if not origem.is_file():
+            print(f"Ficheiro nao encontrado: {origem}")
+            return 1
+        nome = args.nome or origem.stem
+        if not valid_name(nome):
+            print(f"Nome invalido: {nome!r}. O nome vira a "
+                  "interface de rede: 1-15 caracteres (letras, "
+                  "numeros, - _ . = +). Usa --nome NOME.")
+            return 2
+        try:
+            text = origem.read_text(errors="ignore")
+        except OSError as exc:
+            print(f"Nao consegui ler {origem}: {exc}")
+            return 1
+        resumo, erro = parse_config(text)
+        if erro:
+            print(f"Configuracao recusada: {erro}. Nada foi "
+                  "guardado.")
+            return 1
+        destino = config_path(nome)
+        if destino.exists() and not args.substituir:
+            print(f"Ja existe uma configuracao '{nome}'. Usa "
+                  "--substituir se queres trocar (a antiga "
+                  "perde-se).")
+            return 1
+        try:
+            pasta().mkdir(parents=True, exist_ok=True)
+            try:
+                pasta().chmod(0o700)
+            except OSError:
+                pass
+            destino.write_text(text)
+            destino.chmod(0o600)
+        except OSError as exc:
+            print(f"Nao consegui guardar em {destino}: {exc}")
+            return 1
+        print(f"VPN importada: {nome} (servidor "
+              + ", ".join(resumo["servidores"])
+              + f"; rotas {resumo['rotas']}).")
+        print("Guardada com permissoes 0600; a chave privada nao "
+              f"foi mostrada. Liga com: cao-vpn ligar {nome}")
+        if not resumo["dns"]:
+            print("Nota: sem DNS na configuracao - os pedidos "
+                  "DNS podem continuar a sair pela ligacao "
+                  "normal (depende do sistema).")
+        return 0
+
+    if cmd == "listar":
+        guardadas = configs()
+        if not guardadas:
+            print("# sem configuracoes (cao-vpn importar "
+                  "FICHEIRO.conf)")
+            return 0
+        ativas = active_interfaces() or []
+        for nome, _path, resumo in guardadas:
+            estado = "ligada" if nome in ativas else "desligada"
+            servidor = (", ".join(resumo["servidores"])
+                        if resumo else "(config invalida)")
+            rotas = resumo["rotas"] if resumo else "-"
+            print(f"{nome}\t{estado}\t{servidor}\t{rotas}")
+        return 0
+
+    if cmd == "estado":
+        ferramentas = bool(shutil.which("wg")
+                           and shutil.which("wg-quick"))
+        print("WireGuard (wg/wg-quick): "
+              + ("instalado" if ferramentas else
+                 "NAO instalado (pacote wireguard-tools) - sem "
+                 "ele nao ha tunel nenhum"))
+        guardadas = configs()
+        if args.nome:
+            if require_config(args.nome) is None:
+                return 1
+            guardadas = [c for c in guardadas
+                         if c[0] == args.nome]
+        if not guardadas:
+            print("Configuracoes: nenhuma. Importa um .conf "
+                  "WireGuard: cao-vpn importar FICHEIRO.conf "
+                  "(ve 'cao-vpn nota'; o C_A OS nao inclui "
+                  "servidor VPN).")
+            return 1
+        ativas = active_interfaces()
+        for nome, _path, resumo in guardadas:
+            ligada = bool(ativas and nome in ativas)
+            linha = (f"{nome}: {'LIGADA' if ligada else 'desligada'}")
+            if resumo:
+                linha += (" | servidor "
+                          + ", ".join(resumo["servidores"])
+                          + f" | rotas {resumo['rotas']}")
+            else:
+                linha += " | (configuracao invalida no disco)"
+            print(linha)
+            if ligada:
+                idade, rx, tx = handshake_info(nome)
+                if idade is None:
+                    print("  Handshake: ainda nenhum registado - o "
+                          "tunel esta de pe mas o servidor pode "
+                          "nao estar a responder.")
+                else:
+                    print(f"  Ultimo handshake: ha {idade} s"
+                          + (" (recente)" if idade < 180 else
+                             " (antigo - ligacao pode ter caido)"))
+                if rx is not None:
+                    print(f"  Trafego no tunel: recebido "
+                          f"{fmt_bytes(rx)}, enviado "
+                          f"{fmt_bytes(tx)}")
+        return 0
+
+    if cmd == "ligar":
+        path = require_config(args.nome)
+        if path is None:
+            return 1
+        ativas = active_interfaces() or []
+        if args.nome in ativas:
+            print(f"A VPN {args.nome} ja esta LIGADA. Nada mudou.")
+            return 0
+        return wg_quick("up", args.nome, path)
+
+    if cmd in ("desligar", "alternar"):
+        ativas = active_interfaces() or []
+        nome, erro = pick_name(args.nome, ativas)
+        if erro:
+            print(erro)
+            return 1
+        path = require_config(nome)
+        if path is None:
+            return 1
+        ligada = nome in ativas
+        if cmd == "desligar" and not ligada:
+            print(f"A VPN {nome} ja esta desligada. Nada mudou.")
+            return 0
+        return wg_quick("down" if ligada else "up", nome, path)
+
+    if cmd == "remover":
+        path = require_config(args.nome)
+        if path is None:
+            return 1
+        ativas = active_interfaces() or []
+        if args.nome in ativas:
+            print(f"A VPN {args.nome} esta LIGADA; desliga "
+                  "primeiro (cao-vpn desligar " + args.nome + ").")
+            return 1
+        if not args.confirmar and not confirm(
+                f"Remover a configuracao VPN '{args.nome}' "
+                "(inclui a chave privada guardada)?"):
+            print("Cancelado. A configuracao continua guardada.")
+            return 0
+        try:
+            path.unlink()
+        except OSError as exc:
+            print(f"Nao consegui remover: {exc}")
+            return 1
+        print(f"Configuracao VPN removida: {args.nome}")
+        return 0
+
+    p.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""cao-tradutor - tradutor offline basico (fase 28).
+
+Dicionario PT<->EN guardado na propria app (palavras e
+frases comuns do dia a dia e da escola) + dicionario
+pessoal local (~/.config/cao/tradutor.json;
+CAO_TRADUTOR_FICHEIRO muda). Sem rede, nunca.
+
+Comandos:
+  estado                       o que suporta
+  traduzir TEXTO... [--de pt|en]
+                               palavra a palavra/frases;
+                               desconhecidas ficam [palavra?]
+  procurar PREFIXO [--de pt|en]
+  adicionar PT EN              palavra tua (pessoal)
+  listar-pessoais
+  nota                         limites honestos
+
+Honesto: isto e um DICIONARIO basico offline, nao e
+traducao fluente - sem gramatica, sem contexto, sem
+conjugacao de verbos. Serve para palavras e frases
+curtas; para textos a serio usa um tradutor completo
+com rede. Palavras fora do dicionario sao marcadas,
+nunca inventadas.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import unicodedata
+from pathlib import Path
+
+# pt=en, separados por ; (frases com espacos incluidas)
+_BASE = (
+    "ola=hello;oi=hi;bom dia=good morning;"
+    "boa tarde=good afternoon;boa noite=good night;"
+    "obrigado=thank you;obrigada=thank you;"
+    "por favor=please;desculpa=sorry;sim=yes;nao=no;"
+    "adeus=goodbye;ate logo=see you later;"
+    "como estas=how are you;estou bem=i am fine;"
+    "qual e o teu nome=what is your name;"
+    "o meu nome e=my name is;prazer=pleased to meet you;"
+    "eu=i;tu=you;meu=my;minha=my;teu=your;ele=he;ela=she;nos=we;eles=they;"
+    "o=the;a=the;um=a;uma=a;e=and;ou=or;mas=but;"
+    "de=of;para=for;com=with;sem=without;em=in;"
+    "ser=to be;estar=to be;ter=to have;fazer=to do;"
+    "ir=to go;vir=to come;ver=to see;querer=to want;"
+    "gostar=to like;amar=to love;comer=to eat;"
+    "beber=to drink;dormir=to sleep;acordar=to wake up;"
+    "trabalhar=to work;estudar=to study;ler=to read;"
+    "escrever=to write;falar=to speak;ouvir=to listen;"
+    "jogar=to play;correr=to run;andar=to walk;"
+    "casa=house;escola=school;livro=book;mesa=table;"
+    "cadeira=chair;porta=door;janela=window;rua=street;"
+    "cidade=city;aldeia=village;pais=country;mundo=world;"
+    "agua=water;comida=food;pao=bread;leite=milk;"
+    "fruta=fruit;maca=apple;banana=banana;queijo=cheese;"
+    "carne=meat;peixe=fish;arroz=rice;sopa=soup;"
+    "cao=dog;gato=cat;passaro=bird;cavalo=horse;"
+    "peixe=fish;arvore=tree;flor=flower;sol=sun;lua=moon;"
+    "estrela=star;ceu=sky;mar=sea;rio=river;montanha=mountain;"
+    "chuva=rain;neve=snow;vento=wind;fogo=fire;terra=earth;"
+    "dia=day;noite=night;manha=morning;tarde=afternoon;"
+    "hoje=today;amanha=tomorrow;ontem=yesterday;"
+    "semana=week;mes=month;ano=year;hora=hour;tempo=time;"
+    "segunda=monday;terca=tuesday;quarta=wednesday;"
+    "quinta=thursday;sexta=friday;sabado=saturday;"
+    "domingo=sunday;janeiro=january;fevereiro=february;"
+    "marco=march;abril=april;maio=may;junho=june;"
+    "julho=july;agosto=august;setembro=september;"
+    "outubro=october;novembro=november;dezembro=december;"
+    "vermelho=red;azul=blue;verde=green;amarelo=yellow;"
+    "preto=black;branco=white;laranja=orange;rosa=pink;"
+    "roxo=purple;cinzento=grey;castanho=brown;"
+    "um=one;dois=two;tres=three;quatro=four;cinco=five;"
+    "seis=six;sete=seven;oito=eight;nove=nine;dez=ten;"
+    "cem=one hundred;mil=one thousand;zero=zero;"
+    "grande=big;pequeno=small;novo=new;velho=old;"
+    "bom=good;mau=bad;feliz=happy;triste=sad;"
+    "rapido=fast;lento=slow;quente=hot;frio=cold;"
+    "bonito=beautiful;feio=ugly;facil=easy;dificil=difficult;"
+    "amigo=friend;familia=family;mae=mother;pai=father;"
+    "irmao=brother;irma=sister;filho=son;filha=daughter;"
+    "professor=teacher;aluno=student;medico=doctor;"
+    "computador=computer;telemovel=mobile phone;"
+    "telefone=phone;carro=car;autocarro=bus;comboio=train;"
+    "aviao=plane;bicicleta=bicycle;barco=boat;"
+    "dinheiro=money;loja=shop;mercado=market;"
+    "hospital=hospital;igreja=church;parque=park;"
+    "praia=beach;floresta=forest;jardim=garden;"
+    "musica=music;filme=movie;jogo=game;bola=ball;"
+    "lapis=pencil;caneta=pen;papel=paper;mochila=backpack;"
+    "cabeca=head;olho=eye;mao=hand;pe=foot;coracao=heart;"
+    "palavra=word;frase=sentence;pergunta=question;"
+    "resposta=answer;historia=story;verdade=truth;"
+    "muito=very;pouco=little;mais=more;menos=less;"
+    "agora=now;depois=later;antes=before;sempre=always;"
+    "nunca=never;aqui=here;ali=there;onde=where;"
+    "quando=when;porque=why;como=how;quem=who;"
+    "quanto custa=how much does it cost;"
+    "onde fica=where is;nao percebo=i do not understand;"
+    "podes ajudar=can you help;boa sorte=good luck;"
+    "parabens=congratulations;feliz aniversario=happy birthday"
+)
+
+DICONARIO_PT_EN = {}
+for _par in _BASE.split(";"):
+    if "=" in _par:
+        _pt, _en = _par.split("=", 1)
+        DICONARIO_PT_EN[_pt.strip()] = _en.strip()
+
+
+def _norm(texto):
+    return unicodedata.normalize("NFKD", str(texto)).encode(
+        "ascii", "ignore").decode().lower().strip()
+
+
+def _ficheiro():
+    return Path(os.environ.get(
+        "CAO_TRADUTOR_FICHEIRO",
+        str(Path.home() / ".config/cao/tradutor.json")
+    )).expanduser()
+
+
+def pessoais():
+    caminho = _ficheiro()
+    if not caminho.is_file():
+        return {}
+    try:
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
+        return {_norm(k): str(v) for k, v in dados.items()}
+    except Exception:
+        raise ValueError(f"Dicionario pessoal ilegivel: "
+                         f"{caminho}")
+
+
+def dicionario(de="pt"):
+    """Mapa normalizado origem->destino (pessoal ganha)."""
+    base = {_norm(k): v for k, v in DICONARIO_PT_EN.items()}
+    base.update(pessoais())
+    if de == "pt":
+        return base
+    invertido = {}
+    for pt, en in base.items():
+        invertido.setdefault(_norm(en), pt)
+    return invertido
+
+
+def traduzir(texto, de="pt"):
+    """Frases primeiro (mais longas), depois palavra a
+    palavra; desconhecidas marcadas [palavra?]."""
+    dic = dicionario(de)
+    tokens = re.findall(r"[A-Za-zÀ-ÿ']+|[^\sA-Za-zÀ-ÿ']",
+                        str(texto))
+    palavras = [t for t in tokens
+                if re.match(r"[A-Za-zÀ-ÿ']", t)]
+    saida = []
+    i = 0
+    # reconstruir mantendo pontuacao simples no fim
+    simples = " ".join(palavras)
+    normas = [_norm(p) for p in palavras]
+    while i < len(palavras):
+        achou = None
+        for tamanho in range(min(5, len(palavras) - i), 0, -1):
+            chave = " ".join(normas[i:i + tamanho])
+            if chave in dic:
+                achou = (tamanho, dic[chave])
+                break
+        if achou:
+            tamanho, traducao = achou
+            if palavras[i][:1].isupper():
+                traducao = traducao[:1].upper() + traducao[1:]
+            saida.append(traducao)
+            i += tamanho
+        else:
+            saida.append(f"[{palavras[i]}?]")
+            i += 1
+    resultado = " ".join(saida)
+    fim = str(texto).strip()
+    if fim and fim[-1] in ".!?":
+        resultado += fim[-1]
+    return resultado if resultado else "(nada para traduzir)"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for nome in ("estado", "nota", "listar-pessoais"):
+        sub.add_parser(nome)
+    t = sub.add_parser("traduzir")
+    t.add_argument("texto", nargs="+")
+    t.add_argument("--de", choices=("pt", "en"), default="pt")
+    p = sub.add_parser("procurar")
+    p.add_argument("prefixo")
+    p.add_argument("--de", choices=("pt", "en"), default="pt")
+    a = sub.add_parser("adicionar")
+    a.add_argument("pt")
+    a.add_argument("en")
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "estado":
+            print(f"Tradutor offline (fase 28): dicionario "
+                  f"PT<->EN com {len(DICONARIO_PT_EN)} "
+                  "entradas na app + as tuas pessoais. "
+                  "Sem rede.")
+            return 0
+        if args.cmd == "nota":
+            print("Honesto: dicionario basico offline, nao "
+                  "e traducao fluente - sem gramatica, "
+                  "sem contexto, sem conjugacao. Palavras "
+                  "desconhecidas ficam [palavra?], nunca "
+                  "inventadas.")
+            return 0
+        if args.cmd == "traduzir":
+            print(traduzir(" ".join(args.texto), args.de))
+        elif args.cmd == "procurar":
+            dic = dicionario(args.de)
+            prefixo = _norm(args.prefixo)
+            achados = [(k, v) for k, v in sorted(dic.items())
+                       if k.startswith(prefixo)]
+            if not achados:
+                print("(nada com esse comeco no dicionario)")
+            for origem, destino in achados[:40]:
+                print(f"{origem} = {destino}")
+        elif args.cmd == "adicionar":
+            dados = pessoais()
+            dados[_norm(args.pt)] = args.en
+            caminho = _ficheiro()
+            caminho.parent.mkdir(parents=True, exist_ok=True)
+            caminho.write_text(json.dumps(
+                dados, ensure_ascii=False, indent=1),
+                encoding="utf-8")
+            print(f"Guardado no teu dicionario: "
+                  f"{_norm(args.pt)} = {args.en}")
+        elif args.cmd == "listar-pessoais":
+            dados = pessoais()
+            if not dados:
+                print("(sem palavras pessoais ainda)")
+            for pt, en in sorted(dados.items()):
+                print(f"{pt} = {en}")
+        return 0
+    except ValueError as exc:
+        print(f"Erro: {exc}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,513 @@
+#!/usr/bin/env python3
+"""cao-ecra - monitores e luz noturna no C_A OS (fase 18).
+
+Segundo monitor via xrandr (listar, espelhar, estender para a
+direita/esquerda, so o principal, resolucao por saida) e luz
+noturna estilo redshift: gamma quente (xrandr --gamma, com xgamma
+como alternativa) com temperatura em Kelvin e horario automatico.
+A configuracao vive em ~/.config/cao/ecra.json e o shell chama
+'cao-ecra noite aplicar' ao arrancar e a cada minuto, por isso o
+horario funciona com a sessao grafica aberta.
+
+Comandos:
+  estado | monitores       saidas ligadas, principal, modos, arranjo
+  espelhar [PRINCIPAL] [SECUNDARIO] [--dry-run]
+  estender [PRINCIPAL] [SECUNDARIO] [--lado direita|esquerda]
+           [--dry-run]
+  so-principal [PRINCIPAL] [--dry-run]  desliga as outras saidas
+  modo SAIDA RESOLUCAO [--dry-run]      ex.: modo HDMI-1 1920x1080
+  noite estado             luz noturna: modo, temperatura, horario
+  noite ligar [KELVIN]     liga ja (1800-6500 K, omissao 2700)
+  noite desligar           desliga e repoe gamma 1:1:1
+  noite alternar           ligado<->desligado (manual)
+  noite agendar HH:MM HH:MM  horario automatico (ex.: 21:00 07:00)
+  noite auto               volta ao horario (sem forcar manual)
+  noite aplicar            aplica o que o horario/manual manda agora
+                           (o shell chama isto periodicamente)
+  nota                     limites honestos
+
+Sem segundo monitor ligado, espelhar/estender dizem isso - nao
+inventam ecras. --dry-run mostra o comando xrandr sem executar nem
+guardar. CAO_ECRA_CONFIG muda o ficheiro de configuracao (testes).
+"""
+import argparse
+import datetime
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+CFG = Path(os.environ.get("CAO_ECRA_CONFIG",
+                          HOME / ".config" / "cao" / "ecra.json"))
+OUTPUT_RE = re.compile(
+    r"^(\S+)\s+(connected|disconnected)\b(.*)$")
+MODE_RE = re.compile(r"^\s+(\d+x\d+)\s+(.*)$")
+DEFAULT_NIGHT = {"modo": "manual", "ligado": False,
+                 "temperatura": 2700, "inicio": "21:00",
+                 "fim": "07:00"}
+
+
+def run(cmd, timeout=15):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(cmd, 1, "", str(exc))
+
+
+def load_cfg():
+    try:
+        data = json.loads(CFG.read_text())
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_cfg(cfg):
+    CFG.parent.mkdir(parents=True, exist_ok=True)
+    CFG.write_text(json.dumps(cfg, indent=2, ensure_ascii=False))
+
+
+def night_cfg(cfg=None):
+    cfg = load_cfg() if cfg is None else cfg
+    night = dict(DEFAULT_NIGHT)
+    if isinstance(cfg.get("noite"), dict):
+        night.update(cfg["noite"])
+    return night
+
+
+# ---------- xrandr: leitura ----------
+def parse_xrandr(text):
+    """Saida do xrandr -> lista de saidas com modos."""
+    outputs = []
+    current = None
+    for line in (text or "").splitlines():
+        m = OUTPUT_RE.match(line)
+        if m:
+            rest = m.group(3)
+            pos = re.search(r"(\d+x\d+)\+(\d+)\+(\d+)", rest)
+            current = {
+                "nome": m.group(1),
+                "ligado": m.group(2) == "connected",
+                "principal": " primary" in (" " + rest),
+                "atual": pos.group(1) if pos else None,
+                "posicao": (int(pos.group(2)), int(pos.group(3)))
+                           if pos else None,
+                "modos": [], "preferido": None,
+            }
+            outputs.append(current)
+            continue
+        if current is not None:
+            mm = MODE_RE.match(line)
+            if mm:
+                mode, flags = mm.group(1), mm.group(2)
+                if mode not in current["modos"]:
+                    current["modos"].append(mode)
+                if "+" in flags and current["preferido"] is None:
+                    current["preferido"] = mode
+    return outputs
+
+
+def outputs():
+    """(saidas, erro) - erro None se o xrandr respondeu."""
+    if not shutil.which("xrandr"):
+        return None, ("xrandr nao esta instalado/disponivel "
+                      "(pacote x11-xserver-utils; na imagem C_A OS "
+                      "vem incluido). Sem ele nao consigo listar "
+                      "nem arranjar monitores.")
+    res = run(["xrandr"], timeout=10)
+    if res.returncode != 0 or "Screen" not in res.stdout:
+        detail = (res.stderr or res.stdout).strip().splitlines()
+        return None, ("xrandr nao respondeu (sessao grafica X11 "
+                      "aberta?): "
+                      + (detail[-1] if detail else "sem resposta"))
+    return parse_xrandr(res.stdout), None
+
+
+def connected(outs):
+    return [o for o in outs if o["ligado"]]
+
+
+def pick_pair(outs, principal, secundario):
+    """(principal, secundario, erro) a partir dos nomes dados."""
+    lig = connected(outs)
+    names = [o["nome"] for o in lig]
+    if len(lig) < 2:
+        return None, None, (
+            f"So ha {len(lig)} monitor(es) ligado(s)"
+            + (f" ({', '.join(names)})" if names else "")
+            + ". Liga o segundo monitor (HDMI/DisplayPort/USB-C) e "
+              "tenta outra vez - nao invento ecras.")
+    if principal and principal not in names:
+        return None, None, (f"Saida principal '{principal}' nao esta "
+                            f"ligada. Ligadas: {', '.join(names)}")
+    if secundario and secundario not in names:
+        return None, None, (f"Saida secundaria '{secundario}' nao "
+                            f"esta ligada. Ligadas: {', '.join(names)}")
+    if principal and secundario and principal == secundario:
+        return None, None, "Principal e secundario sao a mesma saida."
+    if not principal:
+        prim = [o["nome"] for o in lig if o["principal"]]
+        principal = prim[0] if prim else names[0]
+        if principal == secundario:
+            principal = [n for n in names if n != secundario][0]
+    if not secundario:
+        secundario = [n for n in names if n != principal][0]
+    return principal, secundario, None
+
+
+def apply_xrandr(cmd, dry_run, done_msg, cfg_update=None):
+    print("Comando: " + " ".join(cmd))
+    if dry_run:
+        print("(dry-run: nada executado nem guardado)")
+        return 0
+    res = run(cmd, timeout=20)
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout).strip().splitlines()
+        print("O xrandr recusou: "
+              + (detail[-1] if detail else "erro sem detalhe"))
+        return 1
+    if cfg_update:
+        cfg = load_cfg()
+        cfg.update(cfg_update)
+        save_cfg(cfg)
+    print(done_msg)
+    return 0
+
+
+# ---------- luz noturna ----------
+def kelvin_gamma(kelvin):
+    """Temperatura (K) -> (r, g, b) gamma estilo redshift.
+
+    Aproximacao de Tanner Helland normalizada com r=1: 6500K fica
+    ~neutro, 2700K bem quente (azul bem reduzido)."""
+    kelvin = max(1000, min(6500, int(kelvin)))
+    t = kelvin / 100.0
+    if t <= 66:
+        r = 255.0
+        g = 99.4708025861 * math.log(t) - 161.1195681661
+        b = 0.0 if t <= 19 else (
+            138.5177312231 * math.log(t - 10) - 305.0447927307)
+    else:
+        r = 329.698727446 * ((t - 60) ** -0.1332047592)
+        g = 288.1221695283 * ((t - 60) ** -0.0755148492)
+        b = 255.0
+    r, g, b = (max(0.0, min(255.0, v)) for v in (r, g, b))
+    top = max(r, g, b) or 255.0
+    return tuple(round(max(0.10, v / top), 3) for v in (r, g, b))
+
+
+def parse_hhmm(text):
+    m = re.match(r"^([01]?\d|2[0-3]):([0-5]\d)$", (text or "").strip())
+    if not m:
+        return None
+    return int(m.group(1)) * 60 + int(m.group(2))
+
+
+def in_schedule(night, now=None):
+    """True se 'agora' esta dentro do horario (pode cruzar meia-noite)."""
+    inicio = parse_hhmm(night.get("inicio", "21:00"))
+    fim = parse_hhmm(night.get("fim", "07:00"))
+    if inicio is None or fim is None or inicio == fim:
+        return False
+    now = now or datetime.datetime.now()
+    minutos = now.hour * 60 + now.minute
+    if inicio < fim:
+        return inicio <= minutos < fim
+    return minutos >= inicio or minutos < fim
+
+
+def night_wanted(night, now=None):
+    """A luz noturna deve estar ligada agora? (manual ou horario)"""
+    if night.get("modo") == "auto":
+        return in_schedule(night, now)
+    return bool(night.get("ligado"))
+
+
+def apply_gamma(kelvin, dry_run=False):
+    """Aplica gamma quente (ou neutro se kelvin None) a cada saida."""
+    gamma = (1.0, 1.0, 1.0) if kelvin is None else kelvin_gamma(kelvin)
+    gamma_text = ":".join(f"{v:.3f}" for v in gamma)
+    outs, err = outputs()
+    lig = connected(outs) if outs else []
+    if lig:
+        cmd = ["xrandr"]
+        for out in lig:
+            cmd += ["--output", out["nome"], "--gamma", gamma_text]
+        print("Comando: " + " ".join(cmd))
+        if dry_run:
+            print("(dry-run: nada executado)")
+            return 0
+        res = run(cmd, timeout=20)
+        if res.returncode == 0:
+            return 0
+        print("xrandr --gamma falhou; a tentar xgamma...")
+    if shutil.which("xgamma"):
+        cmd = ["xgamma", "-rgamma", f"{gamma[0]:.3f}",
+               "-ggamma", f"{gamma[1]:.3f}",
+               "-bgamma", f"{gamma[2]:.3f}"]
+        print("Comando: " + " ".join(cmd))
+        if dry_run:
+            print("(dry-run: nada executado)")
+            return 0
+        if run(cmd, timeout=10).returncode == 0:
+            return 0
+    print("Nao consegui aplicar o gamma: "
+          + (err or "xrandr/xgamma recusaram (sessao X11 aberta?).")
+          + " A preferencia ficou guardada e aplica-se quando o "
+            "shell conseguir.")
+    return 1
+
+
+def night_status_text(night, now=None):
+    wanted = night_wanted(night, now)
+    if night.get("modo") == "auto":
+        modo = (f"automatico {night['inicio']}-{night['fim']}")
+    else:
+        modo = "manual"
+    return (f"Luz noturna: {'LIGADA' if wanted else 'desligada'} "
+            f"({modo}, {night['temperatura']} K, gamma "
+            f"{':'.join(f'{v:.2f}' for v in kelvin_gamma(night['temperatura']))})")
+
+
+def set_night(changes, apply_now=True, dry_run=False):
+    cfg = load_cfg()
+    night = night_cfg(cfg)
+    night.update(changes)
+    if not dry_run:
+        cfg["noite"] = night
+        save_cfg(cfg)
+    print(night_status_text(night))
+    if not apply_now:
+        return 0
+    kelvin = night["temperatura"] if night_wanted(night) else None
+    return apply_gamma(kelvin, dry_run=dry_run)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-ecra")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    sub.add_parser("monitores")
+    sub.add_parser("nota")
+    for name in ("espelhar", "estender"):
+        sp = sub.add_parser(name)
+        sp.add_argument("principal", nargs="?")
+        sp.add_argument("secundario", nargs="?")
+        sp.add_argument("--dry-run", action="store_true")
+        if name == "estender":
+            sp.add_argument("--lado", default="direita",
+                            choices=("direita", "esquerda"))
+    so = sub.add_parser("so-principal")
+    so.add_argument("principal", nargs="?")
+    so.add_argument("--dry-run", action="store_true")
+    modo = sub.add_parser("modo")
+    modo.add_argument("saida")
+    modo.add_argument("resolucao")
+    modo.add_argument("--dry-run", action="store_true")
+    noite = sub.add_parser("noite")
+    noite.add_argument("acao", nargs="?", default="estado",
+                       choices=("estado", "ligar", "desligar",
+                                "alternar", "agendar", "auto",
+                                "aplicar"))
+    noite.add_argument("valores", nargs="*")
+    noite.add_argument("--dry-run", action="store_true")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+
+    if cmd == "nota":
+        print("Monitores e luz noturna no C_A OS:\n"
+              "- Segundo monitor: liga por HDMI/DisplayPort/USB-C e "
+              "usa Definições > Sistema > Ecrã (ou cao-ecra "
+              "espelhar/estender). Espelhar mostra o mesmo nos "
+              "dois; estender alarga a area de trabalho.\n"
+              "- Luz noturna: gamma quente via xrandr (xgamma como "
+              "alternativa), temperatura 1800-6500 K e horario "
+              "automatico; o shell reaplica a cada minuto com a "
+              "sessao aberta.\n"
+              "Limites honestos: e X11/xrandr - Wayland nao e "
+              "suportado; alguns drivers/monitores ignoram gamma; "
+              "o arranjo nao sobrevive a desligar o cabo (o X "
+              "volta ao automatico) nem a reiniciar sem reaplicar "
+              "nas Definicoes. Nao e uma promessa medica de sono - "
+              "e so menos azul a noite.")
+        return 0
+
+    if cmd in ("estado", "monitores"):
+        outs, err = outputs()
+        if err:
+            print(err)
+            return 1
+        lig = connected(outs)
+        print(f"Monitores ligados: {len(lig)}")
+        for out in outs:
+            if not out["ligado"]:
+                print(f"{out['nome']}\tdesligado\t-\t-")
+                continue
+            flags = []
+            if out["principal"]:
+                flags.append("principal")
+            if out["atual"]:
+                flags.append(f"atual {out['atual']}")
+            if out["preferido"]:
+                flags.append(f"preferido {out['preferido']}")
+            print(f"{out['nome']}\tligado\t"
+                  f"{','.join(flags) or '-'}\t"
+                  f"{' '.join(out['modos'][:8])}")
+        cfg = load_cfg()
+        if cfg.get("arranjo"):
+            print(f"Arranjo guardado: {cfg['arranjo']} "
+                  f"({cfg.get('principal', '?')} + "
+                  f"{cfg.get('secundario', '-')}"
+                  + (f", {cfg['lado']}" if cfg.get("lado") else "")
+                  + ")")
+        print(night_status_text(night_cfg(cfg)))
+        return 0
+
+    if cmd in ("espelhar", "estender"):
+        outs, err = outputs()
+        if err:
+            print(err)
+            return 1
+        principal, secundario, perr = pick_pair(
+            outs, args.principal, args.secundario)
+        if perr:
+            print(perr)
+            return 1
+        if cmd == "espelhar":
+            xcmd = ["xrandr", "--output", principal, "--auto",
+                    "--primary", "--output", secundario, "--auto",
+                    "--same-as", principal]
+            update = {"arranjo": "espelhar", "principal": principal,
+                      "secundario": secundario, "lado": None}
+            done = (f"A espelhar: {secundario} mostra o mesmo que "
+                    f"{principal}.")
+        else:
+            lado = "--right-of" if args.lado == "direita" \
+                else "--left-of"
+            xcmd = ["xrandr", "--output", principal, "--auto",
+                    "--primary", "--output", secundario, "--auto",
+                    lado, principal]
+            update = {"arranjo": "estender", "principal": principal,
+                      "secundario": secundario, "lado": args.lado}
+            done = (f"A estender: {secundario} a {args.lado} de "
+                    f"{principal}.")
+        return apply_xrandr(xcmd, args.dry_run, done, update)
+
+    if cmd == "so-principal":
+        outs, err = outputs()
+        if err:
+            print(err)
+            return 1
+        lig = connected(outs)
+        if not lig:
+            print("Nenhum monitor ligado detetado pelo xrandr.")
+            return 1
+        names = [o["nome"] for o in lig]
+        principal = args.principal or (
+            [o["nome"] for o in lig if o["principal"]] or names)[0]
+        if principal not in names:
+            print(f"Saida '{principal}' nao esta ligada. "
+                  f"Ligadas: {', '.join(names)}")
+            return 1
+        xcmd = ["xrandr", "--output", principal, "--auto",
+                "--primary"]
+        for name in names:
+            if name != principal:
+                xcmd += ["--output", name, "--off"]
+        return apply_xrandr(
+            xcmd, args.dry_run,
+            f"So {principal} ligado; outras saidas desligadas.",
+            {"arranjo": "so-principal", "principal": principal,
+             "secundario": None, "lado": None})
+
+    if cmd == "modo":
+        if not re.match(r"^\d+x\d+$", args.resolucao):
+            print(f"Resolucao invalida: {args.resolucao!r} "
+                  "(formato 1920x1080).")
+            return 2
+        outs, err = outputs()
+        if err:
+            print(err)
+            return 1
+        match = [o for o in connected(outs)
+                 if o["nome"] == args.saida]
+        if not match:
+            print(f"Saida '{args.saida}' nao esta ligada. Ligadas: "
+                  + ", ".join(o["nome"] for o in connected(outs)))
+            return 1
+        if match[0]["modos"] and \
+                args.resolucao not in match[0]["modos"]:
+            print(f"{args.saida} nao anuncia {args.resolucao}. "
+                  "Modos: " + " ".join(match[0]["modos"][:12]))
+            return 1
+        return apply_xrandr(
+            ["xrandr", "--output", args.saida, "--mode",
+             args.resolucao], args.dry_run,
+            f"{args.saida}: resolucao {args.resolucao} aplicada.")
+
+    if cmd == "noite":
+        night = night_cfg()
+        if args.acao == "estado":
+            print(night_status_text(night))
+            print("Horario: " + night["inicio"] + "-" + night["fim"]
+                  + (" (dentro do horario agora)"
+                     if in_schedule(night) else
+                     " (fora do horario agora)"))
+            return 0
+        if args.acao == "ligar":
+            kelvin = night["temperatura"]
+            if args.valores:
+                try:
+                    kelvin = int(args.valores[0])
+                except ValueError:
+                    print("Temperatura invalida: usa Kelvin, "
+                          "ex.: cao-ecra noite ligar 2700")
+                    return 2
+                if not 1800 <= kelvin <= 6500:
+                    print("Temperatura fora do intervalo: "
+                          "1800-6500 K.")
+                    return 2
+            return set_night({"modo": "manual", "ligado": True,
+                              "temperatura": kelvin},
+                             dry_run=args.dry_run)
+        if args.acao == "desligar":
+            return set_night({"modo": "manual", "ligado": False},
+                             dry_run=args.dry_run)
+        if args.acao == "alternar":
+            return set_night(
+                {"modo": "manual",
+                 "ligado": not night_wanted(night)},
+                dry_run=args.dry_run)
+        if args.acao == "agendar":
+            if len(args.valores) != 2 or \
+                    parse_hhmm(args.valores[0]) is None or \
+                    parse_hhmm(args.valores[1]) is None:
+                print("Uso: cao-ecra noite agendar HH:MM HH:MM "
+                      "(ex.: 21:00 07:00)")
+                return 2
+            if parse_hhmm(args.valores[0]) == \
+                    parse_hhmm(args.valores[1]):
+                print("Inicio e fim iguais nao fazem um horario.")
+                return 2
+            return set_night({"modo": "auto",
+                              "inicio": args.valores[0],
+                              "fim": args.valores[1]},
+                             dry_run=args.dry_run)
+        if args.acao == "auto":
+            return set_night({"modo": "auto"}, dry_run=args.dry_run)
+        if args.acao == "aplicar":
+            kelvin = night["temperatura"] \
+                if night_wanted(night) else None
+            return apply_gamma(kelvin, dry_run=args.dry_run)
+    p.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

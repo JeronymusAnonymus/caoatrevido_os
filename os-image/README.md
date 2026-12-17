@@ -465,3 +465,669 @@ Pacotes: gamemode, mangohud, mesa-vulkan-drivers, vulkan-tools,
 zram-tools. **Honesto:** nenhum ajuste garante FPS acima de outros
 OS; depende de hardware, drivers e jogo (anti-cheat pode bloquear
 Linux). Medir com MangoHud no hardware real é a única prova.
+
+## Fase 14 (1.2 build 14) — impressoras CUPS
+
+`cao-imprimir` + **Definições → Impressoras**: estado do CUPS,
+lista de impressoras, impressora predefinida, fila de trabalhos,
+cancelar, página de teste e adicionar impressora (CUPS em
+http://localhost:631, USB/rede IPP/AirPrint). O OS faz tarefas e
+imprime os resultados se necessário — diário do AutoBuild, memórias,
+relatório do sistema e resultados de testes
+(`cao-imprimir resultado autobuild|memorias|relatorio|testes`) —
+**sempre com pré-visualização e confirmação** antes de imprimir
+(`--confirmar` só explícito; `--guardar` guarda em
+`~/Documentos/impressoes/`). Sem impressora/CUPS, diz isso e guarda
+cópia em vez de fingir. Pacotes: cups, cups-client, cups-filters,
+printer-driver-all, avahi-daemon; serviço cups ativo no arranque,
+utilizador no grupo lpadmin.
+
+## Fase 15 (1.3 build 15) — scanner SANE
+
+`cao-scanner` + **Definições → Scanner**: estado, listar scanners
+(`scanimage -L`), scanner predefinido, digitalizar 1 página
+PNG/JPG e PDF de 1+ páginas (Pillow junta as páginas), últimas
+digitalizações e nota de ligação (USB, rede eSCL/AirScan via
+sane-airscan, HP pode precisar de hplip — não incluído). Tudo
+guardado em `~/Imagens/digitalizacoes/`, com confirmação antes de
+digitalizar (`--confirmar` só explícito; resolução 75–1200 DPI,
+modo cor/cinzento/preto-branco). Sem scanner/SANE, diz isso
+honestamente com passos de verificação — nunca finge uma
+digitalização. Pacotes: sane-utils, sane-airscan, simple-scan
+(app gráfica); utilizador no grupo scanner. Não testado com
+scanner real nesta VM (sem hardware) — provado com scanimage
+falso nos testes/fotos.
+
+## Fase 16 (1.4 build 16) — backup, clipboard, foco
+
+**Backup/restore** (`cao-backup` + Definições → Backup e foco):
+`criar` guarda a configuração da home (`~/.config/cao`,
+`~/.config/cao-shell.json`, `~/.local/share/cao`, `.bash_profile`,
+`.xinitrc`; `--com-documentos` junta Documentos/Imagens) num
+`.tar.gz` com manifesto e hashes SHA-256 em `~/Backups/cao/`
+(0600). `listar`, `verificar` (estrutura + hashes) e `restaurar
+<ficheiro|ultimo>` com confirmação — antes de repor guarda uma
+cópia de segurança da configuração atual, funde sem apagar o
+resto e recusa arquivos com caminhos absolutos/`..`/links. Não é
+imagem do disco nem nuvem: o ficheiro fica neste computador
+(copia-o para pen/disco externo). Histórico da área de
+transferência, notificações e o token do AutoBuild (cofre) nunca
+entram.
+
+**Histórico da área de transferência** (app 📋 + `cao-clipboard`):
+o shell guarda os últimos 50 textos copiados em
+`~/.local/share/cao/clipboard.json` (0600, dedupe sobe para o
+topo); duplo clique na app volta a copiar, dá para apagar/limpar
+(com confirmação) e pausar a captura. CLI: estado/listar/mostrar/
+adicionar/capturar/copiar/apagar/limpar/nota (capturar/copiar via
+xclip, incluído na imagem). Só texto; honestamente, não copies
+palavras-passe com o histórico ligado.
+
+**Modo Foco** (app 🎯 + `cao-foco` + Central de Controlo +
+indicador 🎯 mm:ss na barra): temporizador (15/25/50 min ou sem
+limite; CLI `ligar [minutos]`/`desligar`/`alternar`/`estado`)
+que silencia as notificações emergentes do shell — ficam no
+centro de notificações — e avisa quando termina. Estado partilhado
+em `~/.config/cao/foco.json`. Limite honesto: não controla
+janelas/sons próprios de apps de terceiros.
+
+## Fase 17 (1.5 build 17) — ícones exclusivos C_A OS
+
+Conjunto próprio de **59 ícones**, desenhados no build por
+`config/make-icons.py` (Python + Pillow; nenhum PNG entra no git,
+como os wallpapers) para `/usr/share/cao/icons/<id>.png` +
+`manifest.json`, e copiados para o tema hicolor como `cao-<id>`.
+Identidade comum: quadrado arredondado de vidro (Liquid Glass),
+gradiente quente laranja/âmbar/coral (com variantes escuras para
+contraste), brilho diagonal, contorno interior claro e a conta
+laranja C_A no canto inferior direito. Cada app tem um glifo
+próprio desenhado no gerador — nenhum emoji e nenhum ícone de
+terceiros copiado (o Chromium é um globo genérico, o Lunar é uma
+lua + cubo).
+
+Cobertura: todas as apps da dock/Launchpad/desktop (incluindo
+AutoBuild, só admin), as 14 categorias das Definições
+(`def-sistema` … `def-update`), tipos de ficheiro do
+Explorer/Ficheiros (pasta, documento, `.caonote`, `.caosys`,
+`.caourl`, imagem, música, vídeo, arquivo), lixo, app genérica de
+terceiros, pesquisa, notificações, som e o monograma C_A. O shell
+usa-os na dock (com ampliação ao passar o rato), Launchpad,
+desktop, barra de menus, títulos das janelas, cabeçalhos das apps,
+barra lateral das Definições e listas do Explorer/Ficheiros
+(agora Treeview com ícone por tipo). Sem os PNG (desenvolvimento),
+o shell cai para os glifos de texto antigos. `CAO_ICON_DIR` muda a
+pasta dos ícones (testes/fotos). Folha de contacto:
+`make-icons.py <pasta> --grid grelha.png`.
+
+## Fase 18 (1.6 build 18) — Bluetooth/áudio, 2.º monitor, luz noturna
+
+**Bluetooth e áudio** (`cao-bluetooth` + Definições → Bluetooth e
+dispositivos): wrapper do `bluetoothctl` (BlueZ) — `estado`,
+`listar [emparelhados|ligados|todos]`, `procurar [segundos]`,
+`emparelhar MAC` (pair + trust), `ligar MAC [--audio]`, `desligar`,
+`confiar`, `esquecer` (com confirmação), `adaptador ligar|desligar`
+e `audio [MAC]`, que põe uns auscultadores/altifalante Bluetooth
+como saída de som predefinida no PipeWire (via `pactl
+set-default-sink`, movendo o som que já está a tocar). Na GUI:
+procurar, emparelhar, ligar+áudio, usar como áudio, esquecer e
+ligar/desligar o adaptador, com a lista real de dispositivos.
+Pacotes: bluez, libspa-0.2-bluetooth (áudio Bluetooth no PipeWire),
+pulseaudio-utils (`pactl`); `bluetooth.service` ativo, utilizador no
+grupo bluetooth. **Honesto:** sem adaptador/serviço diz isso e não
+finge ligações; emparelhar pode pedir PIN/confirmação no outro
+dispositivo; alguns adaptadores precisam de firmware proprietário
+que pode não vir na imagem; microfone Bluetooth (HFP) pode baixar a
+qualidade do áudio.
+
+**Segundo monitor** (`cao-ecra` + Definições → Sistema → Ecrã):
+`monitores` lista as saídas xrandr (ligadas, principal, modos);
+`espelhar` (`--same-as`), `estender [--lado direita|esquerda]`
+(`--right-of`/`--left-of`), `so-principal` (desliga as outras
+saídas) e `modo SAÍDA RESOLUÇÃO` validado contra os modos
+anunciados; `--dry-run` mostra o comando xrandr sem executar. O
+arranjo fica em `~/.config/cao/ecra.json`. Na GUI: lista de
+monitores + modos do monitor escolhido e botões
+Espelhar/Estender/Só principal/Aplicar resolução. Com um só monitor
+ligado, espelhar/estender dizem isso — não inventam ecrãs.
+
+**Luz noturna** (`cao-ecra noite …` + mesma página Ecrã + Central
+de Controlo + Spotlight): gamma quente estilo redshift via
+`xrandr --gamma` por saída (xgamma como alternativa), temperatura
+1800–6500 K (omissão 2700 K), `ligar [K]`/`desligar`/`alternar` e
+horário automático `agendar HH:MM HH:MM` (pode cruzar a
+meia-noite, ex.: 21:00–07:00); o shell chama `cao-ecra noite
+aplicar` a cada minuto, por isso o horário entra/sai sozinho com a
+sessão aberta. Na GUI: slider de temperatura, campos de horário e
+botões Ligar agora/Desligar/Agendar horário. **Honesto:** é
+X11/xrandr (Wayland não suportado), alguns drivers/monitores
+ignoram gamma, o arranjo de monitores não sobrevive a desligar o
+cabo/reiniciar sem reaplicar, e menos azul à noite não é uma
+promessa médica de sono. Sem hardware Bluetooth/2.º monitor nesta
+VM: provado com bluetoothctl/pactl/xrandr falsos nos testes/fotos.
+
+## Fase 19 (1.7 build 19) — acessibilidade, controlos parentais, editor de captura
+
+**Acessibilidade** (`cao-acessibilidade` + Definições →
+Acessibilidade + Central de Controlo + Spotlight): **lupa** —
+lente do shell que segue o ponteiro e amplia a zona à volta,
+zoom 1,25×–4× (`lupa ligar|desligar|alternar|zoom`, Ctrl+Alt+Z);
+**leitor de ecrã básico** — lê notificações e o nome das apps do
+shell (`leitor ligar|desligar|alternar|voz|velocidade`,
+Ctrl+Alt+V, `falar TEXTO`, `testar-voz`) com **espeak-ng
+opcional** (pacote na imagem; sem ele, `estado`/`falar` dizem
+que está mudo — nunca finge falar). Estado partilhado em
+`~/.config/cao/acessibilidade.json`. **Honesto:** não lê janelas
+de apps de terceiros nem substitui um leitor completo como o
+Orca (que não vem na imagem); a lupa amplia píxeis X11 (zoom
+alto desfocado, sem Wayland).
+
+**Controlos parentais** (`cao-parental` + Definições → Controlos
+parentais): PIN de administrador (4–8 dígitos, só hash PBKDF2,
+ficheiro 0600; mudar regras pede o PIN, passado por stdin na
+GUI, nunca em argv) com **limite de tempo por dia**
+(`limite MINUTOS|sem`, uso contado pelo shell, aviso aos 5 min),
+**horário permitido** (`horario HH:MM HH:MM|sem`, pode cruzar a
+meia-noite) e **lista de apps permitidas** (`apps permitir …` /
+`apps todas`; fora da lista some da dock/Launchpad/Spotlight e
+`open_app` recusa; Definições/Ajuda sempre acessíveis). Tempo ou
+horário esgotado mostra ecrã de bloqueio; PIN desbloqueia
+15 min (`tempo-extra MINUTOS` faz o mesmo). `verificar [APP]`
+devolve 0/3 com o motivo. **Honesto:** é um controlo do shell
+C_A — terminal, outro utilizador ou sudo contornam; não é MDM
+nem contas separadas do Debian.
+
+**Editor de captura** (app Editor de captura + `cao-captura`):
+abrir a última captura (ou capturar agora), arrastar com a
+ferramenta **Desfocar** (esconder nomes/códigos antes de
+partilhar), **Cortar**, **Retângulo**, **Seta** ou **Texto**,
+desfazer e **Guardar cópia** `-editada.png` — o original nunca
+é mexido (`--substituir` só com `--confirmar` na CLI:
+`cortar|desfocar|anotar IMG --caixa X,Y,W,H …`). Motor Pillow
+partilhado GUI/CLI. **Honesto:** desfocar é irreversível na
+cópia, mas o original continua no disco até ser apagado.
+Ícones novos exclusivos: `editor` e `def-parental` (61 no
+total). Sem espeak-ng/hardware nesta VM: provado com
+espeak-ng falso e imagens Pillow nos testes/fotos
+(`~/workspace/linux19-photos/`).
+
+## Fase 20 (1.8 build 20) — firewall, VPN, disco, bateria
+
+**Firewall GUI** (`cao-firewall` + Definições → Firewall e VPN):
+wrapper honesto do **ufw** — `estado` (ativo? política
+predefinida? n.º de regras), `listar` (regras numeradas),
+`ligar|desligar` (com confirmação; aviso SSH: permite `22/tcp`
+antes de ligar ou cortas o acesso remoto), `permitir|negar
+PORTA[/tcp|udp]` (ou serviço conhecido: ssh/http/https/dns/
+mdns/ipp), `apagar NUMERO` e `predefinido entrada|saida
+negar|permitir|rejeitar`. Na GUI: estado, lista de regras,
+ligar/desligar, campo de porta com Permitir/Negar e apagar a
+regra escolhida. Pacote `ufw`; o serviço fica ativo para repor
+regras se o utilizador ligar a firewall, mas **não filtra nada
+sozinho nem liga a firewall por omissão**. **Honesto:** filtra
+sobretudo entrada; não é antivírus, não lê o tráfego e não
+impede apps que corres de ligarem para fora; sem ufw/root diz
+isso e não finge proteção; partilhas de rede podem precisar da
+porta delas permitida.
+
+**VPN WireGuard** (`cao-vpn` + mesma página + interruptor VPN
+no Centro de Controlo): `importar FICHEIRO.conf [--nome NOME]`
+valida a configuração ([Interface] com PrivateKey/Address,
+[Peer] com PublicKey/AllowedIPs), guarda em
+`~/.config/cao/vpn/` com permissões 0600 (pasta 0700) e **nunca
+mostra a chave privada**; configurações com
+PreUp/PostUp/PreDown/PostDown são **recusadas** (o wg-quick
+correria esses comandos como root). `ligar|desligar|alternar
+[NOME]` via `wg-quick` (pacote `wireguard-tools`), `estado`
+mostra servidor, rotas, último handshake e tráfego do túnel,
+`remover` apaga a configuração (recusa se estiver ligada). Na
+GUI: importar .conf, lista com ●/○, ligar/desligar e remover.
+**Honesto:** o C_A OS **não inclui servidor VPN nem conta**
+nenhuma — precisas de um .conf de um fornecedor ou do teu
+servidor; a VPN esconde o tráfego da rede local/fornecedor de
+internet mas o fornecedor da VPN vê-o; não é anonimato total e
+**não há kill switch prometido** (se o túnel cair, o tráfego
+pode voltar a sair pela ligação normal); sem DNS na
+configuração, os pedidos DNS podem sair fora do túnel (a CLI
+avisa na importação).
+
+**Analisador de disco** (app Analisador de disco + `cao-disco`):
+barra de utilização do disco e o que ocupa espaço —
+`estado [PASTA]`, `pastas [PASTA]` (entradas diretas por
+tamanho) e `maiores [PASTA] [--limite N]` (maiores ficheiros);
+na GUI, navegar por duplo clique, maiores pastas/ficheiros e
+escolher outra pasta. **Só analisa, nunca apaga** (apagar é na
+app Ficheiros, onde o lixo se recupera). **Honesto:** tamanhos
+aparentes, symlinks não são seguidos, pastas sem permissão
+ficam de fora e são contadas — a soma pode ficar abaixo do
+usado do disco.
+
+**Saúde da bateria** (`cao-bateria` + Definições → Energia e
+bateria + cartão em Sistema): lê `/sys/class/power_supply` —
+carga, estado, **saúde** (capacidade máxima atual ÷ capacidade
+de fábrica, com Wh), ciclos de carga, tensão, potência,
+temperatura e tempo estimado ao ritmo atual; veredito 80%+
+boa, 60–80% desgaste, <60% fraca. **Honesto:** é uma estimativa
+do firmware; nem todas as baterias expõem saúde/ciclos (quando
+falta, diz "não expõe"); em desktop/máquina virtual não há
+bateria para medir e o OS diz isso em vez de inventar
+percentagens. Ícones novos exclusivos: `disco`, `def-firewall`
+e `def-bateria` (64 no total). Sem ufw/WireGuard/bateria nesta
+VM: provado com ufw/wg/wg-quick falsos com estado, árvore de
+ficheiros e `/sys` falso nos testes/fotos
+(`~/workspace/linux20-photos/`).
+
+## Fase 21 (1.9 build 21) — partilha local, OCR, notas de voz
+
+**Partilha local** (app Partilha local + `cao-partilha`): servidor
+HTTP local (stdlib) para outro aparelho na **mesma rede** abrir no
+browser e descarregar ficheiros de uma pasta (`~/Partilha` por
+omissão, porta 8765). Protegido por **PIN de 6 dígitos gerado de
+novo em cada arranque** (guardado só em ficheiro 0600 do
+utilizador; nunca vai no URL nem em argv; sessão por cookie
+HttpOnly). `iniciar [PASTA] [--porta N] [--pin 123456] [--receber]
+[--minutos N]`, `estado`, `parar`, `listar`, `registo`, `nota`.
+Só descarregar por omissão; com `--receber` o outro aparelho
+também envia ficheiros (máx. 200 MB, nome limpo, **nunca
+sobrescreve**). Ficheiros ocultos e ligações simbólicas nunca são
+servidos e não se sai da pasta partilhada; 5 PIN errados do mesmo
+aparelho bloqueiam-no por 60 s; para sozinha ao fim de 60 minutos
+(por omissão). **Honesto:** é **HTTP, não HTTPS** — PIN e
+ficheiros viajam em claro na rede local, por isso só em rede de
+confiança, nunca em Wi-Fi público; não é nuvem nem AirDrop e não
+funciona fora da rede local; se a firewall estiver ligada, a
+porta pode precisar de `cao-firewall permitir 8765/tcp`.
+
+**OCR — texto da imagem** (app OCR + `cao-ocr`): lê texto de
+capturas, digitalizações e fotos com o **tesseract** e o pacote
+de **português** (`tesseract-ocr`, `tesseract-ocr-por`,
+`tesseract-ocr-eng` na imagem). `ler IMAGEM [--lingua
+por|eng|por+eng] [--psm N] [--saida texto.txt] [--copiar]`,
+`ultima` (captura mais recente em `~/Imagens`), `estado`,
+`linguas`, `nota`. Na GUI: pré-visualização, língua, ler, copiar
+e guardar `.txt`. Tudo local, sem nuvem. **Honesto:** texto
+pequeno, desfocado, torto ou manuscrito sai com erros — conferir
+sempre, sobretudo números; sem tesseract instalado diz isso e
+**não inventa texto**; PDF não entra direto (exportar a página
+como imagem ou digitalizar com `cao-scanner`).
+
+**Notas de voz** (app Notas de voz + `cao-voz`): gravar pelo
+microfone para `~/Notas-de-voz` — **ffmpeg/PipeWire** (`.m4a`) se
+existir, senão **arecord/ALSA** (`.wav`), ambos já na imagem.
+`iniciar [--nome NOME]`, `parar`, `gravar SEGUNDOS`, `listar`
+(com duração via ffprobe), `reproduzir NOME|NUMERO` (ffplay/
+paplay/aplay), `apagar NOME --confirmar`, `estado`, `nota`. Na
+GUI: gravar/parar, lista com tamanho e duração, reproduzir
+(duplo clique) e apagar com confirmação. **Honesto:** sem
+microfone ou sem acesso a ele a gravação falha e o OS diz isso —
+não guarda silêncio a fingir que gravou; não há transcrição
+automática nem nuvem, são ficheiros de áudio do utilizador.
+Ícones novos exclusivos: `partilha`, `ocr` e `voz` (67 no
+total). Sem tesseract/microfone/rede local nesta VM: provado com
+servidor HTTP real em localhost (PIN, download, upload,
+traversal, rate-limit), tesseract/ffmpeg falsos com estado e
+notas `.m4a` reais nos testes/fotos (`~/workspace/linux21-photos/`).
+
+## Fase 22 (2.0 build 22) — calendário ICS, notas sync, temas do terminal, touchpad
+
+**Calendário** (app Calendário + `cao-calendario`): eventos locais
+(`~/.local/share/cao/calendario/eventos.json`), grelha do mês com
+dias marcados, lista, adicionar/apagar. `adicionar TITULO INICIO
+[FIM] [--local L] [--dia-inteiro]`, `listar`, `apagar ID
+--confirmar`, `exportar/importar/sincronizar FICHEIRO.ics`,
+`estado`, `nota`. Importa/exporta **iCalendar (.ics, RFC 5545
+VEVENT**: UID, DTSTAMP, DTSTART/DTEND com dia inteiro e TZID
+registado, SUMMARY/LOCATION/DESCRIPTION com escapes e linhas
+dobradas, RRULE guardado e reexportado). **Sincronizar por
+ficheiro**: o mesmo `.ics` numa pasta partilhada/USB é a ponte
+entre aparelhos — importa e volta a exportar a união por UID.
+**Honesto:** sem CalDAV/Google/Outlook nem sincronização em
+segundo plano (corres quando queres); conflito no mesmo UID vence
+o modificado mais recente; **eliminações não se propagam**;
+eventos repetidos mostram só a primeira ocorrência na lista;
+horas TZID são lidas como hora local (fuso registado e
+reexportado), horas UTC convertem para local.
+
+**Notas sync** (botões no Noter + `cao-notas`): exporta as notas
+de `~/Documentos/Noter` (`*.txt`/`*.caonote`) num ficheiro
+`.caonotas.json` (nome, conteúdo, modificado, SHA-256) e
+importa/sincroniza de volta. **Importar nunca sobrescreve**: nota
+nova entra, igual é ignorada, texto diferente na mesma nota fica
+ao lado como `nome (conflito AAAA-MM-DD HHMM).txt`. Nomes
+perigosos (`../`, ocultos, outras extensões) são ignorados.
+**Honesto:** sem servidor/conta/segundo plano, eliminações não se
+propagam e o ficheiro **não é encriptado** — notas em texto claro.
+
+**Temas do terminal** (Definições → Terminal e touchpad +
+`cao-terminal`): 8 temas (C_A Laranja, Noite, Matrix, Âmbar, Gelo
+claro, Uva, Oceano, Papel) com pré-visualização, fonte e tamanho,
+guardados em `~/.config/cao/terminal.json`; o shell lê-os ao abrir
+o Terminal C_A e as janelas de comando. **Honesto:** são cores do
+xterm, não um emulador novo, e não mudam janelas já abertas.
+
+**Touchpad e gestos** (Definições → Terminal e touchpad +
+`cao-touchpad`, pacote `xinput`): toque para clicar, scroll
+natural, scroll de dois dedos (ou pela borda), desativar ao
+escrever e velocidade, guardados em `~/.config/cao/touchpad.json`,
+aplicados à sessão com `xinput set-prop` nas propriedades
+**libinput** e exportáveis como bloco Xorg `InputClass`
+(`gerar-xorg`, instalar com sudo em `/etc/X11/xorg.conf.d/`).
+**Honesto:** gestos de 3/4 dedos (mudar de janela/área) **não são
+do libinput** nem do Xorg — precisam de daemon extra
+(libinput-gestures/Touchegg) que não vem na imagem; a opção
+guarda só a preferência e diz isso. Sem touchpad (VM/desktop) o
+estado diz que não detetou nenhum. Ícones novos exclusivos:
+`calendario` e `def-terminal` (69 no total). Provado com .ics e
+pacotes de notas reais, xinput falso com estado e temas nos
+testes/fotos (`~/workspace/linux22-photos/`); touchpad real por
+testar em hardware.
+
+## Fase 23 (2.1 build 23) — tempo opcional, monitor, atualizações na Loja
+
+**Tempo** (app Tempo + `cao-tempo`): previsão **real e opcional**
+do **Open-Meteo** (sem chave de API nem conta) — atual
+(temperatura, sensação, humidade, vento, precipitação, descrição
+WMO em português) + 7 dias (mín/máx, probabilidade de chuva).
+A **localização é manual**: `procurar NOME [--guardar N]` usa o
+geocoding do Open-Meteo, ou `definir-local NOME LAT LON` guarda
+coordenadas à mão (`~/.config/cao/tempo.json`, 0600). **Sem GPS,
+sem localização por IP, nada em segundo plano** — só vai à rede
+quando corres `agora`/`procurar` ou clicas Atualizar, e as
+coordenadas guardadas vão nesse pedido. **Honesto offline:** sem
+ligação mostra a última previsão guardada **com a hora/idade**
+(pode estar desatualizada); sem cache diz que não sabe — **não
+inventa tempo**. É previsão de modelo para as coordenadas, não
+uma estação na tua rua. `agora --sem-rede` lê só a cache.
+
+**Monitor do sistema** (app Monitor do sistema + `cao-monitor`):
+lê `/proc` (sem pacotes novos) — **CPU total e por núcleo**
+medida entre duas amostras curtas, carga 1/5/15, **RAM/swap**,
+uptime e **processos** (PID, CPU%, RAM%/MB, utilizador, nome e
+comando; `--ordenar cpu|memoria`, `--limite N`). A app atualiza
+sozinha com a janela aberta. **Terminar processo** pede
+confirmação (dois cliques / `--confirmar`) e envia **SIGTERM** —
+a app pode guardar e fechar, ou ignorar; **não é kill -9**. Só
+processos teus (ou root), nunca o PID 1 nem o próprio monitor.
+
+**Centro de software** (Loja): além das apps recomendadas e de
+instalar (apt), ganhou **Procurar** nos repositórios Debian e
+**Verificar atualizações** — `cao-loja atualizacoes` lista o que
+há para **apt** (pacotes `--upgradable`), **Flatpak** (se
+instalado) e **C_A OS** (`cao-update verificar`), **sem instalar
+nada**. Por omissão usa as listas apt da última atualização;
+`--atualizar-listas` corre `apt-get update` primeiro (rede/sudo).
+Instalar continua a ser decisão tua: Definições → C_A Update ou
+`sudo apt upgrade`. Ícones novos exclusivos: `tempo` e `monitor`
+(71 no total). Sem rede/hardware nesta VM: provado com servidor
+Open-Meteo local falso (previsão, geocoding, offline com/sem
+cache), `/proc` falso, apt/flatpak/cao-update falsos e o monitor
+real da VM nos testes/fotos (`~/workspace/linux23-photos/`).
+
+## Fase 24 (2.2 build 24) — PDF, arquivos, fontes, arranque
+
+**PDF** (app PDF + `cao-pdf`): ver páginas como imagem
+(`pdftoppm`, zoom e navegação) e o texto extraído (`pdftotext`,
+pacote `poppler-utils`); editar o básico com **qpdf** — juntar
+PDFs, extrair páginas (`1-3,5`), rodar páginas e anotar texto
+por cima de uma página — sempre para um ficheiro novo, o
+original nunca é mexido nem sobrescrito sem `--sobrescrever`.
+`criar-texto` faz um PDF simples a partir de texto (stdlib).
+Abrir um `.pdf` no Ficheiros/Explorer abre esta app. **Honesto:**
+não edita o texto/imagens que já estão no PDF, não preenche
+formulários, não assina nem põe palavra-passe (passá-la ao qpdf
+em argv expô-la-ia a outros processos); PDF digitalizado sem
+texto continua a ser trabalho do OCR (`cao-ocr`).
+
+**Arquivos** (app Arquivos + `cao-arquivos`): gestor zip/tar
+(`.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.xz`, `.tar.bz2`, stdlib
+— sem pacote novo) — listar conteúdo, verificar (leitura
+completa/CRC), criar de ficheiros/pastas e extrair. Extrair
+**recusa** caminhos absolutos/`..` (zip-slip), ligações
+simbólicas/duras e dispositivos, zips encriptados e expansão
+acima do limite (`--max-mb`, omissão 2048); não sobrescreve sem
+`--sobrescrever` e valida tudo antes de escrever. Abrir um
+`.zip`/`.tar…` no Ficheiros/Explorer abre esta app. **Honesto:**
+`.7z`/`.rar` não vêm na imagem (a Loja pode instalar
+p7zip/unrar) e não encripta arquivos.
+
+**Fontes** (app Fontes + `cao-fontes`): listar/procurar fontes
+do sistema e tuas via **fontconfig** (`fc-list`), pré-visualizar
+o nome da família, instalar `.ttf`/`.otf`/`.ttc` para
+`~/.local/share/fonts/cao` (só a tua conta, sem sudo, assinatura
+do ficheiro validada, `fc-cache` a seguir) e remover só fontes
+tuas, com confirmação. **Honesto:** apps já abertas podem
+precisar de reiniciar para ver a fonte nova; não descarrega
+fontes da internet nem verifica licenças.
+
+**Apps de arranque** (app Apps de arranque + `cao-arranque`):
+autostart XDG a sério — o `.xinitrc` corre `cao-arranque
+executar` uma vez por login gráfico (antes, Openbox/shell não
+liam `~/.config/autostart`). Listar (tuas + `/etc/xdg/autostart`),
+adicionar nome/comando/atraso, ativar/desativar (desativar uma
+do sistema cria a tua cópia com `Hidden=true`, padrão XDG, sem
+tocar no sistema) e remover só as tuas. Executar respeita
+`Hidden`, `X-GNOME-Autostart-enabled=false`, `TryExec`,
+`OnlyShowIn`/`NotShowIn` e atraso; o `Exec` não passa por shell.
+**Honesto:** correm comandos que tu configuraste, com os teus
+privilégios, em cada login — só adiciona o que é de confiança;
+sem sessão gráfica nada arranca sozinho. Ícones novos
+exclusivos: `pdf`, `arquivos`, `fontes` e `arranque` (75 no
+total). Pacotes novos: `poppler-utils`, `qpdf`, `fontconfig`.
+Sem qpdf nesta VM: juntar/extrair/rodar/anotar provados com
+qpdf falso (argumentos) e o resto com PDF/zip/tar/fontes/
+autostart reais nos testes/fotos (`~/workspace/linux24-photos/`).
+
+## Fase 25 (2.3 build 25) — música, imagens, cofre, pomodoro
+
+**Música** (app Música + `cao-musica`): leitor **local** da
+pasta `~/Musica` (mp3/ogg/wav/flac/m4a/opus/aac) com
+**ffplay** (ffmpeg já na imagem; `ffprobe` para duração/
+título/artista), procurar, tocar/pausa (SIGSTOP)/
+continuar/parar/seguinte/anterior e **playlists**
+guardadas em `~/.local/share/cao/musica` (baralhar/
+repetir). Abrir um ficheiro de áudio no Ficheiros/
+Explorer abre esta app e toca. **Honesto:** sem streaming,
+sem conta, sem letras/capas; seek não está disponível com
+`ffplay -nodisp`; playlists são caminhos — mover os
+ficheiros deixa entradas "em falta".
+
+**Imagens** (app Imagens + `cao-imagem`, Pillow):
+visualizador com anterior/seguinte na pasta e zoom, e
+edição básica — converter (png/jpg/webp/bmp/gif/tiff),
+redimensionar, rodar, espelhar, cortar, brilho/contraste/
+cor e cinzento. Editar escreve **sempre um ficheiro novo**
+(o original nunca é mexido; saída só com `--sobrescrever`).
+Abrir uma imagem no Ficheiros/Explorer abre esta app.
+**Honesto:** sem camadas/pincéis; GIF animado fica só o
+1.º frame; SVG não entra; EXIF não é copiado para a saída
+(bom para privacidade, perdes data/local no ficheiro novo).
+
+**Cofre** (app Cofre + `cao-cofre`): gestor de
+palavras-passe **só local e encriptado** — AES-256-GCM
+(`python3-cryptography`, já na imagem) com chave PBKDF2-
+HMAC-SHA256 de 600 000 iterações, ficheiro 0600 em
+`~/.local/share/cao/cofre`. Criar (mestra ≥10), adicionar,
+listar (nunca mostra senhas), revelar, copiar (xclip),
+apagar com confirmação, **gerar** senhas fortes e mudar a
+mestra. A mestra e a senha da entrada nunca vão em argv
+(ambiente/getpass). **Honesto:** sem nuvem nem exportação
+em texto simples; esquecer a mestra = cofre fechado para
+sempre, sem recuperação; copiar põe a senha na área de
+transferência, que outras apps podem ler.
+
+**Pomodoro e hábitos** (app Pomodoro e hábitos +
+`cao-pomodoro`): foco/pausa/pausa longa/ciclos (25/5/15/4
+por omissão), pausar/continuar/parar, histórico e
+estatísticas (hoje/7 dias/total/dias seguidos) e
+**hábitos** com marcar/desmarcar por dia, sequência e
+semana. Estado local em `~/.local/share/cao/pomodoro`; a
+fase avança pelo relógio guardado mesmo com a janela
+fechada (o foco concluído fica registado). **Honesto:**
+sem a app aberta não há aviso sonoro da mudança de fase;
+foco interrompido não conta. Ícones novos exclusivos:
+`musica-app`, `imagem-app`, `cofre` e `pomodoro` (79 no
+total). Sem pacote novo (ffmpeg/Pillow/cryptography já
+vinham na imagem). Provado nos testes com ffplay falso,
+WAV/PNG reais, cofre real (senha errada/adulteração
+recusadas) e relógio injetado; fotos em
+`~/workspace/linux25-photos/`.
+
+## Fase 26 (2.4 build 26) — vídeo, livros, calculadora, conversor
+
+**Vídeo** (app Vídeo + `cao-video`): leitor **local** da
+pasta `~/Videos` (mp4/mkv/webm/mov/avi/m4v) com **ffplay**
+(ffmpeg já na imagem; `ffprobe` para duração/resolução/
+codecs), procurar, ver/ecrã inteiro, começar a meio
+(`--inicio SEG`), pausa (SIGSTOP)/continuar/parar e
+**miniatura** PNG de um frame (ffmpeg, ficheiro novo).
+Abrir um vídeo no Ficheiros/Explorer abre esta app e toca.
+**Honesto:** sem streaming, sem conta e sem DRM (ficheiros
+protegidos não abrem); codecs são os do ffmpeg da imagem;
+durante a reprodução as setas do ffplay avançam/recuam.
+
+**Livros** (app Livros + `cao-livro`): leitor básico de
+**txt/md/epub** da pasta `~/Livros` — EPUB lido em memória
+(zip+XML/HTML da stdlib, sem extrair): título/autor,
+capítulos pela spine, procurar no livro, tamanho da letra
+e **progresso guardado** (capítulo/linha) para retomar.
+Abrir um `.epub` no Ficheiros/Explorer abre esta app.
+**Honesto:** sem DRM (epub encriptado é recusado com
+aviso), sem imagens/CSS do epub (só texto), sem loja nem
+sincronização.
+
+**Calculadora avançada e gráfica** (app Calculadora +
+`cao-calculadora`): científica com avaliador seguro por
+AST (**sem `eval`** — código arbitrário é recusado):
+sin/cos/tan e inversas, log/ln, sqrt, fact, pi/e/tau,
+graus ou radianos, **gráfica de f(x)** desenhada na app
+(pontos do CLI), tabela de valores e histórico local.
+**Honesto:** vírgula flutuante (0.1+0.2 não é exato); sem
+cálculo simbólico (não resolve equações); resultados
+enormes recusados.
+
+**Conversor** (app Conversor + `cao-conversor`): unidades
+com fatores de definição exatos (comprimento, massa,
+volume, área, velocidade, tempo, dados KB≠KiB,
+temperatura °C/°F/K) e **moeda offline**: taxas de
+referência **aproximadas guardadas na app**, nunca
+buscadas à rede e **não em tempo real** — a app diz a
+origem de cada taxa e podes guardar a tua
+(`taxa-definir`), que passa a ter prioridade. Ícones
+novos exclusivos: `video-app`, `livros` e `conversor`
+(82 no total). Sem pacote novo (ffmpeg/stdlib já vinham
+na imagem). Provado nos testes com ffplay/ffmpeg falsos,
+epub real criado no teste (DRM recusado), calculadora
+segura (injeção recusada) e conversor/moeda com taxa
+própria; fotos em `~/workspace/linux26-photos/`.
+
+## Fase 27 (2.5 build 27) — código, Git, Markdown, QR
+
+**Código** (app Código + `cao-codigo`): editor **básico**
+com **realce de sintaxe** por expressões regulares
+(palavras-chave, texto, comentários, números, chamadas)
+para Python, JavaScript, HTML, CSS, JSON, Bash, C e
+Markdown; abrir/guardar/procurar, desfazer (Ctrl+Z).
+Abrir um `.py`/`.js`/`.json`/`.html`/`.css`/`.sh` no
+Ficheiros/Explorer abre esta app. **Honesto:** não é um
+IDE — sem autocomplete, depurador, projetos nem executar
+código; o realce por regex pode falhar em casos exóticos;
+binários e ficheiros >2 MB são recusados.
+
+**Git** (app Git + `cao-git`): interface simples sobre o
+**git real** da imagem (pacote `git`): estado, iniciar
+repositório, adicionar (stage), **confirmar** (commit só
+do preparado), registos, ramos, diferenças e identidade
+**local** do repositório. **Honesto:** só local e básico —
+sem push/pull/clone/merge/rebase, sem rede nem
+credenciais, nada forçado; commit sem nada preparado ou
+sem identidade é recusado (nunca inventa o autor).
+Sincronizar com GitHub é com o git completo no Terminal.
+
+**Markdown** (app Markdown + `cao-markdown`): editor com
+**pré-visualização ao lado** (títulos, negrito/itálico,
+código, listas, citações, ligações) e exportação para
+**HTML autónomo e seguro**: HTML cru é escapado (scripts
+nunca passam), ligações só http/https/mailto
+(`javascript:` fica texto), imagens não carregam (só o
+texto alternativo). Abrir um `.md` abre esta app.
+**Honesto:** subconjunto básico — sem tabelas, notas de
+rodapé, matemática nem extensões completas.
+
+**QR** (app QR + `cao-qr`): **gerador próprio** em Python
+puro, offline (modo byte UTF-8, correção M, versões
+1–10, até **213 bytes**; texto maior é recusado, nunca
+truncado) com PNG via Pillow, e **leitor de imagem** via
+`zbarimg` (pacote `zbar-tools`). **Honesto:** sem câmara
+ao vivo (só ficheiro de imagem); o conteúdo lido é
+mostrado e **nunca aberto sozinho** — confirma links
+antes de abrir. Ícones novos exclusivos: `codigo`, `git`,
+`markdown` e `qr` (86 no total). Pacotes novos: `git` e
+`zbar-tools`. Provado nos testes com git real (init/
+add/commit/log), Markdown com script escapado e link
+`javascript:` recusado, realce por tokens e QR gerado
+relido por descodificador independente nas fronteiras
+das versões 1–10; fotos em `~/workspace/linux27-photos/`.
+
+## Fase 28 (2.6 build 28) — desenho, mapa mental, cartões, tradutor
+
+**Desenho** (app Desenho + `cao-desenho`): mão livre com
+cores, espessura, **borracha**, formas (linha/retângulo/
+elipse), desfazer e limpar; guarda **PNG** via Pillow
+(tracos JSON → PNG na CLI, telas novas, info de imagem).
+**Honesto:** raster básico — sem camadas, sem vetores
+editáveis, sem pressão da caneta nem filtros
+profissionais.
+
+**Mapa mental** (app Mapa mental + `cao-mapamental`):
+quadro de **nós ligados** que se arrastam, adicionar/
+remover, Shift+clique liga dois nós; guardado em JSON
+local, exporta **SVG** (texto escapado) e esboço em
+texto. **Honesto:** um utilizador, sem colaboração em
+tempo real, sem imagens nos nós nem sincronização.
+
+**Cartões** (app Cartões + `cao-cartoes`): flashcards
+locais por baralho, virar cartão, **repetição espaçada
+por caixas de Leitner** (acertar adia 1/2/4/7/14 dias,
+falhar volta para hoje), importar TSV
+(frente⇥verso) e estatísticas. **Honesto:** Leitner
+simples, não é o algoritmo do Anki; sem imagens/áudio
+nos cartões nem sincronização.
+
+**Tradutor offline** (app Tradutor + `cao-tradutor`):
+**dicionário PT↔EN** guardado na app (palavras e frases
+comuns) + dicionário pessoal, nos dois sentidos, sem
+rede; palavras desconhecidas ficam marcadas
+`[palavra?]`. **Honesto:** é um dicionário básico, **não
+é tradução fluente** — sem gramática, sem contexto, sem
+conjugação de verbos. Ícones novos exclusivos: `desenho`,
+`mapamental`, `cartoes` e `tradutor` (90 no total). Sem
+pacote novo (stdlib/Pillow já vinham na imagem). Provado
+nos testes com PNG de traços/formas e limites, mapa com
+SVG escapado, Leitner com datas e tradutor com
+desconhecida marcada e palavra pessoal; fotos em
+`~/workspace/linux28-photos/`.
+
+## Fase 29 (2.7 build 29) — jogos pequenos + Sobre polida
+
+**Jogos** (app Jogos + `cao-minijogos`): três clássicos
+locais numa janela — **Snake** (setas/WASD, pausa, botões
+de direção), **Campo minado** 9×9 com 10 minas (primeiro
+clique sempre seguro, clique direito põe bandeira,
+revelação em cascata nas casas vazias) e **2048** 4×4
+(setas/WASD, fusão clássica, peças 2/4). A lógica é pura
+na CLI (`snake_passo`, `campo_tabuleiro/revelar`,
+`jogo2048_mover`) e testável sem GUI; **recordes locais**
+em `~/.config/cao/minijogos.json` (campo minado guarda o
+melhor tempo). **Honesto:** jogos pequenos e locais —
+sem multiplayer, sem contas, sem compras, sem rede.
+
+**Sobre este C_A OS** (Definições → Sistema → Sobre):
+página polida com versão/build/**canal**, base Debian
+honesta, processador, memória, disco, kernel,
+**arquitetura, nome do PC, utilizador e tempo ligado**,
+botão **Copiar** (resumo sem palavras-passe nem dados
+pessoais) e atalhos para **C_A Update** e **Jogos**.
+Ícone novo exclusivo: `jogos` (91 no total). Sem pacote
+novo (stdlib). Provado nos testes com passos do Snake
+(comer/parede/corpo), campo minado com primeiro clique
+seguro e cascata, fusões do 2048 nas 4 direções e
+recordes; fotos em `~/workspace/linux29-photos/`.

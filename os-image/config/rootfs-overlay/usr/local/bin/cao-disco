@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""cao-disco - analisador de disco do C_A OS (fase 20).
+
+Mostra o que ocupa espaco: utilizacao do sistema de ficheiros,
+maiores pastas e maiores ficheiros de uma pasta (omissao: a tua
+pasta pessoal). So analisa - nunca apaga nada.
+
+Comandos:
+  estado [PASTA]      disco (total/usado/livre) + resumo da
+                      analise + maiores entradas
+  pastas [PASTA]      entradas diretas por tamanho:
+                      bytes<TAB>caminho (para a GUI)
+  maiores [PASTA] [--limite N]
+                      maiores ficheiros (omissao 20):
+                      bytes<TAB>caminho
+  nota                limites da analise
+
+Limites honestos: tamanhos aparentes (st_size), nao blocos no
+disco; ficheiros com varios nomes (hardlinks) podem contar mais
+do que uma vez; ligacoes simbolicas nao sao seguidas (contam
+como ligacao, nao como destino); pastas sem permissao de leitura
+(outros utilizadores, sistema) ficam de fora e sao contadas como
+erros - por isso a soma pode ser menor que o "usado" do disco.
+Apagar continua a ser contigo (Ficheiros > lixo), de proposito.
+"""
+import argparse
+import os
+import shutil
+import sys
+from pathlib import Path
+
+
+def fmt_size(nbytes):
+    size = float(nbytes)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if size < 1024 or unit == "TB":
+            return (f"{size:.0f} {unit}" if unit == "B"
+                    else f"{size:.1f} {unit}")
+        size /= 1024
+
+
+def scan(root, limite=20):
+    """Analisa root sem seguir symlinks.
+
+    Devolve dict com total, ficheiros, pastas, erros, entradas
+    (filhos diretos agregados) e maiores (ficheiros)."""
+    root = Path(root)
+    total = 0
+    n_files = 0
+    n_dirs = 0
+    erros = 0
+    entradas = {}
+    maiores = []
+
+    def add_entrada(path, size):
+        try:
+            rel = Path(path).relative_to(root)
+        except ValueError:
+            return
+        if not rel.parts:
+            return
+        chave = str(root / rel.parts[0])
+        entradas[chave] = entradas.get(chave, 0) + size
+
+    def walk(folder):
+        nonlocal total, n_files, n_dirs, erros
+        try:
+            with os.scandir(folder) as it:
+                children = list(it)
+        except OSError:
+            erros += 1
+            return
+        for child in children:
+            try:
+                if child.is_dir(follow_symlinks=False):
+                    n_dirs += 1
+                    walk(child.path)
+                else:
+                    size = child.stat(follow_symlinks=False).st_size
+                    n_files += 1
+                    total += size
+                    add_entrada(child.path, size)
+                    maiores.append((size, child.path))
+            except OSError:
+                erros += 1
+
+    walk(str(root))
+    maiores.sort(reverse=True)
+    return {
+        "total": total, "ficheiros": n_files, "pastas": n_dirs,
+        "erros": erros,
+        "entradas": sorted(entradas.items(),
+                           key=lambda kv: kv[1], reverse=True),
+        "maiores": maiores[:max(1, limite)],
+    }
+
+
+def resolve_root(texto):
+    root = Path(texto).expanduser() if texto else Path.home()
+    if not root.is_dir():
+        print(f"Pasta nao encontrada (ou nao e pasta): {root}")
+        return None
+    return root
+
+
+def barra(frac, largura=24):
+    cheio = int(round(max(0.0, min(1.0, frac)) * largura))
+    return "[" + "#" * cheio + "-" * (largura - cheio) + "]"
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-disco")
+    sub = p.add_subparsers(dest="cmd")
+    for name in ("estado", "resumo", "pastas"):
+        sp = sub.add_parser(name)
+        sp.add_argument("pasta", nargs="?")
+    mai = sub.add_parser("maiores")
+    mai.add_argument("pasta", nargs="?")
+    mai.add_argument("--limite", type=int, default=20)
+    sub.add_parser("nota")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+
+    if cmd == "nota":
+        print("Analisador de disco (cao-disco / app Analisador "
+              "de disco):\n"
+              "cao-disco estado [PASTA]   disco + maiores entradas\n"
+              "cao-disco maiores [PASTA]  maiores ficheiros\n"
+              "So analisa: nunca apaga. Tamanhos aparentes; "
+              "symlinks nao sao seguidos; pastas sem permissao "
+              "ficam de fora (contadas como erros), por isso a "
+              "soma pode ficar abaixo do usado do disco. Para "
+              "libertar espaco: ve o que pesa (caches em "
+              "~/.cache, ISO/imagens antigas, lixo em "
+              "~/.local/share/Trash) e apaga na app Ficheiros, "
+              "com calma - o que esta no lixo ainda se recupera, "
+              "o resto nao.")
+        return 0
+
+    root = resolve_root(getattr(args, "pasta", None))
+    if root is None:
+        return 1
+    limite = getattr(args, "limite", 20)
+    if cmd == "maiores" and not 1 <= limite <= 200:
+        print("Limite fora do intervalo: usa 1-200.")
+        return 2
+    resultado = scan(root, limite=limite)
+
+    if cmd == "pastas":
+        print(f"# {root}: {fmt_size(resultado['total'])} em "
+              f"{resultado['ficheiros']} ficheiros"
+              + (f", {resultado['erros']} sem leitura"
+                 if resultado["erros"] else ""))
+        for caminho, size in resultado["entradas"]:
+            print(f"{size}\t{caminho}")
+        return 0
+
+    if cmd == "maiores":
+        print(f"# maiores ficheiros em {root}")
+        for size, caminho in resultado["maiores"]:
+            print(f"{size}\t{caminho}")
+        if not resultado["maiores"]:
+            print("# nenhum ficheiro legivel aqui")
+        return 0
+
+    # estado / resumo
+    try:
+        uso = shutil.disk_usage(root)
+        frac = uso.used / uso.total if uso.total else 0
+        print(f"Disco de {root}: {fmt_size(uso.used)} usados de "
+              f"{fmt_size(uso.total)} ({frac * 100:.0f}%), "
+              f"{fmt_size(uso.free)} livres")
+        print(barra(frac))
+    except OSError as exc:
+        print(f"Nao consegui ler a utilizacao do disco: {exc}")
+    print(f"Analise de {root}: {fmt_size(resultado['total'])} em "
+          f"{resultado['ficheiros']} ficheiros e "
+          f"{resultado['pastas']} pastas"
+          + (f"; {resultado['erros']} item(ns) sem permissao de "
+             "leitura ficaram de fora" if resultado["erros"]
+             else ""))
+    print("Maiores entradas:")
+    for caminho, size in resultado["entradas"][:10]:
+        nome = Path(caminho).name or caminho
+        parte = (size / resultado["total"]
+                 if resultado["total"] else 0)
+        print(f"  {fmt_size(size):>10}  {parte * 100:4.0f}%  "
+              f"{nome}  ({caminho})")
+    if not resultado["entradas"]:
+        print("  (nada legivel aqui)")
+    print("Maiores ficheiros: cao-disco maiores"
+          + (f" {root}" if str(root) != str(Path.home()) else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

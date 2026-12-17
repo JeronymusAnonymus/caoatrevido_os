@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""cao-cartoes - cartoes de estudo / flashcards (fase 28).
+
+Baralhos locais em JSON (~/.config/cao/cartoes.json;
+CAO_CARTOES_FICHEIRO muda). Repeticao espacada simples
+por caixas de Leitner: acertar sobe de caixa e adia a
+proxima revisao (1/2/4/7/14 dias); falhar volta a
+caixa 0 e fica para hoje.
+
+Comandos:
+  estado                       o que suporta
+  adicionar FRENTE VERSO [--baralho NOME]
+  listar [--baralho NOME]
+  estudar [--baralho NOME] [--hoje AAAA-MM-DD]
+                               cartoes para rever hoje
+  avaliar ID sei|naosei [--hoje AAAA-MM-DD]
+  importar TSV [--baralho NOME]  linhas frente<TAB>verso
+  estatisticas
+  remover ID
+  nota                         limites honestos
+
+Honesto: Leitner simples, nao e o algoritmo do Anki;
+sem imagens/audio nos cartoes, sem sincronizacao.
+"""
+import argparse
+import json
+import os
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+
+INTERVALOS = [0, 1, 2, 4, 7, 14]  # dias por caixa 0..5
+
+
+def _ficheiro():
+    return Path(os.environ.get(
+        "CAO_CARTOES_FICHEIRO",
+        str(Path.home() / ".config/cao/cartoes.json")
+    )).expanduser()
+
+
+def carregar():
+    caminho = _ficheiro()
+    if not caminho.is_file():
+        return {"cartoes": [], "seguinte": 1}
+    try:
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
+    except Exception:
+        raise ValueError(f"Cartoes ilegiveis: {caminho}")
+    dados.setdefault("cartoes", [])
+    dados.setdefault("seguinte", len(dados["cartoes"]) + 1)
+    return dados
+
+
+def guardar(dados):
+    caminho = _ficheiro()
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    caminho.write_text(json.dumps(dados, ensure_ascii=False,
+                                  indent=1), encoding="utf-8")
+
+
+def _hoje(valor):
+    if not valor:
+        return date.today()
+    try:
+        return date.fromisoformat(valor)
+    except ValueError:
+        raise ValueError(f"Data invalida (AAAA-MM-DD): {valor}")
+
+
+def adicionar(dados, frente, verso, baralho="Geral",
+              hoje=None):
+    frente = " ".join(str(frente).split())
+    verso = " ".join(str(verso).split())
+    if not frente or not verso:
+        raise ValueError("Frente e verso nao podem ser vazios.")
+    cartao = {"id": f"c{dados['seguinte']}",
+              "frente": frente, "verso": verso,
+              "baralho": baralho or "Geral", "caixa": 0,
+              "proxima": (hoje or date.today()).isoformat(),
+              "acertos": 0, "falhas": 0}
+    dados["seguinte"] += 1
+    dados["cartoes"].append(cartao)
+    return cartao
+
+
+def avaliar(cartao, sei, hoje):
+    if sei:
+        cartao["caixa"] = min(5, int(cartao["caixa"]) + 1)
+        cartao["acertos"] = int(cartao.get("acertos", 0)) + 1
+    else:
+        cartao["caixa"] = 0
+        cartao["falhas"] = int(cartao.get("falhas", 0)) + 1
+    cartao["proxima"] = (
+        hoje + timedelta(days=INTERVALOS[cartao["caixa"]])
+    ).isoformat()
+    return cartao
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for nome in ("estado", "nota", "estatisticas"):
+        sub.add_parser(nome)
+    a = sub.add_parser("adicionar")
+    a.add_argument("frente")
+    a.add_argument("verso")
+    a.add_argument("--baralho", default="Geral")
+    for nome in ("listar", "estudar"):
+        s = sub.add_parser(nome)
+        s.add_argument("--baralho", default=None)
+        if nome == "estudar":
+            s.add_argument("--hoje", default=None)
+    v = sub.add_parser("avaliar")
+    v.add_argument("id")
+    v.add_argument("resultado", choices=("sei", "naosei"))
+    v.add_argument("--hoje", default=None)
+    i = sub.add_parser("importar")
+    i.add_argument("tsv")
+    i.add_argument("--baralho", default="Geral")
+    r = sub.add_parser("remover")
+    r.add_argument("id")
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "estado":
+            print("Cartoes de estudo (fase 28): baralhos "
+                  "locais, virar cartao na app, repeticao "
+                  "espacada por caixas de Leitner "
+                  "(1/2/4/7/14 dias). Sem rede.")
+            return 0
+        if args.cmd == "nota":
+            print("Honesto: Leitner simples, nao e o "
+                  "algoritmo do Anki; sem imagens/audio "
+                  "nos cartoes nem sincronizacao.")
+            return 0
+        dados = carregar()
+        if args.cmd == "adicionar":
+            c = adicionar(dados, args.frente, args.verso,
+                          args.baralho)
+            guardar(dados)
+            print(f"Adicionado {c['id']} [{c['baralho']}]: "
+                  f"{c['frente']} -> {c['verso']}")
+        elif args.cmd == "listar":
+            achou = 0
+            for c in dados["cartoes"]:
+                if args.baralho and \
+                        c["baralho"] != args.baralho:
+                    continue
+                print(f"{c['id']} [{c['baralho']}] caixa "
+                      f"{c['caixa']} proxima {c['proxima']}: "
+                      f"{c['frente']} -> {c['verso']}")
+                achou += 1
+            if not achou:
+                print("(sem cartoes)")
+        elif args.cmd == "estudar":
+            hoje = _hoje(args.hoje).isoformat()
+            devidos = [c for c in dados["cartoes"]
+                       if c["proxima"] <= hoje and
+                       (not args.baralho or
+                        c["baralho"] == args.baralho)]
+            devidos.sort(key=lambda c: (c["caixa"],
+                                        c["proxima"]))
+            if not devidos:
+                print("Nada para rever hoje. Boa!")
+            for c in devidos:
+                print(f"{c['id']} [{c['baralho']}] "
+                      f"{c['frente']}")
+            if devidos:
+                print(f"({len(devidos)} para rever; "
+                      "responde na app ou com avaliar)")
+        elif args.cmd == "avaliar":
+            for c in dados["cartoes"]:
+                if c["id"] == args.id:
+                    avaliar(c, args.resultado == "sei",
+                            _hoje(args.hoje))
+                    guardar(dados)
+                    print(f"{c['id']}: caixa {c['caixa']}, "
+                          f"proxima revisao {c['proxima']}")
+                    return 0
+            raise ValueError(f"Cartao desconhecido: {args.id}")
+        elif args.cmd == "importar":
+            origem = Path(args.tsv).expanduser()
+            if not origem.is_file():
+                raise ValueError(f"Nao existe: {origem}")
+            n = 0
+            for linha in origem.read_text(
+                    encoding="utf-8").splitlines():
+                if "\t" not in linha or not linha.strip():
+                    continue
+                frente, verso = linha.split("\t", 1)
+                adicionar(dados, frente, verso, args.baralho)
+                n += 1
+            guardar(dados)
+            print(f"Importados {n} cartoes "
+                  f"[{args.baralho}].")
+        elif args.cmd == "estatisticas":
+            total = len(dados["cartoes"])
+            hoje = date.today().isoformat()
+            devidos = sum(1 for c in dados["cartoes"]
+                          if c["proxima"] <= hoje)
+            baralhos = sorted({c["baralho"]
+                               for c in dados["cartoes"]})
+            print(f"cartoes: {total}")
+            print(f"para rever hoje: {devidos}")
+            print("baralhos: " + (", ".join(baralhos)
+                                  or "(nenhum)"))
+        elif args.cmd == "remover":
+            antes = len(dados["cartoes"])
+            dados["cartoes"] = [c for c in dados["cartoes"]
+                                if c["id"] != args.id]
+            if len(dados["cartoes"]) == antes:
+                raise ValueError(
+                    f"Cartao desconhecido: {args.id}")
+            guardar(dados)
+            print(f"Removido {args.id}.")
+        return 0
+    except ValueError as exc:
+        print(f"Erro: {exc}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

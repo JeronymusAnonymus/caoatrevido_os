@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""cao-arquivos - gestor de arquivos zip/tar do C_A OS (fase 24).
+
+Comandos:
+  estado
+  listar ARQUIVO
+  verificar ARQUIVO
+  criar SAIDA ENTRADA [ENTRADA...] [--sobrescrever]
+  extrair ARQUIVO [--destino PASTA] [--sobrescrever]
+          [--max-mb N]
+  nota
+
+Formatos: .zip, .tar, .tar.gz/.tgz, .tar.xz, .tar.bz2 (stdlib
+zipfile/tarfile, sem pacotes novos). Seguranca a extrair: recusa
+caminhos absolutos e ".." (zip-slip), ligacoes simbolicas/duras e
+dispositivos, zips encriptados e arquivos que expandam alem do
+limite (--max-mb, omissao 2048). Nao sobrescreve ficheiros
+existentes sem --sobrescrever (verifica tudo antes de escrever).
+Ao criar, ligacoes simbolicas sao ignoradas (nunca seguidas) e os
+caminhos guardados sao relativos.
+
+Limites honestos: nao abre .7z/.rar (sem ferramenta na imagem; a
+Loja pode instalar p7zip/unrar), nao encripta nem poe
+palavra-passe, e permissoes/donos dos ficheiros extraidos sao os
+teus (bits setuid/setgid sao retirados).
+"""
+import os
+import sys
+import tarfile
+import zipfile
+from pathlib import Path
+
+USO = __doc__
+MAX_MB_OMISSAO = 2048
+
+
+def erro(msg, codigo=1):
+    print(msg)
+    return codigo
+
+
+def formato(path):
+    nome = Path(path).name.lower()
+    if nome.endswith(".zip"):
+        return "zip"
+    for ext in (".tar.gz", ".tgz", ".tar.xz", ".tar.bz2", ".tar"):
+        if nome.endswith(ext):
+            return "tar"
+    return None
+
+
+def _membros(path):
+    """[(nome, tamanho, tipo)] + validacao basica; ValueError."""
+    fmt = formato(path)
+    if fmt == "zip":
+        with zipfile.ZipFile(path) as zf:
+            membros = []
+            for info in zf.infolist():
+                if info.flag_bits & 0x1:
+                    raise ValueError(
+                        f"zip encriptado ({info.filename}): "
+                        "nao abro sem palavra-passe")
+                tipo = ("pasta" if info.is_dir() else "ficheiro")
+                membros.append((info.filename, info.file_size,
+                                tipo))
+            return membros
+    if fmt == "tar":
+        with tarfile.open(path) as tf:
+            membros = []
+            for m in tf.getmembers():
+                tipo = ("pasta" if m.isdir() else
+                        "ligacao" if (m.issym() or m.islnk()) else
+                        "ficheiro" if m.isfile() else "outro")
+                membros.append((m.name, m.size, tipo))
+            return membros
+    raise ValueError("formato nao suportado (zip/tar/tar.gz/"
+                     "tar.xz/tar.bz2)")
+
+
+def _nome_seguro(nome):
+    partes = Path(nome).parts
+    return (bool(nome) and not nome.startswith(("/", "\\"))
+            and ".." not in partes and ":" not in partes[0])
+
+
+def cmd_estado():
+    print("Arquivos (cao-arquivos, fase 24): zip, tar, tar.gz, "
+          "tar.xz, tar.bz2 (stdlib).")
+    print(".7z/.rar: nao incluidos (instala p7zip/unrar na Loja "
+          "se precisares).")
+    return 0
+
+
+def cmd_listar(path):
+    if not Path(path).is_file():
+        return erro(f"Nao existe: {path}")
+    try:
+        membros = _membros(path)
+    except Exception as exc:
+        return erro(f"Nao consegui ler {path}: {exc}")
+    total = 0
+    for nome, tamanho, tipo in membros:
+        total += tamanho
+        print(f"{tipo}\t{tamanho}\t{nome}")
+    print(f"# {len(membros)} entrada(s), {total} bytes "
+          "descomprimidos")
+    return 0
+
+
+def cmd_verificar(path):
+    if not Path(path).is_file():
+        return erro(f"Nao existe: {path}")
+    fmt = formato(path)
+    try:
+        if fmt == "zip":
+            with zipfile.ZipFile(path) as zf:
+                mau = zf.testzip()
+                n = len(zf.infolist())
+            if mau:
+                return erro(f"CRC mau em: {mau}")
+        elif fmt == "tar":
+            n = 0
+            with tarfile.open(path) as tf:
+                for m in tf.getmembers():
+                    n += 1
+                    if m.isfile():
+                        fh = tf.extractfile(m)
+                        if fh is None:
+                            return erro(f"Nao leio: {m.name}")
+                        while fh.read(1 << 20):
+                            pass
+        else:
+            return erro("Formato nao suportado.", 2)
+    except Exception as exc:
+        return erro(f"Verificacao falhou: {exc}")
+    print(f"OK: {path} ({n} entrada(s), leitura completa).")
+    return 0
+
+
+def _ficheiros_para_criar(entradas, saida):
+    """[(caminho_real, nome_no_arquivo)]; ignora symlinks."""
+    itens, ignorados = [], 0
+    saida_resolvida = Path(saida).resolve()
+    for entrada in entradas:
+        base = Path(entrada)
+        if base.is_symlink() or not base.exists():
+            ignorados += 1
+            continue
+        if base.is_file():
+            if base.resolve() != saida_resolvida:
+                itens.append((base, base.name))
+            continue
+        for raiz, pastas, ficheiros in os.walk(base):
+            pastas[:] = [p for p in pastas
+                         if not (Path(raiz) / p).is_symlink()]
+            for nome in sorted(ficheiros):
+                real = Path(raiz) / nome
+                if real.is_symlink() or \
+                        real.resolve() == saida_resolvida:
+                    ignorados += 1
+                    continue
+                arc = Path(base.name) / real.relative_to(base)
+                itens.append((real, str(arc)))
+    return itens, ignorados
+
+
+def cmd_criar(saida, entradas, sobrescrever):
+    fmt = formato(saida)
+    if not fmt:
+        return erro("A saida tem de acabar em .zip, .tar, "
+                    ".tar.gz, .tar.xz ou .tar.bz2.", 2)
+    if Path(saida).exists() and not sobrescrever:
+        return erro(f"Ja existe: {saida} "
+                    "(usa --sobrescrever).", 2)
+    for entrada in entradas:
+        if not Path(entrada).exists() and \
+                not Path(entrada).is_symlink():
+            return erro(f"Nao existe: {entrada}")
+    itens, ignorados = _ficheiros_para_criar(entradas, saida)
+    if not itens:
+        return erro("Nada para arquivar (so ligacoes simbolicas/"
+                    "vazio?).")
+    Path(saida).parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(str(saida) + ".tmp-cao")
+    try:
+        if fmt == "zip":
+            with zipfile.ZipFile(tmp, "w",
+                                 zipfile.ZIP_DEFLATED) as zf:
+                for real, arc in itens:
+                    zf.write(real, arc)
+        else:
+            modo = {"tar.gz": "w:gz", "tgz": "w:gz",
+                    "tar.xz": "w:xz", "tar.bz2": "w:bz2",
+                    "tar": "w"}[next(
+                        e for e in ("tar.gz", "tgz", "tar.xz",
+                                    "tar.bz2", "tar")
+                        if saida.lower().endswith("." + e))]
+            with tarfile.open(tmp, modo) as tf:
+                for real, arc in itens:
+                    tf.add(real, arcname=arc, recursive=False)
+        tmp.replace(saida)
+    except Exception as exc:
+        tmp.unlink(missing_ok=True)
+        return erro(f"Criar falhou: {exc}")
+    print(f"Criado {saida}: {len(itens)} ficheiro(s), "
+          f"{Path(saida).stat().st_size} bytes"
+          + (f"; {ignorados} ligacao(oes) ignorada(s)."
+             if ignorados else "."))
+    return 0
+
+
+def cmd_extrair(path, destino, sobrescrever, max_mb):
+    if not Path(path).is_file():
+        return erro(f"Nao existe: {path}")
+    fmt = formato(path)
+    if not fmt:
+        return erro("Formato nao suportado.", 2)
+    destino = Path(destino or ".")
+    try:
+        membros = _membros(path)
+    except Exception as exc:
+        return erro(f"Nao consegui ler {path}: {exc}")
+    limite = max_mb * 1024 * 1024
+    total = sum(t for _n, t, _tipo in membros)
+    if total > limite:
+        return erro(f"Recuso: expande para {total} bytes "
+                    f"(limite {max_mb} MB; --max-mb para mudar).")
+    # Validar TUDO antes de escrever seja o que for.
+    for nome, _t, tipo in membros:
+        if not _nome_seguro(nome):
+            return erro(f"Recuso caminho perigoso no arquivo: "
+                        f"{nome!r} (absoluto ou '..').")
+        if tipo in ("ligacao", "outro"):
+            return erro(f"Recuso entrada '{tipo}' no arquivo: "
+                        f"{nome} (ligacoes/dispositivos nao "
+                        "sao extraidos).")
+        alvo = destino / nome
+        if tipo == "ficheiro" and alvo.exists() and \
+                not sobrescrever:
+            return erro(f"Ja existe {alvo} (usa --sobrescrever "
+                        "ou --destino outra pasta). Nada foi "
+                        "extraido.")
+    destino.mkdir(parents=True, exist_ok=True)
+    destino_resolvido = destino.resolve()
+    extraidos = 0
+    try:
+        if fmt == "zip":
+            with zipfile.ZipFile(path) as zf:
+                for info in zf.infolist():
+                    alvo = destino / info.filename
+                    if not str(alvo.resolve()).startswith(
+                            str(destino_resolvido)):
+                        return erro("Caminho fora do destino: "
+                                    + info.filename)
+                    if info.is_dir():
+                        alvo.mkdir(parents=True, exist_ok=True)
+                        continue
+                    alvo.parent.mkdir(parents=True,
+                                      exist_ok=True)
+                    with zf.open(info) as origem, \
+                            open(alvo, "wb") as fim:
+                        while True:
+                            bloco = origem.read(1 << 20)
+                            if not bloco:
+                                break
+                            fim.write(bloco)
+                    extraidos += 1
+        else:
+            with tarfile.open(path) as tf:
+                for m in tf.getmembers():
+                    alvo = destino / m.name
+                    if not str(alvo.resolve()).startswith(
+                            str(destino_resolvido)):
+                        return erro("Caminho fora do destino: "
+                                    + m.name)
+                    if m.isdir():
+                        alvo.mkdir(parents=True, exist_ok=True)
+                        continue
+                    alvo.parent.mkdir(parents=True,
+                                      exist_ok=True)
+                    origem = tf.extractfile(m)
+                    if origem is None:
+                        return erro(f"Nao leio: {m.name}")
+                    with origem, open(alvo, "wb") as fim:
+                        while True:
+                            bloco = origem.read(1 << 20)
+                            if not bloco:
+                                break
+                            fim.write(bloco)
+                    os.chmod(alvo, m.mode & 0o777)
+                    extraidos += 1
+    except Exception as exc:
+        return erro(f"Extrair falhou a meio ({extraidos} "
+                    f"ficheiro(s) ja escritos): {exc}")
+    print(f"Extraidos {extraidos} ficheiro(s) para {destino}/ "
+          f"({total} bytes).")
+    return 0
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "ajuda"):
+        print(USO)
+        return 0
+    cmd, resto = argv[0], argv[1:]
+    pos, opts, i = [], {}, 0
+    while i < len(resto):
+        arg = resto[i]
+        if arg in ("--destino", "--max-mb"):
+            if i + 1 >= len(resto):
+                print(USO)
+                return 2
+            opts[arg[2:].replace("-", "_")] = resto[i + 1]
+            i += 2
+        elif arg == "--sobrescrever":
+            opts["sobrescrever"] = True
+            i += 1
+        elif arg.startswith("--"):
+            print(USO)
+            return 2
+        else:
+            pos.append(arg)
+            i += 1
+    if cmd == "estado" and not pos:
+        return cmd_estado()
+    if cmd == "nota" and not pos:
+        print("Zip/tar com rede de seguranca: extrair recusa "
+              "zip-slip (caminhos '../absolutos', ligacoes e bombas de "
+              "descompressao acima do limite, e nao sobrescreve "
+              "sem --sobrescrever. .7z/.rar nao vem na imagem; "
+              "nao encripto arquivos.")
+        return 0
+    if cmd == "listar" and len(pos) == 1:
+        return cmd_listar(pos[0])
+    if cmd == "verificar" and len(pos) == 1:
+        return cmd_verificar(pos[0])
+    if cmd == "criar" and len(pos) >= 2:
+        return cmd_criar(pos[0], pos[1:],
+                         opts.get("sobrescrever", False))
+    if cmd == "extrair" and len(pos) == 1:
+        try:
+            max_mb = int(opts.get("max_mb", MAX_MB_OMISSAO))
+        except ValueError:
+            print("--max-mb tem de ser um numero.")
+            return 2
+        if max_mb < 1:
+            print("--max-mb tem de ser >= 1.")
+            return 2
+        return cmd_extrair(pos[0], opts.get("destino"),
+                           opts.get("sobrescrever", False),
+                           max_mb)
+    print(USO)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

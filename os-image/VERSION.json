@@ -1,7 +1,7 @@
 {
-  "build": 13,
+  "build": 29,
   "channel": "stable",
-  "description": "Fase 13: otimizacao para jogos honesta e reversivel (cao-jogos + Definicoes > Jogos): perfis equilibrado/desempenho/competitivo, governor performance, swappiness, rato sem aceleracao, GameMode/MangoHud, shader cache, Vulkan/Proton notas, temperaturas, zram. Sem promessas de FPS.",
+  "description": "Fase 29: pacote de jogos pequenos (app Jogos + cao-minijogos: snake com setas/WASD, campo minado 9x9/10 minas com bandeiras e 1o clique seguro, 2048 4x4 com fusao; recordes locais, sem multiplayer/compras/rede) + pagina sobre este C_A OS polida (canal, arquitetura, nome do PC, utilizador, tempo ligado, copiar informacoes, atalhos C_A Update/Jogos). Mantem fase 28: desenho, mapamental, cartoes, tradutor offline.",
   "min_version": "0.1",
-  "version": "1.1"
+  "version": "2.7"
 }

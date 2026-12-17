@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""cao-arranque - apps de arranque do C_A OS (fase 24).
+
+Entradas XDG autostart (.desktop): as tuas em
+~/.config/autostart, as do sistema em /etc/xdg/autostart. O
+.xinitrc da sessao grafica corre `cao-arranque executar` uma vez
+por sessao (sem isto, o Openbox/shell nao liam autostart XDG).
+
+Comandos:
+  estado
+  listar
+  mostrar ID
+  adicionar NOME COMANDO... [--comentario TEXTO] [--atraso SEG]
+            [--sobrescrever]
+  ativar ID | desativar ID
+  remover ID --confirmar
+  executar [--seco] [--forcar]
+  nota
+
+Desativar uma entrada do sistema cria uma copia tua com
+Hidden=true (padrao XDG; o ficheiro do sistema nao e tocado);
+ativar remove essa copia. Remover so apaga entradas tuas.
+Executar respeita Hidden, X-GNOME-Autostart-enabled=false,
+TryExec, OnlyShowIn/NotShowIn (ambiente C_A) e o atraso
+(X-GNOME-Autostart-Delay, segundos). O Exec nao passa por shell:
+e dividido em argumentos e os codigos %f/%u/etc. sao retirados.
+
+Limites honestos: isto corre comandos que TU configuraste, com
+os teus privilegios, em cada login grafico - nao adiciones
+comandos de origem duvidosa. Sem sessao grafica (terminal puro)
+nada arranca sozinho. CAO_ARRANQUE_DIR / CAO_ARRANQUE_SISTEMA /
+CAO_ARRANQUE_RUNTIME / CAO_ARRANQUE_LOG mudam pastas (testes).
+"""
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+import unicodedata
+from pathlib import Path
+
+USO = __doc__
+AMBIENTE = os.environ.get("XDG_CURRENT_DESKTOP", "C_A")
+
+
+def erro(msg, codigo=1):
+    print(msg)
+    return codigo
+
+
+def pasta_utilizador():
+    base = os.environ.get("CAO_ARRANQUE_DIR")
+    return Path(base) if base else Path.home() / ".config/autostart"
+
+
+def pasta_sistema():
+    base = os.environ.get("CAO_ARRANQUE_SISTEMA")
+    return Path(base) if base else Path("/etc/xdg/autostart")
+
+
+def _parse_desktop(path):
+    dados = {}
+    secao = None
+    try:
+        linhas = Path(path).read_text(errors="replace").splitlines()
+    except OSError:
+        return dados
+    for linha in linhas:
+        linha = linha.strip()
+        if linha.startswith("[") and linha.endswith("]"):
+            secao = linha[1:-1]
+        elif secao == "Desktop Entry" and "=" in linha:
+            chave, valor = linha.split("=", 1)
+            dados.setdefault(chave.strip(), valor.strip())
+    return dados
+
+
+def entradas():
+    """{id: {...}} com a entrada do utilizador a vencer a do
+    sistema com o mesmo nome de ficheiro (padrao XDG)."""
+    resultado = {}
+    for origem, pasta in (("sistema", pasta_sistema()),
+                          ("utilizador", pasta_utilizador())):
+        if not pasta.is_dir():
+            continue
+        for ficheiro in sorted(pasta.glob("*.desktop")):
+            dados = _parse_desktop(ficheiro)
+            if dados.get("Type", "Application") != "Application":
+                continue
+            resultado[ficheiro.stem] = {
+                "id": ficheiro.stem, "origem": origem,
+                "ficheiro": str(ficheiro), "dados": dados,
+                "nome": dados.get("Name", ficheiro.stem),
+                "exec": dados.get("Exec", ""),
+                "ativo": _ativo(dados),
+                "atraso": _atraso(dados),
+            }
+    return resultado
+
+
+def _ativo(dados):
+    if dados.get("Hidden", "").lower() == "true":
+        return False
+    if dados.get("X-GNOME-Autostart-enabled",
+                 "").lower() == "false":
+        return False
+    return True
+
+
+def _atraso(dados):
+    try:
+        return max(0, min(600, int(
+            dados.get("X-GNOME-Autostart-Delay", "0"))))
+    except ValueError:
+        return 0
+
+
+def _slug(nome):
+    texto = unicodedata.normalize("NFKD", nome).encode(
+        "ascii", "ignore").decode().lower()
+    texto = re.sub(r"[^a-z0-9]+", "-", texto).strip("-")
+    return texto[:48] or "app"
+
+
+def _escrever_desktop(path, dados):
+    ordem = ["Type", "Name", "Comment", "Exec", "TryExec",
+             "Hidden", "X-GNOME-Autostart-enabled",
+             "X-GNOME-Autostart-Delay", "OnlyShowIn",
+             "NotShowIn", "Icon", "Terminal"]
+    linhas = ["[Desktop Entry]"]
+    for chave in ordem:
+        if chave in dados and dados[chave] != "":
+            linhas.append(f"{chave}={dados[chave]}")
+    for chave in sorted(dados):
+        if chave not in ordem and dados[chave] != "":
+            linhas.append(f"{chave}={dados[chave]}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp-cao")
+    tmp.write_text("\n".join(linhas) + "\n")
+    tmp.replace(path)
+
+
+def cmd_estado():
+    todas = entradas()
+    ativas = [e for e in todas.values() if e["ativo"]]
+    print(f"Apps de arranque: {len(todas)} "
+          f"({len(ativas)} ativa(s))")
+    print(f"As tuas: {pasta_utilizador()}")
+    print(f"Do sistema: {pasta_sistema()}")
+    print("Correm uma vez por login grafico "
+          "(cao-arranque executar no .xinitrc).")
+    return 0
+
+
+def cmd_listar():
+    todas = entradas()
+    for e in sorted(todas.values(),
+                    key=lambda x: x["nome"].lower()):
+        estado = "ativo" if e["ativo"] else "desativado"
+        atraso = f" +{e['atraso']}s" if e["atraso"] else ""
+        print(f"{e['id']}\t{estado}\t{e['origem']}{atraso}\t"
+              f"{e['nome']}\t{e['exec']}")
+    print(f"# {len(todas)} entrada(s)")
+    return 0
+
+
+def cmd_mostrar(ident):
+    e = entradas().get(ident)
+    if not e:
+        return erro(f"Sem entrada '{ident}' "
+                    "(ve cao-arranque listar).")
+    print(f"ID: {e['id']}\nNome: {e['nome']}\n"
+          f"Origem: {e['origem']} ({e['ficheiro']})\n"
+          f"Estado: {'ativo' if e['ativo'] else 'desativado'}\n"
+          f"Atraso: {e['atraso']}s\nComando: {e['exec']}")
+    if e["dados"].get("Comment"):
+        print(f"Comentario: {e['dados']['Comment']}")
+    return 0
+
+
+def cmd_adicionar(nome, comando_partes, opts):
+    if "\n" in nome or not nome.strip():
+        return erro("Nome invalido.", 2)
+    comando = (comando_partes[0] if len(comando_partes) == 1
+               else shlex.join(comando_partes))
+    if not comando.strip() or "\n" in comando:
+        return erro("Comando invalido.", 2)
+    try:
+        atraso = int(opts.get("atraso", 0))
+    except ValueError:
+        return erro("--atraso tem de ser segundos (numero).", 2)
+    if not 0 <= atraso <= 600:
+        return erro("--atraso entre 0 e 600 segundos.", 2)
+    ident = _slug(nome)
+    destino = pasta_utilizador() / (ident + ".desktop")
+    if destino.exists() and not opts.get("sobrescrever"):
+        return erro(f"Ja existe a entrada '{ident}' "
+                    "(usa --sobrescrever ou outro nome).", 2)
+    dados = {"Type": "Application", "Name": nome.strip(),
+             "Exec": comando.strip(),
+             "X-GNOME-Autostart-enabled": "true"}
+    if opts.get("comentario"):
+        if "\n" in str(opts["comentario"]):
+            return erro("Comentario invalido.", 2)
+        dados["Comment"] = str(opts["comentario"])
+    if atraso:
+        dados["X-GNOME-Autostart-Delay"] = str(atraso)
+    _escrever_desktop(destino, dados)
+    print(f"Arranque adicionado: {ident} -> {comando.strip()}"
+          + (f" (atraso {atraso}s)" if atraso else "")
+          + ". Corre no proximo login grafico.")
+    return 0
+
+
+def cmd_ativar(ident, ativar):
+    e = entradas().get(ident)
+    if not e:
+        return erro(f"Sem entrada '{ident}'.")
+    pasta = pasta_utilizador()
+    destino = pasta / (ident + ".desktop")
+    sistema = pasta_sistema() / (ident + ".desktop")
+    if ativar and e["origem"] == "utilizador" and \
+            sistema.is_file() and \
+            e["dados"].get("Hidden", "").lower() == "true":
+        # A copia tua so escondia a do sistema: remove-la reativa.
+        destino.unlink()
+        print(f"'{ident}' reativado (copia que escondia a "
+              "entrada do sistema removida).")
+        return 0
+    dados = dict(e["dados"])
+    dados.setdefault("Type", "Application")
+    dados.setdefault("Name", e["nome"])
+    if ativar:
+        dados.pop("Hidden", None)
+        dados["X-GNOME-Autostart-enabled"] = "true"
+    else:
+        dados["Hidden"] = "true"
+        dados["X-GNOME-Autostart-enabled"] = "false"
+    _escrever_desktop(destino, dados)
+    print(f"'{ident}' {'ativado' if ativar else 'desativado'}"
+          + (" (copia tua; sistema intacto)."
+             if e["origem"] == "sistema" and not ativar
+             else "."))
+    return 0
+
+
+def cmd_remover(ident, confirmar):
+    if not confirmar:
+        return erro("Remover apaga a tua entrada; confirma "
+                    "com --confirmar (desativar e reversivel).")
+    e = entradas().get(ident)
+    if not e:
+        return erro(f"Sem entrada '{ident}'.")
+    if e["origem"] != "utilizador":
+        return erro(f"'{ident}' e do sistema: nao a apago. "
+                    "Usa desativar.")
+    Path(e["ficheiro"]).unlink()
+    extra = ""
+    if (pasta_sistema() / (ident + ".desktop")).is_file():
+        extra = (" Nota: existe uma entrada do sistema com o "
+                 "mesmo nome e ela volta a ficar visivel/ativa; "
+                 "para a calar usa desativar.")
+    print(f"Entrada removida: {ident}.{extra}")
+    return 0
+
+
+def _argv_exec(exec_txt):
+    try:
+        partes = shlex.split(exec_txt)
+    except ValueError:
+        return []
+    argv = []
+    for parte in partes:
+        if parte in ("%f", "%F", "%u", "%U", "%i", "%c", "%k",
+                     "%d", "%D", "%n", "%N", "%v", "%m"):
+            continue
+        argv.append(parte.replace("%%", "%"))
+    return argv
+
+
+def _corre_neste_ambiente(dados):
+    def lista(chave):
+        return [x for x in dados.get(chave, "").split(";") if x]
+    so = lista("OnlyShowIn")
+    if so and AMBIENTE not in so:
+        return False
+    if AMBIENTE in lista("NotShowIn"):
+        return False
+    return True
+
+
+def cmd_executar(seco, forcar):
+    runtime = Path(os.environ.get(
+        "CAO_ARRANQUE_RUNTIME",
+        os.environ.get("XDG_RUNTIME_DIR", "/tmp")))
+    marcador = runtime / f"cao-arranque-{os.getuid()}.done"
+    if not seco and not forcar and marcador.exists():
+        print("Ja correu nesta sessao (marcador "
+              f"{marcador}); --forcar para repetir.")
+        return 0
+    log_path = Path(os.environ.get(
+        "CAO_ARRANQUE_LOG",
+        str(Path.home() / ".cache/cao/arranque.log")))
+    ativas = [e for e in entradas().values() if e["ativo"]]
+    ativas.sort(key=lambda e: (e["atraso"], e["nome"].lower()))
+    corridas = 0
+    decorrido = 0
+    for e in ativas:
+        if not _corre_neste_ambiente(e["dados"]):
+            print(f"salto {e['id']}: OnlyShowIn/NotShowIn "
+                  f"exclui {AMBIENTE}.")
+            continue
+        tryexec = e["dados"].get("TryExec", "")
+        if tryexec and not (shutil.which(tryexec)
+                            or Path(tryexec).exists()):
+            print(f"salto {e['id']}: TryExec {tryexec} "
+                  "nao existe.")
+            continue
+        argv = _argv_exec(e["exec"])
+        if not argv:
+            print(f"salto {e['id']}: Exec vazio/invalido.")
+            continue
+        if seco:
+            print(f"[seco] +{e['atraso']}s {e['id']}: "
+                  + shlex.join(argv))
+            corridas += 1
+            continue
+        espera = e["atraso"] - decorrido
+        if espera > 0:
+            time.sleep(espera)
+            decorrido += espera
+        try:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            log = open(log_path, "ab")
+            subprocess.Popen(argv, stdout=log,
+                             stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL,
+                             start_new_session=True)
+            print(f"arranquei {e['id']}: {shlex.join(argv)}")
+            corridas += 1
+        except Exception as exc:
+            print(f"falhou {e['id']}: {exc}")
+    if not seco:
+        try:
+            runtime.mkdir(parents=True, exist_ok=True)
+            marcador.write_text(str(int(time.time())) + "\n")
+        except OSError:
+            pass
+    print(f"{'Correria' if seco else 'Corridas'} {corridas} "
+          "app(s) de arranque.")
+    return 0
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "ajuda"):
+        print(USO)
+        return 0
+    cmd, resto = argv[0], argv[1:]
+    if cmd == "adicionar":
+        # NOME COMANDO... : opcoes so depois de -- .
+        pos, opts = [], {}
+        i = 0
+        while i < len(resto):
+            arg = resto[i]
+            if arg in ("--comentario", "--atraso"):
+                if i + 1 >= len(resto):
+                    print(USO)
+                    return 2
+                opts[arg[2:]] = resto[i + 1]
+                i += 2
+            elif arg == "--sobrescrever":
+                opts["sobrescrever"] = True
+                i += 1
+            else:
+                pos.append(arg)
+                i += 1
+        if len(pos) >= 2:
+            return cmd_adicionar(pos[0], pos[1:], opts)
+        print(USO)
+        return 2
+    pos = [a for a in resto if not a.startswith("--")]
+    flags = {a[2:] for a in resto if a.startswith("--")}
+    if cmd == "estado" and not pos:
+        return cmd_estado()
+    if cmd == "nota" and not pos:
+        print("Arranque XDG real: o .xinitrc corre "
+              "cao-arranque executar uma vez por login grafico. "
+              "Desativar sistema = copia tua com Hidden=true; "
+              "o Exec nao passa por shell. So adiciona comandos "
+              "em que confias: correm com os teus privilegios "
+              "em cada login.")
+        return 0
+    if cmd == "listar" and not pos:
+        return cmd_listar()
+    if cmd == "mostrar" and len(pos) == 1:
+        return cmd_mostrar(pos[0])
+    if cmd == "ativar" and len(pos) == 1:
+        return cmd_ativar(pos[0], True)
+    if cmd == "desativar" and len(pos) == 1:
+        return cmd_ativar(pos[0], False)
+    if cmd == "remover" and len(pos) == 1:
+        return cmd_remover(pos[0], "confirmar" in flags)
+    if cmd == "executar" and not pos:
+        return cmd_executar("seco" in flags, "forcar" in flags)
+    print(USO)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

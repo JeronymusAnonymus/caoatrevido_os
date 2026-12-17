@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""cao-imagem - ver/editar imagens, o basico (fase 25).
+
+Pillow (ja na imagem). Editar escreve SEMPRE um ficheiro
+novo: nunca sobrescreve a entrada, e a saida so e
+substituida com --sobrescrever.
+
+Comandos:
+  estado                  formatos suportados / Pillow
+  info IMAGEM             formato, tamanho, modo, frames
+  listar [PASTA]          imagens TSV num/nome/caminho
+  converter IMAGEM SAIDA  png/jpg/webp/bmp/gif/tiff
+  redimensionar IMAGEM SAIDA [--largura N] [--altura N]
+                [--percentagem N]
+  rodar IMAGEM SAIDA GRAUS       (90/180/270 ou qualquer)
+  espelhar IMAGEM SAIDA horizontal|vertical
+  cortar IMAGEM SAIDA X Y LARGURA ALTURA
+  ajustar IMAGEM SAIDA [--brilho F] [--contraste F] [--cor F]
+          (1.0 = igual; 0.5 metade; 1.5 mais)
+  cinzento IMAGEM SAIDA
+  nota                    limites honestos
+
+Honesto: edicao basica (sem camadas/pinceis); GIF animado
+fica so o primeiro frame; SVG nao entra; metadados EXIF
+nao sao copiados para a saida (privacidade, mas perdes a
+data/local da foto no ficheiro novo).
+"""
+import argparse
+import sys
+from pathlib import Path
+
+EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif",
+        ".tiff", ".tif"}
+FORMATOS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG",
+            ".webp": "WEBP", ".bmp": "BMP", ".gif": "GIF",
+            ".tiff": "TIFF", ".tif": "TIFF"}
+
+
+def _pil():
+    try:
+        from PIL import Image, ImageEnhance, ImageOps
+        return Image, ImageEnhance, ImageOps
+    except Exception:
+        return None, None, None
+
+
+def _abrir(path):
+    Image, _e, ImageOps = _pil()
+    if Image is None:
+        print("Pillow nao instalado (python3-pil).")
+        return None
+    p = Path(path).expanduser()
+    if not p.is_file():
+        print(f"Imagem nao encontrada: {path}")
+        return None
+    try:
+        img = Image.open(p)
+        img.seek(0)
+        img.load()
+        # Respeita a orientacao EXIF de fotos de telemovel.
+        img = ImageOps.exif_transpose(img)
+        return img
+    except Exception as exc:
+        print(f"Nao consegui abrir a imagem: {exc}")
+        return None
+
+
+def _guardar(img, entrada, saida, sobrescrever):
+    destino = Path(saida).expanduser()
+    fmt = FORMATOS.get(destino.suffix.lower())
+    if fmt is None:
+        print("Formato de saida nao suportado: usa "
+              ".png/.jpg/.webp/.bmp/.gif/.tiff")
+        return 2
+    try:
+        if destino.resolve() == Path(entrada).expanduser().resolve():
+            print("A saida e a propria entrada: escolhe outro "
+                  "nome (o original nunca e mexido).")
+            return 2
+    except Exception:
+        pass
+    if destino.exists() and not sobrescrever:
+        print(f"Ja existe: {destino} (usa --sobrescrever).")
+        return 2
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    if fmt in ("JPEG", "BMP") and img.mode not in ("RGB", "L"):
+        fundo = None
+        from PIL import Image
+        base = Image.new("RGB", img.size, (255, 255, 255))
+        if img.mode in ("RGBA", "LA", "P"):
+            rgba = img.convert("RGBA")
+            base.paste(rgba, mask=rgba.split()[-1])
+            img = base
+        else:
+            img = img.convert("RGB")
+    try:
+        img.save(destino, fmt)
+    except Exception as exc:
+        print(f"Nao consegui guardar: {exc}")
+        return 1
+    print(f"Guardado: {destino} ({img.width}x{img.height})")
+    return 0
+
+
+def cmd_estado(_args):
+    Image, _e, _o = _pil()
+    if Image is None:
+        print("Pillow nao instalado (python3-pil).")
+        return 1
+    print("Pillow disponivel. Formatos: png jpg webp bmp "
+          "gif tiff. Editar escreve ficheiro novo.")
+    return 0
+
+
+def cmd_info(args):
+    Image, _e, _o = _pil()
+    if Image is None:
+        print("Pillow nao instalado (python3-pil).")
+        return 1
+    p = Path(args.imagem).expanduser()
+    if not p.is_file():
+        print(f"Imagem nao encontrada: {args.imagem}")
+        return 2
+    try:
+        with Image.open(p) as img:
+            frames = getattr(img, "n_frames", 1)
+            print(f"Ficheiro: {p}")
+            print(f"Formato: {img.format}  Modo: {img.mode}")
+            print(f"Tamanho: {img.width}x{img.height} px")
+            print(f"Frames: {frames}")
+            print(f"Bytes: {p.stat().st_size}")
+    except Exception as exc:
+        print(f"Nao consegui ler: {exc}")
+        return 1
+    return 0
+
+
+def cmd_listar(args):
+    pasta = Path(args.pasta).expanduser() if args.pasta \
+        else Path.home() / "Imagens"
+    if not pasta.is_dir():
+        print(f"Pasta nao existe: {pasta}")
+        return 1
+    imagens = sorted(
+        (p for p in pasta.iterdir()
+         if p.is_file() and p.suffix.lower() in EXTS),
+        key=lambda p: p.name.lower())
+    if not imagens:
+        print(f"Sem imagens em {pasta}.")
+        return 0
+    for i, p in enumerate(imagens, 1):
+        print(f"{i}\t{p.name}\t{p}")
+    return 0
+
+
+def _editar(args, transform):
+    img = _abrir(args.imagem)
+    if img is None:
+        return 1
+    try:
+        nova = transform(img)
+    except ValueError as exc:
+        print(str(exc))
+        return 2
+    return _guardar(nova, args.imagem, args.saida,
+                    args.sobrescrever)
+
+
+def cmd_converter(args):
+    return _editar(args, lambda img: img.copy())
+
+
+def cmd_redimensionar(args):
+    def transform(img):
+        if args.percentagem:
+            if not (1 <= args.percentagem <= 400):
+                raise ValueError("Percentagem entre 1 e 400.")
+            largura = max(1, round(img.width
+                                   * args.percentagem / 100))
+            altura = max(1, round(img.height
+                                  * args.percentagem / 100))
+        elif args.largura and args.altura:
+            largura, altura = args.largura, args.altura
+        elif args.largura:
+            largura = args.largura
+            altura = max(1, round(img.height * largura
+                                  / img.width))
+        elif args.altura:
+            altura = args.altura
+            largura = max(1, round(img.width * altura
+                                   / img.height))
+        else:
+            raise ValueError("Da --largura, --altura ou "
+                             "--percentagem.")
+        if largura < 1 or altura < 1 or largura > 20000 \
+                or altura > 20000:
+            raise ValueError("Tamanho fora dos limites "
+                             "(1-20000 px).")
+        from PIL import Image
+        return img.resize((largura, altura), Image.LANCZOS)
+    return _editar(args, transform)
+
+
+def cmd_rodar(args):
+    def transform(img):
+        graus = args.graus % 360
+        if graus == 0:
+            raise ValueError("Rodar 0 graus nao muda nada.")
+        # expand=True: nao corta os cantos.
+        return img.rotate(-graus, expand=True)
+    return _editar(args, transform)
+
+
+def cmd_espelhar(args):
+    from PIL import ImageOps
+    if args.direcao == "horizontal":
+        return _editar(args, ImageOps.mirror)
+    return _editar(args, ImageOps.flip)
+
+
+def cmd_cortar(args):
+    def transform(img):
+        x, y = args.x, args.y
+        x2, y2 = x + args.largura, y + args.altura
+        if x < 0 or y < 0 or args.largura < 1 \
+                or args.altura < 1 or x2 > img.width \
+                or y2 > img.height:
+            raise ValueError(
+                f"Corte fora da imagem ({img.width}x"
+                f"{img.height}): X Y LARGURA ALTURA dentro.")
+        return img.crop((x, y, x2, y2))
+    return _editar(args, transform)
+
+
+def cmd_ajustar(args):
+    def transform(img):
+        from PIL import ImageEnhance
+        nova = img.convert("RGBA") if img.mode == "P" else img
+        for fator, classe in (
+                (args.brilho, ImageEnhance.Brightness),
+                (args.contraste, ImageEnhance.Contrast),
+                (args.cor, ImageEnhance.Color)):
+            if fator is not None:
+                if not (0 <= fator <= 3):
+                    raise ValueError("Fatores entre 0 e 3 "
+                                     "(1.0 = igual).")
+                nova = classe(nova.convert("RGB")
+                              if nova.mode not in ("RGB", "RGBA")
+                              else nova).enhance(fator)
+        return nova
+    if args.brilho is None and args.contraste is None \
+            and args.cor is None:
+        print("Da pelo menos um: --brilho/--contraste/--cor F")
+        return 2
+    return _editar(args, transform)
+
+
+def cmd_cinzento(args):
+    return _editar(args, lambda img: img.convert("L"))
+
+
+def cmd_nota(_args):
+    print("Edicao basica com Pillow: converter, "
+          "redimensionar, rodar, espelhar, cortar, brilho/"
+          "contraste/cor, cinzento. Sempre ficheiro novo; o "
+          "original fica intacto. Sem camadas nem pinceis; "
+          "GIF animado fica so o 1o frame; SVG nao entra; "
+          "EXIF nao e copiado para a saida.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="cao-imagem")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    p = sub.add_parser("info")
+    p.add_argument("imagem")
+    p = sub.add_parser("listar")
+    p.add_argument("pasta", nargs="?", default="")
+    for nome in ("converter", "cinzento"):
+        p = sub.add_parser(nome)
+        p.add_argument("imagem")
+        p.add_argument("saida")
+        p.add_argument("--sobrescrever", action="store_true")
+    p = sub.add_parser("redimensionar")
+    p.add_argument("imagem")
+    p.add_argument("saida")
+    p.add_argument("--largura", type=int)
+    p.add_argument("--altura", type=int)
+    p.add_argument("--percentagem", type=int)
+    p.add_argument("--sobrescrever", action="store_true")
+    p = sub.add_parser("rodar")
+    p.add_argument("imagem")
+    p.add_argument("saida")
+    p.add_argument("graus", type=int)
+    p.add_argument("--sobrescrever", action="store_true")
+    p = sub.add_parser("espelhar")
+    p.add_argument("imagem")
+    p.add_argument("saida")
+    p.add_argument("direcao", choices=("horizontal", "vertical"))
+    p.add_argument("--sobrescrever", action="store_true")
+    p = sub.add_parser("cortar")
+    p.add_argument("imagem")
+    p.add_argument("saida")
+    for campo in ("x", "y", "largura", "altura"):
+        p.add_argument(campo, type=int)
+    p.add_argument("--sobrescrever", action="store_true")
+    p = sub.add_parser("ajustar")
+    p.add_argument("imagem")
+    p.add_argument("saida")
+    p.add_argument("--brilho", type=float)
+    p.add_argument("--contraste", type=float)
+    p.add_argument("--cor", type=float)
+    p.add_argument("--sobrescrever", action="store_true")
+    sub.add_parser("nota")
+    args = parser.parse_args(argv)
+    handlers = {
+        "estado": cmd_estado, "info": cmd_info,
+        "listar": cmd_listar, "converter": cmd_converter,
+        "redimensionar": cmd_redimensionar,
+        "rodar": cmd_rodar, "espelhar": cmd_espelhar,
+        "cortar": cmd_cortar, "ajustar": cmd_ajustar,
+        "cinzento": cmd_cinzento, "nota": cmd_nota,
+    }
+    return handlers[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

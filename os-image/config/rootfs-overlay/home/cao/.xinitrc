@@ -21,4 +21,8 @@ systemctl --user start pipewire wireplumber pipewire-pulse 2>/dev/null || {
     pipewire-pulse >/tmp/cao-pipewire-pulse.log 2>&1 &
 }
 openbox &
+# Fase 24: apps de arranque XDG do utilizador/sistema, uma vez
+# por sessao (cao-arranque executar; marcador no runtime dir).
+# Em segundo plano para atrasos nao bloquearem o shell.
+cao-arranque executar >/tmp/cao-arranque.log 2>&1 &
 exec cao-shell

@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""cao-scanner - scanners SANE no C_A OS (fase 15).
+
+Digitaliza documentos/fotos com SANE (scanimage) e guarda em
+~/Imagens/digitalizacoes/. Sem scanner ligado, diz isso honestamente
+e explica como ligar - nunca finge uma digitalizacao.
+
+Comandos:
+  estado                    SANE disponivel? scanners? pasta de saida
+  listar                    scanners detetados (scanimage -L)
+  predefinido [dispositivo] ver/definir scanner predefinido
+  digitalizar               digitalizar 1 pagina -> PNG (ou JPG)
+  pdf                       digitalizar 1+ paginas -> um PDF
+  ultimas                   ultimas digitalizacoes guardadas
+  nota                      como ligar um scanner (USB/rede/eSCL)
+
+Opcoes de digitalizacao: --dispositivo NOME, --resolucao DPI
+(75-1200, omissao 300), --modo cor|cinzento|preto-branco,
+--nome NOME, --confirmar (sem perguntar). pdf aceita --paginas N.
+digitalizar aceita --formato png|jpg.
+Config: ~/.config/cao/scanner.json (predefinido escolhido aqui).
+Saida: ~/Imagens/digitalizacoes/ (CAO_SCANNER_DIR muda a pasta).
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+CFG = Path(os.environ.get("CAO_SCANNER_CONFIG",
+                          HOME / ".config/cao/scanner.json"))
+OUT_DIR = Path(os.environ.get("CAO_SCANNER_DIR",
+                              HOME / "Imagens" / "digitalizacoes"))
+MODOS = {"cor": "Color", "cinzento": "Gray", "preto-branco": "Lineart"}
+
+
+def run(cmd, timeout=120, **kw):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=timeout, **kw)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(cmd, 1, "", str(exc))
+
+
+def load_cfg():
+    try:
+        return json.loads(CFG.read_text())
+    except Exception:
+        return {}
+
+
+def save_cfg(cfg):
+    CFG.parent.mkdir(parents=True, exist_ok=True)
+    CFG.write_text(json.dumps(cfg, indent=2, ensure_ascii=False))
+
+
+def sane_present():
+    return shutil.which("scanimage") is not None
+
+
+def parse_devices(text):
+    """scanimage -L: device `nome' is a Descricao ..."""
+    devices = []
+    for line in text.splitlines():
+        m = re.match(r"\s*device\s+`([^']+)'\s+is\s+a\s+(.*)", line)
+        if m:
+            devices.append((m.group(1).strip(), m.group(2).strip()))
+    return devices
+
+
+def devices():
+    if not sane_present():
+        return []
+    res = run(["scanimage", "-L"], timeout=60)
+    return parse_devices(res.stdout + "\n" + res.stderr)
+
+
+def default_device(found=None):
+    cfg = load_cfg()
+    if cfg.get("predefinido"):
+        return cfg["predefinido"]
+    found = devices() if found is None else found
+    return found[0][0] if found else None
+
+
+def no_device_help():
+    print("Nenhum scanner detetado pelo SANE.")
+    print("Verifica:")
+    print("  1. Scanner ligado a corrente e por USB (ou na mesma rede).")
+    print("  2. Multifuncoes em rede: eSCL/AirScan (sane-airscan) ou")
+    print("     driver do fabricante (ex.: HP precisa de hplip).")
+    print("  3. Detecao USB crua: sane-find-scanner")
+    print("  4. Permissoes: o utilizador deve estar no grupo 'scanner'")
+    print("     (no C_A OS ja esta; noutra sessao: sudo usermod -aG "
+          "scanner $USER e volta a entrar).")
+    print("Depois corre outra vez: cao-scanner listar")
+
+
+def require_device(args):
+    """Devolve (dispositivo, codigo_erro). Honesto sem scanner."""
+    if not sane_present():
+        print("SANE nao esta instalado/disponivel (scanimage em falta).")
+        print("Na imagem C_A OS vem com sane-utils; fora dela instala "
+              "sane-utils (+ sane-airscan p/ rede).")
+        return None, 1
+    found = devices()
+    device = args.dispositivo or default_device(found)
+    if not found and not args.dispositivo:
+        no_device_help()
+        return None, 1
+    if device and found and device not in [d for d, _ in found]:
+        print(f"Scanner '{device}' nao esta na lista detetada:")
+        for name, desc in found:
+            print(f"  {name}  ({desc})")
+        print("Usa um destes com --dispositivo, ou 'cao-scanner listar'.")
+        return None, 1
+    return device, 0
+
+
+def confirm(args, what):
+    if args.confirmar:
+        return True
+    try:
+        ans = input(f"{what} [s/N] ").strip().lower()
+    except EOFError:
+        return False
+    return ans in ("s", "sim", "y", "yes")
+
+
+def out_path(nome, ext):
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    safe = "".join(c if c.isalnum() or c in "-_" else "-"
+                   for c in (nome or "digitalizacao").lower()
+                   ).strip("-") or "digitalizacao"
+    path = OUT_DIR / f"{stamp}-{safe}.{ext}"
+    n = 2
+    while path.exists():
+        path = OUT_DIR / f"{stamp}-{safe}-{n}.{ext}"
+        n += 1
+    return path
+
+
+def scan_page(device, args, fmt="png"):
+    """Digitaliza 1 pagina para ficheiro temporario final; Path ou None."""
+    cmd = ["scanimage", f"--format={fmt}",
+           f"--resolution={args.resolucao}",
+           f"--mode={MODOS[args.modo]}"]
+    if device:
+        cmd.append(f"--device-name={device}")
+    path = out_path(args.nome, "jpg" if fmt == "jpeg" else fmt)
+    try:
+        with path.open("wb") as fh:
+            res = subprocess.run(cmd, stdout=fh,
+                                 stderr=subprocess.PIPE, text=True,
+                                 timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        path.unlink(missing_ok=True)
+        print(f"Falha ao digitalizar: {exc}")
+        return None
+    if res.returncode != 0 or path.stat().st_size == 0:
+        path.unlink(missing_ok=True)
+        detail = (res.stderr or "").strip().splitlines()
+        print("Falha ao digitalizar"
+              + (f": {detail[-1]}" if detail else "."))
+        print("O scanner pode estar ocupado, sem papel na tampa/ADF, "
+              "ou o modo/resolucao nao ser suportado por ele.")
+        return None
+    return path
+
+
+def pages_to_pdf(pages, pdf_path):
+    """Junta paginas PNG/JPG num PDF com Pillow (vem na imagem)."""
+    try:
+        from PIL import Image
+    except ImportError:
+        print("Pillow nao disponivel para juntar paginas em PDF.")
+        return False
+    images = []
+    try:
+        for page in pages:
+            img = Image.open(page)
+            images.append(img.convert("RGB"))
+        images[0].save(pdf_path, save_all=True,
+                       append_images=images[1:])
+    except Exception as exc:
+        print(f"Falha a criar o PDF: {exc}")
+        return False
+    finally:
+        for img in images:
+            img.close()
+    return pdf_path.exists() and pdf_path.stat().st_size > 0
+
+
+def add_scan_opts(sp):
+    sp.add_argument("--dispositivo")
+    sp.add_argument("--resolucao", type=int, default=300,
+                    help="DPI, 75-1200 (omissao 300)")
+    sp.add_argument("--modo", choices=sorted(MODOS), default="cor")
+    sp.add_argument("--nome", help="nome base do ficheiro guardado")
+    sp.add_argument("--confirmar", action="store_true",
+                    help="digitalizar sem perguntar (uso explicito)")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-scanner")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    sub.add_parser("listar")
+    d = sub.add_parser("predefinido"); d.add_argument("nome", nargs="?")
+    sub.add_parser("ultimas")
+    sub.add_parser("nota")
+    dig = sub.add_parser("digitalizar")
+    add_scan_opts(dig)
+    dig.add_argument("--formato", choices=("png", "jpg"), default="png")
+    pdf = sub.add_parser("pdf")
+    add_scan_opts(pdf)
+    pdf.add_argument("--paginas", type=int, default=1)
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+
+    if cmd == "estado":
+        print("SANE (scanimage):",
+              "disponivel" if sane_present() else "NAO disponivel")
+        found = devices()
+        print("Scanners:", len(found))
+        for name, desc in found:
+            print(f"  {name}  ({desc})")
+        print("Predefinido:", default_device(found) or "nenhum")
+        print("Pasta de saida:", OUT_DIR)
+        if sane_present() and not found:
+            print("(nenhum scanner ligado agora - 'cao-scanner nota')")
+        return 0
+    if cmd == "listar":
+        if not sane_present():
+            print("SANE nao esta instalado/disponivel "
+                  "(scanimage em falta).")
+            return 1
+        found = devices()
+        if not found:
+            no_device_help()
+            return 1
+        for name, desc in found:
+            print(f"{name}\t{desc}")
+        return 0
+    if cmd == "predefinido":
+        if not args.nome:
+            print(default_device() or "nenhum")
+            return 0
+        cfg = load_cfg(); cfg["predefinido"] = args.nome; save_cfg(cfg)
+        print(f"Scanner predefinido: {args.nome}")
+        return 0
+    if cmd == "ultimas":
+        try:
+            files = sorted(OUT_DIR.iterdir(),
+                           key=lambda f: f.stat().st_mtime, reverse=True)
+        except OSError:
+            files = []
+        files = [f for f in files if f.is_file()][:10]
+        if not files:
+            print(f"Sem digitalizacoes em {OUT_DIR} ainda.")
+            return 0
+        for f in files:
+            print(f"{f}  ({f.stat().st_size // 1024} KB)")
+        return 0
+    if cmd == "nota":
+        print("Ligar um scanner ao C_A OS:\n"
+              "1. USB: liga e corre 'cao-scanner listar' - a maioria "
+              "funciona logo (SANE).\n"
+              "2. Rede/Wi-Fi: multifuncoes modernas falam eSCL/AirScan "
+              "(sane-airscan incluido); tem de estar na mesma rede.\n"
+              "3. HP: alguns modelos precisam do driver hplip "
+              "(nao incluido; instala com a Loja/apt se preciso).\n"
+              "4. Define o predefinido: cao-scanner predefinido <nome>\n"
+              "5. Digitaliza: cao-scanner digitalizar | cao-scanner pdf "
+              "--paginas 3\n"
+              f"As digitalizacoes ficam em {OUT_DIR}.")
+        return 0
+    if cmd in ("digitalizar", "pdf"):
+        if not 75 <= args.resolucao <= 1200:
+            print("Resolucao fora do intervalo: usa 75-1200 DPI.")
+            return 2
+        device, err = require_device(args)
+        if err:
+            return err
+        if cmd == "digitalizar":
+            print(f"Scanner: {device} | {args.resolucao} DPI | "
+                  f"modo {args.modo} | formato {args.formato}")
+            print(f"Destino: {OUT_DIR}/")
+            if not confirm(args, "Digitalizar agora?"):
+                print("Cancelado. Nada foi digitalizado.")
+                return 0
+            fmt = "jpeg" if args.formato == "jpg" else "png"
+            path = scan_page(device, args, fmt)
+            if path is None:
+                return 1
+            print(f"Guardado em {path} "
+                  f"({path.stat().st_size // 1024} KB)")
+            return 0
+        # pdf: 1+ paginas -> um PDF; paginas PNG ficam ao lado? Nao:
+        # sao temporarias e apagam-se depois de juntar (PDF e o resultado).
+        paginas = max(1, args.paginas)
+        print(f"Scanner: {device} | {args.resolucao} DPI | "
+              f"modo {args.modo} | {paginas} pagina(s) -> PDF")
+        print(f"Destino: {OUT_DIR}/")
+        if not confirm(args, "Digitalizar para PDF agora?"):
+            print("Cancelado. Nada foi digitalizado.")
+            return 0
+        pages = []
+        for i in range(1, paginas + 1):
+            if i > 1 and not args.confirmar:
+                try:
+                    input(f"Pagina {i}/{paginas}: troca a folha e "
+                          "prime Enter...")
+                except EOFError:
+                    break
+            page = scan_page(device, args, "png")
+            if page is None:
+                for done in pages:
+                    done.unlink(missing_ok=True)
+                print("PDF cancelado; paginas parciais apagadas.")
+                return 1
+            pages.append(page)
+            print(f"Pagina {i}/{paginas} digitalizada.")
+        pdf_path = out_path(args.nome, "pdf")
+        ok = pages_to_pdf(pages, pdf_path)
+        for page in pages:
+            page.unlink(missing_ok=True)
+        if not ok:
+            pdf_path.unlink(missing_ok=True)
+            return 1
+        print(f"Guardado em {pdf_path} "
+              f"({pdf_path.stat().st_size // 1024} KB, "
+              f"{len(pages)} pagina(s))")
+        return 0
+    p.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

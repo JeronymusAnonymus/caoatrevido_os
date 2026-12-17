@@ -5,6 +5,11 @@
 #   cao-loja instalar <pkg>   instala (pede sudo se preciso)
 #   cao-loja procurar <txt>   procura nos repositórios
 #   cao-loja flatpak          prepara Flatpak + Flathub (opcional)
+#   cao-loja atualizacoes [--atualizar-listas]
+#                             VERIFICA atualizacoes (apt/flatpak/
+#                             C_A OS) sem instalar nada; sem
+#                             --atualizar-listas usa as listas
+#                             apt da ultima atualizacao
 set -eu
 cmd="${1:-lista}"
 case "$cmd" in
@@ -21,6 +26,7 @@ case "$cmd" in
     echo "  htop               monitor do sistema"
     echo "  figlet             texto gigante"
     echo "Qualquer pacote Debian serve: cao-loja procurar <texto>"
+    echo "Verificar atualizacoes (sem instalar): cao-loja atualizacoes"
     ;;
   instalar)
     pkg="${2:?Uso: cao-loja instalar <pacote>}"
@@ -41,8 +47,50 @@ case "$cmd" in
     flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
     echo "Flatpak pronto. Ex.: flatpak install flathub org.mozilla.firefox"
     ;;
+  atualizacoes)
+    # Fase 23: centro de software - verificar, nao instalar.
+    if [ "${2:-}" = "--atualizar-listas" ]; then
+      echo "A atualizar as listas apt (precisa de rede/sudo)..."
+      if [ "$(id -u)" -ne 0 ]; then sudo apt-get update; else apt-get update; fi
+    elif [ -n "${2:-}" ]; then
+      echo "Uso: cao-loja atualizacoes [--atualizar-listas]" >&2; exit 2
+    fi
+    echo "Atualizacoes Debian (apt, com as listas atuais):"
+    if command -v apt >/dev/null 2>&1; then
+      lista=$(apt list --upgradable 2>/dev/null | grep -v '^Listing' || true)
+      if [ -n "$lista" ]; then
+        n=$(printf '%s\n' "$lista" | grep -c .)
+        echo "  $n pacote(s) com atualizacao disponivel:"
+        printf '%s\n' "$lista" | head -30 | sed 's/^/  /'
+        if [ "$n" -gt 30 ]; then echo "  ... e mais $((n - 30))"; fi
+      else
+        echo "  0 pacotes. (Se as listas estiverem velhas: cao-loja atualizacoes --atualizar-listas)"
+      fi
+    else
+      echo "  apt nao encontrado nesta sessao - nao consigo verificar."
+    fi
+    if command -v flatpak >/dev/null 2>&1; then
+      echo "Atualizacoes Flatpak:"
+      if flista=$(flatpak remote-ls --updates 2>/dev/null); then
+        if [ -n "$flista" ]; then
+          fn=$(printf '%s\n' "$flista" | grep -c .)
+          echo "  $fn app(s) Flatpak com atualizacao:"
+          printf '%s\n' "$flista" | head -30 | sed 's/^/  /'
+        else
+          echo "  0 apps Flatpak."
+        fi
+      else
+        echo "  nao foi possivel verificar (sem rede/remoto?)."
+      fi
+    fi
+    if command -v cao-update >/dev/null 2>&1; then
+      echo "C_A OS:"
+      cao-update verificar || echo "  (sem ligacao ao GitHub ou ja atualizado - ver acima)"
+    fi
+    echo "So verificacao: nada foi instalado. Instalar: Definições > C_A Update, ou sudo apt upgrade."
+    ;;
   *)
-    echo "Uso: cao-loja [lista|instalar <pkg>|procurar <txt>|flatpak]" >&2
+    echo "Uso: cao-loja [lista|instalar <pkg>|procurar <txt>|flatpak|atualizacoes [--atualizar-listas]]" >&2
     exit 2
     ;;
 esac

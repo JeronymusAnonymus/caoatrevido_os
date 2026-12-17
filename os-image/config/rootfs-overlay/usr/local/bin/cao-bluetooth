@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""cao-bluetooth - Bluetooth e audio Bluetooth no C_A OS (fase 18).
+
+Wrapper honesto do bluetoothctl (BlueZ): adaptador, procura,
+emparelhar/ligar/desligar/confiar/esquecer dispositivos e usar uns
+auscultadores/altifalante Bluetooth como saida de som predefinida
+(PipeWire/PulseAudio via pactl). Sem adaptador ou sem bluetoothctl,
+diz isso e nao finge ligacoes.
+
+Comandos:
+  estado                  adaptador? ligado? emparelhados/ligados
+  listar [todos]          dispositivos conhecidos (omissao:
+                          emparelhados; 'todos' inclui procurados)
+  procurar [SEGUNDOS]     procura dispositivos novos (1-30, omissao
+                          10) e lista o que encontrou
+  emparelhar MAC          emparelha + confia (pair + trust)
+  ligar MAC [--audio]     liga; --audio tambem poe como saida de som
+  desligar MAC            desliga o dispositivo
+  confiar MAC             confia (reconecta sozinho no futuro)
+  esquecer MAC            remove o emparelhamento (pede confirmacao)
+  adaptador ligar|desligar  liga/desliga o adaptador (power on/off)
+  audio [MAC]             sem MAC: lista saidas Bluetooth; com MAC:
+                          poe esse dispositivo como saida predefinida
+                          e move o som que esta a tocar
+  nota                    como ligar auscultadores/altifalantes
+
+MAC no formato AA:BB:CC:DD:EE:FF (sai de 'procurar'/'listar').
+Limites honestos: emparelhar pode pedir PIN/confirmacao no outro
+dispositivo; audio Bluetooth precisa do PipeWire com suporte
+Bluetooth (libspa-0.2-bluetooth, incluido na imagem) e de firmware
+do adaptador - alguns adaptadores precisam de firmware proprietario
+que pode nao vir na imagem.
+"""
+import argparse
+import re
+import shutil
+import subprocess
+import sys
+
+MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
+DEVICE_RE = re.compile(
+    r"^Device\s+(([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})\s*(.*)$")
+
+
+def run(cmd, timeout=30):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(cmd, 1, "", str(exc))
+
+
+def btctl(*args, timeout=30):
+    return run(["bluetoothctl", *args], timeout=timeout)
+
+
+def parse_show(text):
+    """bluetoothctl show -> dict (adaptador, ligado, nome...)."""
+    info = {"presente": False, "ligado": False, "nome": None,
+            "mac": None, "a_procurar": False}
+    if not text or "No default controller" in text:
+        return info
+    m = re.search(r"Controller\s+(([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})",
+                  text)
+    if m:
+        info["presente"] = True
+        info["mac"] = m.group(1).upper()
+    info["ligado"] = "Powered: yes" in text
+    info["a_procurar"] = "Discovering: yes" in text
+    m = re.search(r"^\s*Name:\s*(.+)$", text, re.M)
+    if m:
+        info["nome"] = m.group(1).strip()
+    return info
+
+
+def adapter():
+    """(info, erro) - erro None se ha adaptador utilizavel."""
+    if not shutil.which("bluetoothctl"):
+        return None, ("bluetoothctl nao esta instalado/disponivel. "
+                      "Na imagem C_A OS vem com o pacote bluez; fora "
+                      "dela instala 'bluez'.")
+    res = btctl("show", timeout=10)
+    info = parse_show(res.stdout + res.stderr)
+    if not info["presente"]:
+        return None, ("Sem adaptador Bluetooth detetado (nenhum "
+                      "controlador). Verifica: adaptador USB ligado / "
+                      "Bluetooth do portatil ligado (tecla Fn ou "
+                      "rfkill), servico bluetooth a correr "
+                      "(systemctl status bluetooth) e firmware do "
+                      "adaptador instalado.")
+    return info, None
+
+
+def parse_devices(text):
+    """Linhas 'Device MAC Nome' -> [(MAC, nome)] sem duplicados."""
+    found = []
+    seen = set()
+    for line in (text or "").splitlines():
+        m = DEVICE_RE.match(line.strip())
+        if m and m.group(1).upper() not in seen:
+            seen.add(m.group(1).upper())
+            found.append((m.group(1).upper(),
+                          m.group(3).strip() or "(sem nome)"))
+    return found
+
+
+def devices(kind=None):
+    """kind: None=todos, 'Paired', 'Connected', 'Bonded'..."""
+    args = ["devices"] + ([kind] if kind else [])
+    res = btctl(*args, timeout=10)
+    found = parse_devices(res.stdout)
+    if not found and kind == "Paired":
+        # BlueZ antigo: paired-devices em vez de devices Paired.
+        found = parse_devices(btctl("paired-devices",
+                                    timeout=10).stdout)
+    return found
+
+
+def device_info(mac):
+    res = btctl("info", mac, timeout=10)
+    text = res.stdout + res.stderr
+    if "not available" in text.lower() or "Device " not in text:
+        return {}
+    info = {}
+    for key, label in (("nome", "Name"), ("alias", "Alias"),
+                       ("emparelhado", "Paired"),
+                       ("ligado", "Connected"),
+                       ("confiado", "Trusted"),
+                       ("icone", "Icon")):
+        m = re.search(rf"^\s*{label}:\s*(.+)$", text, re.M)
+        if m:
+            value = m.group(1).strip()
+            info[key] = value == "yes" if label in (
+                "Paired", "Connected", "Trusted") else value
+    return info
+
+
+def valid_mac(mac):
+    return bool(mac and MAC_RE.match(mac.strip()))
+
+
+def require_adapter():
+    info, err = adapter()
+    if err:
+        print(err)
+        return None
+    return info
+
+
+def require_mac(mac):
+    if not valid_mac(mac or ""):
+        print(f"MAC invalido: {mac!r}. Usa o formato "
+              "AA:BB:CC:DD:EE:FF (ve 'cao-bluetooth procurar').")
+        return None
+    return mac.strip().upper()
+
+
+def bt_action(verb, mac, ok_words, done_msg, timeout=60):
+    """Corre bluetoothctl <verb> MAC e interpreta a resposta."""
+    res = btctl(verb, mac, timeout=timeout)
+    text = (res.stdout + res.stderr).strip()
+    low = text.lower()
+    if any(w in low for w in ok_words):
+        print(done_msg)
+        return 0
+    detail = text.splitlines()[-1] if text else "sem resposta"
+    print(f"Nao consegui ({verb} {mac}): {detail}")
+    return 1
+
+
+# ---------- audio Bluetooth (PipeWire/PulseAudio via pactl) ----------
+def parse_sinks(text):
+    """pactl list short sinks -> [(nome, mac_ou_None)]."""
+    sinks = []
+    for line in (text or "").splitlines():
+        parts = line.split("\t") if "\t" in line else line.split()
+        if len(parts) < 2:
+            continue
+        name = parts[1].strip()
+        m = re.search(r"bluez_output\.([0-9A-Fa-f_]{17})", name)
+        mac = m.group(1).replace("_", ":").upper() if m else None
+        sinks.append((name, mac))
+    return sinks
+
+
+def audio_sinks():
+    if not shutil.which("pactl"):
+        return None
+    res = run(["pactl", "list", "short", "sinks"], timeout=10)
+    if res.returncode != 0:
+        return None
+    return parse_sinks(res.stdout)
+
+
+def set_audio(mac):
+    """Poe o dispositivo Bluetooth como saida predefinida."""
+    sinks = audio_sinks()
+    if sinks is None:
+        print("pactl nao disponivel - nao consigo mudar a saida de "
+              "som (PipeWire/PulseAudio a correr?). O dispositivo "
+              "pode estar ligado; escolhe a saida no misturador "
+              "(pavucontrol).")
+        return 1
+    bt_sinks = [(n, m) for n, m in sinks if m]
+    if not bt_sinks:
+        print("Nenhuma saida de som Bluetooth no PipeWire. Liga "
+              "primeiro os auscultadores/altifalante "
+              f"(cao-bluetooth ligar {mac}) e tenta outra vez; se "
+              "continuar sem aparecer, o perfil de audio (A2DP) "
+              "pode nao ter negociado.")
+        return 1
+    target = None
+    for name, sink_mac in bt_sinks:
+        if sink_mac == mac:
+            target = name
+            break
+    if target is None:
+        print(f"O dispositivo {mac} nao tem saida de audio ativa. "
+              "Saidas Bluetooth disponiveis:")
+        for name, sink_mac in bt_sinks:
+            print(f"  {sink_mac}\t{name}")
+        return 1
+    res = run(["pactl", "set-default-sink", target], timeout=10)
+    if res.returncode != 0:
+        print("Nao consegui definir a saida predefinida: "
+              + (res.stderr.strip() or target))
+        return 1
+    # Move o som que ja esta a tocar para a nova saida.
+    moved = 0
+    inputs = run(["pactl", "list", "short", "sink-inputs"],
+                 timeout=10).stdout
+    for line in inputs.splitlines():
+        parts = line.split()
+        if parts and parts[0].isdigit():
+            if run(["pactl", "move-sink-input", parts[0], target],
+                   timeout=10).returncode == 0:
+                moved += 1
+    print(f"Saida de som: Bluetooth {mac} ({target})"
+          + (f"; {moved} fluxo(s) movido(s)." if moved else "."))
+    return 0
+
+
+def confirm(what):
+    try:
+        ans = input(f"{what} [s/N] ").strip().lower()
+    except EOFError:
+        return False
+    return ans in ("s", "sim", "y", "yes")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-bluetooth")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    lst = sub.add_parser("listar")
+    lst.add_argument("ambito", nargs="?", default="emparelhados",
+                     choices=("emparelhados", "ligados", "todos"))
+    proc = sub.add_parser("procurar")
+    proc.add_argument("segundos", type=int, nargs="?", default=10)
+    for name in ("emparelhar", "desligar", "confiar"):
+        sp = sub.add_parser(name)
+        sp.add_argument("mac")
+    lig = sub.add_parser("ligar")
+    lig.add_argument("mac")
+    lig.add_argument("--audio", action="store_true",
+                     help="tambem por como saida de som predefinida")
+    esq = sub.add_parser("esquecer")
+    esq.add_argument("mac")
+    esq.add_argument("--confirmar", action="store_true")
+    ad = sub.add_parser("adaptador")
+    ad.add_argument("acao", choices=("ligar", "desligar"))
+    aud = sub.add_parser("audio")
+    aud.add_argument("mac", nargs="?")
+    sub.add_parser("nota")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+
+    if cmd == "nota":
+        print("Ligar auscultadores/altifalante Bluetooth ao C_A OS:\n"
+              "1. Poe o dispositivo em modo de emparelhamento.\n"
+              "2. cao-bluetooth procurar        (lista MAC + nomes)\n"
+              "3. cao-bluetooth emparelhar MAC  (pair + trust)\n"
+              "4. cao-bluetooth ligar MAC --audio\n"
+              "   (liga e poe como saida de som predefinida)\n"
+              "Ou usa Definições > Bluetooth e dispositivos.\n"
+              "Sem adaptador: dongle USB Bluetooth ou verifica "
+              "rfkill/servico bluetooth/firmware (ver 'estado'). "
+              "Audio precisa do PipeWire com libspa-0.2-bluetooth "
+              "(incluido); microfone Bluetooth (HFP) pode baixar a "
+              "qualidade do audio - e normal no Bluetooth classico.")
+        return 0
+
+    if cmd == "estado":
+        info, err = adapter()
+        if err:
+            print("Bluetooth: sem adaptador/servico.")
+            print(err)
+            return 1
+        paired = devices("Paired")
+        connected = devices("Connected")
+        print(f"Adaptador: {info['nome'] or 'Bluetooth'} "
+              f"({info['mac']}) - "
+              + ("ligado" if info["ligado"] else "DESLIGADO "
+                 "(cao-bluetooth adaptador ligar)"))
+        print(f"Emparelhados: {len(paired)} | Ligados: "
+              f"{len(connected)}")
+        for mac, name in connected:
+            print(f"  ligado\t{mac}\t{name}")
+        sinks = audio_sinks()
+        if sinks is None:
+            print("Audio: pactl indisponivel (sem PipeWire/"
+                  "PulseAudio?)")
+        else:
+            bt = [m for _n, m in sinks if m]
+            print("Saidas de audio Bluetooth: "
+                  + (", ".join(bt) if bt else "nenhuma ativa"))
+        return 0
+
+    # Daqui para baixo e preciso adaptador (audio sozinho nao: pode
+    # haver sink sem adaptador responder; trata-se abaixo).
+    if cmd == "audio" and not args.mac:
+        sinks = audio_sinks()
+        if sinks is None:
+            print("pactl nao disponivel - sem PipeWire/PulseAudio "
+                  "nao consigo listar saidas de som.")
+            return 1
+        bt = [(n, m) for n, m in sinks if m]
+        if not bt:
+            print("Nenhuma saida de som Bluetooth ativa. Liga um "
+                  "dispositivo: cao-bluetooth ligar MAC --audio")
+            return 1
+        for name, mac in bt:
+            print(f"{mac}\t{name}")
+        return 0
+
+    if require_adapter() is None:
+        return 1
+
+    if cmd == "listar":
+        kind = {"emparelhados": "Paired", "ligados": "Connected",
+                "todos": None}[args.ambito]
+        found = devices(kind)
+        if not found:
+            print("Nenhum dispositivo "
+                  + {"emparelhados": "emparelhado",
+                     "ligados": "ligado",
+                     "todos": "conhecido"}[args.ambito]
+                  + ". Procura novos: cao-bluetooth procurar")
+            return 0
+        connected = {m for m, _n in devices("Connected")}
+        paired = {m for m, _n in devices("Paired")}
+        for mac, name in found:
+            flags = []
+            if mac in paired:
+                flags.append("emparelhado")
+            if mac in connected:
+                flags.append("ligado")
+            print(f"{mac}\t{name}\t{','.join(flags) or '-'}")
+        return 0
+
+    if cmd == "procurar":
+        if not 1 <= args.segundos <= 30:
+            print("Segundos fora do intervalo: usa 1-30.")
+            return 2
+        print(f"A procurar dispositivos Bluetooth "
+              f"({args.segundos}s)... poe o dispositivo em modo de "
+              "emparelhamento.")
+        btctl("--timeout", str(args.segundos), "scan", "on",
+              timeout=args.segundos + 15)
+        found = devices()
+        if not found:
+            print("Nada encontrado. O dispositivo esta em modo de "
+                  "emparelhamento e perto do computador?")
+            return 1
+        paired = {m for m, _n in devices("Paired")}
+        connected = {m for m, _n in devices("Connected")}
+        for mac, name in found:
+            flags = []
+            if mac in paired:
+                flags.append("emparelhado")
+            if mac in connected:
+                flags.append("ligado")
+            print(f"{mac}\t{name}\t{','.join(flags) or 'novo'}")
+        print("Emparelhar: cao-bluetooth emparelhar MAC")
+        return 0
+
+    if cmd == "adaptador":
+        verb = "on" if args.acao == "ligar" else "off"
+        return bt_action_power(verb)
+
+    mac = require_mac(getattr(args, "mac", None))
+    if mac is None:
+        return 2
+
+    if cmd == "emparelhar":
+        code = bt_action(
+            "pair", mac,
+            ("pairing successful", "already paired", "paired: yes"),
+            f"Emparelhado: {mac}", timeout=90)
+        if code != 0:
+            print("Se pediu PIN/confirmacao, aceita no outro "
+                  "dispositivo e tenta outra vez.")
+            return code
+        bt_action("trust", mac, ("trust succeeded", "trusted: yes"),
+                  f"Confiado: {mac} (reconecta sozinho)")
+        print(f"Liga com: cao-bluetooth ligar {mac} --audio")
+        return 0
+    if cmd == "ligar":
+        code = bt_action(
+            "connect", mac,
+            ("connection successful", "connected: yes",
+             "already connected"),
+            f"Ligado: {mac}", timeout=60)
+        if code == 0 and args.audio:
+            return set_audio(mac)
+        return code
+    if cmd == "desligar":
+        return bt_action("disconnect", mac,
+                         ("successful disconnected",
+                          "connected: no", "not connected"),
+                         f"Desligado: {mac}")
+    if cmd == "confiar":
+        return bt_action("trust", mac,
+                         ("trust succeeded", "trusted: yes"),
+                         f"Confiado: {mac}")
+    if cmd == "esquecer":
+        if not args.confirmar and not confirm(
+                f"Esquecer {mac} (remove o emparelhamento)?"):
+            print("Cancelado. Nada foi removido.")
+            return 0
+        return bt_action("remove", mac,
+                         ("device has been removed", "removed"),
+                         f"Esquecido: {mac}")
+    if cmd == "audio":
+        return set_audio(mac)
+    p.print_help()
+    return 2
+
+
+def bt_action_power(verb):
+    res = btctl("power", verb, timeout=15)
+    text = (res.stdout + res.stderr).lower()
+    if "succeeded" in text or f"powered: {'yes' if verb == 'on' else 'no'}" in text:
+        print("Adaptador Bluetooth "
+              + ("ligado." if verb == "on" else "desligado."))
+        return 0
+    print("Nao consegui mudar o adaptador: "
+          + ((res.stdout + res.stderr).strip().splitlines() or
+             ["sem resposta"])[-1])
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

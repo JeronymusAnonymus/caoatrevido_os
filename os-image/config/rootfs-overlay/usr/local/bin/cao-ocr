@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""cao-ocr - ler texto de imagens (OCR) no C_A OS (fase 21).
+
+Usa o tesseract (motor OCR livre) com o pacote de portugues
+(tesseract-ocr-por) incluidos na imagem. Le capturas de ecra,
+digitalizacoes do scanner (cao-scanner) e fotos de texto.
+
+Comandos:
+  estado                 tesseract instalado? linguas disponiveis?
+  linguas                linguas instaladas (por = portugues)
+  ler IMAGEM [--lingua por|eng|por+eng] [--psm N]
+             [--saida FICHEIRO.txt [--substituir]] [--copiar]
+                         texto reconhecido (stdout); --copiar poe
+                         na area de transferencia via xclip
+  ultima [opcoes]        OCR da captura mais recente em ~/Imagens
+  nota                   limites honestos
+
+Limites honestos: OCR nao e magia - texto pequeno, desfocado,
+torto ou manuscrito sai com erros; confere sempre antes de usar
+(numeros e codigos sobretudo). Sem tesseract instalado, diz isso
+e nao inventa texto nenhum. A imagem nao sai do computador:
+o reconhecimento e todo local, sem nuvem.
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+EXTENSOES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp",
+             ".pnm", ".ppm", ".pgm", ".webp"}
+LINGUA_OMISSAO = "por"
+
+
+def tesseract():
+    return shutil.which("tesseract")
+
+
+def linguas_instaladas():
+    exe = tesseract()
+    if not exe:
+        return []
+    try:
+        proc = subprocess.run([exe, "--list-langs"],
+                              capture_output=True, text=True,
+                              timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    linhas = (proc.stdout + proc.stderr).splitlines()
+    return [l.strip() for l in linhas
+            if l.strip() and not l.startswith("List of")]
+
+
+def versao():
+    exe = tesseract()
+    if not exe:
+        return None
+    try:
+        proc = subprocess.run([exe, "--version"],
+                              capture_output=True, text=True,
+                              timeout=20)
+        primeira = (proc.stdout + proc.stderr).splitlines()
+        return primeira[0].strip() if primeira else "tesseract"
+    except (OSError, subprocess.TimeoutExpired):
+        return "tesseract"
+
+
+def sem_tesseract():
+    print("OCR nao disponivel: o tesseract nao esta instalado "
+          "nesta sessao, por isso nao consigo ler texto de "
+          "imagens (e nao vou inventar texto).\n"
+          "Instalar: cao-loja instalar tesseract-ocr "
+          "tesseract-ocr-por tesseract-ocr-eng\n"
+          "Na imagem do C_A OS estes pacotes ja vem incluidos; "
+          "se estas numa imagem antiga, atualiza primeiro.")
+    return 1
+
+
+def ultima_captura():
+    pasta = Path(os.environ.get("CAO_OCR_IMAGENS",
+                                Path.home() / "Imagens"))
+    try:
+        imagens = [p for p in pasta.rglob("*")
+                   if p.is_file()
+                   and p.suffix.lower() in EXTENSOES]
+    except OSError:
+        imagens = []
+    if not imagens:
+        return None
+    return max(imagens, key=lambda p: p.stat().st_mtime)
+
+
+def ler_imagem(imagem, lingua, psm):
+    """Devolve (texto, erro). Texto vazio e resultado valido."""
+    exe = tesseract()
+    if not exe:
+        return None, "sem-tesseract"
+    instaladas = linguas_instaladas()
+    pedidas = lingua.split("+")
+    em_falta = [l for l in pedidas if instaladas and l not in instaladas]
+    if em_falta:
+        return None, (
+            f"Lingua nao instalada: {', '.join(em_falta)}. "
+            f"Disponiveis: {', '.join(instaladas) or 'nenhuma'}. "
+            "Portugues: cao-loja instalar tesseract-ocr-por")
+    try:
+        proc = subprocess.run(
+            [exe, str(imagem), "stdout", "-l", lingua,
+             "--psm", str(psm)],
+            capture_output=True, text=True, timeout=180)
+    except subprocess.TimeoutExpired:
+        return None, "O tesseract demorou demasiado (180 s) e foi parado."
+    except OSError as exc:
+        return None, f"Nao consegui correr o tesseract: {exc}"
+    if proc.returncode != 0:
+        detalhe = (proc.stderr or "").strip().splitlines()
+        return None, ("O tesseract falhou nesta imagem"
+                      + (f": {detalhe[-1]}" if detalhe else "."))
+    return proc.stdout.strip("\n"), None
+
+
+def copiar(texto):
+    xclip = shutil.which("xclip")
+    if not xclip:
+        return False
+    try:
+        subprocess.run([xclip, "-selection", "clipboard"],
+                       input=texto, text=True, timeout=10,
+                       check=True)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def cmd_estado(_args):
+    if not tesseract():
+        return sem_tesseract()
+    langs = linguas_instaladas()
+    print(f"OCR: {versao()}")
+    print("Linguas instaladas: " + (", ".join(langs) or "nenhuma"))
+    if "por" in langs:
+        print("Portugues (por): sim - e a lingua por omissao.")
+    else:
+        print("Portugues (por): NAO instalado. "
+              "cao-loja instalar tesseract-ocr-por "
+              "(sem ele, cao-ocr ler --lingua eng le em ingles).")
+    print("Reconhecimento 100% local; a imagem nao sai daqui.")
+    return 0
+
+
+def cmd_linguas(_args):
+    if not tesseract():
+        return sem_tesseract()
+    for lingua in linguas_instaladas():
+        print(lingua)
+    return 0
+
+
+def cmd_ler(args):
+    if not tesseract():
+        return sem_tesseract()
+    if args.cmd == "ultima":
+        imagem = ultima_captura()
+        if imagem is None:
+            print("Nao encontrei imagens em ~/Imagens. "
+                  "Faz uma captura (PrintScreen) ou indica o "
+                  "ficheiro: cao-ocr ler IMAGEM")
+            return 1
+        print(f"# captura mais recente: {imagem}", file=sys.stderr)
+    else:
+        imagem = Path(args.imagem).expanduser()
+    if not imagem.is_file():
+        print(f"Imagem nao encontrada: {imagem}")
+        return 1
+    if imagem.suffix.lower() not in EXTENSOES:
+        print(f"Formato nao suportado ({imagem.suffix or 'sem extensao'}). "
+              "Usa PNG, JPG, TIFF, BMP ou WebP. "
+              "PDF nao entra: digitaliza/exporta a pagina como imagem.")
+        return 2
+    if not 0 <= args.psm <= 13:
+        print("PSM fora do intervalo: usa 0-13 (6 = bloco de texto, "
+              "omissao; 3 = pagina automatica).")
+        return 2
+    lingua = args.lingua or LINGUA_OMISSAO
+    if not all(l.isalpha() and 2 <= len(l) <= 8
+               for l in lingua.split("+")):
+        print("Lingua invalida: usa codigos como por, eng ou por+eng.")
+        return 2
+    texto, erro = ler_imagem(imagem, lingua, args.psm)
+    if erro == "sem-tesseract":
+        return sem_tesseract()
+    if erro:
+        print(erro)
+        return 1
+    if args.saida:
+        destino = Path(args.saida).expanduser()
+        if destino.exists() and not args.substituir:
+            print(f"Ja existe {destino}; usa --substituir para "
+                  "escrever por cima.")
+            return 1
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(texto + "\n")
+        print(f"Texto guardado em {destino} "
+              f"({len(texto)} caracteres). Confere os erros "
+              "tipicos do OCR antes de usar.")
+    else:
+        print(texto)
+        if not texto.strip():
+            print("# nenhum texto reconhecido nesta imagem "
+                  "(demasiado pequena/desfocada, ou sem texto)",
+                  file=sys.stderr)
+    if args.copiar:
+        if copiar(texto):
+            print("# copiado para a area de transferencia",
+                  file=sys.stderr)
+        else:
+            print("# nao consegui copiar (xclip em falta); "
+                  "o texto esta acima", file=sys.stderr)
+    return 0
+
+
+def cmd_nota(_args):
+    print("OCR (cao-ocr / app OCR):\n"
+          "cao-ocr ler IMAGEM [--lingua por|eng|por+eng] "
+          "[--saida texto.txt] [--copiar]\n"
+          "cao-ocr ultima   OCR da captura mais recente\n"
+          "cao-ocr estado   tesseract e linguas instaladas\n"
+          "Motor tesseract com portugues (por) por omissao, tudo "
+          "local, sem nuvem. Honesto: texto pequeno, desfocado, "
+          "torto ou manuscrito sai com erros - confere sempre, "
+          "sobretudo numeros e codigos. Sem tesseract instalado "
+          "diz isso e nao inventa texto. PDF nao entra direto: "
+          "exporta a pagina como imagem ou digitaliza "
+          "(cao-scanner) e le o PNG.")
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-ocr")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    sub.add_parser("linguas")
+    for nome in ("ler", "ultima"):
+        sp = sub.add_parser(nome)
+        if nome == "ler":
+            sp.add_argument("imagem")
+        sp.add_argument("--lingua")
+        sp.add_argument("--psm", type=int, default=6)
+        sp.add_argument("--saida")
+        sp.add_argument("--substituir", action="store_true")
+        sp.add_argument("--copiar", action="store_true")
+    sub.add_parser("nota")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+    if cmd in ("ler", "ultima"):
+        return cmd_ler(args)
+    return {"estado": cmd_estado, "linguas": cmd_linguas,
+            "nota": cmd_nota}[cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

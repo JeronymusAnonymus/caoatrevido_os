@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""cao-imprimir - impressoras CUPS no C_A OS (fase 14).
+
+O OS faz tarefas e, se necessario, imprime os resultados: diario do
+AutoBuild, exportacao de memorias, relatorios e resultados de testes.
+Nada imprime sem pre-visualizacao + confirmacao (exceto com
+--confirmar explicito). Sem impressora/CUPS, diz isso honestamente e
+pode guardar o documento em ~/Documentos/impressoes/.
+
+Comandos:
+  estado                    CUPS, impressora predefinida, fila
+  listar                    impressoras conhecidas (lpstat -p)
+  predefinida [nome]        ver/definir impressora predefinida
+  fila                      trabalhos na fila (lpstat -o)
+  cancelar <job|todos>      cancelar trabalho(s)
+  teste                     pagina de teste (preview + confirmar)
+  ficheiro <caminho>        imprimir ficheiro de texto
+  texto <palavras...>       imprimir texto
+  resultado <tipo>          autobuild | memorias | relatorio | testes
+  adicionar-nota            como adicionar impressora (CUPS web/lpadmin)
+
+Opcoes de impressao: --impressora NOME, --copias N, --confirmar,
+--guardar (guardar copia em Documentos/impressoes em vez de imprimir).
+Config: ~/.config/cao/impressora.json (predefinida escolhida aqui).
+"""
+import argparse
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+CFG = Path(os.environ.get("CAO_IMPRIMIR_CONFIG",
+                          HOME / ".config/cao/impressora.json"))
+OUT_DIR = HOME / "Documentos" / "impressoes"
+
+
+def run(cmd, **kw):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=30, **kw)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(cmd, 1, "", str(exc))
+
+
+def load_cfg():
+    try:
+        return json.loads(CFG.read_text())
+    except Exception:
+        return {}
+
+
+def save_cfg(cfg):
+    CFG.parent.mkdir(parents=True, exist_ok=True)
+    CFG.write_text(json.dumps(cfg, indent=2, ensure_ascii=False))
+
+
+def cups_present():
+    return shutil.which("lpstat") is not None and shutil.which("lp") is not None
+
+
+def default_printer():
+    cfg = load_cfg()
+    if cfg.get("predefinida"):
+        return cfg["predefinida"]
+    if cups_present():
+        out = run(["lpstat", "-d"]).stdout
+        # "system default destination: NOME" / PT variants
+        if ":" in out:
+            name = out.rsplit(":", 1)[-1].strip()
+            if name and "no" not in name.lower()[:3]:
+                return name
+    return None
+
+
+def printers():
+    if not cups_present():
+        return []
+    out = run(["lpstat", "-p"]).stdout
+    names = []
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] in ("printer", "impressora"):
+            names.append(parts[1])
+    return names
+
+
+def queue():
+    if not cups_present():
+        return []
+    return [l for l in run(["lpstat", "-o"]).stdout.splitlines() if l.strip()]
+
+
+def preview(title, text):
+    lines = text.splitlines()
+    print(f"--- Pre-visualizacao: {title} ---")
+    print(f"({len(lines)} linhas, {len(text)} caracteres)")
+    for line in lines[:40]:
+        print(line)
+    if len(lines) > 40:
+        print(f"... (+{len(lines) - 40} linhas)")
+    print("--- fim da pre-visualizacao ---")
+
+
+def confirm(args):
+    if args.confirmar:
+        return True
+    try:
+        ans = input("Imprimir? [s/N] ").strip().lower()
+    except EOFError:
+        return False
+    return ans in ("s", "sim", "y", "yes")
+
+
+def save_copy(title, text):
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    safe = "".join(c if c.isalnum() or c in "-_" else "-"
+                   for c in title.lower())[:40].strip("-") or "documento"
+    path = OUT_DIR / f"{stamp}-{safe}.txt"
+    path.write_text(text, encoding="utf-8")
+    print(f"Guardado em {path}")
+    return path
+
+
+def print_text(title, text, args):
+    preview(title, text)
+    if args.guardar:
+        save_copy(title, text)
+        return 0
+    if not confirm(args):
+        print("Cancelado. Nada foi impresso.")
+        return 0
+    if not cups_present():
+        print("CUPS nao esta instalado/disponivel (lp/lpstat em falta).")
+        print("A guardar copia em vez de imprimir:")
+        save_copy(title, text)
+        return 1
+    printer = args.impressora or default_printer()
+    if not printer and not printers():
+        print("Nenhuma impressora configurada no CUPS.")
+        print("Adiciona uma em Definicoes > Impressoras ou "
+              "'cao-imprimir adicionar-nota'.")
+        print("A guardar copia em vez de imprimir:")
+        save_copy(title, text)
+        return 1
+    cmd = ["lp", "-t", title, "-n", str(max(1, args.copias))]
+    if printer:
+        cmd += ["-d", printer]
+    res = run(cmd, input=text)
+    if res.returncode == 0:
+        print(res.stdout.strip() or "Trabalho enviado para a fila.")
+        return 0
+    print("Falha ao imprimir:", (res.stderr or res.stdout).strip())
+    save_copy(title, text)
+    return 1
+
+
+# --- Resultados de tarefas do OS -------------------------------------------
+def result_autobuild():
+    journal = HOME / ".local/share/cao/autobuild/journal.jsonl"
+    lines = ["C_A AutoBuild - diario", ""]
+    try:
+        entries = journal.read_text().splitlines()[-50:]
+    except OSError:
+        entries = []
+    if not entries:
+        lines.append("(diario vazio ou AutoBuild ainda nao correu)")
+    for raw in entries:
+        try:
+            e = json.loads(raw)
+            lines.append(f"{e.get('at','')}  {e.get('event','')}  "
+                         f"{e.get('title','')}".rstrip())
+        except ValueError:
+            lines.append(raw)
+    return "\n".join(lines) + "\n"
+
+
+def result_memorias():
+    store = HOME / ".local/share/cao/memories.json"
+    lines = ["Review your memories", ""]
+    try:
+        data = json.loads(store.read_text())
+        items = data if isinstance(data, list) else data.get("memories", [])
+    except Exception:
+        items = []
+    if not items:
+        lines.append("(sem memorias guardadas)")
+    for item in items:
+        if isinstance(item, dict):
+            lines.append(f"- {item.get('at','')} {item.get('text','')}".strip())
+        else:
+            lines.append(f"- {item}")
+    return "\n".join(lines) + "\n"
+
+
+def result_relatorio():
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    lines = [f"C_A OS - relatorio do sistema ({now})", ""]
+    try:
+        rel = Path("/etc/cao-os-release").read_text().strip()
+        lines += rel.splitlines()
+    except OSError:
+        lines.append("versao: desconhecida")
+    lines += ["", f"Impressora predefinida: {default_printer() or 'nenhuma'}",
+              f"Impressoras: {', '.join(printers()) or 'nenhuma'}",
+              f"Trabalhos na fila: {len(queue())}"]
+    return "\n".join(lines) + "\n"
+
+
+def result_testes():
+    # Nao corre a suite aqui (demora); imprime o ultimo resultado guardado
+    # ou instrucoes honestas.
+    for cand in (HOME / ".local/share/cao/testes-ultimo.txt",
+                 Path("/tmp/cao-testes.txt")):
+        try:
+            return cand.read_text()
+        except OSError:
+            continue
+    return ("Resultados de testes\n\n"
+            "(sem resultado guardado; corre a suite e guarda a saida em "
+            "~/.local/share/cao/testes-ultimo.txt para imprimir aqui)\n")
+
+
+RESULTS = {"autobuild": ("Diario AutoBuild", result_autobuild),
+           "memorias": ("Memorias", result_memorias),
+           "relatorio": ("Relatorio do sistema", result_relatorio),
+           "testes": ("Resultados de testes", result_testes)}
+
+
+def test_page():
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return ("C_A OS - Pagina de teste\n"
+            "=========================\n\n"
+            f"Data: {now}\n"
+            f"Impressora predefinida: {default_printer() or 'nenhuma'}\n"
+            "Se leres isto em papel, a impressora funciona. :)\n")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-imprimir")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    sub.add_parser("listar")
+    d = sub.add_parser("predefinida"); d.add_argument("nome", nargs="?")
+    sub.add_parser("fila")
+    c = sub.add_parser("cancelar"); c.add_argument("job")
+    sub.add_parser("adicionar-nota")
+    for name in ("teste", "ficheiro", "texto", "resultado"):
+        sp = sub.add_parser(name)
+        sp.add_argument("--impressora")
+        sp.add_argument("--copias", type=int, default=1)
+        sp.add_argument("--confirmar", action="store_true",
+                        help="imprimir sem perguntar (uso explicito)")
+        sp.add_argument("--guardar", action="store_true",
+                        help="guardar em Documentos/impressoes")
+        if name == "ficheiro":
+            sp.add_argument("caminho")
+        elif name == "texto":
+            sp.add_argument("palavras", nargs="+")
+        elif name == "resultado":
+            sp.add_argument("tipo", choices=sorted(RESULTS))
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+
+    if cmd == "estado":
+        print("CUPS:", "disponivel" if cups_present() else "NAO disponivel")
+        print("Impressora predefinida:", default_printer() or "nenhuma")
+        print("Impressoras:", ", ".join(printers()) or "nenhuma")
+        q = queue()
+        print(f"Fila: {len(q)} trabalho(s)")
+        for line in q:
+            print(" ", line)
+        return 0
+    if cmd == "listar":
+        names = printers()
+        print("\n".join(names) if names else "Nenhuma impressora configurada.")
+        return 0
+    if cmd == "predefinida":
+        if not args.nome:
+            print(default_printer() or "nenhuma")
+            return 0
+        cfg = load_cfg(); cfg["predefinida"] = args.nome; save_cfg(cfg)
+        if cups_present():
+            run(["lpoptions", "-d", args.nome])
+        print(f"Impressora predefinida: {args.nome}")
+        return 0
+    if cmd == "fila":
+        q = queue()
+        print("\n".join(q) if q else "Fila vazia.")
+        return 0
+    if cmd == "cancelar":
+        if not cups_present():
+            print("CUPS nao disponivel."); return 1
+        target = "-a" if args.job == "todos" else args.job
+        res = run(["cancel", target])
+        print((res.stdout or res.stderr).strip() or "Cancelado.")
+        return res.returncode
+    if cmd == "adicionar-nota":
+        print("Adicionar impressora:\n"
+              "1. Liga a impressora (USB ou rede/Wi-Fi).\n"
+              "2. Abre http://localhost:631 (CUPS) > Administration > "
+              "Add Printer, ou usa 'lpadmin'.\n"
+              "3. Escolhe o modelo/driver (driverless IPP/AirPrint "
+              "funciona na maioria das modernas).\n"
+              "4. Define como predefinida: cao-imprimir predefinida <nome>\n"
+              "5. Testa: cao-imprimir teste")
+        return 0
+    if cmd == "teste":
+        return print_text("Pagina de teste C_A OS", test_page(), args)
+    if cmd == "ficheiro":
+        path = Path(args.caminho).expanduser()
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            print(f"Nao consegui ler {path}: {exc}"); return 1
+        return print_text(path.name, text, args)
+    if cmd == "texto":
+        return print_text("Texto C_A OS", " ".join(args.palavras) + "\n", args)
+    if cmd == "resultado":
+        title, fn = RESULTS[args.tipo]
+        return print_text(title, fn(), args)
+    p.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""cao-qr - codigos QR: gerar + ler imagem (fase 27).
+
+Gerador PROPRIO em Python puro (modo byte UTF-8, nivel
+de correcao M, versoes 1-10, ate 213 bytes) + PNG via
+Pillow. Leitor: zbarimg (pacote zbar-tools da imagem)
+sobre um ficheiro de imagem.
+
+Comandos:
+  estado                       gerador/leitor disponiveis?
+  gerar TEXTO --saida PNG [--escala N] [--sobrescrever]
+  matriz TEXTO                 QR em texto (blocos)
+  ler IMAGEM                   le QR/codigos da imagem
+  nota                         limites honestos
+
+Honesto: gerar e real e offline (sem servico web); ler
+so de FICHEIRO de imagem via zbar - sem camara ao vivo.
+O conteudo lido e MOSTRADO, nunca aberto/executado:
+confirma links antes de os abrir (QR pode ser malicioso).
+Texto maior que 213 bytes e recusado, nao truncado.
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ZBAR = os.environ.get("CAO_QR_ZBAR", "zbarimg")
+MAX_BYTES = 213  # versao 10-M, modo byte
+
+# versao: (total codewords, EC/bloco, [(blocos, dados/bloco)])
+TABELA_M = {
+    1: (26, 10, [(1, 16)]), 2: (44, 16, [(1, 28)]),
+    3: (70, 26, [(1, 44)]), 4: (100, 18, [(2, 32)]),
+    5: (134, 24, [(2, 43)]), 6: (172, 16, [(4, 27)]),
+    7: (196, 18, [(4, 31)]),
+    8: (242, 22, [(2, 38), (2, 39)]),
+    9: (292, 22, [(3, 36), (2, 37)]),
+    10: (346, 26, [(4, 43), (1, 44)]),
+}
+ALINHAMENTO = {1: [], 2: [6, 18], 3: [6, 22], 4: [6, 26],
+               5: [6, 30], 6: [6, 34], 7: [6, 22, 38],
+               8: [6, 24, 42], 9: [6, 26, 46],
+               10: [6, 28, 50]}
+RESTO_BITS = {1: 0, 2: 7, 3: 7, 4: 7, 5: 7, 6: 7, 7: 0,
+              8: 0, 9: 0, 10: 0}
+
+# --- GF(256) / Reed-Solomon --------------------------------
+_EXP = [0] * 512
+_LOG = [0] * 256
+_x = 1
+for _i in range(255):
+    _EXP[_i] = _x
+    _LOG[_x] = _i
+    _x <<= 1
+    if _x & 0x100:
+        _x ^= 0x11D
+for _i in range(255, 512):
+    _EXP[_i] = _EXP[_i - 255]
+
+
+def _mul(a, b):
+    return 0 if a == 0 or b == 0 else _EXP[_LOG[a] + _LOG[b]]
+
+
+def _rs_resto(dados, grau):
+    gerador = [1]
+    for i in range(grau):
+        gerador = _poly_mul(gerador, [1, _EXP[i]])
+    resto = list(dados) + [0] * grau
+    for i in range(len(dados)):
+        coef = resto[i]
+        if coef:
+            for j, g in enumerate(gerador):
+                resto[i + j] ^= _mul(g, coef)
+    return resto[-grau:]
+
+
+def _poly_mul(a, b):
+    out = [0] * (len(a) + len(b) - 1)
+    for i, x in enumerate(a):
+        for j, y in enumerate(b):
+            out[i + j] ^= _mul(x, y)
+    return out
+
+
+def _codewords(dados_bytes, versao):
+    _total, ec_por_bloco, grupos = TABELA_M[versao]
+    capacidade = sum(n * d for n, d in grupos)
+    bits = []
+
+    def por(valor, largura):
+        for i in range(largura - 1, -1, -1):
+            bits.append((valor >> i) & 1)
+
+    por(0b0100, 4)  # modo byte
+    por(len(dados_bytes), 8 if versao <= 9 else 16)
+    for b in dados_bytes:
+        por(b, 8)
+    teto = capacidade * 8
+    bits.extend([0] * min(4, teto - len(bits)))
+    while len(bits) % 8:
+        bits.append(0)
+    enchimento = [0xEC, 0x11]
+    i = 0
+    while len(bits) < teto:
+        por(enchimento[i % 2], 8)
+        i += 1
+    dados = []
+    for i in range(0, len(bits), 8):
+        byte = 0
+        for bit in bits[i:i + 8]:
+            byte = (byte << 1) | bit
+        dados.append(byte)
+    blocos, ecs, pos = [], [], 0
+    for n_blocos, por_bloco in grupos:
+        for _ in range(n_blocos):
+            bloco = dados[pos:pos + por_bloco]
+            pos += por_bloco
+            blocos.append(bloco)
+            ecs.append(_rs_resto(bloco, ec_por_bloco))
+    final = []
+    for i in range(max(len(b) for b in blocos)):
+        for bloco in blocos:
+            if i < len(bloco):
+                final.append(bloco[i])
+    for i in range(ec_por_bloco):
+        for ec in ecs:
+            final.append(ec[i])
+    return final
+
+
+def _versao_para(n_bytes):
+    for versao in sorted(TABELA_M):
+        _t, _ec, grupos = TABELA_M[versao]
+        capacidade = sum(n * d for n, d in grupos)
+        cabecalho = 2 if versao <= 9 else 3
+        if n_bytes <= capacidade - cabecalho:
+            return versao
+    return None
+
+
+def _matriz_base(versao):
+    tamanho = 17 + 4 * versao
+    mod = [[None] * tamanho for _ in range(tamanho)]
+
+    def por(x, y, valor):
+        if 0 <= x < tamanho and 0 <= y < tamanho:
+            mod[y][x] = valor
+
+    for i in range(tamanho):  # timing
+        por(i, 6, i % 2 == 0)
+        por(6, i, i % 2 == 0)
+    for cx, cy in ((3, 3), (tamanho - 4, 3), (3, tamanho - 4)):
+        for dy in range(-4, 5):
+            for dx in range(-4, 5):
+                dist = max(abs(dx), abs(dy))
+                por(cx + dx, cy + dy,
+                    dist != 2 and dist != 4)
+    centros = ALINHAMENTO[versao]
+    for cy in centros:
+        for cx in centros:
+            # So se salta onde calha nos tres finders;
+            # sobre o timing o padrao desenha-se na mesma.
+            if (cx == centros[0] and cy == centros[0]) or \
+                    (cx == centros[0] and cy == centros[-1]) or \
+                    (cx == centros[-1] and cy == centros[0]):
+                continue
+            for dy in range(-2, 3):
+                for dx in range(-2, 3):
+                    por(cx + dx, cy + dy,
+                        max(abs(dx), abs(dy)) != 1)
+    # reservar formato (+ modulo escuro)
+    for i in range(9):
+        if mod[8][i] is None:
+            mod[8][i] = False
+        if mod[i][8] is None:
+            mod[i][8] = False
+    for i in range(8):
+        if mod[8][tamanho - 1 - i] is None:
+            mod[8][tamanho - 1 - i] = False
+        if mod[tamanho - 1 - i][8] is None:
+            mod[tamanho - 1 - i][8] = False
+    mod[tamanho - 8][8] = True
+    if versao >= 7:  # reservar info de versao
+        for i in range(18):
+            mod[i // 3][tamanho - 11 + i % 3] = False
+            mod[tamanho - 11 + i % 3][i // 3] = False
+    return mod
+
+
+_MASCARAS = [
+    lambda x, y: (x + y) % 2 == 0,
+    lambda x, y: y % 2 == 0,
+    lambda x, y: x % 3 == 0,
+    lambda x, y: (x + y) % 3 == 0,
+    lambda x, y: (x // 3 + y // 2) % 2 == 0,
+    lambda x, y: (x * y) % 2 + (x * y) % 3 == 0,
+    lambda x, y: ((x * y) % 2 + (x * y) % 3) % 2 == 0,
+    lambda x, y: ((x + y) % 2 + (x * y) % 3) % 2 == 0,
+]
+
+
+def _formato(mascara):
+    dados = (0b00 << 3) | mascara  # EC nivel M = 00
+    resto = dados
+    for _ in range(10):
+        resto = (resto << 1) ^ ((resto >> 9) * 0x537)
+    return ((dados << 10) | resto) ^ 0x5412
+
+
+def _info_versao(versao):
+    resto = versao
+    for _ in range(12):
+        resto = (resto << 1) ^ ((resto >> 11) * 0x1F25)
+    return (versao << 12) | resto
+
+
+def _penalidade(mod):
+    tamanho = len(mod)
+    pontos = 0
+    linhas = mod + [list(col) for col in zip(*mod)]
+    for linha in linhas:  # sequencias iguais >=5
+        cor, conta = None, 0
+        for celula in linha + [None]:
+            if celula == cor:
+                conta += 1
+            else:
+                if conta >= 5:
+                    pontos += 3 + (conta - 5)
+                cor, conta = celula, 1
+    for y in range(tamanho - 1):  # blocos 2x2
+        for x in range(tamanho - 1):
+            if mod[y][x] == mod[y][x + 1] == mod[y + 1][x] \
+                    == mod[y + 1][x + 1]:
+                pontos += 3
+    padrao = [True, False, True, True, True, False, True,
+              False, False, False, False]
+    for linha in linhas:  # padrao tipo finder
+        for i in range(len(linha) - 10):
+            if linha[i:i + 11] == padrao or \
+                    linha[i:i + 11] == padrao[::-1]:
+                pontos += 40
+    escuros = sum(c for linha in mod for c in linha)
+    percent = escuros * 100 / (tamanho * tamanho)
+    pontos += int(abs(percent - 50) // 5) * 10
+    return pontos
+
+
+def gerar_matriz(texto):
+    """Matriz de booleanos do QR (sem margem)."""
+    dados = texto.encode("utf-8")
+    if not dados:
+        raise ValueError("Texto vazio: nada para codificar.")
+    versao = _versao_para(len(dados))
+    if versao is None:
+        raise ValueError(
+            f"Texto com {len(dados)} bytes: maximo "
+            f"{MAX_BYTES} bytes neste gerador (versao "
+            "10-M). Encurta o texto; nao truncamos.")
+    codewords = _codewords(dados, versao)
+    bits = []
+    for byte in codewords:
+        for i in range(7, -1, -1):
+            bits.append((byte >> i) & 1)
+    bits.extend([0] * RESTO_BITS[versao])
+    base = _matriz_base(versao)
+    tamanho = len(base)
+    melhor = None
+    for mascara in range(8):
+        mod = [linha[:] for linha in base]
+        idx = 0
+        x = tamanho - 1
+        para_cima = True
+        while x > 0:
+            if x == 6:
+                x -= 1
+            ys = range(tamanho - 1, -1, -1) if para_cima \
+                else range(tamanho)
+            for y in ys:
+                for dx in (0, -1):
+                    xx = x + dx
+                    if mod[y][xx] is None:
+                        bit = bits[idx] if idx < len(bits) else 0
+                        idx += 1
+                        valor = bool(bit)
+                        if _MASCARAS[mascara](xx, y):
+                            valor = not valor
+                        mod[y][xx] = valor
+            x -= 2
+            para_cima = not para_cima
+        fmt = _formato(mascara)
+
+        def bit(i):
+            return bool((fmt >> i) & 1)
+
+        # Colocacao padrao dos 15 bits de formato (x, y).
+        for i in range(6):
+            mod[i][8] = bit(i)
+        mod[7][8] = bit(6)
+        mod[8][8] = bit(7)
+        mod[8][7] = bit(8)
+        for i in range(9, 15):
+            mod[8][14 - i] = bit(i)
+        for i in range(8):
+            mod[8][tamanho - 1 - i] = bit(i)
+        for i in range(8, 15):
+            mod[tamanho - 15 + i][8] = bit(i)
+        mod[tamanho - 8][8] = True
+        if versao >= 7:
+            info = _info_versao(versao)
+            for i in range(18):
+                bit = bool((info >> i) & 1)
+                mod[i // 3][tamanho - 11 + i % 3] = bit
+                mod[tamanho - 11 + i % 3][i // 3] = bit
+        pontos = _penalidade(mod)
+        if melhor is None or pontos < melhor[0]:
+            melhor = (pontos, mod)
+    return melhor[1], versao
+
+
+def _guardar_png(matriz, saida, escala):
+    from PIL import Image
+    margem = 4
+    lado = (len(matriz) + 2 * margem) * escala
+    img = Image.new("RGB", (lado, lado), "white")
+    px = img.load()
+    for y, linha in enumerate(matriz):
+        for x, escuro in enumerate(linha):
+            if escuro:
+                for dy in range(escala):
+                    for dx in range(escala):
+                        px[(x + margem) * escala + dx,
+                           (y + margem) * escala + dy] = (0, 0, 0)
+    img.save(saida, "PNG")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    sub.add_parser("nota")
+    g = sub.add_parser("gerar")
+    g.add_argument("texto")
+    g.add_argument("--saida", required=True)
+    g.add_argument("--escala", type=int, default=10)
+    g.add_argument("--sobrescrever", action="store_true")
+    m = sub.add_parser("matriz")
+    m.add_argument("texto")
+    le = sub.add_parser("ler")
+    le.add_argument("imagem")
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "estado":
+            leitor = shutil.which(ZBAR) or (
+                ZBAR if Path(ZBAR).exists() else None)
+            print("Gerador QR: Python puro, byte UTF-8, "
+                  f"EC M, versoes 1-10 (max {MAX_BYTES} "
+                  "bytes), offline.")
+            print("Leitor QR (imagem):",
+                  leitor or "zbarimg em falta nesta sessao "
+                  "(pacote zbar-tools) - gerar continua a "
+                  "funcionar")
+            print("Sem camara ao vivo.")
+            return 0
+        if args.cmd == "nota":
+            print("Honesto: gerar e local/offline e real; "
+                  "ler so de ficheiro de imagem via zbar, "
+                  "sem camara. O conteudo lido e mostrado, "
+                  "nunca aberto: confirma links antes de "
+                  "abrir (QR malicioso existe).")
+            return 0
+        if args.cmd == "gerar":
+            if not 1 <= args.escala <= 40:
+                print("Escala fora de 1-40: recusado.")
+                return 1
+            saida = Path(args.saida).expanduser()
+            if saida.exists() and not args.sobrescrever:
+                print("A saida ja existe: usa --sobrescrever "
+                      "(nada foi escrito).")
+                return 1
+            matriz, versao = gerar_matriz(args.texto)
+            saida.parent.mkdir(parents=True, exist_ok=True)
+            _guardar_png(matriz, saida, args.escala)
+            print(f"QR guardado: {saida} (versao {versao}-M, "
+                  f"{len(matriz)}x{len(matriz)} modulos, "
+                  f"{len(args.texto.encode())} bytes)")
+            return 0
+        if args.cmd == "matriz":
+            matriz, versao = gerar_matriz(args.texto)
+            margem = "  " * (len(matriz) + 8)
+            print(margem)
+            print(margem)
+            for linha in matriz:
+                print("    " + "".join(
+                    "██" if c else "  " for c in linha)
+                    + "    ")
+            print(margem)
+            print(margem)
+            print(f"(versao {versao}-M)")
+            return 0
+        if args.cmd == "ler":
+            imagem = Path(args.imagem).expanduser()
+            if not imagem.is_file():
+                print(f"Erro: imagem nao existe: {imagem}")
+                return 1
+            if shutil.which(ZBAR) is None and \
+                    not Path(ZBAR).exists():
+                print("Leitor indisponivel: zbarimg em "
+                      "falta nesta sessao (pacote "
+                      "zbar-tools). Gerar QR continua a "
+                      "funcionar; ler precisa do leitor.")
+                return 1
+            proc = subprocess.run(
+                [ZBAR, "-q", "--raw", str(imagem)],
+                capture_output=True, text=True, timeout=30)
+            conteudo = proc.stdout.strip()
+            if proc.returncode != 0 or not conteudo:
+                print("Nenhum codigo QR legivel nesta "
+                      "imagem (tenta imagem nitida, direita "
+                      "e com margem branca).")
+                return 1
+            print("Conteudo lido (NAO foi aberto; confirma "
+                  "antes de usar/abrir):")
+            print(conteudo)
+            return 0
+    except ValueError as exc:
+        print(f"Erro: {exc}")
+        return 1
+    except Exception as exc:
+        print(f"Erro: {exc}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

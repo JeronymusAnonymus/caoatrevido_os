@@ -1,0 +1,725 @@
+#!/usr/bin/env python3
+"""cao-partilha - partilha de ficheiros na rede local (fase 21).
+
+Servidor HTTP local (stdlib) para outro aparelho na MESMA rede
+(telefone, outro PC) descarregar ficheiros de uma pasta - e, so
+se pedires com --receber, tambem enviar ficheiros para ela.
+Protegido por PIN de 6 digitos gerado de novo em cada arranque.
+
+Comandos:
+  estado                 a partilhar? URL, PIN, pasta, tempo que falta
+  iniciar [PASTA] [--porta N] [--pin 123456] [--receber]
+          [--minutos N]  comeca (omissao: ~/Partilha, porta 8765,
+                         PIN gerado, so descarregar, para sozinho
+                         ao fim de 60 minutos)
+  parar                  para o servidor
+  listar [PASTA]         ficheiros da pasta: bytes<TAB>caminho
+  registo                ultimos acessos (hora, IP, o que fez)
+  nota                   limites honestos
+
+Limites honestos: e HTTP, NAO HTTPS - o PIN e os ficheiros viajam
+em claro na rede local; quem estiver na mesma rede e escutar pode
+ve-los. Usa so em rede de confianca (casa), nunca em Wi-Fi publico,
+e para a partilha quando acabares. O PIN trava curiosos, nao e uma
+palavra-passe forte: 5 tentativas erradas do mesmo aparelho bloqueiam
+esse aparelho por 60 segundos. Ficheiros ocultos (comecados por .)
+nunca sao mostrados, ligacoes simbolicas nao sao seguidas e nao se
+sai da pasta partilhada. Se a firewall (cao-firewall) estiver ligada,
+a porta pode estar bloqueada: cao-firewall permitir 8765/tcp.
+Isto nao e nuvem nem AirDrop: sem rede local comum, nao funciona,
+e nada fica acessivel da internet (a nao ser que o router faca
+port-forwarding, o que nao deves fazer para isto).
+"""
+import argparse
+import hmac
+import html
+import json
+import mimetypes
+import os
+import secrets
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, unquote, urlparse
+
+PORTA_OMISSAO = 8765
+MINUTOS_OMISSAO = 60
+MAX_UPLOAD = 200 * 1024 * 1024
+MAX_TENTATIVAS = 5
+BLOQUEIO_SEGUNDOS = 60
+
+
+def state_dir():
+    base = os.environ.get("CAO_PARTILHA_DIR")
+    return (Path(base) if base else
+            Path.home() / ".local" / "share" / "cao" / "partilha")
+
+
+def config_path():
+    return state_dir() / "config.json"
+
+
+def log_path():
+    return state_dir() / "registo.log"
+
+
+def pasta_omissao():
+    return Path.home() / "Partilha"
+
+
+def fmt_size(nbytes):
+    size = float(nbytes)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if size < 1024 or unit == "TB":
+            return (f"{size:.0f} {unit}" if unit == "B"
+                    else f"{size:.1f} {unit}")
+        size /= 1024
+
+
+def lan_ips():
+    """IPs locais provaveis (sem enviar nada para a rede)."""
+    ips = []
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            # connect UDP nao envia pacotes; so escolhe a interface.
+            sock.connect(("192.168.0.1", 9))
+            ips.append(sock.getsockname()[0])
+        finally:
+            sock.close()
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None,
+                                       socket.AF_INET):
+            ip = info[4][0]
+            if ip not in ips and not ip.startswith("127."):
+                ips.append(ip)
+    except OSError:
+        pass
+    return [ip for ip in ips if not ip.startswith("127.")] or ["127.0.0.1"]
+
+
+def load_config():
+    try:
+        data = json.loads(config_path().read_text())
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def save_config(cfg):
+    folder = state_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        folder.chmod(0o700)
+    except OSError:
+        pass
+    path = config_path()
+    # O PIN vive aqui (0600): so o teu utilizador o le. Nunca vai
+    # em argv (visivel no ps) nem no URL (fica no historico).
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        json.dump(cfg, fh)
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+
+
+def pid_vivo(pid):
+    if not pid:
+        return False
+    try:
+        os.kill(int(pid), 0)
+    except (OSError, ValueError):
+        return False
+    # PID reutilizado por outro programa nao conta.
+    try:
+        cmdline = Path(f"/proc/{int(pid)}/cmdline").read_bytes()
+        return b"cao-partilha" in cmdline
+    except OSError:
+        return True  # sem /proc legivel: assume vivo
+
+
+def a_correr(cfg=None):
+    cfg = cfg if cfg is not None else load_config()
+    return bool(cfg and pid_vivo(cfg.get("pid")))
+
+
+def listar_ficheiros(root):
+    """Ficheiros visiveis diretos de root: [(bytes, caminho)]."""
+    out = []
+    try:
+        children = sorted(Path(root).iterdir(),
+                          key=lambda p: p.name.lower())
+    except OSError:
+        return out
+    for child in children:
+        if child.name.startswith(".") or child.is_symlink():
+            continue
+        try:
+            if child.is_dir():
+                out.append((-1, str(child)))
+            elif child.is_file():
+                out.append((child.stat().st_size, str(child)))
+        except OSError:
+            continue
+    return out
+
+
+def resolver(root, rel):
+    """Caminho seguro dentro de root, ou None.
+
+    Recusa .. , caminhos absolutos, ocultos e qualquer componente
+    que seja ligacao simbolica."""
+    root = Path(root)
+    parts = [p for p in Path(rel).parts if p not in ("", ".")]
+    if any(p == ".." or p.startswith(".") for p in parts):
+        return None
+    target = root.joinpath(*parts) if parts else root
+    cursor = root
+    for part in parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            return None
+    try:
+        target.resolve().relative_to(root.resolve())
+    except (OSError, ValueError):
+        return None
+    return target
+
+
+def nome_upload_seguro(nome):
+    nome = Path(str(nome).replace("\\", "/")).name.strip()
+    if not nome or nome.startswith(".") or nome in (".", ".."):
+        return None
+    nome = "".join(c for c in nome if c.isprintable() and c != "/")
+    return nome[:180] or None
+
+
+def destino_sem_sobrescrever(root, nome):
+    destino = Path(root) / nome
+    if not destino.exists():
+        return destino
+    stem, suffix = destino.stem, destino.suffix
+    for i in range(1, 1000):
+        candidato = Path(root) / f"{stem} ({i}){suffix}"
+        if not candidato.exists():
+            return candidato
+    return None
+
+
+# ---------------- servidor ----------------
+
+class Partilha:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.root = Path(cfg["pasta"])
+        self.pin = str(cfg["pin"])
+        self.receber = bool(cfg.get("receber"))
+        self.sessoes = set()
+        self.tentativas = {}   # ip -> [falhas, bloqueado_ate]
+        self.lock = threading.Lock()
+
+    def registar(self, ip, texto):
+        linha = (time.strftime("%Y-%m-%d %H:%M:%S")
+                 + f"  {ip}  {texto}\n")
+        try:
+            state_dir().mkdir(parents=True, exist_ok=True)
+            fd = os.open(log_path(),
+                         os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a") as fh:
+                fh.write(linha)
+        except OSError:
+            pass
+
+    def pin_ok(self, ip, pin):
+        agora = time.time()
+        with self.lock:
+            falhas, ate = self.tentativas.get(ip, (0, 0))
+            if agora < ate:
+                return "bloqueado"
+            if hmac.compare_digest(str(pin), self.pin):
+                self.tentativas.pop(ip, None)
+                return "ok"
+            falhas += 1
+            if falhas >= MAX_TENTATIVAS:
+                self.tentativas[ip] = (0, agora + BLOQUEIO_SEGUNDOS)
+                return "bloqueado"
+            self.tentativas[ip] = (falhas, 0)
+            return "errado"
+
+
+def make_handler(partilha):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "C_A-OS-Partilha"
+        sys_version = ""
+
+        def log_message(self, *args):
+            pass  # registo proprio, sem ruido no terminal
+
+        # --- utilidades ---
+        def _send(self, code, body, ctype="text/html; charset=utf-8",
+                  extra=None):
+            data = body.encode() if isinstance(body, str) else body
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; style-src 'unsafe-inline'; "
+                "form-action 'self'; base-uri 'none'")
+            for key, value in (extra or {}).items():
+                self.send_header(key, value)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+
+        def _pagina(self, titulo, corpo):
+            return ("<!DOCTYPE html><html lang=\"pt\"><head>"
+                    "<meta charset=\"utf-8\">"
+                    "<meta name=\"viewport\" content=\"width=device-width,"
+                    " initial-scale=1\">"
+                    f"<title>{html.escape(titulo)} - C_A OS</title>"
+                    "<style>body{font-family:sans-serif;background:#1c1c20;"
+                    "color:#fff;margin:24px}h1{font-size:22px}"
+                    "a{color:#ffb37a}li{margin:10px 0}"
+                    "input,button{font-size:18px;padding:10px;border:0;"
+                    "border-radius:10px}button{background:#ff7a1a;"
+                    "color:#fff}.nota{color:#c9c9d1;font-size:14px}"
+                    "</style></head><body>"
+                    f"<h1>{html.escape(titulo)}</h1>{corpo}"
+                    "<p class=\"nota\">Partilha local do C_A OS. "
+                    "HTTP sem encriptacao: usa so em rede de "
+                    "confianca.</p></body></html>")
+
+        def _autenticado(self):
+            cookie = self.headers.get("Cookie", "")
+            for parte in cookie.split(";"):
+                nome, _, valor = parte.strip().partition("=")
+                if nome == "cao_partilha" and valor in partilha.sessoes:
+                    return True
+            return False
+
+        def _pedir_pin(self, aviso=""):
+            corpo = ""
+            if aviso:
+                corpo += f"<p>{html.escape(aviso)}</p>"
+            corpo += ("<p>Escreve o PIN de 6 digitos que aparece "
+                      "no C_A OS.</p>"
+                      "<form method=\"post\" action=\"/entrar\">"
+                      "<input name=\"pin\" inputmode=\"numeric\" "
+                      "autocomplete=\"one-time-code\" maxlength=\"6\" "
+                      "placeholder=\"PIN\" autofocus> "
+                      "<button type=\"submit\">Entrar</button></form>")
+            self._send(200, self._pagina("Partilha local", corpo))
+
+        # --- GET ---
+        def do_GET(self):
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            # PIN no URL e recusado de proposito (historico/logs).
+            if not self._autenticado():
+                return self._pedir_pin()
+            if path == "/":
+                return self._listar("")
+            if path.startswith("/pasta/"):
+                return self._listar(path[len("/pasta/"):])
+            if path.startswith("/ficheiro/"):
+                return self._descarregar(path[len("/ficheiro/"):])
+            return self._send(404, self._pagina(
+                "Nao encontrado", "<p>Isso nao esta partilhado.</p>"))
+
+        def _listar(self, rel):
+            target = resolver(partilha.root, rel)
+            if target is None or not target.is_dir():
+                return self._send(404, self._pagina(
+                    "Nao encontrado", "<p>Pasta nao encontrada.</p>"))
+            itens = []
+            if rel:
+                pai = str(Path(rel).parent)
+                href = "/" if pai == "." else "/pasta/" + quote(pai)
+                itens.append(f"<li><a href=\"{href}\">.. (voltar)</a></li>")
+            for size, caminho in listar_ficheiros(target):
+                nome = Path(caminho).name
+                rel_item = str(Path(rel) / nome) if rel else nome
+                if size < 0:
+                    itens.append(
+                        f"<li><a href=\"/pasta/{quote(rel_item)}\">"
+                        f"{html.escape(nome)}/</a></li>")
+                else:
+                    itens.append(
+                        f"<li><a href=\"/ficheiro/{quote(rel_item)}\">"
+                        f"{html.escape(nome)}</a> "
+                        f"<span class=\"nota\">({fmt_size(size)})"
+                        "</span></li>")
+            if not itens:
+                itens.append("<li>(pasta vazia)</li>")
+            corpo = "<ul>" + "".join(itens) + "</ul>"
+            if partilha.receber:
+                corpo += (
+                    "<h2>Enviar um ficheiro para o C_A OS</h2>"
+                    "<form method=\"post\" action=\"/enviar\" "
+                    "enctype=\"multipart/form-data\">"
+                    "<input type=\"file\" name=\"ficheiro\" required> "
+                    "<button type=\"submit\">Enviar</button></form>"
+                    "<p class=\"nota\">Maximo "
+                    f"{fmt_size(MAX_UPLOAD)}; nunca sobrescreve "
+                    "um ficheiro existente.</p>")
+            self._send(200, self._pagina(
+                "Ficheiros partilhados", corpo))
+
+        def _descarregar(self, rel):
+            target = resolver(partilha.root, rel)
+            if target is None or not target.is_file():
+                return self._send(404, self._pagina(
+                    "Nao encontrado", "<p>Ficheiro nao encontrado.</p>"))
+            size = target.stat().st_size
+            ctype = (mimetypes.guess_type(target.name)[0]
+                     or "application/octet-stream")
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(size))
+            self.send_header(
+                "Content-Disposition",
+                "attachment; filename*=UTF-8''" + quote(target.name))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            with open(target, "rb") as fh:
+                while True:
+                    bloco = fh.read(1024 * 256)
+                    if not bloco:
+                        break
+                    self.wfile.write(bloco)
+            partilha.registar(self.client_address[0],
+                              f"descarregou {rel} ({fmt_size(size)})")
+
+        # --- POST ---
+        def do_POST(self):
+            path = urlparse(self.path).path
+            if path == "/entrar":
+                return self._entrar()
+            if path == "/enviar":
+                if not self._autenticado():
+                    return self._pedir_pin()
+                return self._enviar()
+            return self._send(404, self._pagina(
+                "Nao encontrado", "<p>Pedido desconhecido.</p>"))
+
+        def _entrar(self):
+            try:
+                length = min(int(self.headers.get("Content-Length", 0)),
+                             4096)
+            except ValueError:
+                length = 0
+            corpo = self.rfile.read(length).decode(errors="ignore")
+            pin = parse_qs(corpo).get("pin", [""])[0].strip()
+            resultado = partilha.pin_ok(self.client_address[0], pin)
+            if resultado == "bloqueado":
+                partilha.registar(self.client_address[0],
+                                  "PIN bloqueado (tentativas a mais)")
+                return self._send(429, self._pagina(
+                    "Espera um pouco",
+                    f"<p>Demasiadas tentativas erradas. Tenta de "
+                    f"novo daqui a {BLOQUEIO_SEGUNDOS} segundos.</p>"))
+            if resultado != "ok":
+                partilha.registar(self.client_address[0], "PIN errado")
+                return self._pedir_pin("PIN errado. Tenta outra vez.")
+            token = secrets.token_urlsafe(24)
+            partilha.sessoes.add(token)
+            partilha.registar(self.client_address[0], "entrou com o PIN")
+            self._send(303, "", extra={
+                "Location": "/",
+                "Set-Cookie": (f"cao_partilha={token}; Path=/; "
+                               "HttpOnly; SameSite=Strict")})
+
+        def _enviar(self):
+            if not partilha.receber:
+                return self._send(403, self._pagina(
+                    "So leitura",
+                    "<p>Esta partilha nao aceita envios. No C_A OS: "
+                    "cao-partilha iniciar --receber</p>"))
+            ctype = self.headers.get("Content-Type", "")
+            if "multipart/form-data" not in ctype or "boundary=" not in ctype:
+                return self._send(400, self._pagina(
+                    "Envio invalido", "<p>Formulario inesperado.</p>"))
+            boundary = ctype.split("boundary=", 1)[1].strip().strip('"')
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+            except ValueError:
+                length = 0
+            if length <= 0 or length > MAX_UPLOAD:
+                return self._send(413, self._pagina(
+                    "Demasiado grande",
+                    f"<p>Limite de {fmt_size(MAX_UPLOAD)} por "
+                    "ficheiro.</p>"))
+            dados = self.rfile.read(length)
+            nome, conteudo = parse_upload(dados, boundary)
+            nome = nome_upload_seguro(nome or "")
+            if nome is None or conteudo is None:
+                return self._send(400, self._pagina(
+                    "Envio invalido",
+                    "<p>Nome de ficheiro nao aceite (ocultos nao "
+                    "entram).</p>"))
+            destino = destino_sem_sobrescrever(partilha.root, nome)
+            if destino is None:
+                return self._send(409, self._pagina(
+                    "Ja existe", "<p>Demasiados ficheiros com esse "
+                    "nome.</p>"))
+            # Escreve sem seguir symlinks e sem sobrescrever.
+            fd = os.open(destino,
+                         os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(conteudo)
+            partilha.registar(
+                self.client_address[0],
+                f"enviou {destino.name} ({fmt_size(len(conteudo))})")
+            self._send(200, self._pagina(
+                "Recebido",
+                f"<p>{html.escape(destino.name)} guardado na pasta "
+                "partilhada.</p><p><a href=\"/\">Voltar</a></p>"))
+
+    return Handler
+
+
+def parse_upload(dados, boundary):
+    """Extrai (nome, conteudo) do primeiro ficheiro multipart."""
+    marcador = ("--" + boundary).encode()
+    for parte in dados.split(marcador):
+        if b'filename="' not in parte:
+            continue
+        cabeca, _, conteudo = parte.partition(b"\r\n\r\n")
+        if not _:
+            continue
+        nome = None
+        for linha in cabeca.decode(errors="ignore").splitlines():
+            if 'filename="' in linha:
+                nome = linha.split('filename="', 1)[1].split('"', 1)[0]
+        if conteudo.endswith(b"\r\n"):
+            conteudo = conteudo[:-2]
+        return nome, conteudo
+    return None, None
+
+
+def cmd_servidor(_args):
+    cfg = load_config()
+    if not cfg:
+        print("Sem configuracao de partilha.")
+        return 1
+    partilha = Partilha(cfg)
+    servidor = ThreadingHTTPServer(("0.0.0.0", int(cfg["porta"])),
+                                   make_handler(partilha))
+    cfg["porta"] = servidor.server_address[1]
+    cfg["pid"] = os.getpid()
+    save_config(cfg)
+    partilha.registar("-", f"servidor comecou na porta {cfg['porta']} "
+                           f"a partilhar {cfg['pasta']}")
+    minutos = int(cfg.get("minutos") or 0)
+    if minutos > 0:
+        def expirar():
+            partilha.registar("-", "tempo esgotado; servidor parou")
+            servidor.shutdown()
+        timer = threading.Timer(minutos * 60, expirar)
+        timer.daemon = True
+        timer.start()
+    try:
+        servidor.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        servidor.server_close()
+    return 0
+
+
+# ---------------- comandos ----------------
+
+def estado_texto(cfg):
+    if not a_correr(cfg):
+        return ("Partilha local: DESLIGADA.\n"
+                "Comecar: cao-partilha iniciar "
+                "(pasta ~/Partilha, PIN gerado, 60 minutos)")
+    falta = ""
+    if cfg.get("minutos"):
+        restante = (cfg["comecou"] + cfg["minutos"] * 60
+                    - time.time())
+        falta = (f"\nPara sozinha daqui a {max(0, int(restante // 60))} "
+                 f"min {max(0, int(restante % 60))} s")
+    urls = "\n".join(f"  http://{ip}:{cfg['porta']}"
+                     for ip in lan_ips())
+    return (f"Partilha local: LIGADA\n"
+            f"No outro aparelho (mesma rede), abre:\n{urls}\n"
+            f"PIN: {cfg['pin']}\n"
+            f"Pasta: {cfg['pasta']}\n"
+            f"Envios: {'aceites (--receber)' if cfg.get('receber') else 'so descarregar'}"
+            f"{falta}\n"
+            "HTTP sem encriptacao: so em rede de confianca. "
+            "Parar: cao-partilha parar")
+
+
+def cmd_estado(_args):
+    print(estado_texto(load_config()))
+    return 0
+
+
+def cmd_iniciar(args):
+    if a_correr():
+        print("Ja esta a partilhar:")
+        print(estado_texto(load_config()))
+        return 0
+    pasta = Path(args.pasta).expanduser() if args.pasta else pasta_omissao()
+    pasta.mkdir(parents=True, exist_ok=True)
+    if not pasta.is_dir():
+        print(f"Nao e uma pasta: {pasta}")
+        return 1
+    if args.porta is not None and not 0 <= args.porta <= 65535:
+        print("Porta fora do intervalo: usa 0-65535 "
+              "(0 = livre, escolhida pelo sistema).")
+        return 2
+    if args.porta is not None and 0 < args.porta < 1024:
+        print("Portas abaixo de 1024 precisam de root; "
+              "usa 8765 ou outra acima de 1024.")
+        return 2
+    if args.pin is not None and not (args.pin.isdigit()
+                                     and len(args.pin) == 6):
+        print("PIN invalido: tem de ter exatamente 6 digitos.")
+        return 2
+    if not 0 <= args.minutos <= 24 * 60:
+        print("Minutos fora do intervalo: 0 (sem limite, nao "
+              "recomendado) a 1440.")
+        return 2
+    cfg = {
+        "pasta": str(pasta.resolve()),
+        "porta": args.porta if args.porta is not None else PORTA_OMISSAO,
+        "pin": args.pin or f"{secrets.randbelow(1000000):06d}",
+        "receber": bool(args.receber),
+        "minutos": args.minutos,
+        "comecou": time.time(),
+        "pid": None,
+    }
+    save_config(cfg)
+    log = open(state_dir() / "servidor.log", "ab")
+    proc = subprocess.Popen(
+        [sys.executable, os.path.abspath(__file__), "_servidor"],
+        stdout=log, stderr=log, stdin=subprocess.DEVNULL,
+        start_new_session=True)
+    cfg["pid"] = proc.pid
+    save_config(cfg)
+    for _ in range(30):
+        time.sleep(0.1)
+        atual = load_config()
+        if atual and atual.get("porta") and pid_vivo(proc.pid):
+            # porta 0 ja resolvida pelo servidor
+            if cfg["porta"] != 0 or atual["porta"] != 0:
+                cfg = atual
+                break
+        if proc.poll() is not None:
+            break
+    if proc.poll() is not None or not pid_vivo(proc.pid):
+        print("O servidor nao arrancou (porta ocupada?). "
+              f"Log: {state_dir() / 'servidor.log'}")
+        return 1
+    print(estado_texto(load_config()))
+    print("Se o outro aparelho nao abrir e a firewall estiver "
+          f"ligada: cao-firewall permitir {load_config()['porta']}/tcp")
+    return 0
+
+
+def cmd_parar(_args):
+    cfg = load_config()
+    if not a_correr(cfg):
+        print("A partilha ja esta desligada.")
+        return 0
+    try:
+        os.kill(int(cfg["pid"]), signal.SIGTERM)
+    except OSError:
+        pass
+    for _ in range(30):
+        if not pid_vivo(cfg["pid"]):
+            break
+        time.sleep(0.1)
+    print("Partilha local parada. O PIN antigo ja nao serve.")
+    return 0
+
+
+def cmd_listar(args):
+    cfg = load_config()
+    if args.pasta:
+        pasta = Path(args.pasta).expanduser()
+    elif cfg:
+        pasta = Path(cfg["pasta"])
+    else:
+        pasta = pasta_omissao()
+    if not pasta.is_dir():
+        print(f"Pasta nao encontrada: {pasta}")
+        return 1
+    print(f"# {pasta}")
+    for size, caminho in listar_ficheiros(pasta):
+        print(f"{size}\t{caminho}")
+    return 0
+
+
+def cmd_registo(_args):
+    try:
+        linhas = log_path().read_text(errors="ignore").splitlines()
+    except OSError:
+        print("Ainda nao ha registo de acessos.")
+        return 0
+    print("\n".join(linhas[-30:]) or "Registo vazio.")
+    return 0
+
+
+def cmd_nota(_args):
+    print("Partilha local (cao-partilha / app Partilha local):\n"
+          "cao-partilha iniciar [PASTA] [--receber] [--minutos N]\n"
+          "cao-partilha estado | parar | listar | registo\n"
+          "Outro aparelho na mesma rede abre o URL e escreve o "
+          "PIN de 6 digitos (novo em cada arranque, guardado so "
+          "em ficheiro 0600 teu; nunca vai no URL).\n"
+          "Honesto: HTTP, nao HTTPS - PIN e ficheiros em claro na "
+          "rede local; so em rede de confianca, nunca Wi-Fi "
+          "publico. 5 PIN errados bloqueiam esse aparelho 60 s. "
+          "Ocultos e symlinks nunca sao servidos; envios (so com "
+          "--receber) nunca sobrescrevem e tem limite de "
+          f"{fmt_size(MAX_UPLOAD)}. Para sozinho ao fim do tempo "
+          "(60 min por omissao). Firewall ligada pode bloquear a "
+          "porta: cao-firewall permitir 8765/tcp. Nao e nuvem "
+          "nem funciona fora da rede local.")
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-partilha")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    ini = sub.add_parser("iniciar")
+    ini.add_argument("pasta", nargs="?")
+    ini.add_argument("--porta", type=int)
+    ini.add_argument("--pin")
+    ini.add_argument("--receber", action="store_true")
+    ini.add_argument("--minutos", type=int, default=MINUTOS_OMISSAO)
+    sub.add_parser("parar")
+    lst = sub.add_parser("listar")
+    lst.add_argument("pasta", nargs="?")
+    sub.add_parser("registo")
+    sub.add_parser("nota")
+    sub.add_parser("_servidor")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+    handlers = {"estado": cmd_estado, "iniciar": cmd_iniciar,
+                "parar": cmd_parar, "listar": cmd_listar,
+                "registo": cmd_registo, "nota": cmd_nota,
+                "_servidor": cmd_servidor}
+    return handlers[cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

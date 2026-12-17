@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""cao-pomodoro - pomodoro + habitos (fase 25).
+
+Estado em ~/.local/share/cao/pomodoro (CAO_POMODORO_DIR):
+estado.json (sessao atual), historico.json (focos
+concluidos), habitos.json (habitos e dias marcados).
+Tudo local, sem conta nem nuvem.
+
+Pomodoro: foco/pausa curta/pausa longa/ciclos
+(omissao 25/5/15/4). A fase e calculada dos relogios
+guardados: fechar a app nao perde a sessao, mas tambem
+nao ha demonio a avisar com a app fechada - ao voltar,
+a fase ja avancou (e o foco concluido fica registado).
+
+Comandos:
+  estado                  fase, tempo restante, ciclo
+  iniciar [--foco N] [--pausa N] [--longa N] [--ciclos N]
+  pausar | continuar | parar
+  historico               focos concluidos (data, minutos)
+  estatisticas            hoje/semana/total, dias seguidos
+  habitos                 TSV nome/hoje/sequencia/semana
+  habito-adicionar NOME
+  habito-marcar NOME [--data AAAA-MM-DD]
+  habito-desmarcar NOME [--data AAAA-MM-DD]
+  habito-remover NOME --confirmar
+  nota                    limites honestos
+
+CAO_POMODORO_AGORA (epoch) injeta o relogio (testes).
+"""
+import argparse
+import json
+import os
+import sys
+import time
+from datetime import date, timedelta
+from pathlib import Path
+
+HOME = Path.home()
+DIR = Path(os.environ.get(
+    "CAO_POMODORO_DIR", HOME / ".local/share/cao/pomodoro"))
+
+
+def agora():
+    valor = os.environ.get("CAO_POMODORO_AGORA")
+    if valor:
+        try:
+            return float(valor)
+        except ValueError:
+            pass
+    return time.time()
+
+
+def _load(nome, omissao):
+    try:
+        data = json.loads((DIR / nome).read_text())
+        return data if isinstance(data, type(omissao)) else omissao
+    except Exception:
+        return omissao
+
+
+def _save(nome, data):
+    DIR.mkdir(parents=True, exist_ok=True)
+    path = DIR / nome
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def _registar_foco(minutos, quando):
+    historico = _load("historico.json", [])
+    historico.append({
+        "data": time.strftime("%Y-%m-%d", time.localtime(quando)),
+        "minutos": minutos})
+    _save("historico.json", historico)
+
+
+def _avancar(st, now):
+    """Avanca fases vencidas; regista focos concluidos.
+
+    Devolve (estado, mudou). Pausado nunca avanca.
+    """
+    if not st.get("ativo") or st.get("pausado"):
+        return st, False
+    mudou = False
+    while st.get("ativo") and now >= st.get("fim", 0):
+        mudou = True
+        fase = st.get("fase", "foco")
+        fim = st["fim"]
+        if fase == "foco":
+            _registar_foco(st["foco"], fim)
+            if st.get("ciclo", 1) >= st.get("ciclos", 4):
+                # Ultimo ciclo: pausa longa e depois conclui.
+                st["fase"] = "longa"
+                st["fim"] = fim + st["longa"] * 60
+            else:
+                st["fase"] = "pausa"
+                st["fim"] = fim + st["pausa"] * 60
+        elif fase == "pausa":
+            st["ciclo"] = st.get("ciclo", 1) + 1
+            st["fase"] = "foco"
+            st["fim"] = fim + st["foco"] * 60
+        else:  # pausa longa no fim do conjunto
+            st = {"ativo": False, "concluido": True,
+                  "ciclos": st.get("ciclos", 4),
+                  "foco": st.get("foco")}
+            break
+    return st, mudou
+
+
+def estado_atual():
+    st = _load("estado.json", {})
+    st, mudou = _avancar(st, agora())
+    if mudou:
+        _save("estado.json", st)
+    return st
+
+
+def _mmss(segundos):
+    segundos = max(0, int(segundos))
+    return f"{segundos // 60:02d}:{segundos % 60:02d}"
+
+
+NOMES_FASE = {"foco": "Foco", "pausa": "Pausa",
+              "longa": "Pausa longa"}
+
+
+def cmd_estado(_args):
+    st = estado_atual()
+    if not st.get("ativo"):
+        if st.get("concluido"):
+            print("Pomodoro concluido. Bom trabalho!")
+        else:
+            print("Pomodoro parado. Inicia: cao-pomodoro iniciar")
+        return 0
+    if st.get("pausado"):
+        restante = st.get("restante", 0)
+        sufixo = " (pausado)"
+    else:
+        restante = st["fim"] - agora()
+        sufixo = ""
+    print(f"{NOMES_FASE.get(st['fase'], st['fase'])} "
+          f"{_mmss(restante)} - ciclo {st.get('ciclo', 1)}/"
+          f"{st.get('ciclos', 4)}{sufixo}")
+    print(f"fase={st['fase']} restante={int(max(0, restante))} "
+          f"ciclo={st.get('ciclo', 1)} "
+          f"ciclos={st.get('ciclos', 4)} "
+          f"pausado={1 if st.get('pausado') else 0}")
+    return 0
+
+
+def cmd_iniciar(args):
+    for nome, valor in (("foco", args.foco), ("pausa", args.pausa),
+                        ("longa", args.longa)):
+        if not (1 <= valor <= 180):
+            print(f"{nome} entre 1 e 180 minutos.")
+            return 2
+    if not (1 <= args.ciclos <= 12):
+        print("Ciclos entre 1 e 12.")
+        return 2
+    st = {"ativo": True, "fase": "foco", "ciclo": 1,
+          "ciclos": args.ciclos, "foco": args.foco,
+          "pausa": args.pausa, "longa": args.longa,
+          "fim": agora() + args.foco * 60, "pausado": False}
+    _save("estado.json", st)
+    print(f"Pomodoro iniciado: foco {args.foco} min, pausa "
+          f"{args.pausa} min, pausa longa {args.longa} min, "
+          f"{args.ciclos} ciclos.")
+    return 0
+
+
+def cmd_pausar(_args):
+    st = estado_atual()
+    if not st.get("ativo") or st.get("pausado"):
+        print("Nada a decorrer para pausar.")
+        return 1
+    st["restante"] = max(0, st["fim"] - agora())
+    st["pausado"] = True
+    _save("estado.json", st)
+    print(f"Pausado com {_mmss(st['restante'])} restantes.")
+    return 0
+
+
+def cmd_continuar(_args):
+    st = _load("estado.json", {})
+    if not st.get("ativo") or not st.get("pausado"):
+        print("Nada pausado para continuar.")
+        return 1
+    st["fim"] = agora() + st.get("restante", 0)
+    st["pausado"] = False
+    _save("estado.json", st)
+    print("A continuar.")
+    return 0
+
+
+def cmd_parar(_args):
+    _save("estado.json", {"ativo": False})
+    print("Pomodoro parado (foco incompleto nao conta).")
+    return 0
+
+
+def cmd_historico(_args):
+    historico = _load("historico.json", [])
+    if not historico:
+        print("Sem focos concluidos ainda.")
+        return 0
+    for item in historico[-30:]:
+        print(f"{item.get('data', '')}\t{item.get('minutos', 0)} min")
+    return 0
+
+
+def _sequencia(dias, hoje):
+    """Dias seguidos terminando hoje (ou ontem)."""
+    conjunto = set(dias)
+    cursor = hoje
+    if cursor.isoformat() not in conjunto:
+        cursor -= timedelta(days=1)
+        if cursor.isoformat() not in conjunto:
+            return 0
+    total = 0
+    while cursor.isoformat() in conjunto:
+        total += 1
+        cursor -= timedelta(days=1)
+    return total
+
+
+def cmd_estatisticas(_args):
+    historico = _load("historico.json", [])
+    hoje = date.fromtimestamp(agora())
+    semana = hoje - timedelta(days=6)
+    min_hoje = sum(i["minutos"] for i in historico
+                   if i.get("data") == hoje.isoformat())
+    min_semana = sum(i["minutos"] for i in historico
+                     if semana.isoformat() <= i.get("data", "")
+                     <= hoje.isoformat())
+    dias = sorted({i["data"] for i in historico if i.get("data")})
+    print(f"Foco hoje: {min_hoje} min")
+    print(f"Foco ultimos 7 dias: {min_semana} min")
+    print(f"Sessoes concluidas: {len(historico)} "
+          f"({sum(i['minutos'] for i in historico)} min no total)")
+    print(f"Dias seguidos com foco: {_sequencia(dias, hoje)}")
+    return 0
+
+
+def _habitos():
+    data = _load("habitos.json", {})
+    return {k: sorted(set(v)) for k, v in data.items()
+            if isinstance(v, list)}
+
+
+def _habito_nome(habitos, nome):
+    for existente in habitos:
+        if existente.lower() == nome.lower():
+            return existente
+    return None
+
+
+def cmd_habitos(_args):
+    habitos = _habitos()
+    if not habitos:
+        print("Sem habitos. Adiciona: cao-pomodoro "
+              "habito-adicionar NOME")
+        return 0
+    hoje = date.fromtimestamp(agora())
+    semana = hoje - timedelta(days=6)
+    for nome in sorted(habitos):
+        dias = habitos[nome]
+        feito_hoje = "feito" if hoje.isoformat() in dias \
+            else "por fazer"
+        na_semana = sum(1 for d in dias
+                        if semana.isoformat() <= d
+                        <= hoje.isoformat())
+        print(f"{nome}\t{feito_hoje}\t"
+              f"sequencia {_sequencia(dias, hoje)}\t"
+              f"semana {na_semana}/7")
+    return 0
+
+
+def cmd_habito_adicionar(args):
+    habitos = _habitos()
+    if _habito_nome(habitos, args.nome):
+        print(f"Habito ja existe: {args.nome}")
+        return 2
+    habitos[args.nome] = []
+    _save("habitos.json", habitos)
+    print(f"Habito adicionado: {args.nome}")
+    return 0
+
+
+def _data_arg(valor):
+    if not valor:
+        return date.fromtimestamp(agora()).isoformat()
+    try:
+        return date.fromisoformat(valor).isoformat()
+    except ValueError:
+        return None
+
+
+def _habito_marcar(args, marcar=True):
+    habitos = _habitos()
+    nome = _habito_nome(habitos, args.nome)
+    if nome is None:
+        print(f"Habito nao existe: {args.nome}")
+        return 2
+    dia = _data_arg(args.data)
+    if dia is None:
+        print("Data invalida (AAAA-MM-DD).")
+        return 2
+    if marcar and dia not in habitos[nome]:
+        habitos[nome] = sorted(habitos[nome] + [dia])
+    if not marcar and dia in habitos[nome]:
+        habitos[nome].remove(dia)
+    _save("habitos.json", habitos)
+    hoje = date.fromtimestamp(agora())
+    print(f"{nome}: {'feito' if marcar else 'desmarcado'} "
+          f"em {dia} (sequencia "
+          f"{_sequencia(habitos[nome], hoje)} dias)")
+    return 0
+
+
+def cmd_habito_remover(args):
+    habitos = _habitos()
+    nome = _habito_nome(habitos, args.nome)
+    if nome is None:
+        print(f"Habito nao existe: {args.nome}")
+        return 2
+    if not args.confirmar:
+        print("Confirma com --confirmar.")
+        return 2
+    del habitos[nome]
+    _save("habitos.json", habitos)
+    print(f"Habito removido: {nome}")
+    return 0
+
+
+def cmd_nota(_args):
+    print("Pomodoro e habitos so locais, sem conta. A fase "
+          "e calculada do relogio guardado: fechar a app "
+          "nao perde a sessao, mas sem a app aberta nao ha "
+          "aviso sonoro quando a fase muda. Foco incompleto "
+          "(parar a meio) nao entra no historico.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="cao-pomodoro")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    p = sub.add_parser("iniciar")
+    p.add_argument("--foco", type=int, default=25)
+    p.add_argument("--pausa", type=int, default=5)
+    p.add_argument("--longa", type=int, default=15)
+    p.add_argument("--ciclos", type=int, default=4)
+    sub.add_parser("pausar")
+    sub.add_parser("continuar")
+    sub.add_parser("parar")
+    sub.add_parser("historico")
+    sub.add_parser("estatisticas")
+    sub.add_parser("habitos")
+    p = sub.add_parser("habito-adicionar")
+    p.add_argument("nome")
+    for nome in ("habito-marcar", "habito-desmarcar"):
+        p = sub.add_parser(nome)
+        p.add_argument("nome")
+        p.add_argument("--data", default="")
+    p = sub.add_parser("habito-remover")
+    p.add_argument("nome")
+    p.add_argument("--confirmar", action="store_true")
+    sub.add_parser("nota")
+    args = parser.parse_args(argv)
+    handlers = {
+        "estado": cmd_estado, "iniciar": cmd_iniciar,
+        "pausar": cmd_pausar, "continuar": cmd_continuar,
+        "parar": cmd_parar, "historico": cmd_historico,
+        "estatisticas": cmd_estatisticas,
+        "habitos": cmd_habitos,
+        "habito-adicionar": cmd_habito_adicionar,
+        "habito-marcar": lambda a: _habito_marcar(a, True),
+        "habito-desmarcar": lambda a: _habito_marcar(a, False),
+        "habito-remover": cmd_habito_remover,
+        "nota": cmd_nota,
+    }
+    return handlers[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

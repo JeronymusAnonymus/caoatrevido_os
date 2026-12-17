@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""cao-mapamental - mapa mental / quadro (fase 28).
+
+Nos ligados guardados localmente em JSON
+(~/.config/cao/mapamental.json; CAO_MAPA_FICHEIRO muda).
+A app Mapa mental mostra o quadro, arrasta nos, adiciona
+e liga; esta CLI faz o mesmo por texto e exporta SVG.
+
+Comandos:
+  estado                       o que suporta
+  adicionar TEXTO [--pai ID] [--x N] [--y N]
+  listar                       nos e ligacoes
+  ligar A B                    liga dois nos (sem repetir)
+  renomear ID TEXTO
+  remover ID                   remove no e ligacoes dele
+  texto                        esboco indentado (arvore)
+  exportar SAIDA [--sobrescrever]   SVG autonomo
+  nota                         limites honestos
+
+Honesto: quadro basico de um utilizador - sem
+colaboracao em tempo real, sem imagens nos nos, sem
+sincronizacao. O SVG escapa o texto (sem scripts).
+"""
+import argparse
+import html
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def _ficheiro():
+    return Path(os.environ.get(
+        "CAO_MAPA_FICHEIRO",
+        str(Path.home() / ".config/cao/mapamental.json")
+    )).expanduser()
+
+
+def carregar():
+    caminho = _ficheiro()
+    if not caminho.is_file():
+        return {"nos": [], "ligacoes": [], "seguinte": 1}
+    try:
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
+    except Exception:
+        raise ValueError(f"Mapa ilegivel: {caminho}")
+    dados.setdefault("nos", [])
+    dados.setdefault("ligacoes", [])
+    dados.setdefault("seguinte", len(dados["nos"]) + 1)
+    return dados
+
+
+def guardar(dados):
+    caminho = _ficheiro()
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    caminho.write_text(json.dumps(dados, ensure_ascii=False,
+                                  indent=1), encoding="utf-8")
+
+
+def _no(dados, ident):
+    for no in dados["nos"]:
+        if no["id"] == ident:
+            return no
+    raise ValueError(f"No desconhecido: {ident} "
+                     "(ve com: listar)")
+
+
+def adicionar(dados, texto, pai=None, x=None, y=None):
+    texto = " ".join(str(texto).split())[:120]
+    if not texto:
+        raise ValueError("Texto vazio.")
+    if pai:
+        _no(dados, pai)
+    ident = f"n{dados['seguinte']}"
+    dados["seguinte"] += 1
+    n = len(dados["nos"])
+    no = {"id": ident, "texto": texto,
+          "x": int(x) if x is not None else 140 + (n % 4) * 220,
+          "y": int(y) if y is not None else 120 + (n // 4) * 150}
+    dados["nos"].append(no)
+    if pai:
+        dados["ligacoes"].append([pai, ident])
+    return no
+
+
+def ligar(dados, a, b):
+    _no(dados, a)
+    _no(dados, b)
+    if a == b:
+        raise ValueError("Um no nao se liga a si proprio.")
+    if [a, b] in dados["ligacoes"] or \
+            [b, a] in dados["ligacoes"]:
+        raise ValueError("Essa ligacao ja existe.")
+    dados["ligacoes"].append([a, b])
+
+
+def svg(dados):
+    nos = {n["id"]: n for n in dados["nos"]}
+    largura = max([int(n["x"]) + 160 for n in dados["nos"]]
+                  + [640])
+    altura = max([int(n["y"]) + 90 for n in dados["nos"]]
+                 + [420])
+    partes = [f'<svg xmlns="http://www.w3.org/2000/svg" '
+              f'width="{largura}" height="{altura}" '
+              f'viewBox="0 0 {largura} {altura}">',
+              '<rect width="100%" height="100%" '
+              'fill="#1c1c20"/>']
+    for a, b in dados["ligacoes"]:
+        if a in nos and b in nos:
+            partes.append(
+                f'<line x1="{nos[a]["x"]}" y1="{nos[a]["y"]}" '
+                f'x2="{nos[b]["x"]}" y2="{nos[b]["y"]}" '
+                'stroke="#ff7a1a" stroke-width="3"/>')
+    for no in dados["nos"]:
+        x, y = int(no["x"]), int(no["y"])
+        partes.append(
+            f'<rect x="{x - 85}" y="{y - 30}" width="170" '
+            'height="60" rx="16" fill="#2c2c33" '
+            'stroke="#ffb37a"/>')
+        partes.append(
+            f'<text x="{x}" y="{y + 5}" fill="#e8e8ee" '
+            'font-family="sans-serif" font-size="15" '
+            f'text-anchor="middle">'
+            f'{html.escape(no["texto"])}</text>')
+    partes.append("</svg>")
+    return "\n".join(partes) + "\n"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for nome in ("estado", "nota", "listar", "texto"):
+        sub.add_parser(nome)
+    a = sub.add_parser("adicionar")
+    a.add_argument("texto")
+    a.add_argument("--pai", default=None)
+    a.add_argument("--x", type=int, default=None)
+    a.add_argument("--y", type=int, default=None)
+    l = sub.add_parser("ligar")
+    l.add_argument("a")
+    l.add_argument("b")
+    r = sub.add_parser("renomear")
+    r.add_argument("id")
+    r.add_argument("texto")
+    d = sub.add_parser("remover")
+    d.add_argument("id")
+    e = sub.add_parser("exportar")
+    e.add_argument("saida")
+    e.add_argument("--sobrescrever", action="store_true")
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "estado":
+            print("Mapa mental (fase 28): nos ligados num "
+                  "quadro local, arrastar na app, exportar "
+                  "SVG ou esboco em texto. Sem rede.")
+            return 0
+        if args.cmd == "nota":
+            print("Honesto: quadro basico de um utilizador, "
+                  "sem colaboracao em tempo real, sem "
+                  "imagens nos nos nem sincronizacao.")
+            return 0
+        dados = carregar()
+        if args.cmd == "adicionar":
+            no = adicionar(dados, args.texto, args.pai,
+                           args.x, args.y)
+            guardar(dados)
+            print(f"Adicionado {no['id']}: {no['texto']}")
+        elif args.cmd == "listar":
+            if not dados["nos"]:
+                print("(mapa vazio: adiciona o primeiro no)")
+            for no in dados["nos"]:
+                print(f"{no['id']}: {no['texto']} "
+                      f"({no['x']},{no['y']})")
+            for a_, b_ in dados["ligacoes"]:
+                print(f"  {a_} -- {b_}")
+        elif args.cmd == "ligar":
+            ligar(dados, args.a, args.b)
+            guardar(dados)
+            print(f"Ligado {args.a} -- {args.b}")
+        elif args.cmd == "renomear":
+            no = _no(dados, args.id)
+            no["texto"] = " ".join(args.texto.split())[:120]
+            if not no["texto"]:
+                raise ValueError("Texto vazio.")
+            guardar(dados)
+            print(f"{args.id}: {no['texto']}")
+        elif args.cmd == "remover":
+            _no(dados, args.id)
+            dados["nos"] = [n for n in dados["nos"]
+                            if n["id"] != args.id]
+            dados["ligacoes"] = [
+                p for p in dados["ligacoes"]
+                if args.id not in p]
+            guardar(dados)
+            print(f"Removido {args.id} (e as ligacoes dele).")
+        elif args.cmd == "texto":
+            filhos = {}
+            ligados = set()
+            for a_, b_ in dados["ligacoes"]:
+                filhos.setdefault(a_, []).append(b_)
+                ligados.add(b_)
+            nos = {n["id"]: n for n in dados["nos"]}
+            vistos = set()
+
+            def mostrar(ident, nivel):
+                if ident in vistos or ident not in nos:
+                    return
+                vistos.add(ident)
+                print("  " * nivel + "- " + nos[ident]["texto"])
+                for filho in filhos.get(ident, []):
+                    mostrar(filho, nivel + 1)
+            for no in dados["nos"]:
+                if no["id"] not in ligados:
+                    mostrar(no["id"], 0)
+            for no in dados["nos"]:  # ciclos/restos
+                mostrar(no["id"], 0)
+            if not dados["nos"]:
+                print("(mapa vazio)")
+        elif args.cmd == "exportar":
+            destino = Path(args.saida).expanduser()
+            if destino.exists() and not args.sobrescrever:
+                print("A saida ja existe: usa "
+                      "--sobrescrever (nada foi escrito).")
+                return 1
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            destino.write_text(svg(dados), encoding="utf-8")
+            print(f"SVG guardado: {destino}")
+        return 0
+    except ValueError as exc:
+        print(f"Erro: {exc}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

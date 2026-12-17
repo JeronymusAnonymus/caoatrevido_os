@@ -78,3 +78,59 @@ mangohud
 mesa-vulkan-drivers
 vulkan-tools
 zram-tools
+# Fase 14: impressoras CUPS (cao-imprimir + Definicoes > Impressoras)
+cups
+cups-client
+cups-filters
+printer-driver-all
+system-config-printer-udev
+avahi-daemon
+# Fase 15: scanner SANE (cao-scanner + Definicoes > Scanner)
+sane-utils
+sane-airscan
+simple-scan
+# Fase 16: area de transferencia (cao-clipboard capturar/copiar)
+xclip
+# Fase 18: Bluetooth (BlueZ/bluetoothctl) + audio Bluetooth PipeWire
+# (libspa-0.2-bluetooth) + pactl p/ escolher a saida de som.
+bluez
+libspa-0.2-bluetooth
+pulseaudio-utils
+# Fase 19: leitor de ecra basico (opcional em runtime: sem ele
+# o leitor diz que esta mudo; lupa/editor usam Pillow/X11)
+espeak-ng
+# Fase 20: firewall (ufw) + VPN WireGuard (wg/wg-quick).
+# Disco/bateria sao stdlib + /sys/class/power_supply (sem pacote).
+ufw
+wireguard-tools
+# Fase 21: OCR tesseract com portugues (+ingles). Partilha local
+# e notas de voz sao stdlib + ffmpeg/alsa-utils/pulseaudio-utils
+# ja na imagem (fases 5/18), sem pacote novo.
+tesseract-ocr
+tesseract-ocr-por
+tesseract-ocr-eng
+# Fase 22: touchpad libinput via xinput (cao-touchpad)
+xinput
+# Fase 23: tempo (Open-Meteo HTTPS, ca-certificates ja acima),
+# monitor (/proc) e loja atualizacoes (apt/flatpak): sem pacote novo.
+# Fase 24: PDF (poppler-utils p/ ver/texto, qpdf p/ editar) +
+# fontes (fontconfig: fc-list/fc-cache). Arquivos zip/tar e
+# arranque XDG sao stdlib/.desktop, sem pacote novo.
+poppler-utils
+qpdf
+fontconfig
+# Fase 25: musica (ffplay/ffprobe da ffmpeg, fase 5), imagens
+# (python3-pil, ja acima), cofre (python3-cryptography, ja acima)
+# e pomodoro/habitos (stdlib): sem pacote novo.
+# Fase 26: video (ffplay/ffmpeg, fase 5), livros txt/epub,
+# calculadora avancada/grafica e conversor (stdlib):
+# sem pacote novo.
+# Fase 29: jogos (snake/campo minado/2048) + Sobre
+# sao Python puro/stdlib ja na imagem: sem pacote novo.
+# Fase 28: desenho/mapa mental/cartoes/tradutor sao
+# Python puro/stdlib+Pillow ja na imagem: sem pacote novo.
+# Fase 27: Git basico local (git) + leitor QR de imagem
+# (zbar-tools/zbarimg). Editor de codigo, Markdown e o
+# gerador QR sao Python puro/stdlib+Pillow ja na imagem.
+git
+zbar-tools

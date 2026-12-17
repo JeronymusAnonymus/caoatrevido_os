@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""cao-git - Git basico local (fase 27).
+
+Interface simples sobre o git real da imagem (pacote
+git): estado, iniciar repositorio, registos (log), ramos,
+diferencas (diff), adicionar (stage) e confirmar
+(commit) so do que esta preparado. A app Git usa isto.
+
+Comandos (PASTA = repositorio; omissao: pasta atual):
+  estado [PASTA]               ramo + alteracoes
+  iniciar PASTA                git init (cria a pasta)
+  registos [PASTA] [--limite N]  ultimos commits
+  ramos [PASTA]                ramos locais
+  diferencas [PASTA] [--preparadas]  diff (worktree/stage)
+  adicionar [PASTA] FICHEIRO... | --todos
+  confirmar [PASTA] MENSAGEM   commit do preparado
+  identidade [PASTA] NOME EMAIL  config LOCAL do repo
+  nota                         limites honestos
+
+Honesto: so LOCAL e basico - sem push/pull/clone/merge/
+rebase, sem credenciais nem rede, sem forcar nada. Para
+sincronizar com GitHub usa o git completo no Terminal.
+Confirmar sem nada preparado ou sem identidade e
+recusado com explicacao (nunca inventa autor).
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+GIT = os.environ.get("CAO_GIT_BIN", "git")
+
+
+def _git(pasta, args, timeout=30):
+    if shutil.which(GIT) is None and not Path(GIT).exists():
+        raise ValueError("git nao encontrado nesta imagem "
+                         "(pacote git em falta).")
+    proc = subprocess.run(
+        [GIT, "-C", str(pasta)] + args,
+        capture_output=True, text=True, timeout=timeout)
+    return proc.returncode, (proc.stdout + proc.stderr).strip()
+
+
+def _repo(pasta):
+    p = Path(pasta or ".").expanduser()
+    if not p.is_dir():
+        raise ValueError(f"Pasta nao existe: {p}")
+    rc, out = _git(p, ["rev-parse", "--show-toplevel"])
+    if rc != 0:
+        raise ValueError(f"{p} nao e um repositorio Git. "
+                         "Usa: cao-git iniciar PASTA")
+    return Path(out.splitlines()[0])
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("nota")
+    for nome in ("estado", "ramos", "iniciar"):
+        s = sub.add_parser(nome)
+        s.add_argument("pasta", nargs="?", default=".")
+    r = sub.add_parser("registos")
+    r.add_argument("pasta", nargs="?", default=".")
+    r.add_argument("--limite", type=int, default=10)
+    d = sub.add_parser("diferencas")
+    d.add_argument("pasta", nargs="?", default=".")
+    d.add_argument("--preparadas", action="store_true")
+    a = sub.add_parser("adicionar")
+    a.add_argument("pasta", nargs="?", default=".")
+    a.add_argument("ficheiros", nargs="*")
+    a.add_argument("--todos", action="store_true")
+    c = sub.add_parser("confirmar")
+    c.add_argument("pasta", nargs="?", default=".")
+    c.add_argument("mensagem", nargs="+")
+    i = sub.add_parser("identidade")
+    i.add_argument("pasta", nargs="?", default=".")
+    i.add_argument("nome")
+    i.add_argument("email")
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "nota":
+            print("Honesto: Git BASICO e LOCAL (estado, "
+                  "adicionar, confirmar, registos, ramos, "
+                  "diferencas). Sem push/pull/clone/merge, "
+                  "sem rede nem credenciais, nada forcado. "
+                  "Sincronizar: git completo no Terminal.")
+            return 0
+        if args.cmd == "iniciar":
+            p = Path(args.pasta).expanduser()
+            p.mkdir(parents=True, exist_ok=True)
+            if (p / ".git").exists():
+                print(f"Ja e um repositorio Git: {p}")
+                return 0
+            rc, out = _git(p, ["init", "-b", "main"])
+            if rc != 0:  # git antigo sem -b
+                rc, out = _git(p, ["init"])
+            print(out or f"Repositorio criado: {p}")
+            print("Define a identidade local antes do 1o "
+                  "commit: cao-git identidade PASTA "
+                  "\"O Teu Nome\" email@exemplo.pt")
+            return rc
+        repo = _repo(args.pasta)
+        if args.cmd == "estado":
+            rc, out = _git(repo, ["status", "--porcelain=v1",
+                                  "-b"])
+            linhas = out.splitlines()
+            ramo = linhas[0][3:] if linhas else "?"
+            print(f"Repositorio: {repo}")
+            print(f"Ramo: {ramo}")
+            alter = linhas[1:]
+            if not alter:
+                print("Sem alteracoes: tudo confirmado.")
+            else:
+                print(f"{len(alter)} alteracao(oes) "
+                      "(XY caminho; X=preparado, "
+                      "Y=por preparar, ??=novo):")
+                for linha in alter[:100]:
+                    print(" ", linha)
+            rc, remotos = _git(repo, ["remote"])
+            if remotos:
+                print("Remotos (so leitura aqui; sem "
+                      "push/pull nesta app):",
+                      ", ".join(remotos.splitlines()))
+        elif args.cmd == "registos":
+            limite = max(1, min(args.limite, 100))
+            rc, out = _git(repo, ["log", f"-{limite}",
+                                  "--date=short",
+                                  "--format=%h %ad %an: %s"])
+            if rc != 0:
+                print("Ainda sem commits neste repositorio.")
+                return 0
+            print(out)
+        elif args.cmd == "ramos":
+            rc, out = _git(repo, ["branch", "--list"])
+            print(out or "(sem ramos: ainda sem commits)")
+        elif args.cmd == "diferencas":
+            cmd = ["diff", "--stat"]
+            if args.preparadas:
+                cmd.append("--cached")
+            rc, out = _git(repo, cmd)
+            print(out or "Sem diferencas "
+                  + ("preparadas." if args.preparadas
+                     else "por preparar."))
+            cmd = ["diff"]
+            if args.preparadas:
+                cmd.append("--cached")
+            rc, out = _git(repo, cmd)
+            if out:
+                print(out[:8000])
+                if len(out) > 8000:
+                    print("... (diferencas truncadas; "
+                          "git diff no Terminal ve tudo)")
+        elif args.cmd == "adicionar":
+            if args.todos:
+                alvos = ["-A"]
+            elif args.ficheiros:
+                alvos = ["--"] + args.ficheiros
+            else:
+                print("Diz ficheiros ou usa --todos.")
+                return 1
+            rc, out = _git(repo, ["add"] + alvos)
+            if rc != 0:
+                print(out)
+                return rc
+            rc, out = _git(repo, ["diff", "--cached",
+                                  "--name-only"])
+            print("Preparado para confirmar:")
+            print(out or "(nada)")
+        elif args.cmd == "identidade":
+            if "@" not in args.email:
+                print("Email sem @: recusado.")
+                return 1
+            _git(repo, ["config", "user.name", args.nome])
+            _git(repo, ["config", "user.email", args.email])
+            print(f"Identidade LOCAL guardada: {args.nome} "
+                  f"<{args.email}> (so neste repositorio)")
+        elif args.cmd == "confirmar":
+            mensagem = " ".join(args.mensagem).strip()
+            if not mensagem:
+                print("Mensagem vazia: recusado.")
+                return 1
+            rc, staged = _git(repo, ["diff", "--cached",
+                                     "--name-only"])
+            if not staged:
+                print("Nada preparado: usa primeiro "
+                      "adicionar (ficheiros ou --todos). "
+                      "Nenhum commit foi feito.")
+                return 1
+            rc, nome = _git(repo, ["config", "user.name"])
+            rc2, email = _git(repo, ["config", "user.email"])
+            if not nome or not email:
+                print("Sem identidade Git: define com "
+                      "cao-git identidade PASTA \"Nome\" "
+                      "email@exemplo.pt (nunca inventamos "
+                      "o autor). Nenhum commit foi feito.")
+                return 1
+            rc, out = _git(repo, ["commit", "-m", mensagem])
+            print(out)
+            return rc
+        return 0
+    except ValueError as exc:
+        print(f"Erro: {exc}")
+        return 1
+    except subprocess.TimeoutExpired:
+        print("Erro: git demorou demais (timeout).")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

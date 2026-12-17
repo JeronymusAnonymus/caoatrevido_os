@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""cao-monitor - Monitor do sistema do C_A OS (fase 23).
+
+Le /proc (sem pacotes novos): CPU total e por nucleo, carga,
+RAM/swap e processos com CPU/RAM, utilizador e comando. A %CPU
+e medida entre duas amostras separadas por um intervalo curto
+(CAO_MONITOR_INTERVALO, omissao 0.35 s) - nao e uma media desde
+o arranque a fingir de "agora".
+
+Comandos:
+  estado [--json]                 CPU/RAM/swap/carga/uptime
+  processos [--limite N] [--ordenar cpu|memoria]
+                                  TSV: pid cpu% mem% rss_mb
+                                  utilizador nome comando
+  terminar PID --confirmar [--dry-run]
+                                  SIGTERM (a app pode guardar
+                                  e fechar; nao e kill -9)
+  nota
+
+Limites honestos: processos de outros utilizadores mostram o
+que o /proc deixa ler; terminar so os teus (ou como root) e
+nunca o PID 1 nem este monitor. CAO_PROC_DIR muda a raiz /proc
+(testes com /proc falso).
+"""
+import json
+import os
+import pwd
+import signal
+import sys
+import time
+from pathlib import Path
+
+CLK_TCK = 100
+try:
+    CLK_TCK = os.sysconf("SC_CLK_TCK")
+except (ValueError, OSError, AttributeError):
+    pass
+PAGE_SIZE = 4096
+try:
+    PAGE_SIZE = os.sysconf("SC_PAGE_SIZE")
+except (ValueError, OSError, AttributeError):
+    pass
+
+
+def proc_dir():
+    return Path(os.environ.get("CAO_PROC_DIR", "/proc"))
+
+
+def intervalo():
+    try:
+        return max(0.0, min(5.0, float(os.environ.get(
+            "CAO_MONITOR_INTERVALO", "0.35"))))
+    except ValueError:
+        return 0.35
+
+
+def read_cpu_times():
+    """{'cpu': (total, idle), 'cpu0': ...} de /proc/stat."""
+    result = {}
+    try:
+        linhas = (proc_dir() / "stat").read_text().splitlines()
+    except OSError:
+        return result
+    for linha in linhas:
+        partes = linha.split()
+        if not partes or not partes[0].startswith("cpu"):
+            continue
+        try:
+            valores = [int(v) for v in partes[1:]]
+        except ValueError:
+            continue
+        if len(valores) < 5:
+            continue
+        idle = valores[3] + valores[4]  # idle + iowait
+        result[partes[0]] = (sum(valores), idle)
+    return result
+
+
+def cpu_percents(antes, depois):
+    result = {}
+    for nome, (total2, idle2) in depois.items():
+        total1, idle1 = antes.get(nome, (total2, idle2))
+        delta = total2 - total1
+        if delta <= 0:
+            result[nome] = 0.0
+        else:
+            ocupado = delta - (idle2 - idle1)
+            result[nome] = max(0.0, min(100.0,
+                                        100.0 * ocupado / delta))
+    return result
+
+
+def read_meminfo():
+    info = {}
+    try:
+        for linha in (proc_dir() / "meminfo").read_text().splitlines():
+            if ":" in linha:
+                chave, resto = linha.split(":", 1)
+                partes = resto.split()
+                if partes and partes[0].isdigit():
+                    info[chave.strip()] = int(partes[0]) * 1024
+    except OSError:
+        pass
+    return info
+
+
+def read_load_uptime():
+    carga = []
+    try:
+        carga = [float(v) for v in
+                 (proc_dir() / "loadavg").read_text().split()[:3]]
+    except (OSError, ValueError):
+        pass
+    uptime = 0.0
+    try:
+        uptime = float((proc_dir() / "uptime")
+                       .read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        pass
+    return carga, uptime
+
+
+def parse_proc_stat(texto):
+    """(nome, estado, utime+stime ticks, rss_bytes) ou None."""
+    abre, fecha = texto.find("("), texto.rfind(")")
+    if abre < 0 or fecha < 0 or fecha < abre:
+        return None
+    nome = texto[abre + 1:fecha]
+    resto = texto[fecha + 2:].split()
+    # resto[0]=estado(campo3); utime=campo14 -> resto[11],
+    # stime=campo15 -> resto[12], rss=campo24 -> resto[21].
+    if len(resto) < 22:
+        return None
+    try:
+        ticks = int(resto[11]) + int(resto[12])
+        rss = max(0, int(resto[21])) * PAGE_SIZE
+    except ValueError:
+        return None
+    return nome, resto[0], ticks, rss
+
+
+def read_processes():
+    """{pid: dict} a partir de /proc/<pid>/{stat,status,cmdline}."""
+    processos = {}
+    try:
+        entradas = list(proc_dir().iterdir())
+    except OSError:
+        return processos
+    for entrada in entradas:
+        if not entrada.name.isdigit():
+            continue
+        pid = int(entrada.name)
+        try:
+            parsed = parse_proc_stat(
+                (entrada / "stat").read_text())
+        except OSError:
+            continue
+        if not parsed:
+            continue
+        nome, estado, ticks, rss = parsed
+        uid = None
+        try:
+            for linha in (entrada / "status").read_text(
+                    errors="ignore").splitlines():
+                if linha.startswith("Uid:"):
+                    uid = int(linha.split()[1])
+                elif linha.startswith("VmRSS:"):
+                    rss = int(linha.split()[1]) * 1024
+        except (OSError, ValueError, IndexError):
+            pass
+        comando = nome
+        try:
+            bruto = (entrada / "cmdline").read_bytes()
+            texto = bruto.replace(b"\0", b" ").decode(
+                "utf-8", "ignore").strip()
+            if texto:
+                comando = texto
+        except OSError:
+            pass
+        utilizador = "?"
+        if uid is not None:
+            try:
+                utilizador = pwd.getpwuid(uid).pw_name
+            except KeyError:
+                utilizador = str(uid)
+        processos[pid] = {
+            "pid": pid, "nome": nome, "estado": estado,
+            "ticks": ticks, "rss": rss, "uid": uid,
+            "utilizador": utilizador, "comando": comando}
+    return processos
+
+
+def sample():
+    """Duas amostras -> (cpu%, por_nucleo, processos com cpu%)."""
+    cpu1 = read_cpu_times()
+    proc1 = read_processes()
+    espera = intervalo()
+    if espera > 0:
+        time.sleep(espera)
+    cpu2 = read_cpu_times()
+    proc2 = read_processes()
+    percents = cpu_percents(cpu1, cpu2)
+    for pid, proc in proc2.items():
+        antes = proc1.get(pid)
+        if antes is None or espera <= 0:
+            proc["cpu"] = 0.0
+        else:
+            delta = proc["ticks"] - antes["ticks"]
+            proc["cpu"] = max(
+                0.0, 100.0 * delta / (espera * CLK_TCK))
+    nucleos = sorted(
+        (nome, valor) for nome, valor in percents.items()
+        if nome != "cpu")
+    return percents.get("cpu", 0.0), nucleos, proc2
+
+
+def fmt_bytes(nbytes):
+    valor = float(nbytes)
+    for unidade in ("B", "KB", "MB", "GB", "TB"):
+        if valor < 1024 or unidade == "TB":
+            return (f"{valor:.0f} {unidade}" if unidade == "B"
+                    else f"{valor:.1f} {unidade}")
+        valor /= 1024
+
+
+def fmt_uptime(segundos):
+    segundos = int(segundos)
+    dias, resto = divmod(segundos, 86400)
+    horas, resto = divmod(resto, 3600)
+    minutos = resto // 60
+    if dias:
+        return f"{dias} dia(s) {horas} h {minutos} min"
+    if horas:
+        return f"{horas} h {minutos} min"
+    return f"{minutos} min"
+
+
+def estado_data():
+    cpu, nucleos, processos = sample()
+    mem = read_meminfo()
+    total = mem.get("MemTotal", 0)
+    disponivel = mem.get("MemAvailable",
+                         mem.get("MemFree", 0))
+    usada = max(0, total - disponivel)
+    swap_total = mem.get("SwapTotal", 0)
+    swap_usada = max(0, swap_total - mem.get("SwapFree", 0))
+    carga, uptime = read_load_uptime()
+    return {
+        "cpu_percent": round(cpu, 1),
+        "nucleos": [{"nome": n, "cpu_percent": round(v, 1)}
+                    for n, v in nucleos],
+        "carga": carga,
+        "ram_total": total, "ram_usada": usada,
+        "ram_percent": (round(100.0 * usada / total, 1)
+                        if total else 0.0),
+        "swap_total": swap_total, "swap_usada": swap_usada,
+        "uptime_segundos": int(uptime),
+        "processos": len(processos),
+    }
+
+
+def cmd_estado(args):
+    if args not in ([], ["--json"]):
+        print("Uso: cao-monitor estado [--json]",
+              file=sys.stderr)
+        return 2
+    dados = estado_data()
+    if args == ["--json"]:
+        print(json.dumps(dados, ensure_ascii=False))
+        return 0
+    print(f"CPU: {dados['cpu_percent']:.0f}% "
+          f"({len(dados['nucleos'])} nucleo(s))")
+    if dados["nucleos"]:
+        print("Por nucleo: " + "  ".join(
+            f"{n['nome']} {n['cpu_percent']:.0f}%"
+            for n in dados["nucleos"]))
+    if dados["carga"]:
+        print("Carga (1/5/15 min): " + " ".join(
+            f"{v:.2f}" for v in dados["carga"]))
+    print(f"RAM: {fmt_bytes(dados['ram_usada'])} de "
+          f"{fmt_bytes(dados['ram_total'])} "
+          f"({dados['ram_percent']:.0f}%)")
+    if dados["swap_total"]:
+        print(f"Swap: {fmt_bytes(dados['swap_usada'])} de "
+              f"{fmt_bytes(dados['swap_total'])}")
+    else:
+        print("Swap: nenhuma (ou nao exposta pelo /proc)")
+    print(f"Processos: {dados['processos']}   "
+          f"Ligado ha: {fmt_uptime(dados['uptime_segundos'])}")
+    return 0
+
+
+def cmd_processos(args):
+    limite, ordenar = 20, "cpu"
+    i = 0
+    while i < len(args):
+        if args[i] == "--limite" and i + 1 < len(args):
+            try:
+                limite = int(args[i + 1])
+            except ValueError:
+                limite = -1
+            i += 2
+        elif args[i] == "--ordenar" and i + 1 < len(args):
+            ordenar = args[i + 1]
+            i += 2
+        else:
+            print("Uso: cao-monitor processos [--limite N] "
+                  "[--ordenar cpu|memoria]", file=sys.stderr)
+            return 2
+    if not 1 <= limite <= 500 or ordenar not in ("cpu", "memoria"):
+        print("Uso: cao-monitor processos [--limite 1-500] "
+              "[--ordenar cpu|memoria]", file=sys.stderr)
+        return 2
+    _cpu, _nucleos, processos = sample()
+    mem_total = read_meminfo().get("MemTotal", 0)
+    lista = list(processos.values())
+    if ordenar == "cpu":
+        lista.sort(key=lambda p: (p["cpu"], p["rss"]),
+                   reverse=True)
+    else:
+        lista.sort(key=lambda p: (p["rss"], p["cpu"]),
+                   reverse=True)
+    print("# pid\tcpu%\tmem%\trss_mb\tutilizador\tnome\tcomando")
+    for proc in lista[:limite]:
+        mem_pct = (100.0 * proc["rss"] / mem_total
+                   if mem_total else 0.0)
+        comando = proc["comando"].replace("\t", " ")[:120]
+        print(f"{proc['pid']}\t{proc['cpu']:.1f}\t"
+              f"{mem_pct:.1f}\t{proc['rss'] / 1048576:.0f}\t"
+              f"{proc['utilizador']}\t{proc['nome']}\t{comando}")
+    return 0
+
+
+def cmd_terminar(args):
+    confirmar = "--confirmar" in args
+    dry = "--dry-run" in args
+    resto = [a for a in args
+             if a not in ("--confirmar", "--dry-run")]
+    if len(resto) != 1 or not resto[0].isdigit():
+        print("Uso: cao-monitor terminar PID --confirmar "
+              "[--dry-run]", file=sys.stderr)
+        return 2
+    pid = int(resto[0])
+    if pid <= 1 or pid == os.getpid():
+        print(f"Recuso terminar o PID {pid} "
+              "(sistema/este monitor).")
+        return 1
+    proc = read_processes().get(pid)
+    if proc is None:
+        print(f"PID {pid} nao existe (ja terminou?).")
+        return 1
+    if not confirmar and not dry:
+        print(f"Terminar {proc['nome']} (PID {pid}, "
+              f"{proc['utilizador']})? Repete com --confirmar. "
+              "Envia SIGTERM: a app pode guardar e fechar.")
+        return 1
+    if dry:
+        print(f"[dry-run] SIGTERM -> {proc['nome']} "
+              f"(PID {pid}, {proc['utilizador']})")
+        return 0
+    if (proc["uid"] is not None and os.geteuid() != 0
+            and proc["uid"] != os.geteuid()):
+        print(f"O PID {pid} e de {proc['utilizador']} - so o "
+              "dono ou root o pode terminar.")
+        return 1
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        print(f"PID {pid} ja tinha terminado.")
+        return 1
+    except PermissionError:
+        print(f"Sem permissao para terminar o PID {pid}.")
+        return 1
+    print(f"SIGTERM enviado a {proc['nome']} (PID {pid}). "
+          "Se nao fechar, pode estar a guardar ou a ignorar "
+          "o sinal - nao e kill -9.")
+    return 0
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "estado"
+    args = argv[2:]
+    if cmd == "estado":
+        return cmd_estado(args)
+    if cmd == "processos":
+        return cmd_processos(args)
+    if cmd == "terminar":
+        return cmd_terminar(args)
+    if cmd == "nota":
+        print("Monitor le /proc: CPU entre duas amostras "
+              "curtas, RAM/swap do meminfo, processos com "
+              "dono e comando. Terminar envia SIGTERM (a app "
+              "pode guardar/ignorar; nao e kill -9) e so "
+              "processos teus ou como root, nunca PID 1. "
+              "Sem pacotes novos nem servico em segundo plano.")
+        return 0
+    print("Uso: cao-monitor [estado [--json]|processos "
+          "[--limite N] [--ordenar cpu|memoria]|terminar PID "
+          "--confirmar|nota]", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

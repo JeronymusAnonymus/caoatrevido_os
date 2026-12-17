@@ -1,0 +1,444 @@
+#!/usr/bin/env python3
+"""cao-voz - notas de voz do C_A OS (fase 21).
+
+Grava pelo microfone e guarda em ~/Notas-de-voz, com lista e
+reproducao. Gravador: ffmpeg (PipeWire/PulseAudio, .m4a) se
+existir; senao arecord (ALSA, .wav). Reprodutor: ffplay, paplay
+ou aplay, o que houver.
+
+Comandos:
+  estado                 gravador/reprodutor disponiveis? a gravar?
+  iniciar [--nome NOME]  comeca a gravar pelo microfone
+  parar                  para e guarda a nota
+  gravar SEGUNDOS [--nome NOME]
+                         grava N segundos e para sozinho
+  listar                 notas: bytes<TAB>segundos<TAB>caminho
+  reproduzir NOME|NUMERO [--dry-run]
+                         toca a nota (NUMERO = posicao no listar)
+  apagar NOME|NUMERO --confirmar
+  nota                   limites honestos
+
+Limites honestos: sem microfone (ou sem permissao/acesso a ele)
+a gravacao falha e o OS diz isso - nao guarda silencio a fingir
+que gravou. Nao ha transcricao automatica nem envio para a
+nuvem: sao ficheiros de audio teus, na tua pasta. A duracao no
+listar vem do ffprobe quando existe; sem ele mostra '?'.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import unicodedata
+from pathlib import Path
+
+EXTENSOES = {".m4a", ".wav", ".mp3", ".ogg", ".opus", ".flac"}
+
+
+def pasta_notas():
+    base = os.environ.get("CAO_VOZ_PASTA")
+    return Path(base) if base else Path.home() / "Notas-de-voz"
+
+
+def state_dir():
+    base = os.environ.get("CAO_VOZ_DIR")
+    return (Path(base) if base else
+            Path.home() / ".local" / "share" / "cao" / "voz")
+
+
+def state_path():
+    return state_dir() / "gravacao.json"
+
+
+def fmt_size(nbytes):
+    size = float(nbytes)
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return (f"{size:.0f} {unit}" if unit == "B"
+                    else f"{size:.1f} {unit}")
+        size /= 1024
+
+
+def fmt_duracao(segundos):
+    if segundos is None:
+        return "?"
+    segundos = int(round(segundos))
+    return f"{segundos // 60}:{segundos % 60:02d}"
+
+
+def slug(nome):
+    texto = unicodedata.normalize("NFKD", nome).encode(
+        "ascii", "ignore").decode()
+    texto = re.sub(r"[^A-Za-z0-9]+", "-", texto).strip("-").lower()
+    return texto[:60]
+
+
+def gravador():
+    """(ferramenta, extensao) ou (None, None)."""
+    if shutil.which("ffmpeg"):
+        return "ffmpeg", ".m4a"
+    if shutil.which("arecord"):
+        return "arecord", ".wav"
+    return None, None
+
+
+def reprodutor():
+    for nome in ("ffplay", "paplay", "aplay"):
+        if shutil.which(nome):
+            return nome
+    return None
+
+
+def comando_gravar(ferramenta, destino):
+    if ferramenta == "ffmpeg":
+        # PipeWire/PulseAudio: fonte predefinida (microfone).
+        return ["ffmpeg", "-y", "-f", "pulse", "-i", "default",
+                "-c:a", "aac", "-b:a", "96k", str(destino)]
+    return ["arecord", "-f", "cd", "-t", "wav", str(destino)]
+
+
+def comando_reproduzir(ferramenta, caminho):
+    if ferramenta == "ffplay":
+        return ["ffplay", "-nodisp", "-autoexit", "-loglevel",
+                "error", str(caminho)]
+    return [ferramenta, str(caminho)]
+
+
+def load_state():
+    try:
+        data = json.loads(state_path().read_text())
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def save_state(data):
+    state_dir().mkdir(parents=True, exist_ok=True)
+    if data is None:
+        try:
+            state_path().unlink()
+        except OSError:
+            pass
+        return
+    fd = os.open(state_path(),
+                 os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        json.dump(data, fh)
+
+
+def pid_vivo(pid):
+    if not pid:
+        return False
+    try:
+        os.kill(int(pid), 0)
+    except (OSError, ValueError):
+        return False
+    try:
+        cmdline = Path(f"/proc/{int(pid)}/cmdline").read_bytes()
+        return b"ffmpeg" in cmdline or b"arecord" in cmdline
+    except OSError:
+        return True
+
+
+def a_gravar():
+    state = load_state()
+    return state if state and pid_vivo(state.get("pid")) else None
+
+
+def notas():
+    pasta = pasta_notas()
+    try:
+        ficheiros = [p for p in pasta.iterdir()
+                     if p.is_file() and not p.is_symlink()
+                     and p.suffix.lower() in EXTENSOES]
+    except OSError:
+        return []
+    return sorted(ficheiros, key=lambda p: p.stat().st_mtime,
+                  reverse=True)
+
+
+def duracao(caminho):
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return None
+    try:
+        proc = subprocess.run(
+            [ffprobe, "-v", "error", "-show_entries",
+             "format=duration", "-of", "csv=p=0", str(caminho)],
+            capture_output=True, text=True, timeout=15)
+        return float(proc.stdout.strip())
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def resolver_nota(texto):
+    """Nome (com/sem extensao) ou numero da lista -> Path ou None."""
+    lista = notas()
+    if texto.isdigit():
+        indice = int(texto) - 1
+        return lista[indice] if 0 <= indice < len(lista) else None
+    nome = Path(texto).name
+    for nota in lista:
+        if nota.name == nome or nota.stem == nome:
+            return nota
+    return None
+
+
+def sem_gravador():
+    print("Sem gravador de audio nesta sessao: nem ffmpeg nem "
+          "arecord encontrados, por isso nao consigo gravar "
+          "notas de voz.\n"
+          "Instalar: cao-loja instalar ffmpeg alsa-utils\n"
+          "Na imagem do C_A OS ja vem incluidos; se estas numa "
+          "imagem antiga, atualiza primeiro.")
+    return 1
+
+
+def destino_nota(nome, extensao):
+    pasta = pasta_notas()
+    pasta.mkdir(parents=True, exist_ok=True)
+    base = slug(nome) if nome else ""
+    carimbo = time.strftime("%Y%m%d-%H%M%S")
+    stem = f"{base}-{carimbo}" if base else f"nota-{carimbo}"
+    destino = pasta / (stem + extensao)
+    contador = 1
+    while destino.exists():
+        contador += 1
+        destino = pasta / f"{stem}-{contador}{extensao}"
+    return destino
+
+
+def comecar(nome):
+    """Devolve (state, erro)."""
+    if a_gravar():
+        return None, "Ja esta a gravar (cao-voz parar para guardar)."
+    ferramenta, extensao = gravador()
+    if not ferramenta:
+        return None, "sem-gravador"
+    destino = destino_nota(nome, extensao)
+    state_dir().mkdir(parents=True, exist_ok=True)
+    log = open(state_dir() / "gravador.log", "ab")
+    proc = subprocess.Popen(comando_gravar(ferramenta, destino),
+                            stdout=log, stderr=log,
+                            stdin=subprocess.DEVNULL,
+                            start_new_session=True)
+    state = {"pid": proc.pid, "ficheiro": str(destino),
+             "ferramenta": ferramenta, "comecou": time.time()}
+    save_state(state)
+    time.sleep(0.8)
+    if proc.poll() is not None:
+        save_state(None)
+        detalhe = ""
+        try:
+            linhas = (state_dir() / "gravador.log").read_text(
+                errors="ignore").strip().splitlines()
+            detalhe = linhas[-1] if linhas else ""
+        except OSError:
+            pass
+        try:
+            if destino.exists() and destino.stat().st_size == 0:
+                destino.unlink()
+        except OSError:
+            pass
+        return None, ("A gravacao nao arrancou - microfone nao "
+                      "encontrado, ocupado ou sem acesso"
+                      + (f" ({detalhe})" if detalhe else "")
+                      + ". Ve Definicoes > Som / privacidade e "
+                      "tenta outra vez; nada foi guardado a fingir.")
+    return state, None
+
+
+def parar():
+    state = a_gravar()
+    if not state:
+        save_state(None)
+        return None, "Nao esta a gravar."
+    try:
+        # SIGINT deixa ffmpeg/arecord fechar o ficheiro bem.
+        os.kill(int(state["pid"]), signal.SIGINT)
+    except OSError:
+        pass
+    for _ in range(50):
+        if not pid_vivo(state["pid"]):
+            break
+        time.sleep(0.1)
+    if pid_vivo(state["pid"]):
+        try:
+            os.kill(int(state["pid"]), signal.SIGTERM)
+        except OSError:
+            pass
+        time.sleep(0.5)
+    save_state(None)
+    ficheiro = Path(state["ficheiro"])
+    segundos = time.time() - float(state.get("comecou") or time.time())
+    if not ficheiro.is_file() or ficheiro.stat().st_size == 0:
+        return None, ("A gravacao parou mas nao ficou ficheiro "
+                      "util (microfone desligado a meio?). "
+                      f"Log: {state_dir() / 'gravador.log'}")
+    return (ficheiro, segundos), None
+
+
+def cmd_estado(_args):
+    ferramenta, _ext = gravador()
+    player = reprodutor()
+    print(f"Gravador: {ferramenta or 'nenhum (instala ffmpeg ou alsa-utils)'}"
+          + (" (PipeWire/PulseAudio, .m4a)" if ferramenta == "ffmpeg"
+             else " (ALSA, .wav)" if ferramenta else ""))
+    print(f"Reprodutor: {player or 'nenhum (instala ffmpeg)'}")
+    print(f"Pasta: {pasta_notas()} ({len(notas())} nota(s))")
+    state = a_gravar()
+    if state:
+        segundos = int(time.time() - float(state["comecou"]))
+        print(f"A GRAVAR ha {fmt_duracao(segundos)}: "
+              f"{Path(state['ficheiro']).name} "
+              "(cao-voz parar para guardar)")
+    else:
+        print("Nao esta a gravar.")
+    return 0 if ferramenta else 1
+
+
+def cmd_iniciar(args):
+    state, erro = comecar(args.nome)
+    if erro == "sem-gravador":
+        return sem_gravador()
+    if erro:
+        print(erro)
+        return 1
+    print(f"A gravar nota de voz: {Path(state['ficheiro']).name}\n"
+          "Fala para o microfone. Parar e guardar: cao-voz parar")
+    return 0
+
+
+def cmd_parar(_args):
+    resultado, erro = parar()
+    if erro:
+        print(erro)
+        return 1
+    ficheiro, segundos = resultado
+    print(f"Nota guardada: {ficheiro} "
+          f"({fmt_duracao(segundos)}, "
+          f"{fmt_size(ficheiro.stat().st_size)})")
+    return 0
+
+
+def cmd_gravar(args):
+    if not 1 <= args.segundos <= 3600:
+        print("Segundos fora do intervalo: usa 1-3600.")
+        return 2
+    state, erro = comecar(args.nome)
+    if erro == "sem-gravador":
+        return sem_gravador()
+    if erro:
+        print(erro)
+        return 1
+    print(f"A gravar {args.segundos} s: "
+          f"{Path(state['ficheiro']).name} ...")
+    time.sleep(args.segundos)
+    return cmd_parar(args)
+
+
+def cmd_listar(_args):
+    lista = notas()
+    print(f"# {pasta_notas()}: {len(lista)} nota(s)")
+    for i, nota in enumerate(lista, 1):
+        dur = duracao(nota)
+        print(f"{i}\t{nota.stat().st_size}\t"
+              f"{'' if dur is None else round(dur)}\t{nota}")
+    return 0
+
+
+def cmd_reproduzir(args):
+    nota = resolver_nota(args.nota)
+    if nota is None:
+        print(f"Nota nao encontrada: {args.nota} "
+              "(cao-voz listar mostra as que ha)")
+        return 1
+    player = reprodutor()
+    if not player:
+        print("Sem reprodutor de audio (ffplay/paplay/aplay). "
+              "Instalar: cao-loja instalar ffmpeg")
+        return 1
+    if player == "aplay" and nota.suffix.lower() != ".wav":
+        print(f"O aplay so toca .wav e esta nota e "
+              f"{nota.suffix}. Instala ffmpeg para ffplay.")
+        return 1
+    cmd = comando_reproduzir(player, nota)
+    if args.dry_run:
+        print(" ".join(cmd))
+        return 0
+    print(f"A reproduzir {nota.name} ({player})...")
+    try:
+        proc = subprocess.run(cmd, timeout=3600)
+    except subprocess.TimeoutExpired:
+        print("Reproducao parada ao fim de 1 hora.")
+        return 1
+    return 0 if proc.returncode == 0 else 1
+
+
+def cmd_apagar(args):
+    nota = resolver_nota(args.nota)
+    if nota is None:
+        print(f"Nota nao encontrada: {args.nota}")
+        return 1
+    state = a_gravar()
+    if state and Path(state["ficheiro"]) == nota:
+        print("Essa nota esta a ser gravada agora; para primeiro "
+              "(cao-voz parar).")
+        return 1
+    if not args.confirmar:
+        print(f"Apagar {nota.name} para sempre? "
+              "Repete com --confirmar.")
+        return 1
+    nota.unlink()
+    print(f"Nota apagada: {nota.name}")
+    return 0
+
+
+def cmd_nota(_args):
+    print("Notas de voz (cao-voz / app Notas de voz):\n"
+          "cao-voz iniciar [--nome NOME] | parar | "
+          "gravar SEGUNDOS\n"
+          "cao-voz listar | reproduzir NOME|NUMERO | "
+          "apagar NOME --confirmar\n"
+          f"Notas em {pasta_notas()} (ffmpeg/PipeWire .m4a, ou "
+          "arecord/ALSA .wav sem ffmpeg). Honesto: sem "
+          "microfone ou sem acesso a ele, a gravacao falha e o "
+          "OS diz isso - nao guarda silencio a fingir. Sem "
+          "transcricao automatica e sem nuvem: sao os teus "
+          "ficheiros de audio, na tua pasta.")
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-voz")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    ini = sub.add_parser("iniciar")
+    ini.add_argument("--nome")
+    sub.add_parser("parar")
+    gra = sub.add_parser("gravar")
+    gra.add_argument("segundos", type=int)
+    gra.add_argument("--nome")
+    sub.add_parser("listar")
+    rep = sub.add_parser("reproduzir")
+    rep.add_argument("nota")
+    rep.add_argument("--dry-run", action="store_true")
+    apa = sub.add_parser("apagar")
+    apa.add_argument("nota")
+    apa.add_argument("--confirmar", action="store_true")
+    sub.add_parser("nota")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+    handlers = {"estado": cmd_estado, "iniciar": cmd_iniciar,
+                "parar": cmd_parar, "gravar": cmd_gravar,
+                "listar": cmd_listar, "reproduzir": cmd_reproduzir,
+                "apagar": cmd_apagar, "nota": cmd_nota}
+    return handlers[cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

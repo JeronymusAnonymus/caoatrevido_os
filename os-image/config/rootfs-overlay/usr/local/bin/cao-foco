@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""cao-foco - modo Foco / Nao incomodar (fase 16).
+
+Liga o Foco por um temporizador (omissao 25 min): o shell
+(cao-shell) deixa de mostrar notificacoes emergentes (toasts) -
+ficam guardadas no centro de notificacoes para veres depois.
+Quando o tempo acaba, o Foco desliga-se sozinho e o shell avisa.
+O estado vive em ~/.config/cao/foco.json, partilhado entre esta
+CLI, a app Foco, a Central de Controlo e o indicador na barra.
+
+Comandos:
+  estado                 ligado? quanto falta?
+  ligar [MINUTOS]        liga (omissao 25; --sem-temporizador
+                         fica ligado ate desligares)
+  desligar               desliga ja
+  alternar [MINUTOS]     ligado->desliga, desligado->liga
+  nota                   o que silencia / nao silencia
+
+Limite honesto: silencia os toasts do shell C_A. Apps de terceiros
+que mostrem as suas proprias janelas/sons nao sao controladas.
+CAO_FOCO_FILE muda o ficheiro de estado (testes).
+"""
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+STATE = Path(os.environ.get("CAO_FOCO_FILE",
+                            HOME / ".config" / "cao" / "foco.json"))
+DEFAULT_MINUTES = 25
+MAX_MINUTES = 480
+
+
+def load(now=None):
+    """Estado normalizado; expirado conta como desligado."""
+    now = time.time() if now is None else now
+    try:
+        data = json.loads(STATE.read_text())
+        if not isinstance(data, dict):
+            data = {}
+    except Exception:
+        data = {}
+    ativo = bool(data.get("ativo"))
+    ate = data.get("ate")
+    if ativo and ate is not None and now >= ate:
+        return {"ativo": False, "ate": None, "expirado": True,
+                "minutos": data.get("minutos")}
+    return {"ativo": ativo, "ate": ate if ativo else None,
+            "expirado": False, "minutos": data.get("minutos")}
+
+
+def save(state):
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(state, ensure_ascii=False))
+
+
+def ligar(minutos=DEFAULT_MINUTES, sem_temporizador=False):
+    now = time.time()
+    state = {"ativo": True, "iniciado": now,
+             "minutos": None if sem_temporizador else minutos,
+             "ate": None if sem_temporizador else now + minutos * 60}
+    save(state)
+    if sem_temporizador:
+        print("Foco ligado sem temporizador - notificacoes "
+              "silenciadas ate desligares (cao-foco desligar).")
+    else:
+        print(f"Foco ligado por {minutos:g} min - notificacoes "
+              "silenciadas (ficam no centro de notificacoes).")
+    return 0
+
+
+def desligar():
+    was = load()["ativo"]
+    save({"ativo": False, "ate": None, "minutos": None})
+    print("Foco desligado - notificacoes voltam a aparecer."
+          if was else "Foco ja estava desligado.")
+    return 0
+
+
+def fmt_restante(segundos):
+    segundos = max(0, int(segundos))
+    return f"{segundos // 60}:{segundos % 60:02d}"
+
+
+def estado():
+    state = load()
+    if state["expirado"]:
+        save({"ativo": False, "ate": None, "minutos": None})
+        print("Foco: desligado (temporizador terminou).")
+        return 0
+    if not state["ativo"]:
+        print("Foco: desligado. Liga com: cao-foco ligar [minutos]")
+        return 0
+    if state["ate"] is None:
+        print("Foco: LIGADO sem temporizador (notificacoes "
+              "silenciadas).")
+    else:
+        falta = state["ate"] - time.time()
+        print(f"Foco: LIGADO, faltam {fmt_restante(falta)} "
+              "(notificacoes silenciadas).")
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-foco")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    for name in ("ligar", "alternar"):
+        sp = sub.add_parser(name)
+        sp.add_argument("minutos", type=float, nargs="?",
+                        default=DEFAULT_MINUTES)
+        sp.add_argument("--sem-temporizador", action="store_true")
+    sub.add_parser("desligar")
+    sub.add_parser("nota")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "estado"
+
+    if cmd == "estado":
+        return estado()
+    if cmd in ("ligar", "alternar"):
+        if cmd == "alternar" and load()["ativo"]:
+            return desligar()
+        if not args.sem_temporizador and not (
+                0 < args.minutos <= MAX_MINUTES):
+            print(f"Minutos fora do intervalo: usa 1-{MAX_MINUTES} "
+                  "ou --sem-temporizador.")
+            return 2
+        return ligar(args.minutos, args.sem_temporizador)
+    if cmd == "desligar":
+        return desligar()
+    if cmd == "nota":
+        print("Foco silencia as notificacoes emergentes do shell "
+              "C_A enquanto o temporizador corre; as notificacoes "
+              "continuam guardadas no centro (⚑ na barra) e o "
+              "shell avisa quando o Foco termina. Nao controla "
+              "janelas/sons proprios de apps de terceiros. "
+              "Interruptores: app Foco, Central de Controlo, "
+              "Definições > Backup e foco, ou cao-foco ligar/"
+              "desligar/alternar.")
+        return 0
+    p.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

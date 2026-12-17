@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""cao-notas - sincronizacao das notas do Noter (fase 22).
+
+Exporta/importa as notas de ~/Documentos/Noter (*.txt e
+*.caonote) num unico ficheiro de sincronizacao JSON
+(.caonotas.json) com nome, conteudo, modificado e SHA-256 de
+cada nota. O ficheiro viaja como quiseres (USB, Partilha local,
+pasta de nuvem) - sem servidor nem conta.
+
+Comandos:
+  estado
+  listar
+  exportar FICHEIRO.caonotas.json
+  importar FICHEIRO.caonotas.json
+  sincronizar FICHEIRO.caonotas.json
+      importa e volta a exportar a uniao (cria se nao existir)
+  nota
+
+Limites honestos: importar NUNCA sobrescreve - nota nova entra,
+igual e ignorada, e a mesma nota com texto diferente fica ao
+lado como "nome (conflito AAAA-MM-DD HHMM).txt" para decidires
+tu. Eliminacoes nao se propagam. Nao ha sincronizacao em
+segundo plano nem encriptacao: o ficheiro tem o texto das
+notas em claro, guarda-o como guardarias as notas.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+EXTENSOES = {".txt", ".caonote"}
+MAX_NOTA = 5 * 1024 * 1024
+MAX_TOTAL = 50 * 1024 * 1024
+
+
+def pasta_notas():
+    base = os.environ.get("CAO_NOTAS_PASTA")
+    return (Path(base) if base else
+            Path.home() / "Documentos" / "Noter")
+
+
+def ler_notas():
+    pasta = pasta_notas()
+    notas = []
+    if not pasta.is_dir():
+        return notas
+    for path in sorted(pasta.iterdir()):
+        if (not path.is_file() or path.is_symlink()
+                or path.suffix.lower() not in EXTENSOES
+                or path.name.startswith(".")):
+            continue
+        dados = path.read_bytes()
+        if len(dados) > MAX_NOTA:
+            continue
+        notas.append({
+            "nome": path.name,
+            "conteudo": dados.decode(errors="replace"),
+            "modificado": datetime.fromtimestamp(
+                path.stat().st_mtime, timezone.utc).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"),
+            "sha256": hashlib.sha256(dados).hexdigest(),
+        })
+    return notas
+
+
+def pacote(notas):
+    return {"formato": "cao-notas/1",
+            "exportado": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"),
+            "notas": notas}
+
+
+def escrever_pacote(caminho, notas):
+    path = Path(caminho).expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp-cao")
+    tmp.write_text(json.dumps(pacote(notas), ensure_ascii=False,
+                              indent=1))
+    tmp.replace(path)
+    return path
+
+
+def nome_seguro(nome):
+    nome = str(nome).strip()
+    if "/" in nome or "\\" in nome:
+        return None
+    if (not nome or nome.startswith(".")
+            or Path(nome).suffix.lower() not in EXTENSOES
+            or "/" in nome or "\\" in nome):
+        return None
+    return nome
+
+
+def ler_pacote(caminho):
+    path = Path(caminho).expanduser()
+    if not path.is_file():
+        raise ValueError(f"ficheiro nao encontrado: {path}")
+    if path.stat().st_size > MAX_TOTAL:
+        raise ValueError("ficheiro de notas demasiado grande "
+                         "(>50 MB)")
+    try:
+        data = json.loads(path.read_text())
+    except ValueError:
+        raise ValueError("ficheiro invalido: nao e um pacote "
+                         ".caonotas.json do C_A OS")
+    if not isinstance(data, dict) or \
+            data.get("formato") != "cao-notas/1" or \
+            not isinstance(data.get("notas"), list):
+        raise ValueError("ficheiro invalido: formato nao e "
+                         "cao-notas/1")
+    notas, ignoradas = [], 0
+    for item in data["notas"]:
+        if not isinstance(item, dict):
+            ignoradas += 1
+            continue
+        nome = nome_seguro(item.get("nome", ""))
+        conteudo = item.get("conteudo")
+        if nome is None or not isinstance(conteudo, str) or \
+                len(conteudo.encode()) > MAX_NOTA:
+            ignoradas += 1
+            continue
+        notas.append({"nome": nome, "conteudo": conteudo,
+                      "modificado": str(item.get(
+                          "modificado", "")),
+                      "sha256": hashlib.sha256(
+                          conteudo.encode()).hexdigest()})
+    return notas, ignoradas
+
+
+def importar(notas):
+    """Junta notas a pasta sem nunca sobrescrever."""
+    pasta = pasta_notas()
+    pasta.mkdir(parents=True, exist_ok=True)
+    novas = iguais = conflitos = 0
+    for nota in notas:
+        destino = pasta / nota["nome"]
+        if not destino.exists():
+            destino.write_text(nota["conteudo"])
+            novas += 1
+        elif destino.read_bytes() == nota["conteudo"].encode():
+            iguais += 1
+        else:
+            carimbo = datetime.now().strftime("%Y-%m-%d %H%M")
+            base = destino.stem
+            candidato = pasta / (
+                f"{base} (conflito {carimbo}){destino.suffix}")
+            n = 2
+            while candidato.exists() and \
+                    candidato.read_bytes() != \
+                    nota["conteudo"].encode():
+                candidato = pasta / (
+                    f"{base} (conflito {carimbo} {n})"
+                    f"{destino.suffix}")
+                n += 1
+            if candidato.exists():
+                iguais += 1
+            else:
+                candidato.write_text(nota["conteudo"])
+                conflitos += 1
+    return novas, iguais, conflitos
+
+
+def cmd_estado(_args):
+    notas = ler_notas()
+    print(f"Notas do Noter: {len(notas)} em {pasta_notas()}")
+    for nota in notas[:10]:
+        print(f"  {nota['nome']}  "
+              f"({len(nota['conteudo'].encode())} bytes)")
+    return 0
+
+
+def cmd_listar(_args):
+    notas = ler_notas()
+    if not notas:
+        print("(sem notas)")
+    for nota in notas:
+        print(f"{nota['nome']}\t"
+              f"{len(nota['conteudo'].encode())}\t"
+              f"{nota['modificado']}\t{nota['sha256'][:12]}")
+    return 0
+
+
+def cmd_exportar(args):
+    notas = ler_notas()
+    path = escrever_pacote(args.ficheiro, notas)
+    print(f"Exportadas {len(notas)} nota(s) para {path} "
+          "(texto em claro, sem encriptacao)")
+    return 0
+
+
+def _importar_de(caminho):
+    notas, ignoradas = ler_pacote(caminho)
+    novas, iguais, conflitos = importar(notas)
+    return novas, iguais, conflitos, ignoradas
+
+
+def cmd_importar(args):
+    try:
+        novas, iguais, conflitos, ignoradas = _importar_de(
+            args.ficheiro)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(f"Importadas: {novas} nova(s), {iguais} ja iguais, "
+          f"{conflitos} conflito(s) guardado(s) ao lado sem "
+          f"sobrescrever"
+          + (f", {ignoradas} ignorada(s)" if ignoradas else "")
+          + ".")
+    return 0
+
+
+def cmd_sincronizar(args):
+    path = Path(args.ficheiro).expanduser()
+    novas = iguais = conflitos = ignoradas = 0
+    if path.is_file():
+        try:
+            novas, iguais, conflitos, ignoradas = _importar_de(
+                path)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+    notas = ler_notas()
+    escrever_pacote(path, notas)
+    print(f"Sincronizado com {path}: {len(notas)} nota(s) no "
+          f"total ({novas} nova(s) do ficheiro, {iguais} iguais, "
+          f"{conflitos} conflito(s) ao lado"
+          + (f", {ignoradas} ignorada(s)" if ignoradas else "")
+          + "). Leva o ficheiro para o outro aparelho e "
+          "sincroniza la.")
+    return 0
+
+
+def cmd_nota(_args):
+    print("Sincronizacao por ficheiro .caonotas.json: sem "
+          "servidor, sem conta, nada em segundo plano. Importar "
+          "nunca sobrescreve - texto diferente na mesma nota "
+          "fica como copia '(conflito ...)' para decidires tu. "
+          "Eliminacoes nao se propagam e o ficheiro nao e "
+          "encriptado: tem as notas em texto claro.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="cao-notas")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    sub.add_parser("listar")
+    for nome in ("exportar", "importar", "sincronizar"):
+        p = sub.add_parser(nome)
+        p.add_argument("ficheiro")
+    sub.add_parser("nota")
+    args = parser.parse_args(argv)
+    return {"estado": cmd_estado, "listar": cmd_listar,
+            "exportar": cmd_exportar, "importar": cmd_importar,
+            "sincronizar": cmd_sincronizar,
+            "nota": cmd_nota}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

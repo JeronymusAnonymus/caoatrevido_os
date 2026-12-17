@@ -1951,3 +1951,416 @@ Explorer (pesquisa, .caonote/.caosys/.caourl, C-A:\), Review your memories por s
   Proton. Reversível com backup em ~/.config/cao/jogos-estado.json.
   Sem promessas de FPS/"melhor que outros OS". Commit local, não
   publicado sem o Miguel dizer.
+
+## Fase 14 (1.2 build 14) — impressoras
+- CUPS na imagem (cups/cups-client/cups-filters/printer-driver-all/
+  avahi, cups.service enabled, cao no grupo lpadmin) + `cao-imprimir`
+  (estado/listar/predefinida/fila/cancelar/teste/ficheiro/texto/
+  resultado autobuild|memorias|relatorio|testes/adicionar-nota) +
+  Definições → Impressoras no shell. Imprimir resultados de tarefas
+  sempre com preview + confirmação; sem impressora guarda cópia em
+  ~/Documentos/impressoes. Commit local, não publicado sem o Miguel
+  dizer.
+
+## Fase 15 (1.3 build 15) — scanner
+- SANE na imagem (sane-utils/sane-airscan/simple-scan, cao no grupo
+  scanner) + `cao-scanner` (estado/listar/predefinido/digitalizar/
+  pdf/ultimas/nota) + Definições → Scanner no shell. Saída em
+  ~/Imagens/digitalizacoes, confirmação antes de digitalizar, aviso
+  honesto sem scanner. Sem hardware na VM: provado com scanimage
+  falso. Alterações por commitar/publicar sem o Miguel dizer.
+
+## Fase 16 (1.4 build 16) — backup + clipboard + foco
+- `cao-backup` (estado/criar/listar/verificar/restaurar/nota):
+  .tar.gz da config da home em ~/Backups/cao com manifesto+SHA-256,
+  --com-documentos opcional; restaurar com confirmação, cópia de
+  segurança prévia da config atual, merge sem apagar, recusa
+  ../absolutos/links. Clipboard/notificações/token nunca entram.
+- Histórico da área de transferência: app 📋 no shell (polling
+  1.5s, 50 entradas, dedupe, pausável, limpar 2 cliques) +
+  `cao-clipboard` (xclip na imagem) sobre o mesmo
+  ~/.local/share/cao/clipboard.json (0600).
+- Modo Foco: app 🎯 + `cao-foco` + Central de Controlo + indicador
+  na barra; temporizador 15/25/50/sem limite em
+  ~/.config/cao/foco.json; notify() silencia toasts com Foco/
+  do_not_disturb (ficam no centro), aviso ao expirar. Definições →
+  Backup e foco junta os três. Alterações por commitar/publicar
+  sem o Miguel dizer (fases 15+16 na mesma worktree).
+
+## Fase 17 (1.5 build 17) — ícones exclusivos
+- `os-image/config/make-icons.py` desenha 59 PNG no build (Pillow,
+  texto no repo): quadrado de vidro laranja/âmbar, glifo único por
+  app (30, incl. AutoBuild), categoria das Definições (14,
+  `def-*`), tipo de ficheiro (9) e sistema (6). Saída
+  `/usr/share/cao/icons/` + `manifest.json` + hicolor `cao-<id>`.
+- Shell usa os ícones na dock (ampliação por imagem), Launchpad,
+  desktop, menubar, títulos/cabeçalhos, sidebar das Definições e
+  Explorer/Ficheiros (Treeview com ícone por tipo); emojis
+  removidos do shell, fallback = glifo de texto se faltarem PNG.
+  `CAO_ICON_DIR` p/ testes/fotos. Fotos em
+  `~/workspace/linux17-photos/` (icon-grid + desktop).
+  Alterações por commitar/publicar sem o Miguel dizer
+  (fases 15+16+17 na mesma worktree).
+
+## Fase 18 (1.6 build 18) — Bluetooth/áudio + 2.º monitor + luz noturna
+- `cao-bluetooth` (estado/listar/procurar/emparelhar/ligar
+  [--audio]/desligar/confiar/esquecer/adaptador/audio/nota) sobre
+  bluetoothctl/BlueZ + Definições → Bluetooth reescrito (procurar,
+  emparelhar, ligar+áudio, usar como áudio, esquecer, adaptador);
+  áudio = `pactl set-default-sink` no sink bluez_output + mover
+  fluxos. Pacotes bluez/libspa-0.2-bluetooth/pulseaudio-utils,
+  bluetooth.service enabled, cao no grupo bluetooth. Sem adaptador
+  diz isso (exit 1), nunca finge ligação.
+- `cao-ecra` (estado/monitores/espelhar/estender --lado
+  direita|esquerda/so-principal/modo/noite/nota) sobre xrandr +
+  Definições → Sistema → Ecrã expandido (monitores+modos,
+  Espelhar/Estender/Só principal, resolução por saída); arranjo em
+  ~/.config/cao/ecra.json, --dry-run mostra sem executar/guardar.
+  Um só monitor: recusa honesta.
+- Luz noturna estilo redshift: gamma quente por saída
+  (xrandr --gamma, xgamma fallback), Kelvin 1800-6500 (2700
+  omissão), manual ou horário auto (cruza meia-noite); shell chama
+  `cao-ecra noite aplicar` a cada ~60 s no _tick; GUI com slider +
+  campos HH:MM, Central de Controlo alterna, Spotlight
+  bluetooth/ecra/noite. Sem hardware na VM: fakes
+  bluetoothctl/pactl/xrandr nos testes/fotos
+  (~/workspace/linux18-photos/). Alterações por commitar/publicar
+  sem o Miguel dizer (fases 15+16+17+18 na mesma worktree).
+
+## Fase 19 (1.7 build 19) — acessibilidade + parental + editor
+- `cao-acessibilidade` (estado/lupa ligar|desligar|alternar|zoom
+  1.25-4/leitor ligar|desligar|alternar|voz|velocidade/falar
+  [--dry-run]/testar-voz/nota) + Definições → Acessibilidade
+  expandido + Central de Controlo + Spotlight: lupa-lente do
+  shell segue o ponteiro (ImageGrab X11, Ctrl+Alt+Z), leitor
+  básico lê notificações/apps do shell (Ctrl+Alt+V) via
+  espeak-ng **opcional** (pacote na imagem; sem ele diz mudo,
+  exit 1, nunca finge; não é Orca, não lê terceiros). Estado
+  ~/.config/cao/acessibilidade.json, shell poll 1 s.
+- `cao-parental` (estado/definir-pin/ligar/desligar/limite/
+  horario/apps permitir|todas/tempo-extra/verificar 0|3/uso/
+  nota; PIN por getpass ou --pin-stdin, hash PBKDF2 200k, 0600)
+  + Definições → Controlos parentais (nova categoria,
+  def-parental): limite tempo/dia (shell conta 10 s/tick, aviso
+  5 min), horário (cruza meia-noite), allowlist esconde da
+  dock/Launchpad/Spotlight + open_app recusa (definicoes/ajuda/
+  launchpad sempre), ecrã de bloqueio fullscreen com PIN =
+  desbloqueio_ate +15 min. Honesto: só shell, terminal/sudo/
+  outro utilizador contornam.
+- Editor de captura: app `editor` (ícone cortar_anotar; 61
+  ícones) + `cao-captura` (estado/listar/ultima/cortar/desfocar/
+  anotar texto+seta+retângulo/nota, Pillow): arrastar
+  desfocar/cortar/retângulo/seta, texto ao clicar, desfazer,
+  guardar cópia -editada (original intacto; --substituir só
+  --confirmar). Botão na app Captura + Spotlight.
+  Alterações por commitar/publicar sem o Miguel dizer
+  (fases 15-19 na mesma worktree).
+
+## Fase 20 (1.8 build 20) — firewall + VPN + disco + bateria
+- `cao-firewall` (estado/listar/ligar/desligar/permitir/negar
+  PORTA[/tcp|udp]|servico/apagar NUMERO/predefinido/nota;
+  wrapper ufw, sudo -n se nao-root, --confirmar nas alteracoes
+  destrutivas, aviso SSH 22/tcp antes de ligar, sem ufw exit 1
+  honesto) + Definicoes → Firewall e VPN (nova categoria,
+  def-firewall): estado, regras, ligar/desligar, porta
+  permitir/negar, apagar escolhida. Pacote ufw; servico ativo
+  p/ repor regras, NAO liga firewall por omissao.
+- `cao-vpn` (estado/listar/importar .conf validado 0600/0700,
+  chave privada nunca impressa, recusa PreUp/PostUp/etc. por
+  correrem como root/ligar/desligar/alternar [NOME] via
+  wg-quick/remover/nota; handshake+transfer do wg show sem
+  chaves) + mesma pagina (importar/listar/alternar/remover) +
+  interruptor VPN no Centro de Controlo (alternar sem nome =
+  unica/ligada; sem config abre Definicoes). Pacote
+  wireguard-tools. Honesto: sem servidor/conta incluidos, sem
+  kill switch prometido, aviso DNS fora do tunel.
+- App `disco` Analisador de disco (icone grafico_disco) +
+  `cao-disco` (estado/pastas/maiores [--limite]/nota; scan sem
+  seguir symlinks, TSV bytes<TAB>caminho p/ GUI, barra do
+  disco, duplo clique navega): so analisa, nunca apaga.
+- `cao-bateria` (estado/saude/nota; /sys/class/power_supply,
+  CAO_BATERIA_SYS p/ testes; saude energy_full/design ou
+  charge, ciclos, tensao/potencia/temp, tempo estimado, sem
+  serie) + Definicoes → Energia e bateria (def-bateria) +
+  cartao em Sistema. Sem bateria (desktop/VM) exit 1 honesto.
+- 64 icones no total. Fakes ufw/wg/wg-quick com estado +
+  arvore/sys falsos nos testes/fotos (~/workspace/
+  linux20-photos/). Alteracoes por commitar/publicar sem o
+  Miguel dizer (fases 15-20 na mesma worktree).
+
+## Fase 21 (1.9 build 21) — partilha local + OCR + notas de voz
+- App `partilha` Partilha local (icone partilha_lan) +
+  `cao-partilha` (estado/iniciar [PASTA] [--porta/--pin/
+  --receber/--minutos]/parar/listar/registo/nota; servidor HTTP
+  stdlib ThreadingHTTPServer, PIN 6 digitos novo por arranque em
+  config 0600 ~/.local/share/cao/partilha (CAO_PARTILHA_DIR),
+  nunca em URL/argv, cookie HttpOnly SameSite=Strict,
+  compare_digest, 5 falhas/IP = bloqueio 60 s, ocultos e
+  symlinks nunca servidos, resolver anti-traversal, upload
+  multipart so com --receber max 200 MB nome limpo sem
+  sobrescrever O_EXCL, auto-stop 60 min, registo de acessos).
+  Honesto: HTTP nao HTTPS, so rede de confianca, firewall pode
+  bloquear porta.
+- App `ocr` OCR (icone ocr_texto) + `cao-ocr` (estado/linguas/
+  ler IMAGEM [--lingua por|eng|por+eng] [--psm] [--saida
+  [--substituir]] [--copiar xclip]/ultima/nota; tesseract
+  opcional honesto exit 1 sem ele, lingua em falta recusada com
+  lista, GUI pre-preenche ultima captura + preview). Pacotes
+  tesseract-ocr/-por/-eng. Tudo local, manuscrito/desfocado com
+  erros, PDF nao entra.
+- App `voz` Notas de voz (icone microfone) + `cao-voz`
+  (estado/iniciar [--nome]/parar/gravar SEG/listar TSV
+  num/bytes/seg/caminho/reproduzir NOME|NUM [--dry-run]/apagar
+  --confirmar/nota; ffmpeg pulse .m4a > arecord .wav, ffplay>
+  paplay>aplay, ~/Notas-de-voz CAO_VOZ_PASTA, estado 0600
+  CAO_VOZ_DIR, SIGINT fecha ficheiro, falha de microfone
+  detetada em 0.8 s sem guardar silencio). Sem transcricao/
+  nuvem.
+- 67 icones no total. Spotlight +3. Testes: servidor HTTP real
+  localhost, tesseract/ffmpeg/ffprobe/ffplay falsos; fotos
+  linux21-photos (partilha LIGADA PIN, ocr com resultado, voz
+  2 notas reais). Alteracoes por commitar/publicar sem o
+  Miguel dizer (fases 15-21 na mesma worktree).
+
+## Fase 22 (2.0 build 22) — calendário ICS, notas sync, terminal, touchpad
+- Auditoria fase 23 confirmou: app Calendario + `cao-calendario`
+  (.ics importar/exportar/sincronizar por UID, eliminacoes nao
+  se propagam), Noter + `cao-notas` (sync sem sobrescrever,
+  conflitos ao lado), temas `cao-terminal` (8 temas xterm) e
+  `cao-touchpad` (libinput/xinput, gestos 3/4 dedos honestos).
+  69 icones. Detalhe no README os-image; fotos linux22-photos.
+
+## Fase 23 (2.1 build 23) — tempo opcional, monitor, Loja updates
+- App `tempo` + `cao-tempo` (estado/procurar NOME [--guardar N]/
+  definir-local NOME LAT LON/agora [--sem-rede]/nota; Open-Meteo
+  sem chave/conta, localizacao MANUAL, sem GPS/IP, rede so a
+  pedido; cache 0600 com idade, offline honesto sem inventar;
+  CAO_TEMPO_DIR/API/GEOCODE p/ testes).
+- App `monitor` + `cao-monitor` (estado [--json]/processos
+  [--limite/--ordenar cpu|memoria] TSV/terminar PID --confirmar
+  [--dry-run]/nota; /proc, CPU entre 2 amostras, RAM/swap,
+  SIGTERM nunca PID1/self, CAO_PROC_DIR/INTERVALO p/ testes).
+- Loja centro de software: procurar + Verificar atualizacoes;
+  `cao-loja atualizacoes [--atualizar-listas]` apt/flatpak/
+  cao-update verificar, so verificacao, nada instala.
+- 71 icones (tempo sol_nuvem, monitor grafico_cpu). Spotlight
+  +3. Sem pacote novo. Testes: Open-Meteo local falso, /proc
+  falso, apt/flatpak falsos; fotos linux23-photos. Alteracoes
+  por commitar/publicar sem o Miguel dizer (fases 15-23 mesma
+  worktree).
+
+## Fase 24 (2.2 build 24) — PDF, arquivos, fontes, arranque
+- Auditoria fase 23 confirmou: app Tempo + `cao-tempo`
+  (Open-Meteo manual/opcional, cache offline honesta), app
+  Monitor + `cao-monitor` (/proc, SIGTERM confirmado) e Loja
+  `cao-loja atualizacoes` (apt/flatpak/C_A OS, so verificacao);
+  auditoria fase 22 (calendario/notas/terminal/touchpad) tambem
+  continua nos testes. 71 icones antes desta fase.
+- App `pdf` + `cao-pdf` (estado/info/texto [--pagina/--saida]/
+  render PAGINA SAIDA.png [--dpi]/criar-texto/juntar/
+  extrair-paginas INTERVALO/rodar GRAUS [--paginas]/anotar
+  --texto [--pagina/--x/--y]/nota; Poppler p/ ver/texto, qpdf
+  p/ editar, escritor PDF stdlib p/ criar-texto e carimbo;
+  nunca sobrescreve entrada, saida so com --sobrescrever;
+  .pdf no Ficheiros/Explorer abre a app). Honesto: nao edita
+  conteudo existente, sem formularios/assinatura/palavra-passe.
+- App `arquivos` + `cao-arquivos` (estado/listar/verificar/
+  criar/extrair [--destino/--sobrescrever/--max-mb]/nota;
+  zip/tar/tar.gz/xz/bz2 stdlib; extrair recusa zip-slip,
+  ligacoes/dispositivos, zip encriptado e bomba >limite,
+  valida tudo antes de escrever; criar ignora symlinks).
+  .7z/.rar fora da imagem, sem encriptacao.
+- App `fontes` + `cao-fontes` (estado/listar [--procurar/
+  --utilizador]/instalar/remover --confirmar/atualizar-cache/
+  nota; fc-list/fc-cache fontconfig, instalar p/
+  ~/.local/share/fonts/cao CAO_FONTES_DIR com magia validada,
+  remover so do utilizador, preview por familia no Tk).
+- App `arranque` + `cao-arranque` (estado/listar/mostrar/
+  adicionar NOME COMANDO [--comentario/--atraso]/ativar/
+  desativar/remover --confirmar/executar [--seco/--forcar]/
+  nota; XDG ~/.config/autostart + /etc/xdg/autostart,
+  desativar sistema = copia Hidden=true, executar no .xinitrc
+  1x/sessao com marcador runtime, TryExec/OnlyShowIn/atraso,
+  Exec sem shell). CAO_ARRANQUE_* p/ testes.
+- 75 icones (pdf pagina_pdf, arquivos caixa_zip, fontes
+  letras_aa, arranque ligar_play). Spotlight +4. Pacotes:
+  poppler-utils, qpdf, fontconfig. Testes: PDF real criado/
+  lido/renderizado (Poppler da VM), qpdf falso c/ argumentos,
+  zip/tar reais + zip-slip/bomba recusados, fc-list falso +
+  instalar/remover fonte real, autostart real em pastas
+  temporarias (executar --seco e a serio com marcador);
+  fotos linux24-photos. Alteracoes por commitar/publicar sem
+  o Miguel dizer (fases 15-24 mesma worktree).
+
+## Fase 25 (2.3 build 25) — música, imagens, cofre, pomodoro
+- Auditoria fase 24 confirmou: app PDF + `cao-pdf`, Arquivos
+  + `cao-arquivos`, Fontes + `cao-fontes`, Apps de arranque
+  + `cao-arranque` (autostart XDG no .xinitrc); auditoria
+  fase 22 (calendario/notas/terminal/touchpad) tambem
+  continua nos testes. 75 icones antes desta fase.
+- App `musica` + `cao-musica` (estado/listar [--procurar/
+  --duracoes]/info/tocar/tocar-lista [--baralhar/--repetir]/
+  pausa/continuar/parar/seguinte/anterior/a-tocar/playlists/
+  playlist-criar/adicionar/mostrar/remover --confirmar/nota;
+  biblioteca ~/Musica CAO_MUSICA_PASTA, ffplay -nodisp
+  CAO_MUSICA_FFPLAY, ffprobe duracao/tags, playlists+estado
+  0600 ~/.local/share/cao/musica CAO_MUSICA_DIR, pausa
+  SIGSTOP/SIGCONT). So local, sem streaming/letras/capas,
+  sem seek. Audio no Ficheiros/Explorer abre e toca.
+- App `imagem` + `cao-imagem` (estado/info/listar/converter/
+  redimensionar/rodar/espelhar/cortar/ajustar/cinzento/nota;
+  Pillow, EXIF transpose, nunca sobrescreve entrada, saida
+  so --sobrescrever, JPEG achata alfa em branco). Viewer
+  anterior/seguinte+zoom; editar grava *-editada.png. GIF
+  1o frame, SVG fora, EXIF nao copiado. Imagem no
+  Ficheiros/Explorer abre a app.
+- App `cofre` + `cao-cofre` (estado/criar/listar/adicionar/
+  mostrar [--revelar]/copiar xclip/apagar --confirmar/gerar/
+  mudar-mestra/nota; AES-256-GCM + PBKDF2-HMAC-SHA256 600k,
+  sal/nonce aleatorios, AAD cao-cofre-v1, 0700/0600
+  ~/.local/share/cao/cofre CAO_COFRE_DIR, mestra >=10 via
+  CAO_COFRE_SENHA/getpass nunca argv, entrada via
+  CAO_COFRE_ENTRADA_SENHA). Sem nuvem/exportacao; mestra
+  esquecida = sem recuperacao.
+- App `pomodoro` + `cao-pomodoro` (estado/iniciar/pausar/
+  continuar/parar/historico/estatisticas/habitos/
+  habito-adicionar/marcar/desmarcar/remover --confirmar/
+  nota; 25/5/15/4, fase por relogio guardado CAO_POMODORO_*
+  p/ testes, foco concluido registado, pausa longa apos
+  ultimo ciclo, habitos sequencia/semana). Sem demonio:
+  aviso de fase so com app aberta.
+- 79 icones (musica-app nota_play, imagem-app foto_moldura,
+  cofre cofre_chave, pomodoro tomate_relogio; _app_icon_id
+  mapeia musica/imagem). Spotlight +4. Sem pacote novo
+  (ffmpeg/Pillow/cryptography ja na imagem). Testes: ffplay
+  falso (tocar/pausa/parar/seguinte), WAV/PNG reais, cofre
+  real (errada/adulterado/permissoes/gerar/mudar-mestra),
+  pomodoro relogio injetado + habitos; fotos
+  linux25-photos. Alteracoes por commitar/publicar sem o
+  Miguel dizer (fases 15-25 mesma worktree).
+
+## Fase 26 (2.4 build 26) — vídeo, livros, calculadora, conversor
+- Auditoria fase 25 confirmou: app Música + `cao-musica`,
+  Imagens + `cao-imagem`, Cofre + `cao-cofre`, Pomodoro +
+  `cao-pomodoro`; auditoria fase 22 (calendario/notas/
+  terminal/touchpad) tambem continua nos testes.
+  79 icones antes desta fase.
+- App `video` + `cao-video` (estado/listar [--procurar]/
+  info/tocar [--inicio/--volume/--ecra-inteiro/--dry-run]/
+  pausa/continuar/parar/a-tocar/miniatura [--segundo/
+  --saida/--sobrescrever]/nota; biblioteca ~/Videos
+  CAO_VIDEO_PASTA, ffplay com janela CAO_VIDEO_FFPLAY,
+  ffprobe duracao/resolucao/codecs, miniatura ffmpeg
+  CAO_VIDEO_FFMPEG ficheiro novo, estado 0600
+  ~/.local/share/cao/video CAO_VIDEO_DIR, pausa SIGSTOP).
+  So local, sem streaming/DRM. Video no Ficheiros/Explorer
+  abre e toca (_video_pendente).
+- App `livros` + `cao-livro` (estado/listar [--procurar]/
+  info/capitulos/ler [--capitulo/--desde/--linhas/
+  --retomar]/procurar/progresso [--capitulo/--linha]/nota;
+  ~/Livros CAO_LIVRO_PASTA txt/md/epub, epub em memoria
+  container->OPF->spine, texto sem tags/scripts, tetos
+  20MB/entrada e 60MB total, progresso 0600
+  ~/.local/share/cao/livros CAO_LIVRO_DIR). Sem DRM
+  (encryption.xml recusado), sem imagens/CSS. .epub no
+  Ficheiros/Explorer abre (_livro_pendente). GUI: estante,
+  pagina papel, capitulo ant/seg, procurar, fonte A-/A+.
+- Calculadora avancada: app `calculadora` refeita +
+  `cao-calculadora` (estado/calcular [--graus]/grafica
+  [--de/--ate/--pontos/--graus]/tabela/historico
+  [--limpar]/nota; AST seguro sem eval, sin..fact,
+  pi/e/tau, ^ = **, virgula decimal, historico 0600 max
+  100 CAO_CALCULADORA_DIR). GUI cientifica + canvas
+  grafica f(x) (pontos TSV do CLI, fora do dominio = -)
+  + historico. Sem simbolico. (Spotlight calc rapido
+  continua aritmetica restrita por regex.)
+- App `conversor` + `cao-conversor` (estado/categorias/
+  unidades/converter/moeda/taxas/taxa-definir/
+  taxa-remover/nota; comprimento/massa/volume/area/
+  velocidade/tempo/dados/temperatura fatores exatos;
+  moeda OFFLINE: MOEDAS_REF aproximadas na app, origem
+  dita em cada conversao, taxa propria 0600
+  CAO_CONVERSOR_DIR tem prioridade + inversa). Nunca
+  rede/tempo real — dizer sempre.
+- 82 icones (video-app ecra_play, livros livro_marcador,
+  conversor setas_troca; _app_icon_id mapeia video).
+  Spotlight +4. Sem pacote novo (ffmpeg/stdlib).
+  Testes: ffplay/ffmpeg falsos (tocar/pausa/miniatura),
+  epub real (capitulos/procurar/progresso/DRM), calc
+  segura+grafica+historico, conversor+moeda taxa
+  propria; fotos linux26-photos. Alteracoes por
+  commitar/publicar sem o Miguel dizer (fases 15-26
+  mesma worktree).
+
+## Fase 27 (2.5 build 27) — código, Git, Markdown, QR
+- Auditoria fase 26 confirmou: app Vídeo + `cao-video`,
+  Livros + `cao-livro`, Calculadora + `cao-calculadora`,
+  Conversor + `cao-conversor`; auditoria fase 22
+  (calendario/notas/terminal/touchpad) tambem continua
+  nos testes. 82 icones antes desta fase.
+- App `codigo` + `cao-codigo` (estado/linguagens/
+  destacar TSV/ler/guardar [--sobrescrever]/procurar/
+  contar/nota; realce regex Python/JS/HTML/CSS/JSON/
+  Bash/C/Markdown, limite 2MB, binario recusado).
+  GUI: abrir/guardar/procurar, realce via tokens do CLI
+  em ficheiro temporario, undo. .py/.js/.json/.html/
+  .css/.sh/.c/.txt no Ficheiros/Explorer abrem
+  (_codigo_pendente). Sem IDE/autocomplete/executar.
+- App `git` + `cao-git` (estado/iniciar/registos/ramos/
+  diferencas [--preparadas]/adicionar [--todos]/
+  confirmar/identidade local/nota; git real
+  CAO_GIT_BIN, commit so do preparado, sem identidade
+  ou sem stage recusado). Sem push/pull/clone/merge,
+  sem rede/credenciais/forcar. Pacote novo: git.
+- App `markdown` + `cao-markdown` (estado/converter
+  [--saida/--sobrescrever, - = stdin]/estrutura/contar/
+  nota; HTML autonomo seguro: cru escapado, links so
+  http/https/mailto, imagem so alt). GUI editor +
+  pre-visualizacao Tk ao lado, exportar HTML. .md abre
+  (_markdown_pendente). Sem tabelas/rodape/matematica.
+- App `qr` + `cao-qr` (estado/gerar --saida [--escala/
+  --sobrescrever]/matriz/ler/nota; gerador PROPRIO
+  Python puro byte UTF-8 EC M v1-10 max 213 bytes,
+  PNG Pillow; leitor zbarimg CAO_QR_ZBAR so de imagem,
+  sem camara, conteudo mostrado nunca aberto).
+  Pacote novo: zbar-tools. Gerador verificado fora da
+  suite com descodificador independente (zxing-cpp no
+  venv linux27-venv, nao vai na imagem): fronteiras
+  14/26/42/62/84/106/122/152/180/213 bytes relidas.
+- 86 icones (codigo colchetes_codigo, git ramos_git,
+  markdown m_seta, qr qr_modulos). Spotlight +4.
+  Testes: tokens/guardar/binario, git real completo,
+  markdown seguro (script/javascript), QR PNG/matriz/
+  limite/leitor falso+ausente; fotos linux27-photos.
+  Alteracoes por commitar/publicar sem o Miguel dizer
+  (fases 15-27 mesma worktree).
+
+## Fase 28 (2.6 build 28) — desenho, mapa mental, cartões, tradutor
+- App `desenho` + `cao-desenho` (estado/novo/tracos JSON
+  ->PNG/info/nota; GUI mao livre/cores/espessura/
+  borracha/formas/desfazer, casa+sol de boas-vindas).
+  Raster basico Pillow, sem camadas/vetores/pressao.
+- App `mapamental` + `cao-mapamental` (adicionar [--pai]/
+  listar/ligar/renomear/remover/texto/exportar SVG
+  escapado/nota; JSON ~/.config/cao/mapamental.json
+  CAO_MAPA_FICHEIRO; GUI arrastar nos, Shift+clique liga,
+  exemplo C_A OS semeado se nao existir). Sem colaboracao.
+- App `cartoes` + `cao-cartoes` (adicionar/listar/estudar/
+  avaliar sei|naosei [--hoje]/importar TSV/estatisticas/
+  remover/nota; Leitner caixas 0-5 intervalos 0/1/2/4/7/14
+  dias; CAO_CARTOES_FICHEIRO; GUI virar cartao, 4 cartoes
+  exemplo semeados). Nao e Anki, sem sync.
+- App `tradutor` + `cao-tradutor` (traduzir [--de pt|en]/
+  procurar/adicionar/listar-pessoais/nota; dicionario
+  PT<->EN ~245 entradas na app, frases primeiro,
+  desconhecidas [palavra?], pessoal CAO_TRADUTOR_FICHEIRO
+  ganha). DICIONARIO basico offline, sem gramatica/
+  contexto, nao e traducao fluente.
+- 90 icones (desenho lapis_traco, mapamental nos_ligados,
+  cartoes cartoes_pilha, tradutor letras_troca).
+  Spotlight +4. Sem pacote novo. Testes: PNG/limites,
+  mapa SVG escapado/ligacoes, Leitner datas/importar,
+  tradutor desconhecida/pessoal/inverso; auditoria
+  fases 27+22; fotos linux28-photos.
+  Alteracoes por commitar/publicar sem o Miguel dizer
+  (fases 15-28 mesma worktree).

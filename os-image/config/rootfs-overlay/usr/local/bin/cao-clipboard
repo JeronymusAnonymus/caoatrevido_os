@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""cao-clipboard - historico da area de transferencia (fase 16).
+
+O shell (cao-shell) observa a area de transferencia e guarda os
+ultimos textos copiados; esta CLI le/escreve o mesmo historico
+(~/.local/share/cao/clipboard.json, permissoes 0600, max. 50
+entradas, repetidos sobem para o topo). A app grafica e
+"Area de transferencia" no Launchpad/Spotlight.
+
+Comandos:
+  estado               quantas entradas, onde, captura disponivel?
+  listar               entradas (1 = mais recente, resumo 1 linha)
+  mostrar N            texto completo da entrada N
+  adicionar [TEXTO]    adiciona texto (sem TEXTO: le de stdin)
+  capturar             le a area de transferencia do sistema
+                       (xclip/xsel/wl-paste) e adiciona
+  copiar N             volta a por a entrada N na area de
+                       transferencia do sistema (xclip/xsel/wl-copy)
+  apagar N             apaga a entrada N
+  limpar --confirmar   apaga o historico todo (pede confirmacao)
+  nota                 privacidade e como pausar
+
+Privacidade: isto guarda o que copias - nao copies palavras-passe
+com o historico ligado, ou pausa-o na app (toggle "Historico") /
+apaga a entrada. O historico nunca entra nas copias do cao-backup.
+CAO_CLIPBOARD_FILE muda o ficheiro (testes).
+"""
+import argparse
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+HISTORY = Path(os.environ.get(
+    "CAO_CLIPBOARD_FILE", HOME / ".local" / "share" / "cao"
+    / "clipboard.json"))
+MAX_ENTRIES = 50
+MAX_CHARS = 100_000
+
+
+def load():
+    try:
+        data = json.loads(HISTORY.read_text())
+        if isinstance(data, list):
+            return [d for d in data
+                    if isinstance(d, dict) and d.get("text")]
+    except Exception:
+        pass
+    return []
+
+
+def save(entries):
+    HISTORY.parent.mkdir(parents=True, exist_ok=True)
+    HISTORY.write_text(json.dumps(entries[:MAX_ENTRIES],
+                                  ensure_ascii=False))
+    HISTORY.chmod(0o600)
+
+
+def add(text):
+    """Adiciona (dedupe: repetido sobe). Devolve True se guardou."""
+    text = (text or "").strip("\n")
+    if not text.strip():
+        return False
+    if len(text) > MAX_CHARS:
+        text = text[:MAX_CHARS]
+    entries = [e for e in load() if e.get("text") != text]
+    entries.insert(0, {"text": text, "time": time.time()})
+    save(entries)
+    return True
+
+
+def system_read():
+    """(texto, erro) da area de transferencia do sistema."""
+    for cmd in (["xclip", "-selection", "clipboard", "-o"],
+                ["xsel", "--clipboard", "--output"],
+                ["wl-paste", "--no-newline"]):
+        if shutil.which(cmd[0]):
+            try:
+                res = subprocess.run(cmd, capture_output=True,
+                                     text=True, timeout=10)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                return None, str(exc)
+            if res.returncode == 0:
+                return res.stdout, None
+            return None, (res.stderr or "sem texto na area de "
+                          "transferencia").strip()
+    return None, ("sem xclip/xsel/wl-paste - na imagem C_A OS vem "
+                  "xclip; fora dela instala xclip")
+
+
+def system_write(text):
+    """True/erro ao por texto na area de transferencia do sistema."""
+    for cmd in (["xclip", "-selection", "clipboard", "-i"],
+                ["xsel", "--clipboard", "--input"],
+                ["wl-copy"]):
+        if shutil.which(cmd[0]):
+            try:
+                res = subprocess.run(cmd, input=text, text=True,
+                                     capture_output=True, timeout=10)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                return str(exc)
+            return None if res.returncode == 0 else (
+                res.stderr or "falhou").strip()
+    return ("sem xclip/xsel/wl-copy - na imagem C_A OS vem xclip; "
+            "fora dela instala xclip (ou copia da app grafica)")
+
+
+def entry_at(entries, n):
+    if 1 <= n <= len(entries):
+        return entries[n - 1]
+    return None
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-clipboard")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    sub.add_parser("listar")
+    for name in ("mostrar", "copiar", "apagar"):
+        sp = sub.add_parser(name); sp.add_argument("n", type=int)
+    ad = sub.add_parser("adicionar")
+    ad.add_argument("texto", nargs="*")
+    sub.add_parser("capturar")
+    lim = sub.add_parser("limpar")
+    lim.add_argument("--confirmar", action="store_true")
+    sub.add_parser("nota")
+    args = p.parse_args(argv)
+    cmd = args.cmd or "listar"
+    entries = load()
+
+    if cmd == "estado":
+        tool = next((t for t in ("xclip", "xsel", "wl-paste")
+                     if shutil.which(t)), None)
+        print(f"Historico: {HISTORY}")
+        print(f"Entradas: {len(entries)} (max. {MAX_ENTRIES})")
+        print("Captura do sistema:",
+              tool or "NAO disponivel (sem xclip/xsel/wl-paste)")
+        print("O shell guarda automaticamente o que copias "
+              "(pausa na app Area de transferencia).")
+        return 0
+    if cmd == "listar":
+        if not entries:
+            print("Historico vazio. Copia qualquer texto e o shell "
+                  "guarda-o, ou: cao-clipboard adicionar \"texto\"")
+            return 0
+        for i, entry in enumerate(entries, 1):
+            when = datetime.datetime.fromtimestamp(
+                entry.get("time", 0)).strftime("%d %b %H:%M")
+            resumo = " ".join(entry["text"].split())[:80]
+            print(f"{i}\t{when}\t{resumo}")
+        return 0
+    if cmd in ("mostrar", "copiar", "apagar"):
+        entry = entry_at(entries, args.n)
+        if entry is None:
+            print(f"Sem entrada {args.n} (ha {len(entries)}; "
+                  "'cao-clipboard listar').")
+            return 1
+        if cmd == "mostrar":
+            print(entry["text"])
+            return 0
+        if cmd == "apagar":
+            del entries[args.n - 1]
+            save(entries)
+            print(f"Entrada {args.n} apagada "
+                  f"({len(entries)} restantes).")
+            return 0
+        erro = system_write(entry["text"])
+        if erro:
+            print(f"Nao consegui copiar para o sistema: {erro}")
+            print("Texto da entrada (copia a mao):")
+            print(entry["text"])
+            return 1
+        add(entry["text"])  # sobe para o topo
+        print(f"Entrada {args.n} na area de transferencia - "
+              "cola com Ctrl+V.")
+        return 0
+    if cmd == "adicionar":
+        text = " ".join(args.texto) if args.texto else sys.stdin.read()
+        if not add(text):
+            print("Nada para adicionar (texto vazio).")
+            return 1
+        print(f"Guardado no historico ({len(load())} entradas).")
+        return 0
+    if cmd == "capturar":
+        text, erro = system_read()
+        if text is None:
+            print(f"Nao consegui ler a area de transferencia: {erro}")
+            return 1
+        if not add(text):
+            print("Area de transferencia vazia - nada guardado.")
+            return 1
+        print(f"Capturado para o historico ({len(load())} entradas).")
+        return 0
+    if cmd == "limpar":
+        if not entries:
+            print("Historico ja esta vazio.")
+            return 0
+        if not args.confirmar:
+            try:
+                ans = input(f"Apagar as {len(entries)} entradas do "
+                            "historico? [s/N] ").strip().lower()
+            except EOFError:
+                ans = ""
+            if ans not in ("s", "sim", "y", "yes"):
+                print("Cancelado. Historico intacto.")
+                return 0
+        save([])
+        print("Historico apagado.")
+        return 0
+    if cmd == "nota":
+        print("O historico guarda os ultimos "
+              f"{MAX_ENTRIES} textos copiados em {HISTORY} (0600, "
+              "so neste computador, nunca entra no cao-backup). "
+              "Nao copies palavras-passe/segredos com ele ligado: "
+              "pausa na app Area de transferencia (toggle "
+              "Historico), apaga a entrada (cao-clipboard apagar "
+              "N) ou limpa tudo (cao-clipboard limpar). So texto: "
+              "imagens/ficheiros copiados nao sao guardados.")
+        return 0
+    p.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

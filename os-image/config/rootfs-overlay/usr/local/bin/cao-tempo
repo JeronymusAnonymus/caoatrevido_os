@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""cao-tempo - Tempo (meteorologia) do C_A OS (fase 23).
+
+Previsao real e OPCIONAL via Open-Meteo (sem chave de API, sem
+conta): so vai a rede quando corres `agora`/`procurar` (ou clicas
+Atualizar na app Tempo). A localizacao e MANUAL: escreves o nome
+(procurar usa o geocoding do Open-Meteo) ou as coordenadas; nunca
+usa GPS nem localizacao por IP, e nada corre em segundo plano.
+As coordenadas guardadas sao enviadas ao Open-Meteo nesse pedido
+- e so nesse pedido.
+
+Comandos:
+  estado                  local guardado + idade da cache
+  procurar NOME [--guardar N]   procura lugares (rede, opcional)
+  definir-local NOME LAT LON    guarda localizacao manual
+  agora [--sem-rede]      atual + 7 dias (rede; cache se offline)
+  previsao [--sem-rede]   o mesmo que agora
+  nota
+
+Limites honestos: sem ligacao mostra a ultima previsao guardada
+com a hora em que foi obtida (pode estar desatualizada); sem
+cache diz que nao sabe - nao inventa tempo. A previsao e do
+modelo do Open-Meteo para as coordenadas, nao uma estacao na tua
+rua. CAO_TEMPO_DIR muda a pasta (testes); CAO_TEMPO_API e
+CAO_TEMPO_GEOCODE mudam os endpoints (testes locais).
+"""
+import json
+import os
+import sys
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+API = os.environ.get("CAO_TEMPO_API",
+                     "https://api.open-meteo.com/v1/forecast")
+GEOCODE = os.environ.get(
+    "CAO_TEMPO_GEOCODE",
+    "https://geocoding-api.open-meteo.com/v1/search")
+
+# Codigos WMO do Open-Meteo -> descricao em portugues.
+CODIGOS = {
+    0: "Ceu limpo", 1: "Quase limpo", 2: "Parcialmente nublado",
+    3: "Nublado", 45: "Nevoeiro", 48: "Nevoeiro com geada",
+    51: "Chuvisco leve", 53: "Chuvisco", 55: "Chuvisco forte",
+    56: "Chuvisco gelado", 57: "Chuvisco gelado forte",
+    61: "Chuva leve", 63: "Chuva", 65: "Chuva forte",
+    66: "Chuva gelada", 67: "Chuva gelada forte",
+    71: "Neve leve", 73: "Neve", 75: "Neve forte",
+    77: "Graos de neve", 80: "Aguaceiros leves",
+    81: "Aguaceiros", 82: "Aguaceiros fortes",
+    85: "Aguaceiros de neve", 86: "Aguaceiros de neve fortes",
+    95: "Trovoada", 96: "Trovoada com granizo",
+    99: "Trovoada com granizo forte",
+}
+
+
+def config_dir():
+    base = os.environ.get("CAO_TEMPO_DIR")
+    return Path(base) if base else Path.home() / ".config" / "cao"
+
+
+def _read_json(path):
+    try:
+        data = json.loads(path.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+def local_path():
+    return config_dir() / "tempo.json"
+
+
+def cache_path():
+    return config_dir() / "tempo-cache.json"
+
+
+def load_local():
+    data = _read_json(local_path())
+    try:
+        lat, lon = float(data["lat"]), float(data["lon"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    return {"nome": str(data.get("nome") or "Local"),
+            "lat": lat, "lon": lon}
+
+
+def save_local(nome, lat, lon):
+    _write_json(local_path(),
+                {"nome": nome, "lat": lat, "lon": lon})
+
+
+def fetch_json(url, params):
+    full = url + "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(
+        full, headers={"User-Agent": "C-A-OS-Tempo"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def fetch_forecast(local):
+    return fetch_json(API, {
+        "latitude": local["lat"], "longitude": local["lon"],
+        "current": ("temperature_2m,relative_humidity_2m,"
+                    "apparent_temperature,weather_code,"
+                    "wind_speed_10m,precipitation"),
+        "daily": ("weather_code,temperature_2m_max,"
+                  "temperature_2m_min,"
+                  "precipitation_probability_max"),
+        "timezone": "auto", "forecast_days": 7})
+
+
+def descrever(codigo):
+    try:
+        return CODIGOS.get(int(codigo), f"Codigo {codigo}")
+    except (TypeError, ValueError):
+        return "Sem dados"
+
+
+def fmt_num(valor, casas=0):
+    try:
+        return f"{float(valor):.{casas}f}"
+    except (TypeError, ValueError):
+        return "?"
+
+
+def format_forecast(local, dados):
+    linhas = [f"Tempo em {local['nome']} "
+              f"({local['lat']:.4f}, {local['lon']:.4f})"]
+    atual = dados.get("current") or {}
+    if atual:
+        linhas.append(
+            f"Agora: {fmt_num(atual.get('temperature_2m'))} C, "
+            f"{descrever(atual.get('weather_code'))} "
+            f"(sensacao {fmt_num(atual.get('apparent_temperature'))} C, "
+            f"humidade {fmt_num(atual.get('relative_humidity_2m'))}%, "
+            f"vento {fmt_num(atual.get('wind_speed_10m'))} km/h, "
+            f"precipitacao {fmt_num(atual.get('precipitation'), 1)} mm)")
+        if atual.get("time"):
+            linhas.append(f"Hora da observacao/modelo: "
+                          f"{atual['time']}")
+    diario = dados.get("daily") or {}
+    dias = diario.get("time") or []
+    for i, dia in enumerate(dias):
+        def campo(nome):
+            valores = diario.get(nome) or []
+            return valores[i] if i < len(valores) else None
+        prob = campo("precipitation_probability_max")
+        prob_txt = (f", chuva {fmt_num(prob)}%"
+                    if prob is not None else "")
+        linhas.append(
+            f"{dia}\t{fmt_num(campo('temperature_2m_min'))} a "
+            f"{fmt_num(campo('temperature_2m_max'))} C\t"
+            f"{descrever(campo('weather_code'))}{prob_txt}")
+    if not atual and not dias:
+        linhas.append("O Open-Meteo respondeu sem dados uteis.")
+    return "\n".join(linhas)
+
+
+def cache_age_text(obtido_em):
+    try:
+        quando = datetime.strptime(
+            obtido_em, "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return "hora desconhecida"
+    segundos = max(0, int((datetime.now(timezone.utc)
+                           - quando).total_seconds()))
+    if segundos < 3600:
+        idade = f"ha {max(1, segundos // 60)} min"
+    elif segundos < 86400:
+        idade = f"ha {segundos // 3600} h"
+    else:
+        idade = f"ha {segundos // 86400} dia(s)"
+    return f"{obtido_em} ({idade})"
+
+
+def cmd_estado():
+    local = load_local()
+    if not local:
+        print("Tempo: sem localizacao guardada. A localizacao e "
+              "manual: cao-tempo procurar \"Benavente\" "
+              "--guardar 1 ou cao-tempo definir-local Nome LAT LON.")
+        print("Nada e pedido a rede ate correres cao-tempo agora.")
+        return 0
+    print(f"Local guardado: {local['nome']} "
+          f"({local['lat']:.4f}, {local['lon']:.4f})")
+    cache = _read_json(cache_path())
+    if cache.get("dados"):
+        print("Ultima previsao guardada: "
+              + cache_age_text(cache.get("obtido_em", "")))
+    else:
+        print("Sem previsao guardada (cache vazia).")
+    print("Fonte (quando pedires): Open-Meteo, sem chave/conta.")
+    return 0
+
+
+def cmd_procurar(args):
+    guardar = None
+    nome_partes = []
+    i = 0
+    while i < len(args):
+        if args[i] == "--guardar" and i + 1 < len(args):
+            try:
+                guardar = int(args[i + 1])
+            except ValueError:
+                print("Uso: cao-tempo procurar NOME [--guardar N]",
+                      file=sys.stderr)
+                return 2
+            i += 2
+        else:
+            nome_partes.append(args[i])
+            i += 1
+    nome = " ".join(nome_partes).strip()
+    if len(nome) < 2:
+        print("Uso: cao-tempo procurar NOME [--guardar N]",
+              file=sys.stderr)
+        return 2
+    try:
+        dados = fetch_json(GEOCODE, {
+            "name": nome, "count": 5, "language": "pt",
+            "format": "json"})
+    except Exception as exc:
+        print(f"Sem ligacao ao Open-Meteo (geocoding): {exc}. "
+              "Podes guardar coordenadas a mao com "
+              "definir-local.")
+        return 1
+    resultados = dados.get("results") or []
+    if not resultados:
+        print(f"Nenhum lugar encontrado para '{nome}'. "
+              "Tenta outro nome ou definir-local com coordenadas.")
+        return 1
+    for num, r in enumerate(resultados, 1):
+        partes = [str(r.get("name") or "?")]
+        for chave in ("admin1", "country"):
+            if r.get(chave):
+                partes.append(str(r[chave]))
+        print(f"{num}\t{', '.join(partes)}\t"
+              f"{float(r['latitude']):.4f}\t"
+              f"{float(r['longitude']):.4f}")
+    if guardar is not None:
+        if not 1 <= guardar <= len(resultados):
+            print(f"--guardar {guardar} fora da lista "
+                  f"(1 a {len(resultados)}).", file=sys.stderr)
+            return 2
+        r = resultados[guardar - 1]
+        nome_local = str(r.get("name") or nome)
+        if r.get("country"):
+            nome_local += f", {r['country']}"
+        save_local(nome_local, float(r["latitude"]),
+                   float(r["longitude"]))
+        print(f"Local guardado: {nome_local} "
+              f"({float(r['latitude']):.4f}, "
+              f"{float(r['longitude']):.4f}). "
+              "Corre cao-tempo agora quando quiseres a previsao.")
+    return 0
+
+
+def cmd_definir_local(args):
+    if len(args) < 3:
+        print("Uso: cao-tempo definir-local NOME LAT LON",
+              file=sys.stderr)
+        return 2
+    nome = " ".join(args[:-2]).strip()
+    try:
+        lat, lon = float(args[-2]), float(args[-1])
+    except ValueError:
+        print("LAT/LON tem de ser numeros (ex.: 38.98 -8.81).",
+              file=sys.stderr)
+        return 2
+    if not nome or not (-90 <= lat <= 90
+                        and -180 <= lon <= 180):
+        print("Nome vazio ou coordenadas fora do mapa "
+              "(lat -90..90, lon -180..180).", file=sys.stderr)
+        return 2
+    save_local(nome, lat, lon)
+    print(f"Local guardado: {nome} ({lat:.4f}, {lon:.4f}). "
+          "Nada foi pedido a rede.")
+    return 0
+
+
+def cmd_agora(args):
+    sem_rede = "--sem-rede" in args
+    if [a for a in args if a != "--sem-rede"]:
+        print("Uso: cao-tempo agora [--sem-rede]",
+              file=sys.stderr)
+        return 2
+    local = load_local()
+    if not local:
+        print("Sem localizacao guardada - nao adivinho onde "
+              "estas (sem GPS/IP). Guarda um local primeiro: "
+              "cao-tempo procurar \"Benavente\" --guardar 1")
+        return 1
+    if not sem_rede:
+        try:
+            dados = fetch_forecast(local)
+        except Exception as exc:
+            cache = _read_json(cache_path())
+            if cache.get("dados"):
+                print(f"Sem ligacao ao Open-Meteo ({exc}).")
+                print("Ultima previsao guardada de "
+                      + cache_age_text(cache.get("obtido_em", ""))
+                      + " - pode estar desatualizada:")
+                print(format_forecast(
+                    cache.get("local") or local, cache["dados"]))
+                return 1
+            print(f"Sem ligacao ao Open-Meteo ({exc}) e sem "
+                  "previsao guardada - nao invento o tempo. "
+                  "Tenta outra vez com rede.")
+            return 1
+        _write_json(cache_path(), {
+            "obtido_em": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"),
+            "local": local, "dados": dados})
+        print(format_forecast(local, dados))
+        print("Fonte: Open-Meteo (modelo, sem chave/conta).")
+        return 0
+    cache = _read_json(cache_path())
+    if not cache.get("dados"):
+        print("Sem rede (--sem-rede) e sem previsao guardada - "
+              "nao invento o tempo.")
+        return 1
+    print("Cache local de "
+          + cache_age_text(cache.get("obtido_em", ""))
+          + " (sem rede; pode estar desatualizada):")
+    print(format_forecast(cache.get("local") or local,
+                          cache["dados"]))
+    return 0
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "agora"
+    args = argv[2:]
+    if cmd == "estado":
+        return cmd_estado()
+    if cmd == "procurar":
+        return cmd_procurar(args)
+    if cmd == "definir-local":
+        return cmd_definir_local(args)
+    if cmd in ("agora", "previsao"):
+        return cmd_agora(args)
+    if cmd == "nota":
+        print("Tempo real e opcional: Open-Meteo sem chave nem "
+              "conta, so quando pedes (nada em segundo plano). "
+              "A localizacao e manual (nome ou coordenadas); "
+              "sem GPS nem localizacao por IP. As coordenadas "
+              "guardadas vao no pedido ao Open-Meteo. Offline "
+              "mostra a cache com a idade, ou diz que nao sabe "
+              "- nunca inventa. E previsao de modelo para as "
+              "coordenadas, nao uma estacao na tua rua.")
+        return 0
+    print("Uso: cao-tempo [estado|procurar NOME [--guardar N]|"
+          "definir-local NOME LAT LON|agora [--sem-rede]|nota]",
+          file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

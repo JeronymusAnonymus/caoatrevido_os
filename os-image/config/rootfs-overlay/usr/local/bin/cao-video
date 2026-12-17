@@ -1,0 +1,382 @@
+#!/usr/bin/env python3
+"""cao-video - leitor de video local (fase 26).
+
+Biblioteca = ficheiros de video na pasta de videos
+(~/Videos, CAO_VIDEO_PASTA), sem streaming nem conta.
+Reproducao com ffplay (ffmpeg, ja na imagem) na sua
+propria janela; ffprobe para duracao/resolucao/codecs.
+Estado (pid/ficheiro) em ~/.local/share/cao/video
+(CAO_VIDEO_DIR), 0600.
+
+Comandos:
+  estado                  reprodutor, biblioteca
+  listar [--procurar TXT] biblioteca TSV num/tamanho/nome/caminho
+  info FICHEIRO|NUM       duracao/resolucao/codecs (ffprobe)
+  tocar FICHEIRO|NUM [--inicio SEG] [--volume 0-100]
+                     [--ecra-inteiro] [--dry-run]
+  pausa | continuar       SIGSTOP/SIGCONT no reprodutor
+  parar                   para o reprodutor
+  a-tocar                 o que esta a ver (ou parado)
+  miniatura FICHEIRO|NUM [--segundo SEG] [--saida PNG]
+                          extrai 1 frame (ffmpeg), ficheiro novo
+  nota                    limites honestos
+
+Honesto: so ficheiros locais; sem streaming, sem DRM
+(ficheiros protegidos nao abrem); os codecs sao os do
+ffmpeg da imagem; comecar a meio e com --inicio (durante
+a reproducao, as setas do ffplay avancam/recuam);
+pausa congela o processo (SIGSTOP).
+CAO_VIDEO_FFPLAY/CAO_VIDEO_FFMPEG mudam as ferramentas
+(testes).
+"""
+import argparse
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+PASTA = Path(os.environ.get("CAO_VIDEO_PASTA", HOME / "Videos"))
+DIR = Path(os.environ.get(
+    "CAO_VIDEO_DIR", HOME / ".local/share/cao/video"))
+EXTS = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v",
+        ".mpg", ".mpeg", ".wmv", ".ogv"}
+
+
+def biblioteca():
+    if not PASTA.is_dir():
+        return []
+    found = []
+    for root, dirs, files in os.walk(PASTA):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for name in files:
+            p = Path(root) / name
+            if p.suffix.lower() in EXTS and not p.is_symlink():
+                found.append(p)
+    return sorted(found, key=lambda p: str(p).lower())
+
+
+def _load(nome, omissao):
+    try:
+        data = json.loads((DIR / nome).read_text())
+        return data if isinstance(data, type(omissao)) else omissao
+    except Exception:
+        return omissao
+
+
+def _save(nome, data):
+    DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(DIR, 0o700)
+    except OSError:
+        pass
+    path = DIR / nome
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def estado_rep():
+    return _load("reprodutor.json", {})
+
+
+def _vivo(pid):
+    if not pid:
+        return False
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except Exception:
+        return False
+
+
+def resolver(ref):
+    """FICHEIRO existente ou NUM da biblioteca (1-based)."""
+    p = Path(ref).expanduser()
+    if p.is_file():
+        if p.suffix.lower() not in EXTS:
+            return None, f"Nao e video conhecido: {p.name}"
+        return p, ""
+    if str(ref).isdigit():
+        lib = biblioteca()
+        idx = int(ref) - 1
+        if 0 <= idx < len(lib):
+            return lib[idx], ""
+        return None, f"Numero fora da biblioteca (1-{len(lib)})."
+    return None, f"Ficheiro nao encontrado: {ref}"
+
+
+def _fmt_tamanho(n):
+    for unidade in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unidade == "GB":
+            return f"{n:.0f} {unidade}" if unidade == "B" \
+                else f"{n:.1f} {unidade}"
+        n /= 1024.0
+    return f"{n:.1f} GB"
+
+
+def _fmt_duracao(seg):
+    try:
+        seg = int(float(seg))
+    except Exception:
+        return "?"
+    h, resto = divmod(seg, 3600)
+    m, s = divmod(resto, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def _ffprobe(path):
+    exe = os.environ.get("CAO_VIDEO_FFPROBE") or shutil.which(
+        "ffprobe")
+    if not exe:
+        return {}
+    try:
+        proc = subprocess.run(
+            [exe, "-v", "quiet", "-print_format", "json",
+             "-show_format", "-show_streams", str(path)],
+            capture_output=True, text=True, timeout=30)
+        return json.loads(proc.stdout or "{}")
+    except Exception:
+        return {}
+
+
+def cmd_estado(_args):
+    rep = estado_rep()
+    vivo = _vivo(rep.get("pid"))
+    print(f"Biblioteca: {PASTA} "
+          f"({len(biblioteca())} videos)")
+    if vivo:
+        pausa = " (em pausa)" if rep.get("pausa") else ""
+        print(f"A ver: {rep.get('ficheiro', '?')}{pausa}")
+    else:
+        print("Reprodutor: parado")
+    exe = os.environ.get("CAO_VIDEO_FFPLAY") or shutil.which(
+        "ffplay")
+    print("ffplay:", exe or "NAO encontrado (instala ffmpeg)")
+    return 0
+
+
+def cmd_listar(args):
+    lib = biblioteca()
+    if args.procurar:
+        termo = args.procurar.lower()
+        lib = [p for p in lib if termo in p.name.lower()]
+    if not lib:
+        print(f"Sem videos em {PASTA}. Poe la ficheiros "
+              "mp4/mkv/webm/mov/avi.")
+        return 0
+    for i, p in enumerate(lib, 1):
+        try:
+            tam = _fmt_tamanho(p.stat().st_size)
+        except OSError:
+            tam = "?"
+        print(f"{i}\t{tam}\t{p.stem}\t{p}")
+    return 0
+
+
+def cmd_info(args):
+    path, erro = resolver(args.ref)
+    if erro:
+        print(erro)
+        return 1
+    print(f"Ficheiro: {path.name}")
+    print(f"Caminho: {path}")
+    try:
+        print("Tamanho:", _fmt_tamanho(path.stat().st_size))
+    except OSError:
+        pass
+    dados = _ffprobe(path)
+    formato = dados.get("format") or {}
+    if formato.get("duration"):
+        print("Duracao:", _fmt_duracao(formato["duration"]))
+    for stream in dados.get("streams") or []:
+        tipo = stream.get("codec_type", "?")
+        codec = stream.get("codec_name", "?")
+        if tipo == "video":
+            print(f"Video: {codec} "
+                  f"{stream.get('width', '?')}x"
+                  f"{stream.get('height', '?')}")
+        elif tipo == "audio":
+            print(f"Audio: {codec} "
+                  f"{stream.get('channels', '?')} canais")
+        elif tipo == "subtitle":
+            print(f"Legendas: {codec}")
+    if not dados:
+        print("(sem ffprobe: duracao/codecs desconhecidos)")
+    return 0
+
+
+def _parar_rep():
+    rep = estado_rep()
+    pid = rep.get("pid")
+    if _vivo(pid):
+        try:
+            os.kill(int(pid), signal.SIGCONT)
+        except Exception:
+            pass
+        try:
+            os.kill(int(pid), signal.SIGTERM)
+        except Exception:
+            pass
+    _save("reprodutor.json", {})
+
+
+def cmd_tocar(args):
+    path, erro = resolver(args.ref)
+    if erro:
+        print(erro)
+        return 1
+    exe = os.environ.get("CAO_VIDEO_FFPLAY") or shutil.which(
+        "ffplay")
+    if not exe:
+        print("ffplay nao encontrado (instala ffmpeg na Loja).")
+        return 1
+    cmd = [exe, "-autoexit", "-window_title",
+           f"C_A Video - {path.stem}"]
+    if args.inicio:
+        cmd += ["-ss", str(args.inicio)]
+    if args.volume is not None:
+        cmd += ["-volume", str(max(0, min(100, args.volume)))]
+    if args.ecra_inteiro:
+        cmd += ["-fs"]
+    cmd += [str(path)]
+    if args.dry_run:
+        print("[dry-run]", " ".join(cmd))
+        return 0
+    _parar_rep()
+    proc = subprocess.Popen(
+        cmd, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, start_new_session=True)
+    _save("reprodutor.json", {
+        "pid": proc.pid, "ficheiro": str(path),
+        "inicio": args.inicio or 0, "pausa": False,
+        "comecou": time.time()})
+    print(f"A ver: {path.name}"
+          + (f" (desde {args.inicio}s)" if args.inicio else ""))
+    return 0
+
+
+def cmd_pausa(args):
+    rep = estado_rep()
+    if not _vivo(rep.get("pid")):
+        print("Nada a ver.")
+        return 1
+    sinal = signal.SIGSTOP if args.cmd == "pausa" \
+        else signal.SIGCONT
+    os.kill(int(rep["pid"]), sinal)
+    rep["pausa"] = args.cmd == "pausa"
+    _save("reprodutor.json", rep)
+    print("Em pausa." if rep["pausa"] else "A continuar.")
+    return 0
+
+
+def cmd_parar(_args):
+    rep = estado_rep()
+    if not _vivo(rep.get("pid")):
+        print("Ja estava parado.")
+        _save("reprodutor.json", {})
+        return 0
+    _parar_rep()
+    print("Parado.")
+    return 0
+
+
+def cmd_a_tocar(_args):
+    rep = estado_rep()
+    if _vivo(rep.get("pid")):
+        pausa = "\tpausa" if rep.get("pausa") else ""
+        print(f"{rep.get('ficheiro', '?')}{pausa}")
+    else:
+        print("parado")
+    return 0
+
+
+def cmd_miniatura(args):
+    path, erro = resolver(args.ref)
+    if erro:
+        print(erro)
+        return 1
+    exe = os.environ.get("CAO_VIDEO_FFMPEG") or shutil.which(
+        "ffmpeg")
+    if not exe:
+        print("ffmpeg nao encontrado.")
+        return 1
+    saida = Path(args.saida).expanduser() if args.saida else \
+        path.with_name(path.stem + "-miniatura.png")
+    if saida.resolve() == path.resolve():
+        print("A saida nao pode ser o proprio video.")
+        return 1
+    if saida.exists() and not args.sobrescrever:
+        print(f"Ja existe: {saida} (usa --sobrescrever).")
+        return 1
+    cmd = [exe, "-v", "error", "-ss", str(args.segundo),
+           "-i", str(path), "-frames:v", "1", "-y", str(saida)]
+    try:
+        proc = subprocess.run(cmd, capture_output=True,
+                              text=True, timeout=60)
+    except Exception as exc:
+        print(f"Erro: {exc}")
+        return 1
+    if proc.returncode != 0 or not saida.is_file():
+        print("Nao consegui extrair o frame: "
+              + (proc.stderr.strip() or "sem detalhe"))
+        return 1
+    print(f"Miniatura: {saida}")
+    return 0
+
+
+def cmd_nota(_args):
+    print("Video local: ficheiros de ~/Videos com ffplay "
+          "(ffmpeg). Sem streaming, sem conta e sem DRM: "
+          "ficheiros protegidos nao abrem. Os codecs sao "
+          "os do ffmpeg da imagem. Comecar a meio e com "
+          "--inicio SEG; durante a reproducao as setas do "
+          "ffplay avancam/recuam e 'f' alterna ecra "
+          "inteiro. Pausa congela o processo (SIGSTOP).")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="cao-video", description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    p = sub.add_parser("listar")
+    p.add_argument("--procurar", default="")
+    p = sub.add_parser("info")
+    p.add_argument("ref")
+    p = sub.add_parser("tocar")
+    p.add_argument("ref")
+    p.add_argument("--inicio", type=float, default=0)
+    p.add_argument("--volume", type=int, default=None)
+    p.add_argument("--ecra-inteiro", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    sub.add_parser("pausa")
+    sub.add_parser("continuar")
+    sub.add_parser("parar")
+    sub.add_parser("a-tocar")
+    p = sub.add_parser("miniatura")
+    p.add_argument("ref")
+    p.add_argument("--segundo", type=float, default=1)
+    p.add_argument("--saida", default="")
+    p.add_argument("--sobrescrever", action="store_true")
+    sub.add_parser("nota")
+    args = parser.parse_args(argv)
+    handlers = {
+        "estado": cmd_estado, "listar": cmd_listar,
+        "info": cmd_info, "tocar": cmd_tocar,
+        "pausa": cmd_pausa, "continuar": cmd_pausa,
+        "parar": cmd_parar, "a-tocar": cmd_a_tocar,
+        "miniatura": cmd_miniatura, "nota": cmd_nota,
+    }
+    return handlers[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

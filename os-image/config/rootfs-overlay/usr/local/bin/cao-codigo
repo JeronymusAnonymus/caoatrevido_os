@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""cao-codigo - editor de codigo basico (fase 27).
+
+Realce de sintaxe por expressoes regulares (palavras-chave,
+texto, comentarios, numeros, chamadas) para Python,
+JavaScript, HTML, CSS, JSON, Bash, C e Markdown. A app
+Codigo usa os mesmos tipos de token.
+
+Comandos:
+  estado                       linguagens e limites
+  linguagens                   lista de linguagens/extensoes
+  destacar FICHEIRO [--linguagem X]
+                               tokens TSV: tipo linha coluna texto
+  ler FICHEIRO                 mostra o ficheiro (texto)
+  guardar FICHEIRO [--sobrescrever]
+                               escreve o texto de stdin
+  procurar FICHEIRO TERMO      linhas com o termo
+  contar FICHEIRO              linhas/palavras/caracteres
+  nota                         limites honestos
+
+Honesto: e um editor BASICO com realce por regex - nao e
+um IDE: sem autocomplete, sem depurador, sem executar
+codigo, sem projetos. O realce pode falhar em casos
+exoticos (strings multilinha complexas, regex literais).
+Ficheiros binarios sao recusados; limite 2 MB.
+"""
+import argparse
+import re
+import sys
+from pathlib import Path
+
+MAX_BYTES = 2 * 1024 * 1024
+
+LINGUAGENS = {
+    "python": (".py", "def class return if elif else for while "
+               "import from as with try except finally raise "
+               "lambda yield pass break continue and or not "
+               "in is None True False global nonlocal assert "
+               "del async await print"),
+    "javascript": (".js .mjs", "const let var function return "
+                   "if else for while class extends new await "
+                   "async import from export default try catch "
+                   "finally throw typeof instanceof of in null "
+                   "undefined true false this switch case break"),
+    "html": (".html .htm", ""),
+    "css": (".css", ""),
+    "json": (".json", "true false null"),
+    "bash": (".sh .bash", "if then else elif fi for while do "
+             "done case esac function return local export "
+             "echo read set shift exit in"),
+    "c": (".c .h .cpp .hpp", "int char void float double long "
+          "short unsigned signed struct union enum typedef "
+          "static const volatile extern return if else for "
+          "while do switch case break continue sizeof"),
+    "markdown": (".md", ""),
+    "texto": (".txt", ""),
+}
+EXT = {}
+for _nome, (_exts, _kw) in LINGUAGENS.items():
+    for _e in _exts.split():
+        EXT[_e] = _nome
+
+COMENTARIO = {
+    "python": r"#[^\n]*", "bash": r"#[^\n]*",
+    "javascript": r"//[^\n]*|/\*.*?\*/",
+    "c": r"//[^\n]*|/\*.*?\*/", "css": r"/\*.*?\*/",
+    "html": r"<!--.*?-->", "json": r"(?!x)x",
+    "markdown": r"(?!x)x", "texto": r"(?!x)x",
+}
+TEXTO_RE = (r"'''(?:.|\n)*?'''|\"\"\"(?:.|\n)*?\"\"\""
+            r"|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\""
+            r"|`(?:\\.|[^`\\])*`")
+
+
+def linguagem_de(path, forcada=None):
+    if forcada:
+        if forcada not in LINGUAGENS:
+            raise ValueError(f"Linguagem desconhecida: {forcada} "
+                             f"(usa: {', '.join(LINGUAGENS)})")
+        return forcada
+    return EXT.get(Path(path).suffix.lower(), "texto")
+
+
+def tokenizar(texto, linguagem):
+    """Tokens (tipo, linha, coluna, texto) por regex.
+
+    Tipos: comentario, texto, numero, palavra-chave,
+    funcao, etiqueta (HTML), propriedade (CSS/JSON),
+    titulo (Markdown), decorador.
+    """
+    keywords = set(LINGUAGENS[linguagem][1].split())
+    partes = [("comentario", COMENTARIO[linguagem]),
+              ("texto", TEXTO_RE),
+              ("numero", r"\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b")]
+    if linguagem == "html":
+        partes.append(("etiqueta", r"</?[A-Za-z][^>\s]*|/?>"))
+    if linguagem == "markdown":
+        partes.append(("titulo", r"(?m)^#{1,6}[^\n]*"))
+    if linguagem in ("css", "json"):
+        partes.append(("propriedade",
+                       r"[A-Za-z-][\w-]*(?=\s*:)"))
+    if linguagem == "python":
+        partes.append(("decorador", r"@[\w.]+"))
+    partes.append(("palavra", r"[A-Za-z_][\w]*"))
+    padrao = re.compile(
+        "|".join(f"(?P<{nome}>{rx})" for nome, rx in partes),
+        re.S)
+    tokens = []
+    for m in padrao.finditer(texto):
+        tipo = m.lastgroup
+        valor = m.group()
+        if tipo == "palavra":
+            resto = texto[m.end():m.end() + 8].lstrip()
+            if valor in keywords:
+                tipo = "palavra-chave"
+            elif resto.startswith("("):
+                tipo = "funcao"
+            else:
+                continue
+        linha = texto.count("\n", 0, m.start()) + 1
+        coluna = m.start() - texto.rfind("\n", 0, m.start())
+        tokens.append((tipo, linha, coluna, valor))
+    return tokens
+
+
+def _ler(path):
+    p = Path(path).expanduser()
+    if not p.is_file():
+        raise ValueError(f"Nao existe: {p}")
+    if p.stat().st_size > MAX_BYTES:
+        raise ValueError("Ficheiro maior que 2 MB: recusado "
+                         "neste editor basico.")
+    dados = p.read_bytes()
+    if b"\x00" in dados:
+        raise ValueError("Parece binario (tem bytes nulos): "
+                         "recusado, nao e codigo/texto.")
+    return p, dados.decode("utf-8", errors="replace")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("estado")
+    sub.add_parser("linguagens")
+    sub.add_parser("nota")
+    d = sub.add_parser("destacar")
+    d.add_argument("ficheiro")
+    d.add_argument("--linguagem", default=None)
+    for nome in ("ler", "contar"):
+        s = sub.add_parser(nome)
+        s.add_argument("ficheiro")
+    g = sub.add_parser("guardar")
+    g.add_argument("ficheiro")
+    g.add_argument("--sobrescrever", action="store_true")
+    pr = sub.add_parser("procurar")
+    pr.add_argument("ficheiro")
+    pr.add_argument("termo")
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "estado":
+            print("Editor de codigo basico (fase 27): realce "
+                  "de sintaxe por regex, abrir/guardar, "
+                  "procurar. Sem IDE/autocomplete/executar.")
+            print("Linguagens:", ", ".join(LINGUAGENS))
+            print("Limite: 2 MB, so texto (binario recusado).")
+        elif args.cmd == "linguagens":
+            for nome, (exts, _kw) in LINGUAGENS.items():
+                print(f"{nome}\t{exts}")
+        elif args.cmd == "nota":
+            print("Honesto: realce por regex (nao e um parser "
+                  "completo) e editor basico - sem "
+                  "autocomplete, depurador, projetos nem "
+                  "executar codigo. Para trabalho serio usa "
+                  "um editor completo da Loja.")
+        elif args.cmd == "destacar":
+            _p, texto = _ler(args.ficheiro)
+            ling = linguagem_de(args.ficheiro, args.linguagem)
+            for tipo, linha, coluna, valor in tokenizar(
+                    texto, ling):
+                limpo = (valor.replace("\t", "\\t")
+                         .replace("\n", "\\n"))
+                print(f"{tipo}\t{linha}\t{coluna}\t{limpo}")
+        elif args.cmd == "ler":
+            _p, texto = _ler(args.ficheiro)
+            sys.stdout.write(texto)
+            if not texto.endswith("\n"):
+                print()
+        elif args.cmd == "contar":
+            _p, texto = _ler(args.ficheiro)
+            print(f"linhas: {texto.count(chr(10)) + (1 if texto else 0)}")
+            print(f"palavras: {len(texto.split())}")
+            print(f"caracteres: {len(texto)}")
+            print("linguagem:", linguagem_de(args.ficheiro))
+        elif args.cmd == "procurar":
+            _p, texto = _ler(args.ficheiro)
+            achou = 0
+            for i, linha in enumerate(texto.splitlines(), 1):
+                if args.termo in linha:
+                    print(f"{i}: {linha.strip()[:160]}")
+                    achou += 1
+            print(f"({achou} linha(s) com {args.termo!r})")
+        elif args.cmd == "guardar":
+            p = Path(args.ficheiro).expanduser()
+            if p.exists() and not args.sobrescrever:
+                print("Ja existe: usa --sobrescrever para "
+                      "substituir (nada foi escrito).")
+                return 1
+            texto = sys.stdin.read()
+            if len(texto.encode()) > MAX_BYTES:
+                print("Texto maior que 2 MB: recusado.")
+                return 1
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(texto, encoding="utf-8")
+            print(f"Guardado: {p} ({len(texto)} caracteres)")
+        return 0
+    except ValueError as exc:
+        print(f"Erro: {exc}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
