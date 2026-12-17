@@ -1,0 +1,485 @@
+#!/usr/bin/env python3
+"""C_A AutoBuild — o OS propõe melhorias a si mesmo, com rede de segurança.
+
+Regras (acordadas com o Miguel, 2026-12-17):
+- A IA (PAixel/Puter, quando disponível) ou a fila offline propõe UMA
+  melhoria pequena de cada vez, sempre numa branch própria
+  ``autobuild/<id>`` num worktree sandbox — nunca direto na main.
+- Gate obrigatório: suite de testes + audit têm de passar.
+- Aprovação automática SÓ para risco baixo (textos/wiki/temas/apps
+  novas isoladas) com testes verdes. Segurança, login, regras
+  Firebase, instalador, workflows e QUALQUER eliminação exigem
+  aprovação humana explícita.
+- Rollback de 1 clique (git revert do merge), limite diário de
+  mudanças automáticas e diário (journal) de tudo.
+- SÓ PARA O ADMIN (Miguel, @cao_atrevido): com ``admin_only``
+  ligado (predefinição), a CLI recusa quem não for o admin e a app
+  nem aparece no shell. A identidade local vive em
+  ``~/.config/cao/identity.json`` ({"nick": "cao_atrevido"} ou
+  {"uid": ...}); sem identidade admin, nada disto existe para o
+  utilizador. Limite honesto: o ficheiro de identidade é uma
+  afirmação local, não prova Firebase — a porta real continua a
+  ser o token no cofre + GitHub.
+- Dry-run LIGADO por predefinição: sem token e sem ativação
+  explícita, nada é enviado para o GitHub. O token (fine-grained,
+  só este repo, só Contents, com validade) vive no cofre do sistema
+  (secret-tool/keyring) ou como secret do GitHub Actions — nunca no
+  código, nunca em logs, nunca por chat.
+
+Limite honesto: nenhuma IA acerta sempre. Testes + classificador de
+risco + aprovação humana nas áreas sensíveis são a porta; o resto é
+conveniência, não garantia.
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+CONFIG_PATH = Path(os.environ.get(
+    "CAO_AUTOBUILD_CONFIG",
+    HOME / ".config/cao/autobuild.json"))
+STATE_DIR = Path(os.environ.get(
+    "CAO_AUTOBUILD_STATE",
+    HOME / ".local/share/cao/autobuild"))
+IDENTITY_PATH = Path(os.environ.get(
+    "CAO_IDENTITY_FILE",
+    HOME / ".config/cao/identity.json"))
+
+# Admin = Miguel (@cao_atrevido). Mesmo padrão do resto do C_A OS:
+# UID Firebase (manter em sincronia com caoatrevido_os/admin.py
+# ADMIN_UID) ou @nick. Nunca imprimir o UID em saída.
+ADMIN_UID = "MMfPDwIF21Y7ikGsvHZ43meDVOI2"
+ADMIN_NICK = "cao_atrevido"
+
+DEFAULT_CONFIG = {
+    "admin_only": True,         # só o Cao_Atrevido (admin) vê/usa
+    "dry_run": True,            # sem push real até ativar à mão
+    "push_enabled": False,      # segunda trava, além do dry_run
+    "auto_low_risk": True,      # auto-aprovar risco baixo c/ testes ok
+    "daily_cap": 3,             # máx. mudanças automáticas por dia
+    "repo_path": "/opt/cao-os-repo",
+    "test_cmd": None,           # None = suite + audit predefinidos
+}
+
+# --- Classificador de risco (por caminho) ---------------------------------
+# Risco alto: aprovação humana SEMPRE, mesmo com testes verdes.
+HIGH_PATTERNS = [
+    r"(^|/)firestore\.rules$", r"realtime-database\.rules",
+    r"(^|/)\.github/", r"(^|/)firebase", r"security", r"shield",
+    r"auth", r"login", r"admin", r"cao-instalar", r"installer/",
+    r"os-image/config/", r"os-image/build\.sh$", r"cao-shell$",
+    r"cao-autobuild$", r"webpush", r"premium\.js$", r"admin-terminal",
+    r"(^|/)\.env", r"secret", r"credential", r"token",
+]
+# Risco baixo: textos, wiki, temas e apps novas isoladas.
+LOW_PATTERNS = [
+    r"\.md$", r"(^|/)wiki\.json$", r"(^|/)wiki/", r"themes?/",
+    r"(^|/)docs/", r"CHANGELOG", r"Novidades",
+    r"cao_atrevido_os/caoatrevido_os/store_apps/[a-z0-9_]+\.py$",
+    r"(^|/)apps/[a-z0-9_-]+/",
+]
+
+
+def classify(paths, deletions=()):
+    """Devolve ('low'|'high', [razões]). Eliminações = sempre alto."""
+    reasons = []
+    if deletions:
+        reasons.append("elimina ficheiros: " + ", ".join(deletions))
+    for path in list(paths) + list(deletions):
+        for pattern in HIGH_PATTERNS:
+            if re.search(pattern, path, re.IGNORECASE):
+                reasons.append(f"área sensível: {path}")
+                break
+    if reasons:
+        return "high", reasons
+    if paths and all(any(re.search(p, path) for p in LOW_PATTERNS)
+                     for path in paths):
+        return "low", ["só textos/wiki/temas/apps isoladas"]
+    return "high", ["fora da lista de risco baixo — precisa de humano"]
+
+
+# --- Identidade / admin -----------------------------------------------------
+def load_identity():
+    """Identidade local: env (testes) ou ~/.config/cao/identity.json."""
+    ident = {}
+    try:
+        data = json.loads(IDENTITY_PATH.read_text())
+        if isinstance(data, dict):
+            ident = data
+    except Exception:
+        pass
+    return ident
+
+
+def is_admin(cfg=None, identity=None):
+    """True só para o Miguel: UID admin ou @cao_atrevido.
+
+    Com admin_only desligado na config (decisão do próprio admin),
+    deixa de filtrar. Sem identidade, não é admin.
+    """
+    cfg = load_config() if cfg is None else cfg
+    if not cfg.get("admin_only", True):
+        return True
+    ident = load_identity() if identity is None else identity
+    if ident.get("uid") == ADMIN_UID:
+        return True
+    nick = str(ident.get("nick") or "").strip().lstrip("@").lower()
+    return nick == ADMIN_NICK
+
+
+# --- Config / estado / diário ---------------------------------------------
+def load_config():
+    cfg = dict(DEFAULT_CONFIG)
+    try:
+        cfg.update(json.loads(CONFIG_PATH.read_text()))
+    except Exception:
+        pass
+    return cfg
+
+
+def save_config(cfg):
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_PATH.write_text(json.dumps(cfg, indent=2, ensure_ascii=False))
+
+
+def journal(event, **fields):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    entry = {"at": datetime.datetime.now().isoformat(timespec="seconds"),
+             "event": event, **fields}
+    with open(STATE_DIR / "journal.jsonl", "a") as fh:
+        fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return entry
+
+
+def read_journal(limit=50):
+    try:
+        lines = (STATE_DIR / "journal.jsonl").read_text().splitlines()
+    except Exception:
+        return []
+    out = []
+    for line in lines[-limit:]:
+        try:
+            out.append(json.loads(line))
+        except Exception:
+            continue
+    return out
+
+
+def proposals_dir():
+    path = STATE_DIR / "proposals"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def load_proposal(pid):
+    return json.loads((proposals_dir() / f"{pid}.json").read_text())
+
+
+def save_proposal(prop):
+    (proposals_dir() / f"{prop['id']}.json").write_text(
+        json.dumps(prop, indent=2, ensure_ascii=False))
+
+
+def list_proposals():
+    out = []
+    for f in sorted(proposals_dir().glob("*.json")):
+        try:
+            out.append(json.loads(f.read_text()))
+        except Exception:
+            continue
+    return out
+
+
+def auto_merges_today():
+    today = datetime.date.today().isoformat()
+    return sum(1 for e in read_journal(1000)
+               if e.get("event") == "merged" and e.get("auto")
+               and str(e.get("at", "")).startswith(today))
+
+
+# --- Fila offline de ideias (sem IA disponível) ----------------------------
+OFFLINE_IDEAS = [
+    {"title": "Página wiki: atalhos de teclado",
+     "files": {"site/wiki-atalhos.md":
+               "# Atalhos de teclado\n\nCtrl+Espaço abre a pesquisa.\n"}},
+    {"title": "Tema novo: laranja pôr do sol",
+     "files": {"site/themes/por-do-sol.css":
+               ":root{--accent:#ff7a18;}\n"}},
+    {"title": "App isolada: conversor de temperaturas",
+     "files": {"cao_atrevido_os/caoatrevido_os/store_apps/temperaturas.py":
+               '"""Conversor °C/°F (app isolada AutoBuild)."""\n\n\n'
+               "def celsius_para_fahrenheit(c):\n"
+               "    return c * 9 / 5 + 32\n"}},
+]
+
+
+def git(repo, *args, check=True):
+    result = subprocess.run(["git", "-C", str(repo), *args],
+                            capture_output=True, text=True)
+    if check and result.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)}: {result.stderr.strip()}")
+    return result
+
+
+def run_gate(repo, cfg):
+    """Suite + audit. Devolve (ok, resumo)."""
+    if cfg.get("test_cmd"):
+        cmds = [cfg["test_cmd"]]
+    else:
+        cmds = [
+            [sys.executable, "-m", "unittest", "discover", "-s",
+             "cao_atrevido_os/tests"],
+            [sys.executable, "-m",
+             "caoatrevido_os.caoatrevido_os.security_audit"],
+        ]
+    notes = []
+    for cmd in cmds:
+        if isinstance(cmd, str):
+            result = subprocess.run(cmd, shell=True, cwd=repo,
+                                    capture_output=True, text=True,
+                                    timeout=1800)
+        else:
+            result = subprocess.run(cmd, cwd=repo, capture_output=True,
+                                    text=True, timeout=1800)
+        tail = (result.stdout + result.stderr).strip().splitlines()[-3:]
+        notes.append(" ".join(tail))
+        if result.returncode != 0:
+            return False, " | ".join(notes)
+    return True, " | ".join(notes)
+
+
+def create_proposal(title, files, deletions=(), source="offline"):
+    cfg = load_config()
+    repo = Path(cfg["repo_path"])
+    pid = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+    risk, reasons = classify(list(files), list(deletions))
+    prop = {"id": pid, "title": title, "source": source, "risk": risk,
+            "reasons": reasons, "files": files,
+            "deletions": list(deletions), "status": "proposed",
+            "branch": f"autobuild/{pid}", "dry_run": cfg["dry_run"]}
+    if not (repo / ".git").exists():
+        prop["status"] = "error"
+        prop["error"] = f"repo não encontrado em {repo}"
+        save_proposal(prop)
+        journal("proposal_error", id=pid, title=title, error=prop["error"])
+        return prop
+    sandbox = STATE_DIR / "sandbox" / pid
+    sandbox.parent.mkdir(parents=True, exist_ok=True)
+    git(repo, "worktree", "add", "-b", prop["branch"], str(sandbox), "HEAD")
+    try:
+        for rel, content in files.items():
+            target = sandbox / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content)
+        for rel in deletions:
+            target = sandbox / rel
+            if target.exists():
+                target.unlink()
+        git(sandbox, "add", "-A")
+        git(sandbox, "-c", "user.name=C_A AutoBuild",
+            "-c", "user.email=autobuild@cao.local",
+            "commit", "-m", f"AutoBuild: {title}")
+        diff = git(repo, "diff", f"HEAD...{prop['branch']}").stdout
+        prop["diff"] = diff[:20000]
+        ok, notes = run_gate(sandbox, cfg)
+        prop["tests_ok"] = ok
+        prop["tests_notes"] = notes
+        if not ok:
+            prop["status"] = "tests_failed"
+        elif risk == "low" and cfg["auto_low_risk"]:
+            if auto_merges_today() >= int(cfg["daily_cap"]):
+                prop["status"] = "awaiting_approval"
+                prop["reasons"] = reasons + ["limite diário atingido"]
+            else:
+                merge_proposal(prop, auto=True)
+        else:
+            prop["status"] = "awaiting_approval"
+    finally:
+        git(repo, "worktree", "remove", "--force", str(sandbox),
+            check=False)
+    save_proposal(prop)
+    journal("proposal", id=pid, title=title, risk=risk,
+            status=prop["status"], source=source)
+    return prop
+
+
+def merge_proposal(prop, auto=False):
+    """Merge local da branch. Push só com dry_run off + push_enabled
+    + token no cofre; caso contrário fica local (dry-run)."""
+    cfg = load_config()
+    repo = Path(cfg["repo_path"])
+    before = git(repo, "rev-parse", "HEAD").stdout.strip()
+    git(repo, "-c", "user.name=C_A AutoBuild",
+        "-c", "user.email=autobuild@cao.local",
+        "merge", "--no-ff", prop["branch"],
+        "-m", f"AutoBuild merge: {prop['title']}")
+    after = git(repo, "rev-parse", "HEAD").stdout.strip()
+    prop["status"] = "merged"
+    prop["merge_commit"] = after
+    prop["before_commit"] = before
+    pushed = False
+    if not cfg["dry_run"] and cfg["push_enabled"]:
+        token = keyring_token()
+        if token:
+            # Token nunca em argv/logs: vai por header via stdin do git
+            # credential helper efémero.
+            env = dict(os.environ, CAO_AUTOBUILD_TOKEN=token)
+            result = subprocess.run(
+                ["git", "-C", str(repo), "-c",
+                 "credential.helper=!f() { echo username=x-access-token; "
+                 "echo password=$CAO_AUTOBUILD_TOKEN; }; f",
+                 "push", "origin", "HEAD:main"],
+                capture_output=True, text=True, env=env)
+            pushed = result.returncode == 0
+            if not pushed:
+                prop["push_error"] = "push recusado (ver permissões do token)"
+    prop["pushed"] = pushed
+    prop["dry_run"] = cfg["dry_run"]
+    journal("merged", id=prop["id"], title=prop["title"], auto=auto,
+            pushed=pushed, dry_run=cfg["dry_run"], commit=after)
+    return prop
+
+
+def keyring_token():
+    """Token do cofre do sistema (secret-tool). Nunca registado."""
+    try:
+        result = subprocess.run(
+            ["secret-tool", "lookup", "service", "cao-autobuild"],
+            capture_output=True, text=True, timeout=10)
+        token = result.stdout.strip()
+        return token or None
+    except Exception:
+        return None
+
+
+def approve(pid):
+    prop = load_proposal(pid)
+    if prop["status"] not in ("awaiting_approval",):
+        raise SystemExit(f"proposta {pid} está '{prop['status']}', "
+                         "não aguarda aprovação")
+    merge_proposal(prop, auto=False)
+    save_proposal(prop)
+    journal("approved", id=pid, title=prop["title"])
+    return prop
+
+
+def reject(pid):
+    prop = load_proposal(pid)
+    cfg = load_config()
+    repo = Path(cfg["repo_path"])
+    if (repo / ".git").exists():
+        git(repo, "branch", "-D", prop["branch"], check=False)
+    prop["status"] = "rejected"
+    save_proposal(prop)
+    journal("rejected", id=pid, title=prop["title"])
+    return prop
+
+
+def rollback(pid):
+    prop = load_proposal(pid)
+    if prop["status"] != "merged" or not prop.get("merge_commit"):
+        raise SystemExit("só dá para reverter propostas já fundidas")
+    cfg = load_config()
+    repo = Path(cfg["repo_path"])
+    git(repo, "-c", "user.name=C_A AutoBuild",
+        "-c", "user.email=autobuild@cao.local",
+        "revert", "--no-edit", "-m", "1", prop["merge_commit"])
+    prop["status"] = "rolled_back"
+    save_proposal(prop)
+    journal("rolled_back", id=pid, title=prop["title"])
+    return prop
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="cao-autobuild")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("status")
+    sub.add_parser("ideas")
+    p = sub.add_parser("propose")
+    p.add_argument("--idea", type=int)
+    p.add_argument("--file", help="JSON {title, files:{path:content}, "
+                                   "deletions:[...]} (ex.: vindo da PAixel)")
+    sub.add_parser("list")
+    p = sub.add_parser("show"); p.add_argument("id")
+    p = sub.add_parser("approve"); p.add_argument("id")
+    p = sub.add_parser("reject"); p.add_argument("id")
+    p = sub.add_parser("rollback"); p.add_argument("id")
+    sub.add_parser("journal")
+    p = sub.add_parser("config")
+    p.add_argument("--set", action="append", default=[],
+                   help="chave=valor (admin_only, dry_run, push_enabled, "
+                        "auto_low_risk, daily_cap, repo_path)")
+    args = parser.parse_args(argv)
+    cfg = load_config()
+    if not is_admin(cfg):
+        print("AutoBuild é só para o Cao_Atrevido (admin).",
+              file=sys.stderr)
+        return 3
+
+    if args.cmd == "status":
+        print(json.dumps({
+            "admin_only": cfg.get("admin_only", True),
+            "admin": True,
+            "dry_run": cfg["dry_run"], "push_enabled": cfg["push_enabled"],
+            "auto_low_risk": cfg["auto_low_risk"],
+            "daily_cap": cfg["daily_cap"],
+            "auto_merges_today": auto_merges_today(),
+            "repo_path": cfg["repo_path"],
+            "token_no_cofre": bool(keyring_token()),
+            "proposals": len(list_proposals())}, indent=2,
+            ensure_ascii=False))
+    elif args.cmd == "ideas":
+        for i, idea in enumerate(OFFLINE_IDEAS):
+            print(i, idea["title"])
+    elif args.cmd == "propose":
+        if args.file:
+            data = json.loads(Path(args.file).read_text())
+            prop = create_proposal(data["title"], data.get("files", {}),
+                                   data.get("deletions", []),
+                                   source=data.get("source", "paixel"))
+        else:
+            idea = OFFLINE_IDEAS[args.idea or 0]
+            prop = create_proposal(idea["title"], idea["files"])
+        print(json.dumps({k: prop.get(k) for k in
+                          ("id", "title", "risk", "status", "reasons",
+                           "tests_ok", "pushed", "dry_run")},
+                         indent=2, ensure_ascii=False))
+    elif args.cmd == "list":
+        for prop in list_proposals():
+            print(prop["id"], prop["risk"], prop["status"], prop["title"])
+    elif args.cmd == "show":
+        prop = load_proposal(args.id)
+        print(prop["title"], "| risco:", prop["risk"], "|", prop["status"])
+        print("; ".join(prop.get("reasons", [])))
+        print(prop.get("diff", "(sem diff)"))
+    elif args.cmd in ("approve", "reject", "rollback"):
+        prop = {"approve": approve, "reject": reject,
+                "rollback": rollback}[args.cmd](args.id)
+        print(prop["id"], prop["status"],
+              "pushed" if prop.get("pushed") else "(local/dry-run)")
+    elif args.cmd == "journal":
+        for entry in read_journal():
+            print(entry["at"], entry["event"], entry.get("title", ""))
+    elif args.cmd == "config":
+        for item in args.set:
+            key, _, value = item.partition("=")
+            if key not in DEFAULT_CONFIG:
+                raise SystemExit(f"chave desconhecida: {key}")
+            if value.lower() in ("true", "false"):
+                cfg[key] = value.lower() == "true"
+            elif value.isdigit():
+                cfg[key] = int(value)
+            else:
+                cfg[key] = value
+        save_config(cfg)
+        print(json.dumps(cfg, indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

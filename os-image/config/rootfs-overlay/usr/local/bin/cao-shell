@@ -36,6 +36,36 @@ NOTIF_FILE = HOME / ".local" / "share" / "cao" / "notifications.json"
 # Caixa C_A partilhada: o terminal/desktop C_A pode deixar aqui as
 # notificações da conta (amigos/mensagens) para o shell mostrar.
 CAO_NOTIF_FILE = HOME / ".cache" / "cao" / "notifications.json"
+# AutoBuild é só do admin (Miguel, @cao_atrevido): sem identidade
+# admin em ~/.config/cao/identity.json ({"nick": "cao_atrevido"}
+# ou {"uid": ...}), a app nem aparece. UID em sincronia com
+# caoatrevido_os/admin.py ADMIN_UID; nunca o imprimir.
+ADMIN_UID = "MMfPDwIF21Y7ikGsvHZ43meDVOI2"
+ADMIN_NICK = "cao_atrevido"
+IDENTITY_FILE = Path(os.environ.get(
+    "CAO_IDENTITY_FILE", HOME / ".config" / "cao" / "identity.json"))
+AUTOBUILD_CONFIG = HOME / ".config" / "cao" / "autobuild.json"
+
+
+def is_admin():
+    """True só para o Miguel (UID admin ou @cao_atrevido)."""
+    try:
+        cfg = json.loads(AUTOBUILD_CONFIG.read_text())
+        if isinstance(cfg, dict) and cfg.get("admin_only") is False:
+            return True
+    except Exception:
+        pass
+    ident = {}
+    try:
+        data = json.loads(IDENTITY_FILE.read_text())
+        if isinstance(data, dict):
+            ident = data
+    except Exception:
+        pass
+    if ident.get("uid") == ADMIN_UID:
+        return True
+    nick = str(ident.get("nick") or "").strip().lstrip("@").lower()
+    return nick == ADMIN_NICK
 
 
 def load_config():
@@ -251,6 +281,10 @@ class Shell:
             ("definicoes", "⚙", "Definições"),
             ("ajuda", "?", "Ajuda"),
         ]
+        if is_admin():
+            # Só o Cao_Atrevido vê o AutoBuild (dock/Launchpad/
+            # Spotlight passam todos por apps()).
+            base.insert(14, ("autobuild", "🧠", "AutoBuild"))
         return base + self._third_party_apps()
 
     def _third_party_apps(self):
@@ -394,6 +428,8 @@ class Shell:
 
     # ---------- lançar ----------
     def open_app(self, app_id):
+        if app_id == "autobuild" and not is_admin():
+            return  # não existe para quem não é o Cao_Atrevido
         if app_id == "launchpad":
             return self.launchpad()
         if app_id.startswith("ext:"):
@@ -3437,6 +3473,91 @@ def app_noter(self):
 
 
 Shell._fase7_start = _fase7_start
+
+def app_autobuild(self):
+    """C_A AutoBuild: o OS propõe melhorias a si mesmo (fase 8).
+
+    Só para o admin (Miguel, @cao_atrevido)."""
+    if not is_admin():
+        return
+    body = self.window("autobuild", "AutoBuild", 860, 620)
+    if body is None:
+        return
+    tk.Label(body, text="🧠 C_A AutoBuild", bg="#1c1c20", fg=TEXT,
+             font=("DejaVu Sans", 18, "bold")).pack(anchor="w", padx=16,
+                                                    pady=(14, 4))
+    tk.Label(body, text="A IA propõe melhorias pequenas numa branch "
+                        "própria; testes+audit são a porta. Risco baixo "
+                        "(textos/wiki/temas/apps isoladas) entra sozinho "
+                        "se os testes passarem; segurança, login, regras, "
+                        "instalador e eliminações precisam da tua "
+                        "aprovação. Dry-run ligado: nada vai para o "
+                        "GitHub sem token no cofre + ativação manual.",
+             bg="#1c1c20", fg=MUTED, wraplength=800,
+             justify="left").pack(anchor="w", padx=16, pady=4)
+    status = tk.Label(body, text="", bg="#1c1c20", fg=MUTED,
+                      wraplength=800, justify="left")
+    status.pack(anchor="w", padx=16, pady=4)
+    listing = tk.Listbox(body, bg="#1c1c20", fg=TEXT, height=7,
+                         font=("DejaVu Sans", 12),
+                         selectbackground=self.accent, borderwidth=0,
+                         activestyle="none")
+    listing.pack(fill="x", padx=16, pady=4)
+    diff = tk.Text(body, bg="#141418", fg=TEXT, height=12,
+                   font=("DejaVu Sans Mono", 10), borderwidth=0,
+                   wrap="none")
+    diff.pack(fill="both", expand=True, padx=16, pady=4)
+    state = {"props": []}
+
+    def run_cli(*args):
+        try:
+            result = subprocess.run(["cao-autobuild", *args],
+                                    capture_output=True, text=True,
+                                    timeout=1800)
+            return (result.stdout + result.stderr).strip()
+        except Exception as exc:
+            return f"Erro: {exc}"
+
+    def refresh():
+        listing.delete(0, "end")
+        state["props"] = []
+        for line in run_cli("list").splitlines():
+            listing.insert("end", line)
+            state["props"].append(line.split()[0])
+        status.config(text=run_cli("status").replace("\n", " · "))
+
+    def selected():
+        sel = listing.curselection()
+        return state["props"][sel[0]] if sel else None
+
+    def show_diff(_event=None):
+        pid = selected()
+        if pid:
+            diff.delete("1.0", "end")
+            diff.insert("1.0", run_cli("show", pid))
+
+    listing.bind("<<ListboxSelect>>", show_diff)
+    row = tk.Frame(body, bg="#1c1c20")
+    row.pack(fill="x", padx=16, pady=8)
+    for label, action in (
+            ("✦ Propor ideia (fila offline)",
+             lambda: (diff.delete("1.0", "end"),
+                      diff.insert("1.0", run_cli("propose")), refresh())),
+            ("✓ Aprovar", lambda: selected() and
+             (run_cli("approve", selected()), refresh())),
+            ("✕ Rejeitar", lambda: selected() and
+             (run_cli("reject", selected()), refresh())),
+            ("↩ Rollback", lambda: selected() and
+             (run_cli("rollback", selected()), refresh())),
+            ("Diário", lambda: (diff.delete("1.0", "end"),
+                                diff.insert("1.0", run_cli("journal"))))):
+        btn = tk.Label(row, text=label, bg=GLASS_LIGHT, fg=TEXT,
+                       cursor="hand2", font=("DejaVu Sans", 12))
+        btn.pack(side="left", padx=4, ipadx=10, ipady=8)
+        btn.bind("<Button-1>", lambda e, a=action: a())
+    refresh()
+
+
 Shell._boot_splash = _boot_splash
 Shell._desktop_widget = _desktop_widget
 Shell._open_url = _open_url
@@ -3453,6 +3574,7 @@ Shell.app_mail = app_mail
 Shell.app_mensagens = app_mensagens
 Shell.app_encrypter = app_encrypter
 Shell.app_noter = app_noter
+Shell.app_autobuild = app_autobuild
 
 
 if __name__ == "__main__":

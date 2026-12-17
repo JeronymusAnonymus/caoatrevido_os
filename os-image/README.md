@@ -368,3 +368,42 @@ no Desktop/Terminal C_A, como antes.
 - Limites honestos: PIN/chave USB protegem o ecrã de login deste
   ambiente gráfico — não encriptam o disco (para isso, LUKS na
   instalação) nem substituem a palavra-passe do sistema.
+
+## Fase 8 — C_A AutoBuild (0.6 build 8)
+
+O OS propõe melhorias a si mesmo, com rede de segurança:
+
+- **Só para o admin (Miguel, @cao_atrevido)**: com `admin_only`
+  ligado (predefinição), a app nem aparece no shell (dock,
+  Launchpad, Spotlight) e a CLI recusa quem não for o admin
+  (UID admin ou @nick, mesmo padrão do resto do C_A OS). A
+  identidade local vive em `~/.config/cao/identity.json`
+  (`{"nick": "cao_atrevido"}` ou `{"uid": ...}`); sem ela, o
+  AutoBuild não existe para o utilizador. Limite honesto: é uma
+  afirmação local, não prova Firebase — a porta real é o token
+  no cofre + GitHub.
+- **App AutoBuild** no desktop + CLI `cao-autobuild`
+  (`status|ideas|propose|list|show|approve|reject|rollback|journal|config`).
+- Propostas da IA (PAixel/Puter, importadas como JSON
+  `{title, files, deletions}`) ou da **fila offline** de ideias.
+  Cada proposta vive numa **branch própria** `autobuild/<id>` num
+  worktree sandbox — nunca direto na main.
+- **Gate obrigatório**: suite de testes + audit têm de passar;
+  se falharem, a proposta fica marcada e não entra.
+- **Aprovação automática só para risco baixo** (textos/wiki/temas/
+  apps novas isoladas) com testes verdes, até ao **limite diário**
+  (predefinição 3). Segurança, login, regras Firebase, instalador,
+  workflows e **qualquer eliminação** exigem aprovação humana.
+- **Diff visível** na app antes de aprovar; **rollback** de 1 clique
+  (`git revert` do merge); **diário** de tudo em
+  `~/.local/share/cao/autobuild/journal.jsonl`.
+- **Dry-run ligado por predefinição** e push desligado: nada vai
+  para o GitHub sem (1) desligar o dry-run, (2) ativar o push e
+  (3) token no cofre do sistema (`secret-tool`, serviço
+  `cao-autobuild`). Token recomendado: fine-grained, só o repo
+  `caoatrevido_os`, só permissão Contents, com data de validade —
+  ou como secret do GitHub Actions para CI. Nunca no código,
+  nunca em logs, nunca por chat.
+- Limite honesto: nenhuma IA acerta sempre e o classificador é por
+  caminhos — testes + aprovação humana nas áreas sensíveis são a
+  porta. Auto-aprovação é conveniência, não garantia.

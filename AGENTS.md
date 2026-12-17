@@ -1860,3 +1860,32 @@ do destinatário (45s).
   só com alerta real em `~/.cache/cao/security-alert.json`.
 - Prova: fotos Xvfb do shell real + QEMU com disco USB virtual
   (ver relatório da tarefa); suite/audit no relatório.
+
+## C_A OS Linux fase 8 — C_A AutoBuild (2026-12-17)
+
+- Versão 0.6 build 8. Desafio do Miguel: "o OS constrói-se a si
+  mesmo e vai adicionando funcionalidades ao repo", com token como
+  segredo e auto-aprovação só do seguro.
+- `cao-autobuild` (overlay bin) + app AutoBuild no shell: propostas
+  IA (JSON importado, ex. PAixel/Puter) ou fila offline; branch
+  `autobuild/<id>` em worktree sandbox; gate suite+audit; risco
+  baixo (textos/wiki/temas/apps isoladas) auto-funde com limite
+  diário (3); segurança/login/regras/instalador/workflows/
+  eliminações = aprovação humana; diff na app; rollback por
+  `git revert`; diário JSONL.
+- **Só admin (pedido do Miguel: "fica só para mim, o
+  Cao_Atrevido!")**: `admin_only` ON por predefinição; app
+  escondida no shell (apps()/open_app/app_autobuild guardados
+  por `is_admin()`) e CLI recusa não-admin (exit 3, todos os
+  comandos, incluindo config). Identidade local
+  `~/.config/cao/identity.json` (nick cao_atrevido ou UID admin,
+  padrão UID/@nick do resto do OS); sem identidade = não-admin.
+  Limite honesto: afirmação local, não prova Firebase; porta
+  real = token no cofre + GitHub.
+- Dry-run ON + push OFF por predefinição. Push real exige os dois
+  desligados/ativados à mão + token no cofre (`secret-tool`
+  serviço `cao-autobuild`; fine-grained, só repo, só Contents, com
+  validade; ou secret do GitHub Actions). Token nunca em código/
+  logs/chat/argv (credential helper efémero via ambiente).
+- Limite honesto: classificador por caminhos, IA pode errar;
+  testes + humano nas áreas sensíveis são a porta.

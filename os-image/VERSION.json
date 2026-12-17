@@ -1,1 +1,7 @@
-{"build": 7, "channel": "stable", "description": "Os desenhos do Miguel: arranque Hey!, login Local Profile com PIN, palavra-passe ou chave USB, relógio grande e Ask PAixel no desktop, assistente C_A, apps novas (Atalhos, Feedback, Wiki, Mail, Mensagens, Encrypter, Noter) e aviso HACKED WARNING do Shield.", "min_version": "0.1", "version": "0.5"}
+{
+  "build": 8,
+  "channel": "stable",
+  "description": "C_A AutoBuild: o OS propõe melhorias a si mesmo numa branch própria, com testes+audit como porta; risco baixo entra sozinho, segurança/login/regras/instalador/eliminações precisam de aprovação humana; rollback, limite diário, diário e dry-run ligado por predefinição.",
+  "min_version": "0.1",
+  "version": "0.6"
+}

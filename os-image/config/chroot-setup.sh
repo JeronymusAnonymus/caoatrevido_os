@@ -79,7 +79,7 @@ update-locale LANG=pt_PT.UTF-8
 id cao >/dev/null 2>&1 || useradd -m -s /bin/bash -G sudo,video,input,render,audio cao
 echo "cao:cao" | chpasswd
 chown -R root:root /etc/sudoers.d /etc/systemd/system/cao-wifi-autoconnect.service \
-    /etc/systemd/system/cao-persistence-fix.service /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar /usr/local/bin/cao-desktop /usr/local/bin/cao-shell /usr/local/bin/cao-loja /usr/local/bin/cao-lunar /usr/local/bin/cao-update /usr/local/bin/cao-gravar /usr/local/bin/cao-antivirus
+    /etc/systemd/system/cao-persistence-fix.service /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar /usr/local/bin/cao-desktop /usr/local/bin/cao-shell /usr/local/bin/cao-loja /usr/local/bin/cao-lunar /usr/local/bin/cao-update /usr/local/bin/cao-gravar /usr/local/bin/cao-antivirus /usr/local/bin/cao-autobuild
 chmod 0440 /etc/sudoers.d/cao
 mkdir -p /opt/cao-os/data
 chown -R cao:cao /home/cao /opt/cao-os
@@ -92,7 +92,7 @@ systemctl --global enable pipewire.service wireplumber.service pipewire-pulse.se
 # polui o arranque com serviços falhados; atualizar manualmente com
 # rede: sudo freshclam. O clamscan continua disponível.
 systemctl disable clamav-freshclam.service clamav-freshclam-once.service 2>/dev/null || true
-chmod +x /etc/initramfs-tools/hooks/zz-cao-crypt-pt /usr/local/bin/cao-gravar /usr/local/bin/cao-antivirus /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar /usr/local/bin/cao-desktop /usr/local/bin/cao-shell /usr/local/bin/cao-loja /usr/local/bin/cao-lunar /usr/local/bin/cao-update /home/cao/.xinitrc
+chmod +x /etc/initramfs-tools/hooks/zz-cao-crypt-pt /usr/local/bin/cao-gravar /usr/local/bin/cao-antivirus /usr/local/bin/cao-autobuild /usr/local/bin/cao /usr/local/bin/cao-wifi /usr/local/bin/cao-instalar /usr/local/bin/cao-desktop /usr/local/bin/cao-shell /usr/local/bin/cao-loja /usr/local/bin/cao-lunar /usr/local/bin/cao-update /home/cao/.xinitrc
 # Utilizador existente (rootfs reutilizado): garantir grupos gráficos.
 usermod -aG sudo,video,input,render,audio cao 2>/dev/null || true
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
