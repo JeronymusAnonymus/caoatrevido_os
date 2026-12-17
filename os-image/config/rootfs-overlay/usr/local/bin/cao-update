@@ -22,6 +22,38 @@ TARBALL_URL = ("https://codeload.github.com/JeronymusAnonymus/"
                "caoatrevido_os/tar.gz/refs/heads/main")
 RELEASE_FILE = Path("/etc/cao-os-release")
 
+# Opções apt/dpkg: nunca bloquear à espera de resposta (conffile,
+# needrestart, listchanges) e esperar pelo lock em vez de crashar.
+APT_OPTS = ["-o", "Dpkg::Options::=--force-confold",
+            "-o", "Dpkg::Options::=--force-confdef",
+            "-o", "DPkg::Lock::Timeout=120"]
+
+
+def apt_env():
+    return dict(os.environ, DEBIAN_FRONTEND="noninteractive",
+                NEEDRESTART_MODE="a", UCF_FORCE_CONFFOLD="1",
+                APT_LISTCHANGES_FRONTEND="none")
+
+
+def run_cmd(cmd, env):
+    """Corre comando mostrando a saída; devolve (rc, últimas linhas)."""
+    proc = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if out.strip():
+        print(out.rstrip())
+    return proc.returncode, out.strip().splitlines()[-5:]
+
+
+def recover_dpkg(env):
+    """Recupera dpkg interrompido (trigger pendente/falhado).
+
+    Idempotente: sem nada pendente, ambos os comandos são no-op.
+    Devolve True se o dpkg ficou consistente.
+    """
+    rc1, _ = run_cmd(["dpkg", "--configure", "-a"], env)
+    rc2, _ = run_cmd(["apt-get", "install", "-f", "-y"] + APT_OPTS, env)
+    return rc1 == 0 and rc2 == 0
+
 
 def current():
     data = {"version": "0.1", "build": 0, "channel": "stable"}
@@ -119,6 +151,7 @@ def apply(remote):
     overlay = repo / "os-image/config/rootfs-overlay"
     for rel in ["usr/local/bin/cao-shell", "usr/local/bin/cao-loja",
                 "usr/local/bin/cao-lunar", "usr/local/bin/cao-desktop",
+                "usr/local/bin/cao-update",
                 "usr/share/cao/wallpaper.png"]:
         src = overlay / rel
         if src.exists():
@@ -155,7 +188,7 @@ def patches_check(run_update=True):
     """Patches do sistema Debian (upstream, não do repo C_A)."""
     print("Patches do sistema: pacotes Debian (segurança/stable), "
           "vindos dos repositórios Debian — não do repo do C_A OS.")
-    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    env = apt_env()
     if run_update:
         cmd = ["apt-get", "update"]
         if os.geteuid() != 0:
@@ -187,6 +220,22 @@ def patches_check(run_update=True):
     return (1 if pkgs else 0), pkgs
 
 
+def apt_upgrade(env):
+    """apt upgrade com recuperação de trigger interrompido + 1 retry.
+
+    Devolve (rc, últimas linhas de erro). Nunca finge sucesso.
+    """
+    # Destravar estado anterior (ex.: trigger que crashou a meio)
+    recover_dpkg(env)
+    rc, tail = run_cmd(["apt-get", "upgrade", "-y"] + APT_OPTS, env)
+    if rc != 0:
+        print("Upgrade falhou (trigger/pacote interrompido?) — "
+              "a recuperar o dpkg e tentar outra vez…")
+        recover_dpkg(env)
+        rc, tail = run_cmd(["apt-get", "upgrade", "-y"] + APT_OPTS, env)
+    return rc, tail
+
+
 def patches_apply():
     if os.geteuid() != 0:
         os.execvp("sudo", ["sudo", "cao-update", "patches", "aplicar"])
@@ -198,9 +247,18 @@ def patches_apply():
         if shutil.which("flatpak"):
             subprocess.run(["flatpak", "update", "-y"])
         return 0
-    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    env = apt_env()
     print(f"A aplicar {len(pkgs)} patches do sistema…")
-    rc = subprocess.run(["apt-get", "upgrade", "-y"], env=env).returncode
+    rc, tail = apt_upgrade(env)
+    if rc != 0:
+        print("Patches NÃO aplicados — o apt/dpkg falhou. "
+              "Últimas linhas do erro:", file=sys.stderr)
+        for line in tail:
+            print("  " + line, file=sys.stderr)
+        print("Tenta outra vez; se persistir, no terminal: "
+              "sudo dpkg --configure -a && sudo apt-get install -f -y",
+              file=sys.stderr)
+        return rc
     if shutil.which("flatpak"):
         print("A atualizar apps Flatpak…")
         subprocess.run(["flatpak", "update", "-y"])
@@ -209,7 +267,7 @@ def patches_apply():
               "menu C_A OS → Reiniciar.")
     else:
         print("Patches aplicados. Sem reinício necessário.")
-    return rc
+    return 0
 
 
 def main(argv):
@@ -246,9 +304,14 @@ def main(argv):
         # Pacotes do sistema Debian (opcional, com sudo).
         if os.geteuid() != 0:
             os.execvp("sudo", ["sudo", "cao-update", "sistema"])
-        env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+        env = apt_env()
         subprocess.run(["apt-get", "update"], env=env)
-        return subprocess.run(["apt-get", "upgrade", "-y"], env=env).returncode
+        rc, tail = apt_upgrade(env)
+        if rc != 0:
+            print("Upgrade do sistema falhou:", file=sys.stderr)
+            for line in tail:
+                print("  " + line, file=sys.stderr)
+        return rc
     print("Uso: cao-update [verificar|aplicar|sistema|patches verificar|patches aplicar]", file=sys.stderr)
     return 2
 

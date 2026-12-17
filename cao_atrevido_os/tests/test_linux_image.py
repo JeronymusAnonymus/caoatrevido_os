@@ -87,6 +87,17 @@ class UpdaterPatchesTests(unittest.TestCase):
                          [("openssl", "3.5.1-1"), ("curl", "8.14.1-2")])
         self.assertEqual(module.parse_upgradable("Listing... Done\n"), [])
 
+    def test_updater_dpkg_recovery_no_false_success(self):
+        script = (OS_IMAGE / "config/rootfs-overlay/usr/local/bin/"
+                  "cao-update").read_text()
+        for marker in ("dpkg\", \"--configure\", \"-a",
+                       "install\", \"-f\", \"-y",
+                       "NEEDRESTART_MODE", "UCF_FORCE_CONFFOLD",
+                       "DPkg::Lock::Timeout", "--force-confold",
+                       "Patches NÃO aplicados", "recover_dpkg",
+                       "usr/local/bin/cao-update"):
+            self.assertIn(marker, script)
+
     def test_antivirus_eicar_marker(self):
         script = (OS_IMAGE / "config/rootfs-overlay/usr/local/bin/"
                   "cao-antivirus").read_text()
