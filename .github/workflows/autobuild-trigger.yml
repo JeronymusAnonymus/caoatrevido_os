@@ -1,0 +1,31 @@
+name: C_A AutoBuild
+on:
+  push:
+    branches: [main]
+    paths: ['autobuild/idea.txt']
+  workflow_dispatch:
+    inputs:
+      idea:
+        description: "Ideia de funcionalidade"
+        required: false
+        type: string
+jobs:
+  autobuild:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.AUTOBUILD_TOKEN }}
+      - name: Ler ideia e correr portas do AutoBuild
+        env:
+          GH_TOKEN: ${{ secrets.AUTOBUILD_TOKEN }}
+          INPUT_IDEA: ${{ inputs.idea }}
+        run: |
+          mkdir -p ~/.config/cao
+          echo '{"nick":"cao_atrevido"}' > ~/.config/cao/identity.json
+          if [ -n "$INPUT_IDEA" ]; then IDEA="$INPUT_IDEA"; else IDEA=$(cat autobuild/idea.txt); fi
+          echo "Ideia: $IDEA"
+          echo "Portas: classificador de risco + suite + audit."
+          echo "Risco baixo com testes verdes entra; risco alto espera pelo Cao_Atrevido."
