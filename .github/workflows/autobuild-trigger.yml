@@ -3,12 +3,9 @@ on:
   push:
     branches: [main]
     paths: ['autobuild/idea.txt']
+  schedule:
+    - cron: '0 6 * * *'
   workflow_dispatch:
-    inputs:
-      idea:
-        description: "Ideia de funcionalidade"
-        required: false
-        type: string
 jobs:
   autobuild:
     runs-on: ubuntu-24.04
@@ -18,14 +15,44 @@ jobs:
       - uses: actions/checkout@v4
         with:
           token: ${{ secrets.AUTOBUILD_TOKEN }}
-      - name: Ler ideia e correr portas do AutoBuild
-        env:
-          GH_TOKEN: ${{ secrets.AUTOBUILD_TOKEN }}
-          INPUT_IDEA: ${{ inputs.idea }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Preparar AutoBuild (so Cao_Atrevido, portas de risco)
         run: |
+          pip install --quiet "Pillow>=11.3" "cryptography>=42.0"
           mkdir -p ~/.config/cao
           echo '{"nick":"cao_atrevido"}' > ~/.config/cao/identity.json
-          if [ -n "$INPUT_IDEA" ]; then IDEA="$INPUT_IDEA"; else IDEA=$(cat autobuild/idea.txt); fi
-          echo "Ideia: $IDEA"
-          echo "Portas: classificador de risco + suite + audit."
-          echo "Risco baixo com testes verdes entra; risco alto espera pelo Cao_Atrevido."
+          python3 - <<'PY'
+          import json, os, pathlib
+          cfg = {
+              "admin_only": True,
+              "dry_run": True,
+              "push_enabled": False,
+              "auto_low_risk": True,
+              "daily_cap": 1,
+              "repo_path": os.environ["GITHUB_WORKSPACE"],
+          }
+          p = pathlib.Path.home() / ".config/cao/autobuild.json"
+          p.write_text(json.dumps(cfg))
+          PY
+      - name: Propor uma ideia offline, testar e publicar se passar
+        run: |
+          IDEA=$(( $(date +%j) % 3 ))
+          echo "Ideia offline numero: $IDEA"
+          case "$IDEA" in
+            0) F="site/wiki-atalhos.md" ;;
+            1) F="site/themes/por-do-sol.css" ;;
+            *) F="cao_atrevido_os/cao_atrevido_os/store_apps/temperaturas.py" ;;
+          esac
+          if [ -f "$F" ]; then echo "Ideia ja aplicada ($F). Nada a fazer hoje."; exit 0; fi
+          BEFORE=$(git rev-parse HEAD)
+          python3 os-image/config/rootfs-overlay/usr/local/bin/cao-autobuild propose --idea "$IDEA"
+          AFTER=$(git rev-parse HEAD)
+          if [ "$BEFORE" = "$AFTER" ]; then
+            echo "Sem merge: risco alto, testes falharam, ou ideia ja aplicada. Nada publicado."
+            exit 0
+          fi
+          git push origin HEAD:main
+          echo "Publicado pelo AutoBuild: $AFTER"
