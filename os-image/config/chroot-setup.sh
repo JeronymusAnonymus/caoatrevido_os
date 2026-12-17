@@ -23,6 +23,10 @@ apt-get clean
 mkdir -p /usr/share/cao
 python3 /tmp/make-wallpaper.py /usr/share/cao/wallpaper.png
 chmod 644 /usr/share/cao/wallpaper.png
+# Wallpaper do ecrã de bloqueio: imagem do Miguel (torre C_A Studios),
+# JPEG em base64 em config/make-lock-wallpaper.py, gerado aqui.
+python3 /tmp/make-lock-wallpaper.py /usr/share/cao/lock-wallpaper.png
+chmod 644 /usr/share/cao/lock-wallpaper.png
 
 # --- Google Chrome (built-in, pedido do Miguel) -------------------------
 # .deb oficial da Google descarregado no build. Software proprietário

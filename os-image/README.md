@@ -305,10 +305,13 @@ no Desktop/Terminal C_A, como antes.
   `~/.local/share/lunar`. Na sessão live sem persistência, apps
   instaladas perdem-se ao desligar; com persistência/instalado
   ficam.
-- **Wallpaper:** skin do Cao_Atrevido a dizer "Olá!"
-  (`/usr/share/cao/wallpaper.png`), sem texto grande no desktop.
-  O PNG é gerado no build por `config/make-wallpaper.py` (skin
-  embutida em base64) — o repositório fica só com texto.
+- **Wallpaper do desktop:** predefinido é a imagem do Miguel
+  (torre/cartaz C_A STUDIOS, a mesma do ecrã de bloqueio);
+  segunda opção em Definições → Personalização é a skin do
+  Cao_Atrevido a dizer "Olá!" (`/usr/share/cao/wallpaper.png`),
+  e há ainda gradiente. Os PNG são gerados no build por
+  `config/make-lock-wallpaper.py` / `config/make-wallpaper.py`
+  (imagens embutidas em base64) — o repositório fica só texto.
 - **Updates a sério:** Definições → **Updater** mostra versão/build
   atual, verifica `os-image/VERSION.json` no GitHub público e, se
   houver novo, mostra **versão, build e descrição** do update.
@@ -323,3 +326,45 @@ no Desktop/Terminal C_A, como antes.
 2. Atualizações do C_A OS dentro da imagem/sistema instalado.
 3. Wayland e blur real no gráfico; som real em hardware.
 4. Hibernação com LUKS e desbloqueio por chave-ficheiro no instalador.
+
+## Fase 7 — os desenhos do Miguel (0.5 build 7)
+
+- **Arranque "Hey!"**: splash com a skin e "Starting…", depois
+  login ou desktop.
+- **Ecrã de bloqueio (estilo Windows 10)**: antes do login, só
+  wallpaper com horas grandes e data em português; clique ou
+  qualquer tecla desliza o ecrã para cima e mostra o login.
+  Bloquear vai primeiro para aqui. A imagem é configurável em
+  Definições → Personalização → «Wallpaper do ecrã de bloqueio»
+  (fica em `~/.config/cao/lock-wallpaper.png`; sem imagem própria
+  usa a imagem predefinida do Miguel — colina verde, Cao_Atrevido
+  a acenar e cartaz «C_A STUDIOS — The power in my hands!»,
+  gerada no build a partir de `config/make-lock-wallpaper.py`,
+  JPEG em base64 para o repo ficar só texto). Com a chave USB inserida, entra direto
+  sem passar pelo login.
+- **Login Local Profile**: Tag ADMIN, Cao_Atrevido, **PIN**
+  (4–8 dígitos, hash PBKDF2 em `~/.config/cao-shell.json`),
+  palavra-passe como alternativa ("Forgot?") e **chave USB**:
+  em Definições → Contas regista uma pen (ficheiro `.cao-usb-key`
+  com segredo aleatório; no sistema fica só o hash). Inserir a pen
+  no ecrã de login/bloqueio entra sozinho. **Quem tiver a pen
+  entra** — guarda-a bem e revoga em Contas se a perderes.
+  PIN/palavra-passe continuam sempre como alternativa. A pen
+  também recebe um `.cao-luks-key` opcional para disco encriptado
+  (adicioná-lo ao LUKS é manual: `cryptsetup luksAddKey`).
+- **Desktop dos desenhos**: relógio grande + data, barra
+  "Ask PAixel…", menus Ficheiro/Editar/Ver/Ajuda/Wiki/Shield/
+  Definições, clique direito → "Choose a new wallpaper…".
+- **Assistente C_A**: "HELLO. You can call me C_A…" na primeira
+  utilização e no Launchpad; ações rápidas com moderação
+  (energia/apagar pedem confirmação).
+- **Apps novas**: Atalhos, Feedback (Reports guardados em
+  ~/Documentos), Wiki dedicada, Mail, Mensagens dedicada,
+  Encrypter (AES-256 local via openssl) e Noter (notas em
+  ~/Documentos/Noter).
+- **HACKED WARNING**: ecrã do Shield só aparece com alerta real
+  (`~/.cache/cao/security-alert.json`, ex.: dispositivo revogado);
+  nunca é um susto fingido.
+- Limites honestos: PIN/chave USB protegem o ecrã de login deste
+  ambiente gráfico — não encriptam o disco (para isso, LUKS na
+  instalação) nem substituem a palavra-passe do sistema.

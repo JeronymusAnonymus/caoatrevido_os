@@ -42,7 +42,7 @@ def load_config():
     try:
         return json.loads(CONFIG.read_text())
     except Exception:
-        return {"accent": "laranja", "theme": "escuro", "wallpaper": "ola"}
+        return {"accent": "laranja", "theme": "escuro", "wallpaper": "torre"}
 
 
 def save_config(cfg):
@@ -95,6 +95,7 @@ class Shell:
         self.root.bind("<Mod4-Right>", lambda e: self.snap_focused("right"))
         self._tick()
         self.root.after(1500, self._poll_notifications)
+        self._fase7_start()
 
     # ---------- fundo / vidro ----------
     def _wallpaper(self):
@@ -110,9 +111,11 @@ class Shell:
             c.create_rectangle(0, self.H * frac, self.W,
                                self.H * (frac + 1 / steps) + 1,
                                fill=col, outline=col)
-        # Wallpaper predefinido: skin do Cao_Atrevido a dizer "Olá!"
-        # (/usr/share/cao/wallpaper.png). Sem texto grande no desktop.
-        if self.cfg.get("wallpaper", "ola") != "ola":
+        # Wallpaper predefinido: torre C_A Studios do Miguel
+        # (/usr/share/cao/lock-wallpaper.png, gerado no build).
+        # Segunda opcao: skin a dizer "Olá!" (wallpaper.png).
+        choice = self.cfg.get("wallpaper", "torre")
+        if choice not in ("torre", "ola"):
             for (x, y, r, col) in [
                     (0.78, 0.22, 0.34, self.accent),
                     (0.12, 0.78, 0.30, self.accent_soft),
@@ -123,8 +126,17 @@ class Shell:
             return
         try:
             from PIL import Image, ImageTk
-            img = Image.open("/usr/share/cao/wallpaper.png").convert("RGB")
-            img = img.resize((self.W, self.H), Image.LANCZOS)
+            path = ("/usr/share/cao/lock-wallpaper.png"
+                    if choice == "torre"
+                    else "/usr/share/cao/wallpaper.png")
+            img = Image.open(path).convert("RGB")
+            # Cobrir sem deformar (crop ao centro).
+            scale = max(self.W / img.width, self.H / img.height)
+            img = img.resize((round(img.width * scale),
+                              round(img.height * scale)), Image.LANCZOS)
+            left = (img.width - self.W) // 2
+            top = (img.height - self.H) // 2
+            img = img.crop((left, top, left + self.W, top + self.H))
             self._wallpaper_img = ImageTk.PhotoImage(img)
             c.create_image(0, 0, anchor="nw", image=self._wallpaper_img)
             return
@@ -153,9 +165,13 @@ class Shell:
         logo.pack(side="left", padx=6)
         logo.bind("<Button-1>", lambda e: self.power_menu())
         for label, cmd in [("Ficheiro", lambda: self.open_app("ficheiros")),
-                           ("Apps", self.launchpad),
-                           ("Loja", lambda: self.open_app("loja")),
-                           ("Ajuda", lambda: self.open_app("ajuda"))]:
+                           ("Editar", lambda: self.open_app("noter")),
+                           ("Ver", self.launchpad),
+                           ("Ajuda", lambda: self.open_app("ajuda")),
+                           ("Wiki", lambda: self.open_app("wiki")),
+                           ("Shield", lambda: self.open_app("shield")),
+                           ("Definições",
+                            lambda: self.open_app("definicoes"))]:
             b = tk.Label(bar, text=label, bg=GLASS, fg=TEXT,
                          font=("DejaVu Sans", 11), cursor="hand2")
             b.pack(side="left", padx=8)
@@ -224,6 +240,14 @@ class Shell:
             ("relogio", "◷", "Relógio"),
             ("captura", "●", "Captura"),
             ("shield", "⛨", "C_A Shield"),
+            ("assistente", "✧", "Assistente C_A"),
+            ("atalhos", "⌘", "Atalhos"),
+            ("feedback", "✉", "Feedback"),
+            ("wiki", "▦", "Wiki"),
+            ("mail", "@", "Mail"),
+            ("mensagens", "💬", "Mensagens"),
+            ("encrypter", "🔐", "Encrypter"),
+            ("noter", "🗒", "Noter"),
             ("definicoes", "⚙", "Definições"),
             ("ajuda", "?", "Ajuda"),
         ]
@@ -271,7 +295,7 @@ class Shell:
                 child.bind("<Button-1>", lambda e, a=app_id: self.open_app(a))
 
     def _dock(self):
-        dock_apps = self.apps()[:13]
+        dock_apps = self.apps()[:15]
         dock = tk.Frame(self.root, bg=GLASS, padx=10, pady=8)
         dock.place(relx=0.5, rely=1.0, anchor="s", y=-14)
         self.dock_buttons = {}
@@ -1146,11 +1170,43 @@ class Shell:
                 card_button(frame, label,
                             lambda v=value: self._set_cfg("theme", v))
             frame = card("Papel de parede",
-                         "Cao_Atrevido «Olá!» ou gradiente de cor.")
-            for label, value in [("Gradiente", "gradiente"),
-                                 ("Cao_Atrevido «Olá!»", "ola")]:
+                         "Torre C_A Studios (predefinido), Cao_Atrevido "
+                         "«Olá!» ou gradiente de cor.")
+            for label, value in [("Torre C_A Studios", "torre"),
+                                 ("Cao_Atrevido «Olá!»", "ola"),
+                                 ("Gradiente", "gradiente")]:
                 card_button(frame, label,
                             lambda v=value: self._set_cfg("wallpaper", v))
+            frame = card("Wallpaper do ecrã de bloqueio",
+                         "Imagem do ecrã de bloqueio (horas + wallpaper, "
+                         "antes do login). Sem imagem própria usa a torre "
+                         "C_A Studios. Fica em ~/.config/cao/lock-wallpaper.png.")
+            def choose_lock_wallpaper():
+                from tkinter import filedialog
+                path = filedialog.askopenfilename(
+                    title="Wallpaper do ecrã de bloqueio",
+                    filetypes=[("Imagens", "*.png *.jpg *.jpeg *.webp"),
+                               ("Todos", "*.*")])
+                if not path:
+                    return
+                try:
+                    LOCK_WALLPAPER_OVERRIDE.parent.mkdir(
+                        parents=True, exist_ok=True)
+                    shutil.copyfile(path, LOCK_WALLPAPER_OVERRIDE)
+                    self.notify("Personalização",
+                                "Wallpaper de bloqueio guardado.")
+                except Exception as exc:
+                    self.notify("Personalização",
+                                "Não consegui guardar: " + str(exc))
+            def reset_lock_wallpaper():
+                try:
+                    LOCK_WALLPAPER_OVERRIDE.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                self.notify("Personalização",
+                            "Wallpaper de bloqueio reposto (torre C_A Studios).")
+            card_button(frame, "Escolher imagem…", choose_lock_wallpaper)
+            card_button(frame, "Repor torre C_A Studios", reset_lock_wallpaper)
 
         # ----- Aplicações -----
         def show_aplicacoes():
@@ -1197,6 +1253,7 @@ class Shell:
                          "Terminal/Desktop C_A.")
             card_button(frame, "Abrir Terminal C_A", self.app_terminal)
             lock_password_card()
+            self._contas_extra(content, card, card_button, save_cfg)
 
         # ----- Hora e idioma -----
         def show_hora():
@@ -2495,6 +2552,24 @@ class Shell:
         tk.Button(win, text="Silenciar / ativar som", command=toggle_mute,
                   bg=GLASS_LIGHT, fg=TEXT, borderwidth=0, padx=12,
                   pady=7).pack(anchor="w", padx=14, pady=6)
+        # Central de Controlo (desenho): interruptores rápidos
+        toggles = tk.Frame(win, bg=GLASS)
+        toggles.pack(fill="x", padx=14, pady=(8, 2))
+        def toggle_btn(label, key, default=True):
+            state = bool(self.cfg.get(key, default))
+            btn = tk.Label(toggles, text=label + (" ●" if state else " ○"),
+                           bg=self.accent if state else GLASS_LIGHT,
+                           fg="white" if state else TEXT, cursor="hand2",
+                           font=("DejaVu Sans", 11, "bold"))
+            btn.pack(side="left", expand=True, fill="x", padx=3, ipady=9)
+            def flip(_e=None):
+                self.cfg[key] = not bool(self.cfg.get(key, default))
+                save_config(self.cfg)
+                win.destroy()
+                self.control_center()
+            btn.bind("<Button-1>", flip)
+        toggle_btn("Não incomodar", "do_not_disturb", False)
+        toggle_btn("Avisos", "notifications_enabled", True)
         for label, cmd in [("⚑  Notificações", self.notifications_centre),
                            ("Definições", lambda: self.open_app("definicoes")),
                            ("Launchpad", self.launchpad),
@@ -2517,6 +2592,867 @@ class Shell:
                           side="left", expand=True, fill="x")
         win.bind("<Escape>", lambda e: win.destroy())
         win.focus_force()
+
+
+# ---------- fase 7: desenhos do Miguel ----------
+# Boot "Hey!", login Local Profile (PIN/palavra-passe/chave USB),
+# relógio grande + Ask PAixel, assistente, apps novas e aviso
+# HACKED WARNING do Shield (só com alerta real).
+import secrets as _secrets
+
+PAIXEL_URL = ("https://pixlet.netlify.app/pixelapps/"
+              "aplica%C3%A7%C3%B5espremium/paixel/html-ai-project/")
+CAO_APP_URL = "https://jeronymusanonymus.github.io/caoatrevido_os/app/"
+USB_KEY_NAME = ".cao-usb-key"
+SECURITY_ALERT_FILE = HOME / ".cache" / "cao" / "security-alert.json"
+
+
+def _pbkdf2(secret, salt_hex):
+    return hashlib.pbkdf2_hmac(
+        "sha256", secret.encode(), bytes.fromhex(salt_hex), 200_000).hex()
+
+
+def _usb_mounts():
+    """Pastas onde uma pen USB pode estar montada (+ override p/ testes)."""
+    roots = []
+    override = os.environ.get("CAO_USB_KEY_DIR")
+    if override:
+        roots.append(Path(override))
+    for base in ("/media", "/run/media", "/mnt"):
+        try:
+            for child in Path(base).rglob("*"):
+                if child.is_dir() and len(child.parts) <= len(Path(base).parts) + 2:
+                    roots.append(child)
+        except Exception:
+            pass
+    # /proc/mounts: dispositivos removíveis montados noutros sítios
+    try:
+        for line in Path("/proc/mounts").read_text().splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0].startswith("/dev/sd"):
+                roots.append(Path(parts[1].replace("\\040", " ")))
+    except Exception:
+        pass
+    seen, out = set(), []
+    for r in roots:
+        if str(r) not in seen:
+            seen.add(str(r))
+            out.append(r)
+    return out
+
+
+def _find_usb_key(cfg):
+    """Devolve o caminho da chave USB válida inserida, ou None."""
+    stored = cfg.get("usb_key_hash")
+    if not stored:
+        return None
+    for root in _usb_mounts():
+        candidate = root / USB_KEY_NAME
+        try:
+            secret = candidate.read_text().strip()
+        except Exception:
+            continue
+        if secret and hashlib.sha256(secret.encode()).hexdigest() == stored:
+            return candidate
+    return None
+
+
+def _fase7_start(self):
+    self._desktop_widget()
+    self._boot_splash()
+    self.root.after(4000, self._check_security_alert)
+
+
+def _boot_splash(self):
+    win = tk.Toplevel(self.root)
+    win.attributes("-fullscreen", True)
+    win.configure(bg=self.bg_dark)
+    win.lift()
+    tk.Label(win, text="🧍", bg=self.bg_dark, fg="white",
+             font=("DejaVu Sans", 90)).pack(pady=(self.H // 4, 0))
+    tk.Label(win, text="Hey!", bg=self.bg_dark, fg="white",
+             font=("DejaVu Sans", 54, "bold")).pack()
+    tk.Label(win, text="Starting…", bg=self.bg_dark, fg=MUTED,
+             font=("DejaVu Sans", 16)).pack(pady=12)
+    def done():
+        if win.winfo_exists():
+            win.destroy()
+        if self.cfg.get("pin_hash") or self.cfg.get("usb_key_hash") \
+                or self.cfg.get("login_screen"):
+            self.lock_screen(login=True)
+        elif not self.cfg.get("assistant_intro_done"):
+            self.app_assistente(intro=True)
+    win.after(1800, done)
+
+
+def _desktop_widget(self):
+    frame = tk.Frame(self.root, bg=self.bg_dark)
+    frame.place(x=44, y=64)
+    self._big_clock = tk.Label(frame, text="", bg=self.bg_dark, fg="white",
+                               font=("DejaVu Sans", 64, "bold"))
+    self._big_clock.pack(anchor="w")
+    self._big_date = tk.Label(frame, text="", bg=self.bg_dark, fg=MUTED,
+                              font=("DejaVu Sans", 16))
+    self._big_date.pack(anchor="w")
+    def tick():
+        if self._big_clock.winfo_exists():
+            self._big_clock.config(text=time.strftime("%H:%M"))
+            self._big_date.config(
+                text=time.strftime("%A, %d/%m/%Y").capitalize())
+            self.root.after(10000, tick)
+    tick()
+    # Barra "Ask PAixel…" (desenho: por cima da dock)
+    bar = tk.Frame(self.root, bg=GLASS, padx=10, pady=6)
+    bar.place(relx=0.5, rely=1.0, anchor="s", y=-96)
+    tk.Label(bar, text="✧", bg=GLASS, fg=self.accent,
+             font=("DejaVu Sans", 14)).pack(side="left", padx=4)
+    entry = tk.Entry(bar, font=("DejaVu Sans", 13), bg=GLASS_LIGHT,
+                     fg=TEXT, insertbackground=TEXT, borderwidth=0, width=34)
+    entry.insert(0, "Ask PAixel…")
+    entry.pack(side="left", ipady=7, padx=4)
+    def focus_in(_e):
+        if entry.get() == "Ask PAixel…":
+            entry.delete(0, "end")
+    def ask(_e=None):
+        question = entry.get().strip()
+        if question and question != "Ask PAixel…":
+            self._open_url(PAIXEL_URL)
+            self.notify("PAixel", "Pergunta pronta para colares: " + question)
+            entry.delete(0, "end")
+            entry.insert(0, "Ask PAixel…")
+    entry.bind("<FocusIn>", focus_in)
+    entry.bind("<Return>", ask)
+    tk.Button(bar, text="→", command=ask, bg=self.accent, fg="white",
+              borderwidth=0, padx=12, pady=5).pack(side="left", padx=4)
+    # Clique direito no desktop: escolher wallpaper (desenho)
+    def desktop_menu(event):
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label="Choose a new wallpaper…",
+                         command=lambda: self.app_definicoes("aspeto"))
+        menu.add_command(label="Atalhos", command=lambda: self.open_app("atalhos"))
+        menu.add_command(label="Bloquear", command=self.lock_screen)
+        menu.tk_popup(event.x_root, event.y_root)
+    self.canvas.bind("<Button-3>", desktop_menu)
+
+
+def _open_url(self, url):
+    if shutil.which("chromium"):
+        subprocess.Popen(["chromium", "--no-first-run",
+                          "--disable-dev-shm-usage", f"--app={url}"])
+    else:
+        subprocess.Popen(["xdg-open", url])
+
+
+def _check_security_alert(self):
+    """HACKED WARNING só com alerta real (ficheiro do Shield/conta)."""
+    try:
+        alert = json.loads(SECURITY_ALERT_FILE.read_text())
+    except Exception:
+        alert = None
+    if alert and not alert.get("seen"):
+        self.hacked_warning(alert)
+    self.root.after(30000, self._check_security_alert)
+
+
+def hacked_warning(self, alert):
+    win = tk.Toplevel(self.root)
+    win.attributes("-fullscreen", True)
+    win.configure(bg="#1a0505")
+    win.grab_set()
+    banner = "⚠ HACKED WARNING ⚠  " * 4
+    tk.Label(win, text=banner, bg="#3d0606", fg="#ff5252",
+             font=("DejaVu Sans", 16, "bold")).pack(fill="x", ipady=8)
+    tk.Label(win, text="⚠", bg="#1a0505", fg="#ff5252",
+             font=("DejaVu Sans", 80)).pack(pady=(70, 0))
+    tk.Label(win, text="Aviso de segurança do C_A Shield",
+             bg="#1a0505", fg="white",
+             font=("DejaVu Sans", 28, "bold")).pack(pady=10)
+    detail = alert.get("detail") or alert.get("title") or \
+        "Foi registado um alerta de segurança na tua conta/dispositivo."
+    tk.Label(win, text=detail, bg="#1a0505", fg=MUTED, wraplength=760,
+             justify="center", font=("DejaVu Sans", 14)).pack(pady=8)
+    tk.Label(win, text="Os teus dados da conta estão no Firebase; "
+                       "revoga dispositivos em Shield se não reconheces isto.",
+             bg="#1a0505", fg=MUTED, wraplength=760, justify="center",
+             font=("DejaVu Sans", 12)).pack(pady=4)
+    row = tk.Frame(win, bg="#1a0505")
+    row.pack(pady=26)
+    def close(open_shield=False):
+        alert["seen"] = True
+        try:
+            SECURITY_ALERT_FILE.write_text(json.dumps(alert))
+        except Exception:
+            pass
+        win.grab_release()
+        win.destroy()
+        if open_shield:
+            self.open_app("shield")
+    tk.Button(row, text="Abrir o Shield", command=lambda: close(True),
+              bg="#ff5252", fg="white", borderwidth=0, padx=22,
+              pady=11).pack(side="left", padx=8)
+    tk.Button(row, text="Já vi, fechar", command=lambda: close(False),
+              bg=GLASS_LIGHT, fg=TEXT, borderwidth=0, padx=22,
+              pady=11).pack(side="left", padx=8)
+
+
+def login_screen_fase7(self, login=False):
+    win = tk.Toplevel(self.root)
+    win.attributes("-fullscreen", True)
+    win.configure(bg=self.bg_dark)
+    win.grab_set()
+    tk.Label(win, text=time.strftime("%H:%M"), bg=self.bg_dark, fg="white",
+             font=("DejaVu Sans", 64, "bold")).pack(pady=(70, 2))
+    tk.Label(win, text=time.strftime("%A, %d de %B"), bg=self.bg_dark,
+             fg=MUTED, font=("DejaVu Sans", 15)).pack()
+    tk.Label(win, text="Local Profile", bg=self.bg_dark, fg=MUTED,
+             font=("DejaVu Sans", 13)).pack(pady=(44, 2))
+    tk.Label(win, text="🧍", bg=self.bg_dark, fg="white",
+             font=("DejaVu Sans", 54)).pack()
+    name_row = tk.Frame(win, bg=self.bg_dark)
+    name_row.pack(pady=6)
+    tk.Label(name_row, text="Cao_Atrevido", bg=self.bg_dark, fg="white",
+             font=("DejaVu Sans", 20, "bold")).pack(side="left", padx=6)
+    tk.Label(name_row, text=" Tag: ADMIN ", bg=self.accent, fg="white",
+             font=("DejaVu Sans", 11, "bold")).pack(side="left")
+    mode = {"pin": bool(self.cfg.get("pin_hash"))}
+    entry = tk.Entry(win, show="●", font=("DejaVu Sans", 18),
+                     justify="center", bg=GLASS_LIGHT, fg=TEXT,
+                     insertbackground=TEXT, borderwidth=0, width=20)
+    entry.pack(ipady=11, pady=8)
+    entry.focus_force()
+    msg = tk.Label(win, text="", bg=self.bg_dark, fg=MUTED,
+                   font=("DejaVu Sans", 11), wraplength=640,
+                   justify="center")
+    msg.pack(pady=6)
+    usb_msg = tk.Label(win, text="", bg=self.bg_dark, fg=self.accent_soft,
+                       font=("DejaVu Sans", 12, "bold"))
+    usb_msg.pack(pady=2)
+    def describe():
+        if mode["pin"]:
+            msg.config(text="Escreve o PIN e prime Enter.")
+        else:
+            msg.config(text="Palavra-passe de bloqueio "
+                            "(Definições → Contas; omissão: cao).")
+        if self.cfg.get("usb_key_hash"):
+            usb_msg.config(text="🔑 Insere a tua chave USB para entrar…")
+    describe()
+    def succeed():
+        if win.winfo_exists():
+            win.grab_release()
+            win.destroy()
+        if login and not self.cfg.get("assistant_intro_done"):
+            self.app_assistente(intro=True)
+    def unlock(_e=None):
+        given = entry.get()
+        if mode["pin"]:
+            ok = _pbkdf2(given, self.cfg["pin_salt"]) == self.cfg["pin_hash"]
+        else:
+            stored = self.cfg.get("lock_hash")
+            ok = (stored and hashlib.sha256(
+                given.encode()).hexdigest() == stored) or \
+                (not stored and given in ("cao", ""))
+        if ok:
+            succeed()
+        else:
+            msg.config(text=("PIN errado. Tenta outra vez." if mode["pin"]
+                             else "Palavra-passe errada. Tenta outra vez."),
+                       fg="#ff8a80")
+            entry.delete(0, "end")
+    entry.bind("<Return>", unlock)
+    tk.Button(win, text="Entrar →", bg=self.accent, fg="white",
+              borderwidth=0, padx=24, pady=10, command=unlock).pack(pady=6)
+    def forgot():
+        # Forgot?: cai para a palavra-passe (nunca fica sem saída).
+        mode["pin"] = False
+        entry.delete(0, "end")
+        describe()
+        msg.config(text="Sem PIN: usa a palavra-passe de bloqueio. "
+                        "Podes definir um PIN novo em Definições → Contas.",
+                   fg=MUTED)
+    tk.Button(win, text="Forgot?", bg=self.bg_dark, fg=MUTED,
+              borderwidth=0, command=forgot).pack()
+    def poll_usb():
+        if not win.winfo_exists():
+            return
+        if _find_usb_key(self.cfg):
+            usb_msg.config(text="🔑 Chave USB reconhecida. Bem-vindo!")
+            win.after(700, succeed)
+            return
+        win.after(1200, poll_usb)
+    if self.cfg.get("usb_key_hash"):
+        poll_usb()
+
+
+LOCK_WALLPAPER_OVERRIDE = HOME / ".config" / "cao" / "lock-wallpaper.png"
+PT_WEEKDAYS = ("segunda-feira", "terça-feira", "quarta-feira",
+               "quinta-feira", "sexta-feira", "sábado", "domingo")
+PT_MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho",
+             "julho", "agosto", "setembro", "outubro", "novembro",
+             "dezembro")
+
+
+def _pt_date(now=None):
+    """Data em português, sem depender do locale do sistema."""
+    t = time.localtime(now)
+    return "%s, %d de %s" % (PT_WEEKDAYS[t.tm_wday], t.tm_mday,
+                             PT_MONTHS[t.tm_mon - 1])
+
+
+def _lock_wallpaper_path(cfg):
+    """Wallpaper do ecrã de bloqueio: imagem do Miguel primeiro.
+
+    Ordem: ~/.config/cao/lock-wallpaper.png (imagem propria do
+    utilizador), caminho guardado em cfg["lock_wallpaper"], a
+    imagem predefinida do Miguel (torre C_A Studios, gerada no
+    build) e, em ultimo caso, o wallpaper «Olá!».
+    """
+    if LOCK_WALLPAPER_OVERRIDE.is_file():
+        return LOCK_WALLPAPER_OVERRIDE
+    chosen = cfg.get("lock_wallpaper")
+    if chosen and Path(chosen).is_file():
+        return Path(chosen)
+    default = Path("/usr/share/cao/lock-wallpaper.png")
+    if default.is_file():
+        return default
+    return Path("/usr/share/cao/wallpaper.png")
+
+
+def lock_screen_fase7(self, login=False):
+    """Ecrã de bloqueio estilo Windows 10 (desenho do Miguel).
+
+    Antes do login: só wallpaper, horas grandes e data. Clique ou
+    qualquer tecla desliza o ecrã para cima e mostra o login
+    (PIN/chave USB/palavra-passe). Bloquear vai primeiro para aqui.
+    """
+    win = tk.Toplevel(self.root)
+    win.attributes("-fullscreen", True)
+    win.geometry("%dx%d+0+0" % (self.W, self.H))
+    win.configure(bg=self.bg_dark)
+    win.lift()
+    win.grab_set()
+    canvas = tk.Canvas(win, width=self.W, height=self.H,
+                       highlightthickness=0, bg=self.bg_dark)
+    canvas.place(x=0, y=0)
+    try:
+        from PIL import Image, ImageTk
+        img = Image.open(_lock_wallpaper_path(self.cfg)).convert("RGB")
+        # Cobrir o ecrã sem deformar (crop ao centro, como o Win10).
+        scale = max(self.W / img.width, self.H / img.height)
+        img = img.resize((round(img.width * scale),
+                          round(img.height * scale)), Image.LANCZOS)
+        left = (img.width - self.W) // 2
+        top = (img.height - self.H) // 2
+        img = img.crop((left, top, left + self.W, top + self.H))
+        win._lock_img = ImageTk.PhotoImage(img)
+        canvas.create_image(0, 0, anchor="nw", image=win._lock_img)
+    except Exception:
+        canvas.create_rectangle(0, 0, self.W, self.H,
+                                fill=self.bg_dark, outline="")
+    # Sombra suave em baixo para as horas lerem sobre qualquer imagem.
+    canvas.create_rectangle(0, self.H - 300, self.W, self.H,
+                            fill="#000000", outline="", stipple="gray50")
+    clock = canvas.create_text(64, self.H - 190, anchor="w", fill="white",
+                               font=("DejaVu Sans", 110, "bold"), text="")
+    date = canvas.create_text(70, self.H - 92, anchor="w", fill="white",
+                              font=("DejaVu Sans", 30), text="")
+    canvas.create_text(self.W // 2, self.H - 36, anchor="center",
+                       fill="white", font=("DejaVu Sans", 13),
+                       text="Prime uma tecla ou clica para iniciar sessão")
+    if self.cfg.get("usb_key_hash"):
+        canvas.create_text(self.W - 64, self.H - 64, anchor="e",
+                           fill="white", font=("DejaVu Sans", 14),
+                           text="🔑 chave USB")
+    state = {"sliding": False}
+
+    def tick():
+        if not win.winfo_exists() or state["sliding"]:
+            return
+        canvas.itemconfig(clock, text=time.strftime("%H:%M"))
+        canvas.itemconfig(date, text=_pt_date())
+        win.after(1000, tick)
+
+    def slide(_event=None):
+        if state["sliding"] or not win.winfo_exists():
+            return
+        state["sliding"] = True
+        steps = 14
+
+        def step(i=0):
+            if not win.winfo_exists():
+                return
+            if i >= steps:
+                win.grab_release()
+                win.destroy()
+                self.login_screen(login=login)
+                return
+            win.geometry("%dx%d+0+%d" % (
+                self.W, self.H, -round(self.H * (i + 1) / steps)))
+            win.after(16, lambda: step(i + 1))
+
+        step()
+
+    tick()
+    win.bind("<Button-1>", slide)
+    win.bind("<Key>", slide)
+    canvas.bind("<Button-1>", slide)
+    win.focus_force()
+    # Chave USB inserida já no ecrã de bloqueio: entra direto,
+    # sem passar pelo login (como no ecrã de login).
+    def poll_usb():
+        if not win.winfo_exists() or state["sliding"]:
+            return
+        if _find_usb_key(self.cfg):
+            state["sliding"] = True
+            win.grab_release()
+            win.destroy()
+            if login and not self.cfg.get("assistant_intro_done"):
+                self.app_assistente(intro=True)
+            return
+        win.after(1200, poll_usb)
+
+    if self.cfg.get("usb_key_hash"):
+        poll_usb()
+
+
+def _contas_extra(self, content, card, card_button, save_cfg):
+    # PIN de início de sessão (desenho: iniciar sessão c/ PIN)
+    frame = card("PIN de início de sessão",
+                 "PIN local (4–8 dígitos, guardado com hash PBKDF2). "
+                 "A palavra-passe continua a funcionar como alternativa.")
+    pin_entry = tk.Entry(frame, show="●", font=("DejaVu Sans", 12),
+                         bg="#1c1c20", fg=TEXT, insertbackground=TEXT,
+                         borderwidth=0, width=10)
+    pin_entry.pack(side="right", padx=(0, 12), pady=12, ipady=6)
+    def save_pin():
+        pin = pin_entry.get().strip()
+        if not (pin.isdigit() and 4 <= len(pin) <= 8):
+            self.notify("Contas", "PIN tem de ter 4 a 8 dígitos.")
+            return
+        salt = _secrets.token_hex(16)
+        save_cfg("pin_salt", salt)
+        save_cfg("pin_hash", _pbkdf2(pin, salt))
+        save_cfg("login_screen", True)
+        pin_entry.delete(0, "end")
+        self.notify("Contas", "PIN guardado. O ecrã de login aparece "
+                              "no próximo arranque/bloqueio.")
+    card_button(frame, "Guardar PIN", save_pin, accent=True)
+    # Chave USB de início de sessão
+    enrolled = bool(self.cfg.get("usb_key_hash"))
+    frame = card("Chave USB de início de sessão",
+                 ("Chave registada: " + str(self.cfg.get("usb_key_label", "USB"))
+                  if enrolled else "Sem chave registada.") +
+                 " Quem tiver a pen entra — guarda-a bem. "
+                 "PIN/palavra-passe continuam como alternativa.")
+    def enrol():
+        mounts = [m for m in _usb_mounts() if m.is_dir()
+                  and os.access(m, os.W_OK)]
+        if not mounts:
+            self.notify("Chave USB", "Não encontrei nenhuma pen montada. "
+                                     "Insere a pen e tenta outra vez.")
+            return
+        target = mounts[0]
+        secret = _secrets.token_hex(32)
+        try:
+            key_file = target / USB_KEY_NAME
+            key_file.write_text(secret)
+            key_file.chmod(0o600)
+            # Keyfile LUKS opcional na mesma pen (para quem usa disco
+            # encriptado; adicionar ao LUKS é passo manual documentado).
+            luks_file = target / ".cao-luks-key"
+            if not luks_file.exists():
+                luks_file.write_bytes(_secrets.token_bytes(64))
+                luks_file.chmod(0o600)
+        except Exception as exc:
+            self.notify("Chave USB", f"Não consegui escrever na pen: {exc}")
+            return
+        save_cfg("usb_key_hash",
+                 hashlib.sha256(secret.encode()).hexdigest())
+        save_cfg("usb_key_label", target.name or str(target))
+        save_cfg("login_screen", True)
+        self.notify("Chave USB", "Chave registada em " + str(target) +
+                    ". Testa em Bloquear: insere a pen e entra sozinho.")
+    def revoke():
+        save_cfg("usb_key_hash", None)
+        save_cfg("usb_key_label", None)
+        self.notify("Chave USB", "Chave revogada. Essa pen já não entra.")
+    card_button(frame, "Registar / substituir", enrol, accent=True)
+    if enrolled:
+        card_button(frame, "Revogar", revoke)
+
+
+def app_assistente(self, intro=False):
+    body = self.window("assistente", "Assistente C_A", 640, 560)
+    if body is None:
+        return
+    tk.Label(body, text="HELLO.", bg="#1c1c20", fg=TEXT,
+             font=("DejaVu Sans", 34, "bold")).pack(anchor="w", padx=20,
+                                                    pady=(18, 2))
+    tk.Label(body, text="You can call me C_A. I am your personal "
+                        "assistant :) I can help you with everything "
+                        "you need… and much more.",
+             bg="#1c1c20", fg=MUTED, wraplength=580, justify="left",
+             font=("DejaVu Sans", 13)).pack(anchor="w", padx=20, pady=6)
+    tk.Label(body, text="A IA pode controlar e personalizar o sistema e "
+                        "fazer tarefas — mas com moderação: ações de "
+                        "energia/apagar pedem sempre a tua confirmação.",
+             bg="#1c1c20", fg=MUTED, wraplength=580, justify="left",
+             font=("DejaVu Sans", 11)).pack(anchor="w", padx=20, pady=4)
+    actions = [
+        ("✧  Perguntar à PAixel", lambda: self._open_url(PAIXEL_URL)),
+        ("▦  Abrir o Launchpad", self.launchpad),
+        ("⚙  Personalizar (Definições)",
+         lambda: self.app_definicoes("aspeto")),
+        ("⛨  Ver o Shield", lambda: self.open_app("shield")),
+        ("⌘  Atalhos", lambda: self.open_app("atalhos")),
+    ]
+    for label, cmd in actions:
+        btn = tk.Label(body, text=label, bg=GLASS_LIGHT, fg=TEXT,
+                       font=("DejaVu Sans", 13), cursor="hand2", anchor="w")
+        btn.pack(fill="x", padx=20, pady=5, ipady=10)
+        btn.bind("<Button-1>", lambda e, c=cmd: c())
+    if intro:
+        def begin():
+            self.cfg["assistant_intro_done"] = True
+            save_config(self.cfg)
+            win = self.windows.get("assistente")
+            if win is not None and win.winfo_exists():
+                self._win_action("close", win, "assistente")
+        tk.Button(body, text="Let's begin our journey! →", command=begin,
+                  bg=self.accent, fg="white", borderwidth=0, padx=22,
+                  pady=12, font=("DejaVu Sans", 13, "bold")).pack(pady=18)
+
+
+def app_atalhos(self):
+    body = self.window("atalhos", "Atalhos", 640, 560)
+    if body is None:
+        return
+    tk.Label(body, text="⌘ Atalhos", bg="#1c1c20", fg=TEXT,
+             font=("DejaVu Sans", 18, "bold")).pack(anchor="w", padx=16,
+                                                    pady=(14, 6))
+    for keys, desc in [("Ctrl+Espaço", "Spotlight"),
+                       ("Super", "Launchpad"),
+                       ("Alt+Tab", "Alternar janelas"),
+                       ("Super+←/→", "Snap às metades"),
+                       ("PrintScreen", "Captura de ecrã")]:
+        row = tk.Frame(body, bg="#232329")
+        row.pack(fill="x", padx=16, pady=3)
+        tk.Label(row, text=keys, bg="#232329", fg=self.accent_soft,
+                 font=("DejaVu Sans", 12, "bold"), width=16,
+                 anchor="w").pack(side="left", padx=10, pady=7)
+        tk.Label(row, text=desc, bg="#232329", fg=TEXT).pack(side="left")
+    tk.Label(body, text="Os meus atalhos (clica para abrir a app):",
+             bg="#1c1c20", fg=MUTED).pack(anchor="w", padx=16, pady=(14, 4))
+    list_frame = tk.Frame(body, bg="#1c1c20")
+    list_frame.pack(fill="x", padx=16)
+    def refresh():
+        for child in list_frame.winfo_children():
+            child.destroy()
+        for item in self.cfg.get("shortcuts", []):
+            btn = tk.Label(list_frame, text="→  " + item["name"],
+                           bg=GLASS_LIGHT, fg=TEXT, cursor="hand2",
+                           anchor="w", font=("DejaVu Sans", 12))
+            btn.pack(fill="x", pady=3, ipady=8)
+            btn.bind("<Button-1>",
+                     lambda e, a=item["app"]: self.open_app(a))
+    refresh()
+    def add():
+        def done(name):
+            if not name.strip():
+                return
+            def done_app(app_id):
+                app_id = app_id.strip()
+                if not app_id:
+                    return
+                items = self.cfg.get("shortcuts", [])
+                items.append({"name": name.strip(), "app": app_id})
+                self.cfg["shortcuts"] = items
+                save_config(self.cfg)
+                refresh()
+            self._prompt_dialog("Novo atalho", "ID da app (ex.: notas, "
+                                "loja, wiki):", "", False, done_app)
+        self._prompt_dialog("Novo atalho", "Nome do atalho:", "", False, done)
+    tk.Button(body, text="+ Novo atalho", command=add, bg=self.accent,
+              fg="white", borderwidth=0, padx=16, pady=8).pack(
+                  anchor="w", padx=16, pady=12)
+
+
+def app_feedback(self):
+    body = self.window("feedback", "Feedback (Reports)", 640, 560)
+    if body is None:
+        return
+    tk.Label(body, text="✉ Feedback", bg="#1c1c20", fg=TEXT,
+             font=("DejaVu Sans", 18, "bold")).pack(anchor="w", padx=16,
+                                                    pady=(14, 4))
+    tk.Label(body, text="Escreve um report. Fica guardado em "
+                        "~/Documentos e podes enviá-lo na app C_A "
+                        "(Relatórios) ou colar onde quiseres.",
+             bg="#1c1c20", fg=MUTED, wraplength=580,
+             justify="left").pack(anchor="w", padx=16, pady=4)
+    title = tk.Entry(body, font=("DejaVu Sans", 13), bg="#232329", fg=TEXT,
+                     insertbackground=TEXT, borderwidth=0)
+    title.insert(0, "Título do report")
+    title.pack(fill="x", padx=16, pady=8, ipady=8)
+    text = tk.Text(body, bg="#232329", fg=TEXT, font=("DejaVu Sans", 12),
+                   insertbackground=TEXT, borderwidth=0, height=12)
+    text.pack(fill="both", expand=True, padx=16, pady=4)
+    status = tk.Label(body, text="", bg="#1c1c20", fg=MUTED)
+    status.pack(anchor="w", padx=16, pady=4)
+    def save():
+        folder = HOME / "Documentos"
+        folder.mkdir(exist_ok=True)
+        path = folder / time.strftime("feedback-%Y%m%d-%H%M%S.txt")
+        path.write_text(title.get() + "\n\n" + text.get("1.0", "end"))
+        status.config(text="Guardado em " + str(path))
+        self.notify("Feedback", "Report guardado: " + path.name)
+    row = tk.Frame(body, bg="#1c1c20")
+    row.pack(fill="x", padx=16, pady=10)
+    tk.Button(row, text="Guardar report", command=save, bg=self.accent,
+              fg="white", borderwidth=0, padx=16, pady=8).pack(side="left")
+    tk.Button(row, text="Abrir app C_A (Relatórios)",
+              command=lambda: self._open_url(CAO_APP_URL),
+              bg=GLASS_LIGHT, fg=TEXT, borderwidth=0, padx=16,
+              pady=8).pack(side="left", padx=8)
+
+
+def app_wiki(self):
+    body = self.window("wiki", "Wiki C_A OS", 760, 560)
+    if body is None:
+        return
+    tk.Label(body, text="▦ Wiki", bg="#1c1c20", fg=TEXT,
+             font=("DejaVu Sans", 18, "bold")).pack(anchor="w", padx=16,
+                                                    pady=(14, 6))
+    listing = tk.Listbox(body, bg="#232329", fg=TEXT, width=28,
+                         font=("DejaVu Sans", 12), borderwidth=0,
+                         selectbackground=self.accent, activestyle="none")
+    listing.pack(side="left", fill="y", padx=(16, 6), pady=6)
+    view = tk.Text(body, bg="#1c1c20", fg=TEXT, font=("DejaVu Sans", 12),
+                   borderwidth=0, wrap="word", padx=12, pady=12)
+    view.pack(side="left", fill="both", expand=True, padx=(6, 16), pady=6)
+    pages = [
+        ("Primeiros passos", "Arranca pela pen, escolhe gráfico ou "
+         "terminal no GRUB. No desktop: dock em baixo, Launchpad para "
+         "todas as apps, Ctrl+Espaço para Spotlight."),
+        ("Instalar", "sudo cao-instalar no terminal da live: ao lado "
+         "do Windows (dual-boot), numa partição à escolha, ou apagar "
+         "o disco. Encriptação LUKS2 opcional."),
+        ("Chave USB e PIN", "Definições → Contas: define um PIN e/ou "
+         "regista uma pen como chave de início de sessão. Quem tiver "
+         "a pen entra — revoga em Contas se a perderes."),
+        ("Atualizações", "Definições → Updater: versão/build/descrição "
+         "do C_A OS + patches do sistema Debian."),
+        ("Segurança", "C_A Shield: antivírus, quarentena e avisos. "
+         "Nenhum sistema é inviolável — mantém o sistema atualizado."),
+    ]
+    def fill(loaded):
+        listing.delete(0, "end")
+        for title, _body in loaded:
+            listing.insert("end", title)
+        def show(_e=None):
+            sel = listing.curselection()
+            if sel:
+                view.delete("1.0", "end")
+                view.insert("1.0", loaded[sel[0]][0] + "\n\n" +
+                            loaded[sel[0]][1])
+        listing.bind("<<ListboxSelect>>", show)
+        listing.selection_set(0)
+        show()
+    fill(pages)
+    def fetch():
+        try:
+            import urllib.request
+            with urllib.request.urlopen(
+                    "https://jeronymusanonymus.github.io/"
+                    "caoatrevido_os/wiki.json", timeout=8) as resp:
+                data = json.loads(resp.read().decode())
+            loaded = [(p["title"], p.get("body", ""))
+                      for p in data.get("pages", []) if p.get("title")]
+            if loaded:
+                self.root.after(0, lambda: fill(loaded))
+        except Exception:
+            pass
+    threading.Thread(target=fetch, daemon=True).start()
+
+
+def app_mail(self):
+    body = self.window("mail", "Mail", 560, 420)
+    if body is None:
+        return
+    tk.Label(body, text="@ Mail", bg="#1c1c20", fg=TEXT,
+             font=("DejaVu Sans", 18, "bold")).pack(anchor="w", padx=16,
+                                                    pady=(14, 6))
+    tk.Label(body, text="Abre o teu correio no navegador (sessão tua; "
+                        "o C_A OS não guarda palavras-passe de email).",
+             bg="#1c1c20", fg=MUTED, wraplength=500,
+             justify="left").pack(anchor="w", padx=16, pady=4)
+    for label, url in [("Gmail", "https://mail.google.com/"),
+                       ("Outlook", "https://outlook.live.com/mail/")]:
+        btn = tk.Label(body, text="→  " + label, bg=GLASS_LIGHT, fg=TEXT,
+                       cursor="hand2", anchor="w",
+                       font=("DejaVu Sans", 13))
+        btn.pack(fill="x", padx=16, pady=5, ipady=10)
+        btn.bind("<Button-1>", lambda e, u=url: self._open_url(u))
+
+
+def app_mensagens(self):
+    body = self.window("mensagens", "Mensagens", 560, 480)
+    if body is None:
+        return
+    tk.Label(body, text="💬 Mensagens", bg="#1c1c20", fg=TEXT,
+             font=("DejaVu Sans", 18, "bold")).pack(anchor="w", padx=16,
+                                                    pady=(14, 6))
+    tk.Label(body, text="Conversas com amigos, grupos e Geral vivem na "
+                        "app C_A (mesma conta). Notificações novas "
+                        "aparecem no sino do desktop.",
+             bg="#1c1c20", fg=MUTED, wraplength=500,
+             justify="left").pack(anchor="w", padx=16, pady=4)
+    btn = tk.Label(body, text="→  Abrir Mensagens na app C_A",
+                   bg=self.accent, fg="white", cursor="hand2", anchor="w",
+                   font=("DejaVu Sans", 13, "bold"))
+    btn.pack(fill="x", padx=16, pady=8, ipady=11)
+    btn.bind("<Button-1>",
+             lambda e: self._open_url(CAO_APP_URL + "#mensagens"))
+    btn2 = tk.Label(body, text="⚑  Centro de notificações",
+                    bg=GLASS_LIGHT, fg=TEXT, cursor="hand2", anchor="w",
+                    font=("DejaVu Sans", 13))
+    btn2.pack(fill="x", padx=16, pady=5, ipady=10)
+    btn2.bind("<Button-1>", lambda e: self.notifications_centre())
+
+
+def app_encrypter(self):
+    body = self.window("encrypter", "Encrypter", 640, 520)
+    if body is None:
+        return
+    tk.Label(body, text="🔐 Encrypter", bg="#1c1c20", fg=TEXT,
+             font=("DejaVu Sans", 18, "bold")).pack(anchor="w", padx=16,
+                                                    pady=(14, 4))
+    tk.Label(body, text="Encripta/desencripta um ficheiro local com "
+                        "palavra-passe (AES-256 via openssl). "
+                        "Esquecer a palavra-passe = ficheiro perdido.",
+             bg="#1c1c20", fg=MUTED, wraplength=580,
+             justify="left").pack(anchor="w", padx=16, pady=4)
+    path_entry = tk.Entry(body, font=("DejaVu Sans", 12), bg="#232329",
+                          fg=TEXT, insertbackground=TEXT, borderwidth=0)
+    path_entry.insert(0, str(HOME / "Documentos" / "segredo.txt"))
+    path_entry.pack(fill="x", padx=16, pady=8, ipady=8)
+    pass_entry = tk.Entry(body, show="●", font=("DejaVu Sans", 12),
+                          bg="#232329", fg=TEXT, insertbackground=TEXT,
+                          borderwidth=0)
+    pass_entry.pack(fill="x", padx=16, pady=4, ipady=8)
+    status = tk.Label(body, text="Caminho do ficheiro + palavra-passe.",
+                      bg="#1c1c20", fg=MUTED, wraplength=580,
+                      justify="left")
+    status.pack(anchor="w", padx=16, pady=8)
+    def run(decrypt):
+        src = Path(path_entry.get().strip()).expanduser()
+        password = pass_entry.get()
+        if not password:
+            status.config(text="Escreve uma palavra-passe primeiro.")
+            return
+        if not src.exists():
+            status.config(text="Ficheiro não encontrado: " + str(src))
+            return
+        if decrypt:
+            dst = src.with_suffix("") if src.suffix == ".enc" else \
+                src.with_name(src.name + ".dec")
+            cmd = ["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2",
+                   "-in", str(src), "-out", str(dst),
+                   "-pass", "stdin"]
+        else:
+            dst = src.with_name(src.name + ".enc")
+            cmd = ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-salt",
+                   "-in", str(src), "-out", str(dst),
+                   "-pass", "stdin"]
+        proc = subprocess.run(cmd, input=password.encode(),
+                              capture_output=True, timeout=120)
+        if proc.returncode == 0 and dst.exists():
+            status.config(text="Feito: " + str(dst))
+        else:
+            status.config(text="Falhou (palavra-passe errada?): " +
+                          proc.stderr.decode(errors="ignore")[:200])
+    row = tk.Frame(body, bg="#1c1c20")
+    row.pack(fill="x", padx=16, pady=10)
+    tk.Button(row, text="Encriptar", command=lambda: run(False),
+              bg=self.accent, fg="white", borderwidth=0, padx=16,
+              pady=8).pack(side="left")
+    tk.Button(row, text="Desencriptar", command=lambda: run(True),
+              bg=GLASS_LIGHT, fg=TEXT, borderwidth=0, padx=16,
+              pady=8).pack(side="left", padx=8)
+
+
+def app_noter(self):
+    body = self.window("noter", "Noter", 760, 560)
+    if body is None:
+        return
+    folder = HOME / "Documentos" / "Noter"
+    folder.mkdir(parents=True, exist_ok=True)
+    listing = tk.Listbox(body, bg="#232329", fg=TEXT, width=26,
+                         font=("DejaVu Sans", 12), borderwidth=0,
+                         selectbackground=self.accent, activestyle="none")
+    listing.pack(side="left", fill="y", padx=(16, 6), pady=14)
+    right = tk.Frame(body, bg="#1c1c20")
+    right.pack(side="left", fill="both", expand=True, padx=(6, 16), pady=14)
+    tk.Label(right, text="🗒 Noter — as tuas notas", bg="#1c1c20", fg=TEXT,
+             font=("DejaVu Sans", 16, "bold")).pack(anchor="w", pady=(0, 6))
+    text = tk.Text(right, bg="#232329", fg=TEXT, font=("DejaVu Sans", 12),
+                   insertbackground=TEXT, borderwidth=0, padx=10, pady=10)
+    text.pack(fill="both", expand=True)
+    current = {"path": None}
+    def refresh():
+        listing.delete(0, "end")
+        for note in sorted(folder.glob("*.txt")):
+            listing.insert("end", note.stem)
+    def show(_e=None):
+        sel = listing.curselection()
+        if not sel:
+            return
+        current["path"] = folder / (listing.get(sel[0]) + ".txt")
+        text.delete("1.0", "end")
+        text.insert("1.0", current["path"].read_text(errors="ignore"))
+    listing.bind("<<ListboxSelect>>", show)
+    def new_note():
+        def done(name):
+            name = name.strip().replace("/", "-")
+            if not name:
+                return
+            path = folder / (name + ".txt")
+            path.touch(exist_ok=True)
+            refresh()
+            current["path"] = path
+            text.delete("1.0", "end")
+        self._prompt_dialog("Nova nota", "Nome da nota:", "", False, done)
+    def save():
+        if current["path"] is None:
+            new_note()
+            return
+        current["path"].write_text(text.get("1.0", "end"))
+        self.notify("Noter", "Nota guardada: " + current["path"].name)
+    row = tk.Frame(right, bg="#1c1c20")
+    row.pack(fill="x", pady=10)
+    tk.Button(row, text="+ Nova", command=new_note, bg=GLASS_LIGHT,
+              fg=TEXT, borderwidth=0, padx=14, pady=7).pack(side="left")
+    tk.Button(row, text="Guardar", command=save, bg=self.accent,
+              fg="white", borderwidth=0, padx=14, pady=7).pack(
+                  side="left", padx=8)
+    refresh()
+
+
+Shell._fase7_start = _fase7_start
+Shell._boot_splash = _boot_splash
+Shell._desktop_widget = _desktop_widget
+Shell._open_url = _open_url
+Shell._check_security_alert = _check_security_alert
+Shell.hacked_warning = hacked_warning
+Shell.lock_screen = lock_screen_fase7
+Shell.login_screen = login_screen_fase7
+Shell._contas_extra = _contas_extra
+Shell.app_assistente = app_assistente
+Shell.app_atalhos = app_atalhos
+Shell.app_feedback = app_feedback
+Shell.app_wiki = app_wiki
+Shell.app_mail = app_mail
+Shell.app_mensagens = app_mensagens
+Shell.app_encrypter = app_encrypter
+Shell.app_noter = app_noter
 
 
 if __name__ == "__main__":

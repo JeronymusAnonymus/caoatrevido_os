@@ -1828,3 +1828,35 @@ do destinatário (45s).
   assinar, LUKS só na raiz (não protege com o sistema desbloqueado
   nem com passe fraca), BitLocker deve ser suspenso antes,
   hardware real por provar.
+
+## C_A OS Linux — fase 7 desenhos do Miguel (2026-12-17, branch `cao-linux-7`)
+
+- Versão 0.5 build 7. A partir dos desenhos em papel do Miguel:
+  splash "Hey!"/Starting, login Local Profile Tag ADMIN com PIN
+  (PBKDF2, Definições→Contas), palavra-passe fallback ("Forgot?") e
+  **chave USB** (segredo aleatório em `.cao-usb-key` na pen, só hash
+  local; login/bloqueio deteta e entra; revogar/substituir em
+  Contas; `.cao-luks-key` opcional na pen, luksAddKey manual).
+  Aviso honesto na UI/README: quem tiver a pen entra; PIN/USB são
+  do shell, não encriptam disco.
+- Ecrã de bloqueio estilo Windows 10 antes do login (pedido
+  2026-12-17): só wallpaper + horas grandes + data PT; clique/tecla
+  desliza para cima → login (PIN/USB/palavra-passe); bloquear vai
+  primeiro para aqui; chave USB inserida entra direto. Wallpaper
+  configurável: `~/.config/cao/lock-wallpaper.png` (imagem própria;
+  Definições→Personalização escolhe/repõe) > `cfg["lock_wallpaper"]`
+  > imagem do Miguel predefinida (torre/cartaz C_A STUDIOS, tambem
+  wallpaper predefinido do desktop com «Olá!» como segunda opcao
+  em Personalizacao; enviada
+  2026-12-17; JPEG base64 em `os-image/config/make-lock-wallpaper.py`,
+  build gera `/usr/share/cao/lock-wallpaper.png`) > «Olá!». O login antigo é
+  `login_screen_fase7`; `lock_screen` é a capa.
+- Desktop: relógio grande+data, barra Ask PAixel, menus
+  Ficheiro/Editar/Ver/Ajuda/Wiki/Shield/Definições, clique direito
+  wallpaper, Central de Controlo com interruptores. Assistente
+  C_A (intro primeira utilização + ações com moderação).
+- Apps novas reais no shell: Atalhos, Feedback, Wiki, Mail,
+  Mensagens, Encrypter (openssl AES-256), Noter. HACKED WARNING
+  só com alerta real em `~/.cache/cao/security-alert.json`.
+- Prova: fotos Xvfb do shell real + QEMU com disco USB virtual
+  (ver relatório da tarefa); suite/audit no relatório.

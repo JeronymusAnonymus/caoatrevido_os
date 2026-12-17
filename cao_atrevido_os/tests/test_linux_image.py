@@ -108,3 +108,59 @@ class Phase6InstallerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Phase7SketchTests(unittest.TestCase):
+    def _shell_module(self):
+        from importlib.machinery import SourceFileLoader
+        import importlib.util
+        spec = importlib.util.spec_from_loader(
+            "cao_shell", SourceFileLoader("cao_shell", str(SHELL)))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_phase7_markers(self):
+        shell = SHELL.read_text()
+        for marker in ("Hey!", "Starting…", "Local Profile", "Tag: ADMIN",
+                       "Forgot?", "Ask PAixel", "HELLO.",
+                       "Let's begin our journey!", "HACKED WARNING",
+                       "app_atalhos", "app_feedback", "app_wiki",
+                       "app_mail", "app_mensagens", "app_encrypter",
+                       "app_noter", "app_assistente", "Chave USB",
+                       "PIN de início de sessão", "_find_usb_key",
+                       "Central de Controlo", "lock-wallpaper.png",
+                       "Prime uma tecla ou clica para iniciar sessão",
+                       "_lock_wallpaper_path", "_pt_date",
+                       "/usr/share/cao/lock-wallpaper.png"):
+            self.assertIn(marker, shell)
+
+    def test_pin_pbkdf2_roundtrip(self):
+        module = self._shell_module()
+        salt = "00" * 16
+        self.assertEqual(module._pbkdf2("1234", salt),
+                         module._pbkdf2("1234", salt))
+        self.assertNotEqual(module._pbkdf2("1234", salt),
+                            module._pbkdf2("9999", salt))
+
+    def test_usb_key_detection(self):
+        import hashlib
+        import os
+        import tempfile
+        module = self._shell_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            secret = "segredo-de-teste"
+            (Path(tmp) / ".cao-usb-key").write_text(secret)
+            cfg = {"usb_key_hash":
+                   hashlib.sha256(secret.encode()).hexdigest()}
+            old = os.environ.get("CAO_USB_KEY_DIR")
+            os.environ["CAO_USB_KEY_DIR"] = tmp
+            try:
+                self.assertIsNotNone(module._find_usb_key(cfg))
+                cfg["usb_key_hash"] = "0" * 64
+                self.assertIsNone(module._find_usb_key(cfg))
+            finally:
+                if old is None:
+                    os.environ.pop("CAO_USB_KEY_DIR", None)
+                else:
+                    os.environ["CAO_USB_KEY_DIR"] = old
