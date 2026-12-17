@@ -840,29 +840,12 @@ function avatarInitialColor(seed) {
   return PALETTE[keys[hash % keys.length]];
 }
 
-async function minecraftAvatarUrl(minecraftName) {
+function minecraftAvatarUrl(minecraftName) {
   if (!minecraftName || !isValidMinecraftName(minecraftName)) return "";
   const shell = $("app-shell");
-  const mojangApi = shell ? shell.dataset.mojangApi : "";
   const avatarBase = shell ? shell.dataset.avatarBase : "";
-  if (!mojangApi || !avatarBase) return "";
-  let uuid = avatarUuidCache.get(minecraftName);
-  if (uuid === undefined) {
-    uuid = "";
-    try {
-      const response = await fetch(
-        mojangApi + encodeURIComponent(minecraftName)
-      );
-      if (response.ok) {
-        const profile = await response.json();
-        if (profile && typeof profile.id === "string") uuid = profile.id;
-      }
-    } catch (error) {
-      uuid = "";
-    }
-    avatarUuidCache.set(minecraftName, uuid);
-  }
-  return uuid ? `${avatarBase}${uuid}?size=96&overlay` : "";
+  if (!avatarBase) return "";
+  return `${avatarBase}${encodeURIComponent(minecraftName)}/96.png`;
 }
 
 // Paint one avatar element: colored initial now, skin head over
@@ -877,7 +860,7 @@ function fillAvatar(avatarEl, profile, fallbackName) {
   avatarEl.style.color = "#fff";
   const minecraftName = profile ? profile.minecraftName || "" : "";
   if (!minecraftName) return;
-  void minecraftAvatarUrl(minecraftName).then((url) => {
+  void Promise.resolve(minecraftAvatarUrl(minecraftName)).then((url) => {
     if (!url || !avatarEl.isConnected) return;
     const img = document.createElement("img");
     img.alt = "";

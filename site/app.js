@@ -779,22 +779,12 @@ function setLinkBadge(statusEl, linked) {
 
 // The Minecraft avatar is display only: it shows the name from the
 // verified USC profile. It never proves the name belongs to the user.
-async function enrichUscAvatar(minecraftName) {
+function enrichUscAvatar(minecraftName) {
   const avatarEl = $("usc-avatar");
   if (!avatarEl || !linkedSection || !minecraftName) return;
-  try {
-    const response = await fetch(
-      `${linkedSection.dataset.mojangApi}${encodeURIComponent(minecraftName)}`,
-    );
-    if (!response.ok) return;
-    const profile = await response.json();
-    if (profile && profile.id) {
-      avatarEl.src = `${linkedSection.dataset.avatarBase}${profile.id}`;
-      avatarEl.hidden = false;
-    }
-  } catch (error) {
-    // No avatar without network: the name itself is still shown.
-  }
+  avatarEl.addEventListener("error", () => { avatarEl.hidden = true; }, { once: true });
+  avatarEl.src = `${linkedSection.dataset.avatarBase}${encodeURIComponent(minecraftName)}/96.png`;
+  avatarEl.hidden = false;
 }
 
 function renderLinkedAccounts() {
@@ -3104,29 +3094,14 @@ function avatarInitialColor(seed) {
   return PALETTE[keys[hash % keys.length]];
 }
 
-async function minecraftAvatarUrl(minecraftName) {
+function minecraftAvatarUrl(minecraftName) {
+  // Mojang API has no CORS headers, so browser fetch fails; minotar
+  // renders the head directly by name (image load needs no CORS).
   if (!minecraftName || !isValidMinecraftName(minecraftName)) return "";
   if (!linkedSection) return "";
-  const mojangApi = linkedSection.dataset.mojangApi;
   const avatarBase = linkedSection.dataset.avatarBase;
-  if (!mojangApi || !avatarBase) return "";
-  let uuid = avatarUuidCache.get(minecraftName);
-  if (uuid === undefined) {
-    uuid = "";
-    try {
-      const response = await fetch(
-        mojangApi + encodeURIComponent(minecraftName),
-      );
-      if (response.ok) {
-        const profile = await response.json();
-        if (profile && typeof profile.id === "string") uuid = profile.id;
-      }
-    } catch (error) {
-      uuid = "";
-    }
-    avatarUuidCache.set(minecraftName, uuid);
-  }
-  return uuid ? `${avatarBase}${uuid}?size=96&overlay` : "";
+  if (!avatarBase) return "";
+  return `${avatarBase}${encodeURIComponent(minecraftName)}/96.png`;
 }
 
 function fillAvatar(avatarEl, profile, fallbackName) {
@@ -3138,7 +3113,7 @@ function fillAvatar(avatarEl, profile, fallbackName) {
   avatarEl.style.color = "#fff";
   const minecraftName = profile ? profile.minecraftName || "" : "";
   if (!minecraftName) return;
-  void minecraftAvatarUrl(minecraftName).then((url) => {
+  void Promise.resolve(minecraftAvatarUrl(minecraftName)).then((url) => {
     if (!url || !avatarEl.isConnected) return;
     const img = document.createElement("img");
     img.alt = "";
