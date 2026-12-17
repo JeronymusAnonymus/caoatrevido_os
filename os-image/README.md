@@ -25,7 +25,7 @@ kernel escrito de raiz — é assim que quase todas as distros funcionam.
 5. Sair do terminal (`exit`) cai numa shell bash normal;
    escrever `cao` volta a arrancar o terminal.
 
-Detalhes: hostname `cao-os`, fuso `Europe/Lisbon`, teclado português,
+Detalhes: hostname `cao-os`, fuso `Europe/Lisbon`, teclado português por defeito no gráfico (PT/US em Definições → Hora e idioma, escolha guardada),
 língua `pt_PT.UTF-8`. Utilizador `cao`, palavra-passe `cao`,
 sudo sem palavra-passe (sessão live).
 
@@ -1131,3 +1131,27 @@ novo (stdlib). Provado nos testes com passos do Snake
 (comer/parede/corpo), campo minado com primeiro clique
 seguro e cascata, fusões do 2048 nas 4 direções e
 recordes; fotos em `~/workspace/linux29-photos/`.
+
+## Fase 30 (2.8 build 30) — Java built-in + TLauncher
+
+**Java built-in**: a imagem traz `default-jre` (runtime gráfico,
+com as libs GUI que o headless não tem — é o que o TLauncher e o
+Minecraft precisam) e `default-jdk-headless` (`javac` para
+compilar, sem o peso do JDK gráfico completo). Instalações
+antigas ganham o Java no próximo update: o `cao-update` instala
+os dois pacotes via apt se `java`/`javac` ainda faltarem (e
+regenera os ícones exclusivos, 92 no total). ISO nova já o traz
+de origem. A ISO fica maior (Java pesa centenas de MB).
+
+**TLauncher** (dock/Launchpad/Spotlight + `cao-tlauncher
+[abrir|estado|nota]`): launcher **não oficial de terceiros, sem
+ligação a Mojang/Microsoft** — não vem na imagem; no 1.º clique
+descarrega o jar do site oficial (tlauncher.org) para
+`~/.local/share/tlauncher` e arranca com o Java built-in.
+Aceita jar direto ou zip com o jar dentro; download que não
+seja jar reconhecível é recusado com erro honesto. Usa-o com a
+tua conta Minecraft licenciada — o C_A OS não contorna
+autenticação nenhuma. Ícone exclusivo novo `tlauncher` (cubo
+genérico + T, sem copiar o logótipo). Inclui ainda o teclado PT
+por defeito com botões PT/US e o perfil local genérico
+(Cao_Atrevido/ADMIN só para o Miguel).

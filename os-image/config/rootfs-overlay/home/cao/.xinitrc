@@ -20,6 +20,14 @@ systemctl --user start pipewire wireplumber pipewire-pulse 2>/dev/null || {
     wireplumber >/tmp/cao-wireplumber.log 2>&1 &
     pipewire-pulse >/tmp/cao-pipewire-pulse.log 2>&1 &
 }
+# Teclado PT por defeito; escolha PT/US guardada em
+# ~/.config/cao-shell.json (Definições > Hora e idioma).
+CAO_KB="pt"
+if [ -f "$HOME/.config/cao-shell.json" ]; then
+    CAO_KB=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('keyboard_layout','pt'))" "$HOME/.config/cao-shell.json" 2>/dev/null || echo pt)
+fi
+case "$CAO_KB" in pt|us) ;; *) CAO_KB="pt" ;; esac
+setxkbmap "$CAO_KB" 2>/dev/null || setxkbmap pt 2>/dev/null || true
 openbox &
 # Fase 24: apps de arranque XDG do utilizador/sistema, uma vez
 # por sessao (cao-arranque executar; marcador no runtime dir).

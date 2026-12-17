@@ -3,8 +3,9 @@
 
 Fonte: repositório público JeronymusAnonymus/caoatrevido_os (GitHub).
 Verifica os-image/VERSION.json no main; aplica descarregando o tarball
-do repo, com backup e troca atómica de /opt/cao-os (+ shell/loja/lunar
-e wallpaper). Falha = rollback. Sem token, só HTTPS público.
+do repo, com backup e troca atómica de /opt/cao-os (+ shell/loja/
+lunar/tlauncher, ícones e wallpaper; Java built-in instalado via
+apt se ainda faltar). Falha = rollback. Sem token, só HTTPS público.
 """
 import json
 import os
@@ -147,10 +148,12 @@ def apply(remote):
         if backup.exists() and not target.exists():
             backup.rename(target)
         raise
-    # Shell/loja/lunar/wallpaper da imagem
+    # Shell/loja/lunar/tlauncher/wallpaper da imagem
     overlay = repo / "os-image/config/rootfs-overlay"
     for rel in ["usr/local/bin/cao-shell", "usr/local/bin/cao-loja",
-                "usr/local/bin/cao-lunar", "usr/local/bin/cao-desktop",
+                "usr/local/bin/cao-lunar",
+                "usr/local/bin/cao-tlauncher",
+                "usr/local/bin/cao-desktop",
                 "usr/local/bin/cao-update",
                 "usr/share/cao/wallpaper.png"]:
         src = overlay / rel
@@ -160,6 +163,26 @@ def apply(remote):
             shutil.copy2(src, dst)
             if rel.startswith("usr/local/bin"):
                 dst.chmod(0o755)
+    # Ícones exclusivos regenerados (novos ícones nos updates)
+    make_icons = repo / "os-image/config/make-icons.py"
+    if make_icons.exists():
+        subprocess.run([sys.executable, str(make_icons),
+                        "/usr/share/cao/icons"], check=False)
+    # Java built-in (fase 30): instalações antigas ganham-no
+    # no update; ISO nova já o traz de origem.
+    if not shutil.which("java") or not shutil.which("javac"):
+        print("A instalar Java built-in (default-jre + "
+              "default-jdk-headless)...")
+        env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+        subprocess.run(["apt-get", "update"], env=env, check=False)
+        rc = subprocess.run(
+            ["apt-get", "install", "-y", "--no-install-recommends",
+             "default-jre", "default-jdk-headless"],
+            env=env, check=False).returncode
+        if rc != 0:
+            print("AVISO: Java nao instalado (sem rede?). "
+                  "Tenta: sudo apt install default-jre "
+                  "default-jdk-headless")
     RELEASE_FILE.write_text(
         f"VERSION={remote.get('version')}\nBUILD={remote.get('build')}\n"
         f"CHANNEL={remote.get('channel', 'stable')}\n")

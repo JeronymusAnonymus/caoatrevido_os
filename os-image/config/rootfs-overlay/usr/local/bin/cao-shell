@@ -306,9 +306,43 @@ def save_config(cfg):
     CONFIG.write_text(json.dumps(cfg))
 
 
+KEYBOARD_LAYOUTS = ("pt", "us")
+
+
+def keyboard_layout(cfg=None):
+    """Layout guardado em cao-shell.json; PT por defeito."""
+    layout = str((cfg or {}).get("keyboard_layout") or "pt").lower()
+    return layout if layout in KEYBOARD_LAYOUTS else "pt"
+
+
+def local_profile_name(cfg=None):
+    """Nome do perfil local: o guardado, Cao_Atrevido só para o
+    Miguel (identidade admin), senão genérico Utilizador."""
+    name = str((cfg or {}).get("profile_name") or "").strip()[:40]
+    if name:
+        return name
+    return "Cao_Atrevido" if is_admin() else "Utilizador"
+
+
+def apply_keyboard_layout(layout):
+    """setxkbmap <layout>; devolve True se o X aceitou."""
+    if layout not in KEYBOARD_LAYOUTS:
+        return False
+    try:
+        proc = subprocess.run(["setxkbmap", layout],
+                              capture_output=True, text=True, timeout=5)
+        return proc.returncode == 0
+    except Exception:
+        return False
+
+
 class Shell:
     def __init__(self):
         self.cfg = load_config()
+        # Teclado PT por defeito (escolha PT/US guardada em
+        # Definições > Hora e idioma); o .xinitrc faz o mesmo
+        # antes do shell, isto cobre reinícios do shell.
+        apply_keyboard_layout(keyboard_layout(self.cfg))
         if self.cfg.get("theme") == "claro":
             globals()["GLASS"] = "#e8e8ec"
             globals()["GLASS_LIGHT"] = "#ffffff"
@@ -872,6 +906,7 @@ class Shell:
             ("chrome", "◎", "Chromium"),
             ("pixlet", "✦", "Pixlet-Go"),
             ("lunar", "☾", "Lunar Client"),
+            ("tlauncher", "T", "TLauncher"),
             ("terminal", "⌨", "Terminal C_A"),
             ("desktop", "▣", "Desktop C_A"),
             ("ficheiros", "▤", "Ficheiros"),
@@ -1175,6 +1210,13 @@ class Shell:
         subprocess.Popen(["xterm"] + self._xterm_args() + [
                           "-title", "Lunar Client", "-e",
                           "cao-lunar"])
+
+    def app_tlauncher(self):
+        # Nao oficial: o cao-tlauncher avisa e descarrega do
+        # site oficial no 1.o clique (Java ja vem na imagem).
+        subprocess.Popen(["xterm"] + self._xterm_args() + [
+                          "-title", "TLauncher", "-e",
+                          "cao-tlauncher"])
 
     def _run_term(self, cmd):
         """Corre comando num xterm e mantem a janela aberta p/ ler."""
@@ -1621,9 +1663,11 @@ class Shell:
                            font=("DejaVu Sans", 15, "bold"))
         who = tk.Frame(profile, bg=GLASS)
         who.pack(side="left", padx=10)
-        tk.Label(who, text="Cao_Atrevido", bg=GLASS, fg=TEXT, anchor="w",
+        tk.Label(who, text=local_profile_name(self.cfg), bg=GLASS,
+                 fg=TEXT, anchor="w",
                  font=("DejaVu Sans", 13, "bold")).pack(anchor="w")
-        tk.Label(who, text="@cao_atrevido", bg=GLASS, fg=MUTED,
+        tk.Label(who, text=("@cao_atrevido · ADMIN" if is_admin()
+                            else "Perfil local"), bg=GLASS, fg=MUTED,
                  anchor="w", font=("DejaVu Sans", 10)).pack(anchor="w")
         search_row = tk.Frame(sidebar, bg=GLASS_LIGHT)
         search_row.pack(fill="x", padx=14, pady=(2, 12))
@@ -2195,11 +2239,30 @@ class Shell:
         def show_contas():
             self._settings_title(content, "Contas")
             user = os.environ.get("USER") or HOME.name
-            frame = card("Cao_Atrevido (@cao_atrevido)",
+            frame = card(local_profile_name(self.cfg) +
+                         (" (@cao_atrevido · ADMIN)" if is_admin()
+                          else " (perfil local)"),
                          f"Utilizador local: {user} · Pasta pessoal: {HOME}. "
                          "A conta C_A (amigos, chat, Shield) vive no "
                          "Terminal/Desktop C_A.")
             card_button(frame, "Abrir Terminal C_A", self.app_terminal)
+            name_frame = card("Nome do perfil local",
+                              "Aparece no login, bloqueio e Definições. "
+                              "Sem nome definido: Utilizador.")
+            name_entry = tk.Entry(name_frame, font=("DejaVu Sans", 12),
+                                  bg="#1c1c20", fg=TEXT,
+                                  insertbackground=TEXT, borderwidth=0,
+                                  width=22)
+            name_entry.insert(0, str(self.cfg.get("profile_name") or ""))
+            name_entry.pack(side="right", padx=(0, 12), pady=12, ipady=6)
+            def save_profile_name():
+                nome = name_entry.get().strip()[:40]
+                save_cfg("profile_name", nome or None)
+                self.notify("Contas", "Nome do perfil: " +
+                            local_profile_name(self.cfg) +
+                            ". Reabre as Definições para veres.")
+            card_button(name_frame, "Guardar nome", save_profile_name,
+                        accent=True)
             lock_password_card()
             self._contas_extra(content, card, card_button, save_cfg)
 
@@ -2283,10 +2346,39 @@ class Shell:
                             keyboard = line.split("=", 1)[1].strip().strip('"')
                 except Exception:
                     pass
-            card("Teclado",
-                 f"Layout atual: {keyboard}" if keyboard else
-                 "Não consegui detetar o layout (setxkbmap ausente). "
-                 "A imagem C_A OS é preparada para teclado PT.")
+            saved_layout = keyboard_layout(self.cfg)
+            kb_frame = card(
+                "Teclado",
+                f"Layout atual: {keyboard or saved_layout} · "
+                "guardado: " + ("Português (PT)" if saved_layout == "pt"
+                                else "Inglês (US)") +
+                ". @ no PT: AltGr+2 · @ no US: Shift+2.")
+            kb_status = tk.Label(content, text="", bg="#1c1c20",
+                                 fg=MUTED, wraplength=640, justify="left")
+            def set_keyboard(layout):
+                kb_status.pack(anchor="w", padx=18, pady=4)
+                if apply_keyboard_layout(layout):
+                    save_cfg("keyboard_layout", layout)
+                    nome = "Português (PT)" if layout == "pt" \
+                        else "Inglês (US)"
+                    if kb_frame._subtitle is not None:
+                        kb_frame._subtitle.config(
+                            text=f"Layout atual: {layout} · guardado: "
+                                 f"{nome}. @ no PT: AltGr+2 · "
+                                 "@ no US: Shift+2.")
+                    kb_status.config(
+                        text=f"Teclado {nome} ativo e guardado para "
+                             "os próximos arranques.")
+                else:
+                    kb_status.config(
+                        text="Não consegui aplicar o layout "
+                             "(setxkbmap ausente ou sem X).")
+            card_button(kb_frame, "Português (PT)",
+                        lambda: set_keyboard("pt"),
+                        accent=saved_layout == "pt")
+            card_button(kb_frame, "Inglês (US)",
+                        lambda: set_keyboard("us"),
+                        accent=saved_layout == "us")
 
         # ----- Acessibilidade -----
         def show_acessibilidade():
@@ -8766,7 +8858,8 @@ class Shell:
         clock.pack(pady=(120, 4))
         tk.Label(win, text=time.strftime("%A, %d de %B"), bg=self.bg_dark,
                  fg=MUTED, font=("DejaVu Sans", 16)).pack()
-        tk.Label(win, text="Cao_Atrevido", bg=self.bg_dark, fg="white",
+        tk.Label(win, text=local_profile_name(self.cfg),
+                 bg=self.bg_dark, fg="white",
                  font=("DejaVu Sans", 18, "bold")).pack(pady=(50, 10))
         entry = tk.Entry(win, show="●", font=("DejaVu Sans", 16),
                          justify="center", bg=GLASS_LIGHT, fg=TEXT,
@@ -9514,10 +9607,13 @@ def login_screen_fase7(self, login=False):
                      cursor="").pack()
     name_row = tk.Frame(win, bg=self.bg_dark)
     name_row.pack(pady=6)
-    tk.Label(name_row, text="Cao_Atrevido", bg=self.bg_dark, fg="white",
+    tk.Label(name_row, text=local_profile_name(self.cfg),
+             bg=self.bg_dark, fg="white",
              font=("DejaVu Sans", 20, "bold")).pack(side="left", padx=6)
-    tk.Label(name_row, text=" Tag: ADMIN ", bg=self.accent, fg="white",
-             font=("DejaVu Sans", 11, "bold")).pack(side="left")
+    if is_admin():
+        tk.Label(name_row, text=" Tag: ADMIN ", bg=self.accent,
+                 fg="white", font=("DejaVu Sans", 11, "bold")).pack(
+                     side="left")
     mode = {"pin": bool(self.cfg.get("pin_hash"))}
     entry = tk.Entry(win, show="●", font=("DejaVu Sans", 18),
                      justify="center", bg=GLASS_LIGHT, fg=TEXT,
@@ -9814,8 +9910,22 @@ def app_assistente(self, intro=False):
                        font=("DejaVu Sans", 13), cursor="hand2", anchor="w")
         btn.pack(fill="x", padx=20, pady=5, ipady=10)
         btn.bind("<Button-1>", lambda e, c=cmd: c())
+    name_entry = None
+    if intro and not self.cfg.get("profile_name") and not is_admin():
+        tk.Label(body, text="Como te chamas?", bg="#1c1c20", fg=TEXT,
+                 font=("DejaVu Sans", 13, "bold")).pack(
+                     anchor="w", padx=20, pady=(10, 2))
+        name_entry = tk.Entry(body, font=("DejaVu Sans", 13),
+                              bg=GLASS_LIGHT, fg=TEXT,
+                              insertbackground=TEXT, borderwidth=0)
+        name_entry.pack(fill="x", padx=20, ipady=8)
+        name_entry.focus_force()
     if intro:
         def begin():
+            if name_entry is not None:
+                nome = name_entry.get().strip()[:40]
+                if nome:
+                    self.cfg["profile_name"] = nome
             self.cfg["assistant_intro_done"] = True
             save_config(self.cfg)
             win = self.windows.get("assistente")

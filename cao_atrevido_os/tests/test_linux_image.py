@@ -307,7 +307,7 @@ class Phase15ScannerTests(unittest.TestCase):
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         # Fase 16 subiu a versao; o scanner continua presente.
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("2.7", 29))
+                         ("2.8", 30))
 
     def test_scanner_no_device_and_fake_scan(self):
         import os
@@ -405,7 +405,7 @@ class Phase16BackupClipboardFocusTests(unittest.TestCase):
             self.assertIn(cli, setup)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("2.7", 29))
+                         ("2.8", 30))
 
     def test_backup_create_verify_restore_and_safety(self):
         import tarfile
@@ -654,7 +654,7 @@ class Phase17IconsTests(unittest.TestCase):
         self.assertIn("hicolor/256x256/apps", setup)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("2.7", 29))
+                         ("2.8", 30))
         self.assertIn("Fase 29", manifest["description"])
 
 
@@ -804,7 +804,7 @@ class Phase18BluetoothEcraTests(unittest.TestCase):
             self.assertIn(marker, setup)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("2.7", 29))
+                         ("2.8", 30))
         self.assertIn("desenho", manifest["description"])
         self.assertIn("tradutor", manifest["description"])
 
@@ -1054,7 +1054,7 @@ class Phase19AcessibilidadeParentalEditorTests(unittest.TestCase):
             self.assertIn(marker, setup)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("2.7", 29))
+                         ("2.8", 30))
         self.assertIn("Fase 29", manifest["description"])
         self.assertIn("cartoes", manifest["description"])
 
@@ -1438,7 +1438,7 @@ class Phase20FirewallVpnDiscoBateriaTests(unittest.TestCase):
             self.assertIn(marker, setup)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("2.7", 29))
+                         ("2.8", 30))
         self.assertIn("Fase 29", manifest["description"])
         for palavra in ("desenho", "mapamental",
                         "cartoes", "tradutor"):
@@ -1828,7 +1828,7 @@ class Phase21PartilhaOcrVozTests(unittest.TestCase):
             self.assertIn(marker, setup)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("2.7", 29))
+                         ("2.8", 30))
         self.assertIn("Fase 29", manifest["description"])
         for palavra in ("desenho", "mapamental",
                         "cartoes", "tradutor"):
@@ -1841,7 +1841,7 @@ class Phase21PartilhaOcrVozTests(unittest.TestCase):
                 str(OS_IMAGE / "config/make-icons.py")))
         gen = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gen)
-        self.assertEqual(len(gen.ICONS), 91)
+        self.assertEqual(len(gen.ICONS), 92)
         for icon in ("partilha", "ocr", "voz"):
             self.assertIn(icon, gen.ICONS)
 
@@ -2173,15 +2173,15 @@ class Phase22CalendarioNotasTerminalTouchpadTests(unittest.TestCase):
             self.assertIn(marker, setup)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("2.7", 29))
+                         ("2.8", 30))
         self.assertIn("Fase 29", manifest["description"])
         for palavra in ("desenho", "mapamental",
                         "cartoes", "tradutor"):
             self.assertIn(palavra, manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=2.7", release)
-        self.assertIn("BUILD=29", release)
+        self.assertIn("VERSION=2.8", release)
+        self.assertIn("BUILD=30", release)
         from importlib.machinery import SourceFileLoader
         import importlib.util
         spec = importlib.util.spec_from_loader(
@@ -2190,7 +2190,7 @@ class Phase22CalendarioNotasTerminalTouchpadTests(unittest.TestCase):
                 str(OS_IMAGE / "config/make-icons.py")))
         gen = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gen)
-        self.assertEqual(len(gen.ICONS), 91)
+        self.assertEqual(len(gen.ICONS), 92)
         for icon in ("calendario", "def-terminal"):
             self.assertIn(icon, gen.ICONS)
 
@@ -2467,12 +2467,12 @@ class Phase23TempoMonitorLojaTests(unittest.TestCase):
         # das fases 22/23 acima continuam obrigatorios.
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("2.7", 29))
+                         ("2.8", 30))
         self.assertIn("Fase 29", manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=2.7", release)
-        self.assertIn("BUILD=29", release)
+        self.assertIn("VERSION=2.8", release)
+        self.assertIn("BUILD=30", release)
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 24 (2.2 build 24)", readme)
         self.assertIn("Fase 23 (2.1 build 23)", readme)
@@ -2485,7 +2485,7 @@ class Phase23TempoMonitorLojaTests(unittest.TestCase):
                 str(OS_IMAGE / "config/make-icons.py")))
         gen = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gen)
-        self.assertEqual(len(gen.ICONS), 91)
+        self.assertEqual(len(gen.ICONS), 92)
         for icon in ("tempo", "monitor", "calendario",
                      "def-terminal"):
             self.assertIn(icon, gen.ICONS)
@@ -2813,15 +2813,15 @@ class Phase24PdfArquivosFontesArranqueTests(unittest.TestCase):
         manifest = json.loads((OS_IMAGE / "VERSION.json")
                               .read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("2.7", 29))
+                         ("2.8", 30))
         self.assertIn("Fase 29", manifest["description"])
         for palavra in ("desenho", "mapamental",
                         "cartoes", "tradutor", "offline"):
             self.assertIn(palavra, manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=2.7", release)
-        self.assertIn("BUILD=29", release)
+        self.assertIn("VERSION=2.8", release)
+        self.assertIn("BUILD=30", release)
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 24 (2.2 build 24)", readme)
         self.assertIn("Fase 23 (2.1 build 23)", readme)
@@ -2834,7 +2834,7 @@ class Phase24PdfArquivosFontesArranqueTests(unittest.TestCase):
                 str(OS_IMAGE / "config/make-icons.py")))
         gen = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gen)
-        self.assertEqual(len(gen.ICONS), 91)
+        self.assertEqual(len(gen.ICONS), 92)
         for icon in ("pdf", "arquivos", "fontes", "arranque",
                      "tempo", "monitor", "calendario"):
             self.assertIn(icon, gen.ICONS)
@@ -3227,15 +3227,15 @@ class Phase25MusicaImagemCofrePomodoroTests(unittest.TestCase):
         manifest = json.loads((OS_IMAGE / "VERSION.json")
                               .read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("2.7", 29))
+                         ("2.8", 30))
         self.assertIn("Fase 29", manifest["description"])
         for palavra in ("desenho", "mapamental",
                         "cartoes", "tradutor", "offline"):
             self.assertIn(palavra, manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=2.7", release)
-        self.assertIn("BUILD=29", release)
+        self.assertIn("VERSION=2.8", release)
+        self.assertIn("BUILD=30", release)
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 25 (2.3 build 25)", readme)
         self.assertIn("Fase 24 (2.2 build 24)", readme)
@@ -3248,7 +3248,7 @@ class Phase25MusicaImagemCofrePomodoroTests(unittest.TestCase):
                 str(OS_IMAGE / "config/make-icons.py")))
         gen = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gen)
-        self.assertEqual(len(gen.ICONS), 91)
+        self.assertEqual(len(gen.ICONS), 92)
         for icon in ("musica-app", "imagem-app", "cofre",
                      "pomodoro", "pdf", "arranque",
                      "calendario"):
@@ -3661,15 +3661,15 @@ class Phase26VideoLivrosCalcConversorTests(unittest.TestCase):
         manifest = json.loads((OS_IMAGE / "VERSION.json")
                               .read_text())
         self.assertEqual((manifest["version"],
-                          manifest["build"]), ("2.7", 29))
+                          manifest["build"]), ("2.8", 30))
         self.assertIn("Fase 29", manifest["description"])
         for palavra in ("desenho", "mapamental",
                         "cartoes", "tradutor", "offline"):
             self.assertIn(palavra, manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=2.7", release)
-        self.assertIn("BUILD=29", release)
+        self.assertIn("VERSION=2.8", release)
+        self.assertIn("BUILD=30", release)
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 26 (2.4 build 26)", readme)
         self.assertIn("Fase 25 (2.3 build 25)", readme)
@@ -3682,7 +3682,7 @@ class Phase26VideoLivrosCalcConversorTests(unittest.TestCase):
                 str(OS_IMAGE / "config/make-icons.py")))
         gen = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gen)
-        self.assertEqual(len(gen.ICONS), 91)
+        self.assertEqual(len(gen.ICONS), 92)
         for icon in ("video-app", "livros", "conversor",
                      "musica-app", "pomodoro", "calendario"):
             self.assertIn(icon, gen.ICONS)
@@ -4042,15 +4042,15 @@ class Phase27CodigoGitMarkdownQrTests(unittest.TestCase):
         manifest = json.loads((OS_IMAGE / "VERSION.json")
                               .read_text())
         self.assertEqual((manifest["version"],
-                          manifest["build"]), ("2.7", 29))
+                          manifest["build"]), ("2.8", 30))
         self.assertIn("Fase 29", manifest["description"])
         for palavra in ("desenho", "mapamental",
                         "cartoes", "tradutor", "offline"):
             self.assertIn(palavra, manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=2.7", release)
-        self.assertIn("BUILD=29", release)
+        self.assertIn("VERSION=2.8", release)
+        self.assertIn("BUILD=30", release)
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 27 (2.5 build 27)", readme)
         self.assertIn("Fase 26 (2.4 build 26)", readme)
@@ -4063,7 +4063,7 @@ class Phase27CodigoGitMarkdownQrTests(unittest.TestCase):
                 str(OS_IMAGE / "config/make-icons.py")))
         gen = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gen)
-        self.assertEqual(len(gen.ICONS), 91)
+        self.assertEqual(len(gen.ICONS), 92)
         for icon in ("codigo", "git", "markdown", "qr",
                      "video-app", "conversor", "calendario"):
             self.assertIn(icon, gen.ICONS)
@@ -4335,15 +4335,15 @@ class Phase28DesenhoMapaCartoesTradutorTests(unittest.TestCase):
         manifest = json.loads((OS_IMAGE / "VERSION.json")
                               .read_text())
         self.assertEqual((manifest["version"],
-                          manifest["build"]), ("2.7", 29))
+                          manifest["build"]), ("2.8", 30))
         self.assertIn("Fase 29", manifest["description"])
         for palavra in ("desenho", "mapamental", "cartoes",
                         "tradutor", "offline"):
             self.assertIn(palavra, manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=2.7", release)
-        self.assertIn("BUILD=29", release)
+        self.assertIn("VERSION=2.8", release)
+        self.assertIn("BUILD=30", release)
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 28 (2.6 build 28)", readme)
         self.assertIn("Fase 27 (2.5 build 27)", readme)
@@ -4356,7 +4356,7 @@ class Phase28DesenhoMapaCartoesTradutorTests(unittest.TestCase):
                 str(OS_IMAGE / "config/make-icons.py")))
         gen = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gen)
-        self.assertEqual(len(gen.ICONS), 91)
+        self.assertEqual(len(gen.ICONS), 92)
         for icon in ("desenho", "mapamental", "cartoes",
                      "tradutor", "codigo", "qr",
                      "calendario"):
@@ -4566,15 +4566,15 @@ class Phase28DesenhoMapaCartoesTradutorTests(unittest.TestCase):
         manifest = json.loads((OS_IMAGE / "VERSION.json")
                               .read_text())
         self.assertEqual((manifest["version"],
-                          manifest["build"]), ("2.7", 29))
+                          manifest["build"]), ("2.8", 30))
         self.assertIn("Fase 29", manifest["description"])
         for palavra in ("snake", "campo", "2048", "sobre",
                         "desenho", "tradutor", "offline"):
             self.assertIn(palavra, manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=2.7", release)
-        self.assertIn("BUILD=29", release)
+        self.assertIn("VERSION=2.8", release)
+        self.assertIn("BUILD=30", release)
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 29 (2.7 build 29)", readme)
         self.assertIn("Fase 28 (2.6 build 28)", readme)
@@ -4587,7 +4587,7 @@ class Phase28DesenhoMapaCartoesTradutorTests(unittest.TestCase):
                 str(OS_IMAGE / "config/make-icons.py")))
         gen = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gen)
-        self.assertEqual(len(gen.ICONS), 91)
+        self.assertEqual(len(gen.ICONS), 92)
         for icon in ("jogos", "desenho", "tradutor",
                      "calendario"):
             self.assertIn(icon, gen.ICONS)
@@ -4680,3 +4680,97 @@ class Phase28DesenhoMapaCartoesTradutorTests(unittest.TestCase):
             res = self._run("cao-minijogos",
                             ["recorde", "snake", "-1"], env)
             self.assertEqual(res.returncode, 1)
+
+
+class KeyboardLayoutTests(unittest.TestCase):
+    """Teclado PT por defeito + botões PT/US (Hora e idioma)."""
+
+    def test_pt_default_and_buttons(self):
+        shell = SHELL.read_text()
+        for marker in ("KEYBOARD_LAYOUTS", "def keyboard_layout",
+                       "def apply_keyboard_layout",
+                       'save_cfg("keyboard_layout", layout)',
+                       '"Português (PT)"', '"Inglês (US)"',
+                       "AltGr+2", "Shift+2"):
+            self.assertIn(marker, shell)
+        xinitrc = (OS_IMAGE / "config/rootfs-overlay/home/cao/.xinitrc"
+                   ).read_text()
+        self.assertIn('CAO_KB="pt"', xinitrc)
+        self.assertIn("keyboard_layout", xinitrc)
+        self.assertIn('setxkbmap "$CAO_KB"', xinitrc)
+        packages = (OS_IMAGE / "config/packages.txt").read_text()
+        self.assertIn("x11-xkb-utils", packages)
+
+
+class LocalProfileNameTests(unittest.TestCase):
+    """Perfil local genérico; Cao_Atrevido/ADMIN só para o Miguel."""
+
+    def test_generic_default_and_rename(self):
+        shell = SHELL.read_text()
+        for marker in ("def local_profile_name", '"Utilizador"',
+                       'save_cfg("profile_name"',
+                       "Nome do perfil local", "Como te chamas?",
+                       "if is_admin():"):
+            self.assertIn(marker, shell)
+        # login já não tem nome/tag fixos
+        self.assertNotIn('text="Cao_Atrevido", bg=self.bg_dark', shell)
+
+
+class JavaTLauncherTests(unittest.TestCase):
+    """Java built-in + TLauncher (nao oficial, 1.o clique)."""
+
+    def test_packages_shell_icon_updater(self):
+        packages = (OS_IMAGE / "config/packages.txt").read_text()
+        self.assertIn("\ndefault-jre\n", packages)
+        self.assertIn("\ndefault-jdk-headless\n", packages)
+        shell = SHELL.read_text()
+        for marker in ('("tlauncher", "T", "TLauncher")',
+                       "def app_tlauncher", '"cao-tlauncher"'):
+            self.assertIn(marker, shell)
+        icons = (OS_IMAGE / "config/make-icons.py").read_text()
+        self.assertIn('"tlauncher":', icons)
+        self.assertIn("def _t_cubo", icons)
+        updater = (OS_IMAGE / "config/rootfs-overlay/usr/local/bin"
+                   "/cao-update").read_text()
+        for marker in ("cao-tlauncher", "default-jre",
+                       "default-jdk-headless", "make-icons.py"):
+            self.assertIn(marker, updater)
+        manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
+        self.assertEqual((manifest["version"], manifest["build"]),
+                         ("2.8", 30))
+
+    def test_cli_estado_nota_e_extracao(self):
+        import importlib.util
+        import tempfile
+        import zipfile
+        from importlib.machinery import SourceFileLoader
+        spec = importlib.util.spec_from_loader(
+            "cao_tlauncher", SourceFileLoader(
+                "cao_tlauncher",
+                str(OS_IMAGE / "config/rootfs-overlay/usr/local/bin"
+                    "/cao-tlauncher")))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertIn("nao oficial", mod.NOTA)
+        self.assertIn("tlaunche" + "r.org", mod.URL)
+        self.assertEqual(mod.main(["cao-tlauncher", "nota"]), 0)
+        self.assertEqual(mod.main(["cao-tlauncher", "estado"]), 0)
+        self.assertEqual(mod.main(["cao-tlauncher", "xpto"]), 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            mod.DIR = Path(tmp)
+            mod.JAR = Path(tmp) / "TLauncher.jar"
+            # zip com jar dentro
+            pacote = Path(tmp) / "dl.zip"
+            with zipfile.ZipFile(pacote, "w") as zf:
+                zf.writestr("TLauncher-2.9.jar", b"x" * 200_000)
+            self.assertTrue(mod._extrair_jar(pacote))
+            self.assertGreater(mod.JAR.stat().st_size, 100_000)
+            # jar direto (manifest)
+            direto = Path(tmp) / "dl.jar"
+            with zipfile.ZipFile(direto, "w") as zf:
+                zf.writestr("META-INF/MANIFEST.MF", "Main-Class: X\n")
+            self.assertTrue(mod._extrair_jar(direto))
+            # lixo recusado
+            lixo = Path(tmp) / "lixo"
+            lixo.write_bytes(b"<html>nao e jar</html>")
+            self.assertFalse(mod._extrair_jar(lixo))

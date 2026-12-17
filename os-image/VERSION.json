@@ -1,7 +1,7 @@
 {
-  "build": 29,
+  "build": 30,
   "channel": "stable",
-  "description": "Fase 29: pacote de jogos pequenos (app Jogos + cao-minijogos: snake com setas/WASD, campo minado 9x9/10 minas com bandeiras e 1o clique seguro, 2048 4x4 com fusao; recordes locais, sem multiplayer/compras/rede) + pagina sobre este C_A OS polida (canal, arquitetura, nome do PC, utilizador, tempo ligado, copiar informacoes, atalhos C_A Update/Jogos). Mantem fase 28: desenho, mapamental, cartoes, tradutor offline.",
+  "description": "Fase 30: Java built-in (default-jre grafico + default-jdk-headless) e TLauncher na dock/Launchpad (launcher nao oficial de terceiros, descarregado do site oficial tlauncher.org no 1.o clique para ~/.local/share/tlauncher; o Updater instala o Java em instalacoes antigas). Inclui teclado PT por defeito com botoes PT/US e perfil local generico (Cao_Atrevido/ADMIN so para o Miguel). Mantem Fase 29: jogos pequenos (snake/campo minado/2048) + pagina sobre, desenho, mapamental, cartoes, tradutor offline.",
   "min_version": "0.1",
-  "version": "2.7"
+  "version": "2.8"
 }

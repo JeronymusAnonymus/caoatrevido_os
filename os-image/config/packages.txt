@@ -60,6 +60,7 @@ alsa-utils
 pavucontrol
 scrot
 x11-xserver-utils
+x11-xkb-utils
 upower
 # Fase 5: gravação do desktop (cao-gravar, ffmpeg x11grab)
 ffmpeg
@@ -134,3 +135,9 @@ fontconfig
 # gerador QR sao Python puro/stdlib+Pillow ja na imagem.
 git
 zbar-tools
+# Fase 30: Java built-in (runtime grafico p/ TLauncher/Minecraft +
+# JDK headless p/ compilar; default-jre traz as libs GUI que o
+# headless nao tem). TLauncher nao vem na imagem: cao-tlauncher
+# descarrega-o do site oficial no 1.o clique.
+default-jre
+default-jdk-headless

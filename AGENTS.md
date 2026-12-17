@@ -2364,3 +2364,27 @@ Explorer (pesquisa, .caonote/.caosys/.caourl, C-A:\), Review your memories por s
   fases 27+22; fotos linux28-photos.
   Alteracoes por commitar/publicar sem o Miguel dizer
   (fases 15-28 mesma worktree).
+
+## Teclado PT/US (2026-12-17, branch `fix-teclado-pt`)
+
+- Sessão gráfica arranca em layout PT por defeito: `.xinitrc` lê
+  `keyboard_layout` de `~/.config/cao-shell.json` (pt|us, defeito pt)
+  e corre `setxkbmap`; o shell reaplica ao arrancar
+  (`apply_keyboard_layout`/`keyboard_layout` em `cao-shell`).
+- Definições → Hora e idioma: botões Português (PT) / Inglês (US)
+  aplicam já e guardam a escolha; dica @ (PT AltGr+2, US Shift+2).
+- Pacote `x11-xkb-utils` adicionado (setxkbmap faltava na imagem).
+- Perfil local: nome guardado `profile_name` em cao-shell.json;
+  defeito genérico "Utilizador", "Cao_Atrevido"/tag ADMIN só com
+  identidade admin (`is_admin()`). Primeira utilização (assistente)
+  pergunta o nome; renomear em Definições → Contas.
+
+## Fase 30 (2.8 build 30) — Java built-in + TLauncher
+- Pacotes `default-jre` (gráfico, GUI) + `default-jdk-headless`
+  (javac) em packages.txt. Updater instala-os via apt se
+  faltarem (instalações antigas) e regenera ícones (92).
+- App `tlauncher` + `cao-tlauncher` (abrir/estado/nota):
+  NÃO oficial, sem ligação Mojang/Microsoft, jar descarregado
+  de tlauncher.org no 1.º clique p/ ~/.local/share/tlauncher
+  (CAO_TLAUNCHER_DIR), jar direto ou zip, lixo recusado.
+  Nunca dizer que é oficial nem contornar autenticação.

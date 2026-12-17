@@ -57,7 +57,7 @@ find "$ROOTFS/opt/cao-os" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 # 3) Overlay de configuração ----------------------------------------------
 cp -a --remove-destination config/rootfs-overlay/. "$ROOTFS/"
-chmod +x "$ROOTFS/etc/initramfs-tools/hooks/zz-cao-crypt-pt" "$ROOTFS/usr/local/bin/cao" "$ROOTFS/usr/local/bin/cao-wifi" "$ROOTFS/usr/local/bin/cao-instalar" "$ROOTFS/usr/local/bin/cao-desktop" "$ROOTFS/usr/local/bin/cao-shell" "$ROOTFS/usr/local/bin/cao-loja" "$ROOTFS/usr/local/bin/cao-lunar" "$ROOTFS/usr/local/bin/cao-update" "$ROOTFS/usr/local/bin/cao-gravar" "$ROOTFS/usr/local/bin/cao-antivirus" "$ROOTFS/home/cao/.xinitrc"
+chmod +x "$ROOTFS/etc/initramfs-tools/hooks/zz-cao-crypt-pt" "$ROOTFS/usr/local/bin/cao" "$ROOTFS/usr/local/bin/cao-wifi" "$ROOTFS/usr/local/bin/cao-instalar" "$ROOTFS/usr/local/bin/cao-desktop" "$ROOTFS/usr/local/bin/cao-shell" "$ROOTFS/usr/local/bin/cao-loja" "$ROOTFS/usr/local/bin/cao-lunar" "$ROOTFS/usr/local/bin/cao-tlauncher" "$ROOTFS/usr/local/bin/cao-update" "$ROOTFS/usr/local/bin/cao-gravar" "$ROOTFS/usr/local/bin/cao-antivirus" "$ROOTFS/home/cao/.xinitrc"
 
 # 4) Configuração dentro do chroot -----------------------------------------
 cp config/packages.txt "$ROOTFS/tmp/packages.txt"

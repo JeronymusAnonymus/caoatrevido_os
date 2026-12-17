@@ -44,6 +44,7 @@ ICONS = {
     "chrome": ("Chromium", "apps", "#2e6f8e", "#173a52", "globo"),
     "pixlet": ("Pixlet-Go", "apps", "#8b3dff", "#4a1491", "pixels"),
     "lunar": ("Lunar Client", "apps", "#3b3f8f", "#191b45", "lua_cubo"),
+    "tlauncher": ("TLauncher", "apps", "#15803d", "#052e16", "t_cubo"),
     "terminal": ("Terminal C_A", "apps", "#2b2b30", "#101014", "terminal"),
     "desktop": ("Desktop C_A", "apps", "#ff7a1a", "#c24e02", "monitor"),
     "ficheiros": ("Ficheiros", "apps", "#ffb020", "#e07b00", "pasta_fechada"),
@@ -276,6 +277,15 @@ def _lua_cubo(g):
     g.poly([(52, 58), (68, 68), (68, 86), (52, 76)], fill=ORANGE)
     g.poly([(68, 68), (88, 58), (88, 76), (68, 86)], fill=(194, 78, 2, 255))
     g.spark(76, 28, 8)
+
+
+def _t_cubo(g):
+    # cubo (bloco) generico + T, sem copiar o logotipo do TLauncher
+    g.poly([(28, 34), (50, 22), (72, 34), (50, 46)], fill=AMBER)
+    g.poly([(28, 34), (50, 46), (50, 78), (28, 66)], fill=ORANGE)
+    g.poly([(50, 46), (72, 34), (72, 66), (50, 78)], fill=(21, 128, 61, 255))
+    g.line([(38, 52), (62, 52)], 7, W)
+    g.line([(50, 52), (50, 70)], 7, W)
 
 
 def _terminal(g):

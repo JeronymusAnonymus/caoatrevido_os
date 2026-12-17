@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""cao-tlauncher — TLauncher (Minecraft) no C_A OS.
+
+Java vem built-in na imagem (default-jre grafico +
+default-jdk-headless). O TLauncher NAO vem na imagem: e um
+launcher nao oficial de terceiros (sem ligacao a Mojang/
+Microsoft), descarregado do site oficial tlauncher.org no
+1.o clique para ~/.local/share/tlauncher (sobrevive com
+persistencia/instalacao). Usa-o com a tua conta Minecraft
+licenciada; o C_A OS nao contorna autenticacao nenhuma.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+
+URL = "https://tlauncher.org/jar"
+DIR = Path(os.environ.get("CAO_TLAUNCHER_DIR")
+           or Path.home() / ".local/share/tlauncher")
+JAR = DIR / "TLauncher.jar"
+NOTA = ("TLauncher: launcher nao oficial de terceiros, sem "
+        "ligacao a Mojang/Microsoft. Java ja vem built-in no "
+        "C_A OS (default-jre + default-jdk-headless). O jar e "
+        "descarregado do site oficial tlauncher.org no 1.o "
+        "clique; usa a tua conta Minecraft licenciada.")
+
+
+def java_version():
+    exe = shutil.which("java")
+    if not exe:
+        return None
+    try:
+        proc = subprocess.run([exe, "-version"], capture_output=True,
+                              text=True, timeout=15)
+        linhas = (proc.stderr or proc.stdout).strip().splitlines()
+        return linhas[0] if linhas else exe
+    except Exception:
+        return exe
+
+
+def estado():
+    versao = java_version()
+    print("Java: " + (versao or "NAO encontrado (update/ISO novos "
+                       "ja o trazem built-in)"))
+    print("javac: " + (shutil.which("javac") or "nao encontrado"))
+    print("TLauncher: " + (str(JAR) if JAR.exists()
+                           else "por descarregar (1.o clique)"))
+    print(NOTA)
+    return 0
+
+
+def _extrair_jar(origem):
+    """Aceita .jar direto ou .zip com TLauncher*.jar dentro."""
+    if not zipfile.is_zipfile(origem):
+        return False
+    with zipfile.ZipFile(origem) as zf:
+        nomes = [n for n in zf.namelist()
+                 if n.lower().endswith(".jar")
+                 and "tlauncher" in Path(n).name.lower()]
+        if not nomes:
+            # jar direto tambem e um zip: tem de ter manifest
+            if "META-INF/MANIFEST.MF" in zf.namelist():
+                shutil.copy2(origem, JAR)
+                return True
+            return False
+        dados = zf.read(nomes[0])
+    JAR.write_bytes(dados)
+    return JAR.stat().st_size > 100_000
+
+
+def descarregar():
+    DIR.mkdir(parents=True, exist_ok=True)
+    tmp = DIR / "download.tmp"
+    print("A descarregar o TLauncher do site oficial "
+          "(tlauncher.org)...")
+    print(NOTA)
+    req = urllib.request.Request(
+        URL, headers={"User-Agent": "C-A-OS-TLauncher"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp, \
+                open(tmp, "wb") as fh:
+            shutil.copyfileobj(resp, fh)
+    except Exception as exc:
+        tmp.unlink(missing_ok=True)
+        print(f"Download falhou: {exc}. Tenta outra vez com "
+              "rede, ou ve tlauncher.org", file=sys.stderr)
+        return 1
+    ok = _extrair_jar(tmp)
+    tmp.unlink(missing_ok=True)
+    if not ok:
+        JAR.unlink(missing_ok=True)
+        print("O download nao trouxe um jar do TLauncher "
+              "reconhecivel. Ve tlauncher.org e tenta outra vez.",
+              file=sys.stderr)
+        return 1
+    print(f"TLauncher guardado em {JAR}.")
+    return 0
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "abrir"
+    if cmd in ("estado", "status"):
+        return estado()
+    if cmd == "nota":
+        print(NOTA)
+        return 0
+    if cmd in ("abrir", "open"):
+        if not shutil.which("java"):
+            print("Java nao encontrado. Atualiza o C_A OS "
+                  "(Definições > Updater) ou instala: "
+                  "sudo apt install default-jre", file=sys.stderr)
+            return 1
+        if not JAR.exists():
+            rc = descarregar()
+            if rc:
+                return rc
+        print("A arrancar o TLauncher...")
+        os.execvp("java", ["java", "-jar", str(JAR)] + argv[2:])
+    print("Uso: cao-tlauncher [abrir|estado|nota]", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))
