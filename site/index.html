@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="C_A OS — ambiente de trabalho em Python da C_A Studios. Conta, dispositivos e C_A Shield, com loja de 69 aplicações." />
+  <meta name="description" content="C_A OS — versão 2.7 build 29: sistema Linux arrancável, 24.085 funcionalidades, 91 ícones exclusivos, loja de 69 aplicações e C_A Shield." />
   <title>C_A OS — Conta, dispositivos e C_A Shield</title>
   <script>
     // Account theme before first paint (Batch C): cached
@@ -47,19 +47,22 @@
       <p class="hero-eyebrow">C_A Studios · Código aberto · Grátis</p>
       <h1>C_A OS</h1>
       <p class="hero-tagline">O teu computador, à maneira da C_A Studios.</p>
-      <p class="hero-text">O C_A OS é uma simulação de ambiente de trabalho
-      em Python (Tkinter) — uma janela com ambiente de trabalho, menu
-      Iniciar, aplicações e terminal, que se liga à tua conta Firebase
-      para sincronizar os teus ficheiros e proteger os teus dispositivos
-      com o C_A Shield.</p>
+      <p class="hero-text">O C_A OS cresceu: além da simulação em Python,
+      há agora um <strong>sistema Linux arrancável</strong> (baseado em
+      Debian, honesto) na <strong>versão 2.7 build 29</strong> — boot
+      «Hey!», login com PIN e chave USB, ecrã de bloqueio com o poster
+      da torre, desktop com relógio grande e Ask PAixel, e atualizações
+      reais pelo Updater.</p>
       <div class="hero-actions">
         <a class="button button-primary" href="conta.html">Entrar na minha conta</a>
         <a class="button button-ghost" href="https://github.com/JeronymusAnonymus/caoatrevido_os">Ver no GitHub</a>
         <a class="button button-ghost" href="descarregar.html">Descarregar</a>
       </div>
       <ul class="hero-stats" aria-label="Em números">
-        <li><strong>19</strong> aplicações na Loja</li>
-        <li><strong>Python 3.9+</strong> chega para correr</li>
+        <li><strong>69</strong> aplicações na Loja</li>
+        <li><strong>24.085</strong> funcionalidades</li>
+        <li><strong>91</strong> ícones exclusivos</li>
+        <li><strong>649</strong> testes</li>
         <li><strong>0 €</strong> — sem serviços pagos</li>
       </ul>
     </section>
@@ -101,6 +104,18 @@
           <p>Um terminal com comandos, histórico, pesquisa de ficheiros,
           jogos e o navegador Pixlet-Go — tudo dentro da mesma janela.</p>
         </article>
+      </div>
+    </section>
+
+    <section id="linux" class="section" aria-label="C_A OS Linux">
+      <h2>C_A OS Linux — versão 2.7 build 29</h2>
+      <div class="cards-grid">
+        <article class="card"><h3>Dos desenhos em papel</h3><p>Boot «Hey!», Local Profile com PIN e chave USB, lock screen estilo Windows 10 com o poster «C_A STUDIOS — The power in my hands!», assistente «Let's begin our journey!».</p></article>
+        <article class="card"><h3>C_A AutoBuild</h3><p>O OS propõe funcionalidades a si mesmo, só para o Cao_Atrevido: risco baixo com testes verdes entra, risco alto espera aprovação. Rollback de 1 clique.</p></article>
+        <article class="card"><h3>24.085 funcionalidades</h3><p>Espalhadas pelo terminal, desktop, dock, Explorer, Definições, Shield e widgets — contagem honesta: muitas são combinações geradas executáveis.</p></article>
+        <article class="card"><h3>Jogos e hardware</h3><p>Perfis de otimização gaming (GameMode, MangoHud), impressoras CUPS, scanner, Bluetooth, firewall/VPN, acessibilidade e 91 ícones exclusivos.</p></article>
+        <article class="card"><h3>Apps novas</h3><p>Explorer, memórias por semanas, personalização Premium, calendário, tempo, PDF, música, cofre, vídeo, código, Git, desenho, tradutor e jogos.</p></article>
+        <article class="card"><h3>ISO e Updater</h3><p>A ISO constrói-se no GitHub Actions (artifact <code>cao-os-iso</code>); depois de instalar, o Updater mostra versão, build e descrição e atualiza com backup.</p></article>
       </div>
     </section>
 
@@ -165,6 +180,31 @@
       (hash curto e data); o site atualiza sozinho a cada publicação
       no ramo principal.</p>
       <ol class="news-list">
+        <li>
+          <p><code>774afc6</code> · 17 dez 2026 — Fases 14–29: versão 2.7 build 29</p>
+          <ul>
+            <li>Impressoras CUPS e imprimir resultados das tarefas, scanner, backup, 91 ícones exclusivos, Bluetooth, acessibilidade, firewall/VPN, OCR, calendário, tempo, PDF, música, cofre, vídeo, código, Git, desenho, tradutor e jogos.</li>
+            <li>649 testes a passar.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>6c53b8a</code> · 17 dez 2026 — Grande update fases 9–13</p>
+          <ul>
+            <li>Explorer, Review your memories e Personalisation dos desenhos; 24.085 funcionalidades espalhadas pelo OS; otimização gaming.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>75e977d</code> · 17 dez 2026 — C_A AutoBuild</p>
+          <ul>
+            <li>O OS constrói-se a si mesmo, só para o Cao_Atrevido, com portas de risco e rollback.</li>
+          </ul>
+        </li>
+        <li>
+          <p><code>81e88c5</code> · 17 dez 2026 — Fase 7: os desenhos em papel</p>
+          <ul>
+            <li>Boot «Hey!», PIN e chave USB, lock screen Win10, wallpaper da torre.</li>
+          </ul>
+        </li>
         <li>
           <p><code>33723dd</code> · 12 dez 2026 — Premium com vantagens reais</p>
           <ul>
@@ -284,18 +324,22 @@
     <section id="status" class="section" aria-label="Estado e estatísticas">
       <h2>Estado e estatísticas</h2>
       <p>Factos sobre o C_A OS, verificados no repositório. Os números
-      dos testes foram confirmados a 14 dez 2026.</p>
+      dos testes foram confirmados a 17 dez 2026.</p>
       <dl class="status-list">
         <dt>Versão do OS</dt>
-        <dd>0.1</dd>
+        <dd>2.7 build 29 (Linux) · 0.1 (simulação Python)</dd>
         <dt>Python necessário</dt>
         <dd>3.9 ou superior (com pip e Tkinter)</dd>
+        <dt>Funcionalidades</dt>
+        <dd>24.085</dd>
+        <dt>Ícones exclusivos</dt>
+        <dd>91</dd>
         <dt>Aplicações na Loja</dt>
         <dd>69</dd>
         <dt>Páginas da wiki</dt>
         <dd>22</dd>
         <dt>Testes</dt>
-        <dd>564 testes a passar, 0 falhas</dd>
+        <dd>649 testes a passar, 0 falhas</dd>
         <dt>Site</dt>
         <dd>Publicado a partir do repositório (Netlify), a cada publicação no ramo principal</dd>
       </dl>
@@ -322,10 +366,10 @@
       <h2>Perguntas frequentes</h2>
       <details>
         <summary>O que é o C_A OS?</summary>
-        <p>Uma simulação de ambiente de trabalho em Python (Tkinter) —
-        uma janela com ambiente de trabalho, menu Iniciar, aplicações e
-        terminal. Não é um sistema operativo real: corre dentro do
-        Windows, macOS ou Linux como qualquer programa.</p>
+        <p>Dois sabores: a simulação em Python (Tkinter), que corre
+        dentro do Windows, macOS ou Linux, e o C_A OS Linux
+        arrancável (baseado em Debian), versão 2.7 build 29, com ISO
+        construída no GitHub Actions e atualizações pelo Updater.</p>
       </details>
       <details>
         <summary>O que preciso para correr o C_A OS?</summary>

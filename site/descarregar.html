@@ -45,7 +45,17 @@
   <main>
     <section class="section" aria-label="Descarregar o C_A OS">
       <h2>Descarregar o C_A OS</h2>
-      <h3>Windows — instalador .exe (recomendado)</h3>
+      <h3>C_A OS Linux — ISO arrancável (versão 2.7 build 29)</h3>
+      <p>A ISO constrói-se no GitHub Actions: no repositório, separador
+      <strong>Actions</strong> → run «Build C_A OS ISO» → artifact
+      <code>cao-os-iso</code>. Grava numa pen USB, arranca por ela e
+      instala com <code>sudo cao-instalar</code> (dual-boot, partição
+      escolhida ou apagar tudo, encriptação LUKS opcional). Depois de
+      instalar, <strong>Definições → Updater</strong> mostra a nova
+      versão, build e descrição e atualiza com backup e rollback.
+      Nota honesta: baseado em Debian, sem assinatura Secure Boot;
+      testa primeiro numa máquina virtual.</p>
+      <h3>Windows — instalador .exe</h3>
       <p>Para Windows 64 bits há um instalador a sério,
       <code>C_A-OS-Setup-0.1.exe</code>: traz tudo incluído (o sistema
       e o Python de que ele precisa), instala só para o teu utilizador

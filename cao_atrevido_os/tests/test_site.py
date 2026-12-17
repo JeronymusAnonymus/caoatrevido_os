@@ -676,7 +676,9 @@ class SiteTests(unittest.TestCase):
         self.assertIn("<dd>69</dd>", status)
         self.assertIn(f"<dd>{len(wiki_pages)}</dd>", status)
         self.assertIn("testes a passar", status)
-        self.assertIn("14 dez 2026", status)
+        self.assertIn("17 dez 2026", status)
+        self.assertIn("2.7 build 29", status)
+        self.assertIn("649 testes", status)
         self.assertIn("Netlify", status)
         # No invented numbers: no download counts, user counts or
         # uptime figures anywhere on the landing page.
@@ -697,7 +699,7 @@ class SiteTests(unittest.TestCase):
         ):
             self.assertIn(question, faq, question)
         for marker in (
-            "Não é um sistema operativo real",
+            "baseado em Debian",
             "Pillow",
             "cryptography",
             "só descarrega",
