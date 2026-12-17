@@ -1,1 +1,100 @@
-Primeira ideia AutoBuild: pagina wiki de boas-vindas da fase 8.
+1. wiki para desktop
+2. tema para desktop
+3. app isolada para desktop
+4. atalho para desktop
+5. widget para desktop
+6. texto de ajuda para desktop
+7. icone para desktop
+8. traducao para desktop
+9. notificacao para desktop
+10. fundo para desktop
+11. wiki para terminal
+12. tema para terminal
+13. app isolada para terminal
+14. atalho para terminal
+15. widget para terminal
+16. texto de ajuda para terminal
+17. icone para terminal
+18. traducao para terminal
+19. notificacao para terminal
+20. fundo para terminal
+21. wiki para explorer
+22. tema para explorer
+23. app isolada para explorer
+24. atalho para explorer
+25. widget para explorer
+26. texto de ajuda para explorer
+27. icone para explorer
+28. traducao para explorer
+29. notificacao para explorer
+30. fundo para explorer
+31. wiki para dock
+32. tema para dock
+33. app isolada para dock
+34. atalho para dock
+35. widget para dock
+36. texto de ajuda para dock
+37. icone para dock
+38. traducao para dock
+39. notificacao para dock
+40. fundo para dock
+41. wiki para definicoes
+42. tema para definicoes
+43. app isolada para definicoes
+44. atalho para definicoes
+45. widget para definicoes
+46. texto de ajuda para definicoes
+47. icone para definicoes
+48. traducao para definicoes
+49. notificacao para definicoes
+50. fundo para definicoes
+51. wiki para shield
+52. tema para shield
+53. app isolada para shield
+54. atalho para shield
+55. widget para shield
+56. texto de ajuda para shield
+57. icone para shield
+58. traducao para shield
+59. notificacao para shield
+60. fundo para shield
+61. wiki para menus
+62. tema para menus
+63. app isolada para menus
+64. atalho para menus
+65. widget para menus
+66. texto de ajuda para menus
+67. icone para menus
+68. traducao para menus
+69. notificacao para menus
+70. fundo para menus
+71. wiki para controlo
+72. tema para controlo
+73. app isolada para controlo
+74. atalho para controlo
+75. widget para controlo
+76. texto de ajuda para controlo
+77. icone para controlo
+78. traducao para controlo
+79. notificacao para controlo
+80. fundo para controlo
+81. wiki para lock
+82. tema para lock
+83. app isolada para lock
+84. atalho para lock
+85. widget para lock
+86. texto de ajuda para lock
+87. icone para lock
+88. traducao para lock
+89. notificacao para lock
+90. fundo para lock
+91. wiki para updater
+92. tema para updater
+93. app isolada para updater
+94. atalho para updater
+95. widget para updater
+96. texto de ajuda para updater
+97. icone para updater
+98. traducao para updater
+99. notificacao para updater
+100. fundo para updater
