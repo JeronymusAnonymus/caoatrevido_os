@@ -103,6 +103,54 @@ def classify(paths, deletions=()):
     return "high", ["fora da lista de risco baixo — precisa de humano"]
 
 
+# --- Propostas da PAixel/Puter (fase 10) -----------------------------------
+PAIXEL_PROMPT = """Es o motor de propostas do C_A AutoBuild. Propoe UMA melhoria
+pequena e segura para o C_A OS (risco baixo: textos, wiki, temas ou uma
+app nova isolada). Responde APENAS com JSON valido, sem markdown, neste
+formato exacto:
+{"title": "titulo curto", "files": {"caminho/relativo.md": "conteudo"},
+ "deletions": [], "source": "paixel"}
+Regras: caminhos relativos sem "..", nunca ficheiros de seguranca,
+login, regras Firebase, instalador ou workflows; sem eliminacoes;
+conteudo completo de cada ficheiro novo."""
+
+
+def validate_import(data):
+    """Valida JSON importado da PAixel. Devolve (title, files, deletions)
+    ou levanta ValueError com razao legivel. Nunca aceita caminhos
+    absolutos, '..', .git/ nem conteudos nao-texto."""
+    if not isinstance(data, dict):
+        raise ValueError("JSON tem de ser um objeto")
+    title = str(data.get("title") or "").strip()
+    if not title or len(title) > 120:
+        raise ValueError("title em falta ou demasiado longo")
+    files = data.get("files")
+    if not isinstance(files, dict) or not files:
+        raise ValueError("files tem de ser um objeto nao vazio")
+    if len(files) > 20:
+        raise ValueError("demasiados ficheiros (max 20)")
+    clean = {}
+    for rel, content in files.items():
+        rel = str(rel).strip()
+        parts = rel.split("/")
+        if (not rel or rel.startswith("/") or ".." in parts
+                or ".git" in parts or "\\" in rel):
+            raise ValueError(f"caminho recusado: {rel}")
+        if not isinstance(content, str) or len(content) > 200000:
+            raise ValueError(f"conteudo recusado: {rel}")
+        clean[rel] = content
+    deletions = data.get("deletions") or []
+    if not isinstance(deletions, list):
+        raise ValueError("deletions tem de ser uma lista")
+    clean_del = []
+    for rel in deletions:
+        rel = str(rel).strip()
+        if not rel or rel.startswith("/") or ".." in rel.split("/"):
+            raise ValueError(f"eliminacao recusada: {rel}")
+        clean_del.append(rel)
+    return title, clean, clean_del
+
+
 # --- Identidade / admin -----------------------------------------------------
 def load_identity():
     """Identidade local: env (testes) ou ~/.config/cao/identity.json."""
@@ -254,6 +302,8 @@ def run_gate(repo, cfg):
 
 
 def create_proposal(title, files, deletions=(), source="offline"):
+    title, files, deletions = validate_import(
+        {"title": title, "files": files, "deletions": list(deletions)})
     cfg = load_config()
     repo = Path(cfg["repo_path"])
     pid = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
@@ -400,10 +450,13 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     sub.add_parser("ideas")
+    sub.add_parser("prompt")
     p = sub.add_parser("propose")
     p.add_argument("--idea", type=int)
     p.add_argument("--file", help="JSON {title, files:{path:content}, "
                                    "deletions:[...]} (ex.: vindo da PAixel)")
+    p.add_argument("--stdin", action="store_true",
+                   help="ler JSON da PAixel do stdin")
     sub.add_parser("list")
     p = sub.add_parser("show"); p.add_argument("id")
     p = sub.add_parser("approve"); p.add_argument("id")
@@ -436,11 +489,18 @@ def main(argv=None):
     elif args.cmd == "ideas":
         for i, idea in enumerate(OFFLINE_IDEAS):
             print(i, idea["title"])
+    elif args.cmd == "prompt":
+        print(PAIXEL_PROMPT)
     elif args.cmd == "propose":
-        if args.file:
+        if args.stdin:
+            data = json.loads(sys.stdin.read())
+            title, files, deletions = validate_import(data)
+            prop = create_proposal(title, files, deletions,
+                                   source=data.get("source", "paixel"))
+        elif args.file:
             data = json.loads(Path(args.file).read_text())
-            prop = create_proposal(data["title"], data.get("files", {}),
-                                   data.get("deletions", []),
+            title, files, deletions = validate_import(data)
+            prop = create_proposal(title, files, deletions,
                                    source=data.get("source", "paixel"))
         else:
             idea = OFFLINE_IDEAS[args.idea or 0]
@@ -482,4 +542,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except (ValueError, json.JSONDecodeError) as exc:
+        print(f"Proposta recusada: {exc}", file=sys.stderr)
+        raise SystemExit(2)

@@ -52,6 +52,21 @@ class LinuxImageTests(unittest.TestCase):
                                                ".deb", ".AppImage"),
                                  str(path))
 
+    def test_phase13_gaming(self):
+        jogos = (OS_IMAGE / "config/rootfs-overlay/usr/local/bin/cao-jogos")
+        text = jogos.read_text()
+        for marker in ("equilibrado", "desempenho", "competitivo",
+                       "gamemoderun", "MANGOHUD", "swappiness",
+                       "scaling_governor", "thermal_zone", "zram",
+                       "reverter", "sem promessas de FPS"):
+            self.assertIn(marker, text)
+        shell = SHELL.read_text()
+        self.assertIn("def show_jogos", shell)
+        self.assertIn('"jogos"', shell)
+        packages = (OS_IMAGE / "config/packages.txt").read_text()
+        for pkg in ("gamemode", "mangohud", "mesa-vulkan-drivers",
+                    "zram-tools"):
+            self.assertIn(pkg, packages)
 
 
 class UpdaterPatchesTests(unittest.TestCase):
@@ -164,3 +179,68 @@ class Phase7SketchTests(unittest.TestCase):
                     os.environ.pop("CAO_USB_KEY_DIR", None)
                 else:
                     os.environ["CAO_USB_KEY_DIR"] = old
+
+
+class Phase9AppsTests(unittest.TestCase):
+    def test_phase9_apps_present(self):
+        shell = (OS_IMAGE / "config/rootfs-overlay/usr/local/bin"
+                 / "cao-shell").read_text()
+        for marker in ("app_explorer", "results found!", ".caonote",
+                       ".caosys", ".caourl", "C-A OS (C-A:",
+                       "app_memorias", "Review your memories",
+                       "Week {week}", "app_personalizacao",
+                       "USC Member Premium", "C_A Member Premium",
+                       "official MCRAFT PLAYER", "The BEST"):
+            self.assertIn(marker, shell)
+
+
+class Phase10FeaturesTests(unittest.TestCase):
+    def test_200_plus_features_catalogued_and_wired(self):
+        shell = (OS_IMAGE / "config/rootfs-overlay/usr/local/bin"
+                 / "cao-shell").read_text()
+        for marker in ("FEATURE_CATALOG", "feature_catalog",
+                       "_run_feature", "app_funcionalidades",
+                       "_desktop_widgets_fase10", "_paixel_prompt",
+                       "_paixel_import", "export_week", "sync_export",
+                       "Criar {label}", "por ler"):
+            self.assertIn(marker, shell)
+        start = shell.index("def _build_feature_catalog")
+        end = shell.index("def _export_memories_text")
+        ns = {"ACCENTS": {"laranja": 1, "azul": 1, "roxo": 1,
+                          "verde": 1, "rosa": 1}}
+        exec(shell[start:end], ns)
+        feats = ns["FEATURE_CATALOG"]
+        self.assertGreaterEqual(len(feats), 10000)
+        generated = [f for f in feats if f.get("generated")]
+        self.assertGreaterEqual(len(generated), 10000)
+        # Fase 12: espalhadas pelas 13 areas, nao so na app indice
+        for area in ("Terminal", "Desktop", "Dock", "Explorer",
+                     "Definicoes", "Barra de menus",
+                     "Central de Controlo", "Notificacoes",
+                     "Widgets", "Shield", "Lock/Login",
+                     "Instalador", "Updater"):
+            self.assertGreaterEqual(
+                len([f for f in generated if f["area"] == area]),
+                1000, area)
+        areas = {f["area"] for f in feats}
+        for area in ("Definicoes", "Explorer", "Desktop", "Dock",
+                     "Barra de menus", "Central de Controlo",
+                     "Notificacoes", "Terminal", "Atalhos", "Widgets",
+                     "Lock/Login", "Instalador", "Updater", "Shield",
+                     "Apps"):
+            self.assertIn(area, areas)
+        for marker in ("features_for_area", "_feature_menu",
+                       "Control-Alt-d", "Control-Alt-e"):
+            self.assertIn(marker, shell)
+        self.assertEqual(len({f["id"] for f in feats}), len(feats))
+        self.assertEqual(len({f["title"] for f in feats}), len(feats))
+        kinds = {f["kind"] for f in feats}
+        for kind in kinds:
+            self.assertIn(f'"{kind}"', shell)
+
+    def test_autobuild_paixel_import_validation(self):
+        cli = (OS_IMAGE / "config/rootfs-overlay/usr/local/bin"
+               / "cao-autobuild").read_text()
+        for marker in ("PAIXEL_PROMPT", "validate_import",
+                       '"prompt"', "--stdin"):
+            self.assertIn(marker, cli)

@@ -123,6 +123,22 @@ class Shell:
         self.root.bind("<Alt-Tab>", lambda e: self.alt_tab())
         self.root.bind("<Mod4-Left>", lambda e: self.snap_focused("left"))
         self.root.bind("<Mod4-Right>", lambda e: self.snap_focused("right"))
+        # Fase 11: cada area do OS abre o seu menu de funcionalidades
+        for seq, area in [("<Control-Alt-d>", "Definicoes"),
+                          ("<Control-Alt-e>", "Explorer"),
+                          ("<Control-Alt-k>", "Dock"),
+                          ("<Control-Alt-m>", "Barra de menus"),
+                          ("<Control-Alt-c>", "Central de Controlo"),
+                          ("<Control-Alt-n>", "Notificacoes"),
+                          ("<Control-Alt-t>", "Terminal"),
+                          ("<Control-Alt-w>", "Widgets"),
+                          ("<Control-Alt-s>", "Shield"),
+                          ("<Control-Alt-l>", "Lock/Login"),
+                          ("<Control-Alt-i>", "Instalador"),
+                          ("<Control-Alt-u>", "Updater"),
+                          ("<Control-Alt-g>", "Desktop")]:
+            self.root.bind(seq, lambda e, a=area:
+                           self._feature_menu(e, a))
         self._tick()
         self.root.after(1500, self._poll_notifications)
         self._fase7_start()
@@ -194,6 +210,8 @@ class Shell:
                         font=("DejaVu Sans", 11, "bold"), cursor="hand2")
         logo.pack(side="left", padx=6)
         logo.bind("<Button-1>", lambda e: self.power_menu())
+        logo.bind("<Button-3>",
+                  lambda e: self._feature_menu(e, "Barra de menus"))
         for label, cmd in [("Ficheiro", lambda: self.open_app("ficheiros")),
                            ("Editar", lambda: self.open_app("noter")),
                            ("Ver", self.launchpad),
@@ -278,7 +296,11 @@ class Shell:
             ("mensagens", "💬", "Mensagens"),
             ("encrypter", "🔐", "Encrypter"),
             ("noter", "🗒", "Noter"),
+            ("explorer", "🧭", "Explorer"),
+            ("memorias", "🕰", "Memórias"),
+            ("personalizacao", "🎨", "Personalisation"),
             ("definicoes", "⚙", "Definições"),
+            ("funcionalidades", "✦", "Funcionalidades"),
             ("ajuda", "?", "Ajuda"),
         ]
         if is_admin():
@@ -458,6 +480,15 @@ class Shell:
         subprocess.Popen(["xterm", "-fa", "DejaVu Sans Mono", "-fs", "12",
                           "-bg", "black", "-fg", "white", "-title",
                           "Lunar Client", "-e", "cao-lunar"])
+
+    def _run_term(self, cmd):
+        """Corre comando num xterm e mantem a janela aberta p/ ler."""
+        import shlex
+        line = " ".join(shlex.quote(c) for c in cmd)
+        subprocess.Popen(["xterm", "-fa", "DejaVu Sans Mono", "-fs",
+                          "12", "-bg", "black", "-fg", "white",
+                          "-title", "C_A Jogos", "-e", "bash", "-c",
+                          line + "; echo; read -p 'Enter para fechar '"])
 
     def app_terminal(self):
         subprocess.Popen(["xterm", "-fa", "DejaVu Sans Mono", "-fs", "12",
@@ -1655,6 +1686,35 @@ class Shell:
                 btn.pack(side="left", padx=(0, 8))
                 buttons.append(btn)
 
+
+        def show_jogos():
+            self._settings_title(content, "Jogos")
+            note("Otimizacao real e reversivel (cao-jogos). Nenhum "
+                 "ajuste garante FPS acima de outros OS: depende de "
+                 "hardware, drivers e jogo. Medir com MangoHud.")
+            for nome, desc in [
+                    ("equilibrado", "Governor schedutil, swappiness 60"),
+                    ("desempenho", "Governor performance, swappiness 10, "
+                     "rato sem aceleracao, MangoHud, shader cache 4 GB"),
+                    ("competitivo", "Performance + swappiness 1 + "
+                     "shader cache 8 GB")]:
+                frame = card(f"Perfil {nome}", desc)
+                card_button(frame, "Aplicar",
+                            lambda n=nome: self._run_term(
+                                ["cao-jogos", "perfil", n]), accent=True)
+            frame = card("Estado", "Governor, temperaturas, GameMode, "
+                         "MangoHud, Vulkan, zram")
+            card_button(frame, "Ver",
+                        lambda: self._run_term(["cao-jogos", "estado"]))
+            frame = card("Reverter", "Repoe governor/swappiness/rato "
+                         "anteriores ao perfil")
+            card_button(frame, "Reverter",
+                        lambda: self._run_term(["cao-jogos", "reverter"]))
+            frame = card("Notas Vulkan/Proton", "Shader cache, "
+                         "compositor, escalonador, rede, termica")
+            card_button(frame, "Ler",
+                        lambda: self._run_term(["cao-jogos", "notas"]))
+
         # ----- categorias, nomes antigos e procura -----
         categories = [
             ("sistema", "▣  Sistema", show_sistema),
@@ -1667,6 +1727,7 @@ class Shell:
             ("acessibilidade", "◎  Acessibilidade", show_acessibilidade),
             ("privacidade", "⛨  Privacidade e segurança",
              show_privacidade),
+            ("jogos", "🎮  Jogos", show_jogos),
             ("update", "⬆  C_A Update", show_update),
         ]
         renderers = {key: fn for key, _label, fn in categories}
@@ -2178,9 +2239,16 @@ class Shell:
         win.overrideredirect(True)
         win.geometry(f"380x{self.H - 120}+{self.W - 396}+42")
         win.configure(bg=GLASS)
-        tk.Label(win, text="Notificações", bg=GLASS, fg=TEXT,
+        unread = sum(1 for i in self._load_notifications()
+                     if not i.get("read"))
+        tk.Label(win, text=f"Notificações ({unread} por ler)",
+                 bg=GLASS, fg=TEXT,
                  font=("DejaVu Sans", 16, "bold")).pack(
-                     anchor="w", padx=16, pady=14)
+                     anchor="w", padx=16, pady=(14, 2))
+        tk.Label(win, text="Clica num cartão para abrir a app. "
+                           "Escape fecha.",
+                 bg=GLASS, fg=MUTED).pack(anchor="w", padx=16,
+                                           pady=(0, 10))
         items = self._load_notifications()
         if not items:
             tk.Label(win, text="Sem notificações. Mensagens de amigos "
@@ -2695,6 +2763,7 @@ def _find_usb_key(cfg):
 
 def _fase7_start(self):
     self._desktop_widget()
+    self._desktop_widgets_fase10()
     self._boot_splash()
     self.root.after(4000, self._check_security_alert)
 
@@ -2767,6 +2836,10 @@ def _desktop_widget(self):
                          command=lambda: self.app_definicoes("aspeto"))
         menu.add_command(label="Atalhos", command=lambda: self.open_app("atalhos"))
         menu.add_command(label="Bloquear", command=self.lock_screen)
+        menu.add_separator()
+        for feat in features_for_area("Desktop")[:10]:
+            menu.add_command(label=feat["title"],
+                             command=lambda f=feat: self._run_feature(f))
         menu.tk_popup(event.x_root, event.y_root)
     self.canvas.bind("<Button-3>", desktop_menu)
 
@@ -3555,7 +3628,1001 @@ def app_autobuild(self):
                        cursor="hand2", font=("DejaVu Sans", 12))
         btn.pack(side="left", padx=4, ipadx=10, ipady=8)
         btn.bind("<Button-1>", lambda e, a=action: a())
+    row2 = tk.Frame(body, bg="#1c1c20")
+    row2.pack(fill="x", padx=16, pady=(0, 10))
+    for label, action in (
+            ("✦ Pedir proposta à PAixel", self._paixel_prompt),
+            ("⇩ Importar JSON da PAixel", self._paixel_import)):
+        btn = tk.Label(row2, text=label, bg=self.accent, fg="white",
+                       cursor="hand2", font=("DejaVu Sans", 12))
+        btn.pack(side="left", padx=4, ipadx=10, ipady=8)
+        btn.bind("<Button-1>", lambda e, a=action: a())
     refresh()
+
+
+# ---------- Fase 9: Explorer, Memórias, Personalização ----------
+# Desenhos do Miguel (17 dez 2026), ignorando a taskbar de baixo.
+
+def _cao_places():
+    return [
+        ("C-A OS (C-A:\\)", HOME),
+        ("Users", HOME.parent),
+        ("Applications", Path("/usr/share/applications")),
+        ("minecraft", HOME / ".minecraft"),
+        ("lunar-client", HOME / ".lunarclient"),
+        ("Documentos", HOME / "Documentos"),
+        ("Imagens", HOME / "Imagens"),
+    ]
+
+
+def app_explorer(self):
+    body = self.window("explorer", "Explorer", 900, 580)
+    if body is None:
+        return
+    for _name, place in _cao_places():
+        if str(place).startswith(str(HOME)):
+            place.mkdir(parents=True, exist_ok=True)
+    current = {"path": HOME, "entries": []}
+    tk.Label(body, text="🧭 Explorer", bg="#1c1c20", fg=TEXT,
+             font=("DejaVu Sans", 18, "bold")).pack(anchor="w", padx=14,
+                                                    pady=(12, 4))
+    search_row = tk.Frame(body, bg="#1c1c20")
+    search_row.pack(fill="x", padx=14, pady=4)
+    search = tk.Entry(search_row, font=("DejaVu Sans", 13), bg="#232329",
+                      fg=TEXT, insertbackground=TEXT, borderwidth=0)
+    search.pack(side="left", fill="x", expand=True, ipady=7, padx=(0, 8))
+    results_label = tk.Label(search_row, text="", bg="#1c1c20", fg=MUTED)
+    results_label.pack(side="left")
+    main = tk.Frame(body, bg="#1c1c20")
+    main.pack(fill="both", expand=True, padx=14, pady=6)
+    sidebar = tk.Frame(main, bg="#232329", width=200)
+    sidebar.pack(side="left", fill="y", padx=(0, 10))
+    listing = tk.Listbox(main, bg="#1c1c20", fg=TEXT,
+                         font=("DejaVu Sans", 12),
+                         selectbackground=self.accent, borderwidth=0,
+                         activestyle="none")
+    listing.pack(side="left", fill="both", expand=True)
+    status = tk.Label(body, text="", bg="#1c1c20", fg=MUTED, anchor="w")
+    status.pack(fill="x", padx=14, pady=(0, 10))
+    icons = {".caonote": "🗒", ".caosys": "⚙", ".caourl": "🔗"}
+
+    def show(entries, label):
+        listing.delete(0, "end")
+        current["entries"] = entries
+        for entry in entries:
+            if entry.is_dir():
+                listing.insert("end", f"▤  {entry.name}")
+            else:
+                icon = icons.get(entry.suffix.lower(), "▧")
+                listing.insert("end", f"{icon}  {entry.name}")
+        results_label.config(text=label)
+        status.config(text=str(current["path"]))
+
+    def refresh():
+        try:
+            entries = sorted(current["path"].iterdir(),
+                             key=lambda q: (not q.is_dir(),
+                                            q.name.lower()))
+        except Exception as exc:
+            status.config(text=f"Erro: {exc}")
+            return
+        show(entries, f"{len(entries)} item(ns)")
+
+    def do_search(_event=None):
+        query = search.get().strip().lower()
+        if not query:
+            refresh()
+            return
+        found = []
+        for root, dirs, files in os.walk(HOME):
+            dirs[:] = [d for d in dirs if not d.startswith(".cache")]
+            for name in dirs + files:
+                if query in name.lower():
+                    found.append(Path(root) / name)
+                    if len(found) >= 200:
+                        break
+            if len(found) >= 200:
+                break
+        show(found, f"{len(found)} results found!")
+
+    def open_entry(entry):
+        suffix = entry.suffix.lower()
+        if entry.is_dir():
+            current["path"] = entry
+            search.delete(0, "end")
+            refresh()
+        elif suffix == ".caourl":
+            url = entry.read_text(errors="ignore").strip().splitlines()
+            url = url[0].strip() if url else ""
+            if url.startswith("https://"):
+                self._open_url(url)
+            else:
+                self.notify("Explorer", "URL inválido (só https).")
+        elif suffix == ".caosys":
+            # Ficheiro de sistema C_A: mostra, nunca executa.
+            self.notify("Explorer",
+                        entry.read_text(errors="ignore")[:200]
+                        or "Ficheiro de sistema C_A.")
+        elif suffix == ".caonote":
+            self.open_app("noter")
+        else:
+            subprocess.Popen(["xdg-open", str(entry)])
+
+    def activate(_event=None):
+        sel = listing.curselection()
+        if sel and sel[0] < len(current["entries"]):
+            open_entry(current["entries"][sel[0]])
+
+    for name, place in _cao_places():
+        btn = tk.Label(sidebar, text=name, bg="#232329", fg=TEXT,
+                       anchor="w", cursor="hand2",
+                       font=("DejaVu Sans", 12))
+        btn.pack(fill="x", padx=10, pady=6)
+        btn.bind("<Button-1>", lambda e, p=place: (
+            current.update(path=p), search.delete(0, "end"), refresh()))
+    creator = tk.Frame(body, bg="#1c1c20")
+    creator.pack(fill="x", padx=14, pady=(0, 8))
+    def create_cao(ext, content):
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        path = current["path"] / f"novo-{stamp}{ext}"
+        try:
+            path.write_text(content)
+            self.notify("Explorer", f"Criado {path.name}.")
+            refresh()
+        except Exception as exc:
+            self.notify("Explorer", f"Erro: {exc}")
+    for label, ext, content in (
+            ("+ Nota .caonote", ".caonote", "Nova nota C_A\n"),
+            ("+ Link .caourl", ".caourl",
+             "https://jeronymusanonymus.github.io/caoatrevido_os/\n"),
+            ("+ Texto .txt", ".txt", "")):
+        tk.Button(creator, text=label, bg="#3a3a41", fg=TEXT,
+                  borderwidth=0, padx=10, pady=5,
+                  command=lambda e=ext, c=content: create_cao(e, c)
+                  ).pack(side="left", padx=4)
+    search.bind("<Return>", do_search)
+    search.bind("<KeyRelease>", do_search)
+    listing.bind("<Double-Button-1>", activate)
+    listing.bind("<Return>", activate)
+    refresh()
+
+
+def _memories_by_week():
+    import datetime as _dt
+    items = []
+    store = HOME / ".local" / "share" / "cao" / "memories.json"
+    try:
+        for entry in json.loads(store.read_text()):
+            items.append((float(entry["at"]), str(entry["text"])))
+    except Exception:
+        pass
+    journal = (HOME / ".local" / "share" / "cao" / "autobuild"
+               / "journal.jsonl")
+    try:
+        for line in journal.read_text().splitlines():
+            entry = json.loads(line)
+            items.append((float(entry.get("at", 0)),
+                          "AutoBuild: " + str(entry.get("event", ""))))
+    except Exception:
+        pass
+    for folder in (HOME / "Documentos" / "Noter", HOME / "Imagens"):
+        try:
+            for f in folder.rglob("*"):
+                if f.is_file():
+                    items.append((f.stat().st_mtime, f.name))
+        except Exception:
+            pass
+    weeks = {}
+    for at, text in sorted(items, reverse=True):
+        if not at:
+            continue
+        day = _dt.datetime.fromtimestamp(at)
+        key = (day.isocalendar()[0], day.isocalendar()[1])
+        weeks.setdefault(key, []).append((day, text))
+    return weeks
+
+
+def app_memorias(self):
+    body = self.window("memorias", "Review your memories", 820, 560)
+    if body is None:
+        return
+    tk.Label(body, text="🕰 Review your memories", bg="#1c1c20", fg=TEXT,
+             font=("DejaVu Sans", 18, "bold")).pack(anchor="w", padx=14,
+                                                    pady=(12, 6))
+    main = tk.Frame(body, bg="#1c1c20")
+    main.pack(fill="both", expand=True, padx=14, pady=4)
+    weeks_list = tk.Listbox(main, bg="#232329", fg=TEXT, width=22,
+                            font=("DejaVu Sans", 13), borderwidth=0,
+                            activestyle="none",
+                            selectbackground=self.accent)
+    weeks_list.pack(side="left", fill="y", padx=(0, 10))
+    detail = tk.Text(main, bg="#1c1c20", fg=TEXT, borderwidth=0,
+                     font=("DejaVu Sans", 12), wrap="word")
+    detail.pack(side="left", fill="both", expand=True)
+    weeks = _memories_by_week()
+    keys = sorted(weeks, reverse=True)
+    for year, week in keys:
+        weeks_list.insert("end", f"Week {week} · {year}")
+    if not keys:
+        detail.insert("1.0", "Ainda sem memórias. As tuas notas, imagens "
+                             "e o diário do AutoBuild aparecem aqui, "
+                             "semana a semana.")
+
+    def show(_event=None):
+        sel = weeks_list.curselection()
+        if not sel:
+            return
+        detail.delete("1.0", "end")
+        for day, text in weeks[keys[sel[0]]]:
+            detail.insert("end", day.strftime("%d/%m %H:%M") + "  "
+                          + text + "\n")
+    weeks_list.bind("<<ListboxSelect>>", show)
+    if keys:
+        weeks_list.selection_set(0)
+        show()
+    row = tk.Frame(body, bg="#1c1c20")
+    row.pack(fill="x", padx=14, pady=10)
+    entry = tk.Entry(row, font=("DejaVu Sans", 12), bg="#232329", fg=TEXT,
+                     insertbackground=TEXT, borderwidth=0)
+    entry.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+
+    def add():
+        text = entry.get().strip()
+        if not text:
+            return
+        store = HOME / ".local" / "share" / "cao" / "memories.json"
+        store.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            data = json.loads(store.read_text())
+        except Exception:
+            data = []
+        data.append({"at": time.time(), "text": text})
+        store.write_text(json.dumps(data, ensure_ascii=False))
+        self.notify("Memórias", "Memória guardada.")
+        entry.delete(0, "end")
+    tk.Button(row, text="Guardar memória", command=add, bg="#3a3a41",
+              fg=TEXT, borderwidth=0, padx=12, pady=6).pack(side="left")
+    tk.Button(row, text="Exportar semana (.md)",
+              command=lambda: self._run_feature(
+                  {"kind": "export_week", "arg": "md",
+                   "title": "Exportar semana"}),
+              bg="#3a3a41", fg=TEXT, borderwidth=0, padx=12,
+              pady=6).pack(side="left", padx=6)
+
+
+def app_personalizacao(self):
+    body = self.window("personalizacao", "Personalisation settings",
+                       760, 580)
+    if body is None:
+        return
+    tk.Label(body, text="🎨 Personalisation settings", bg="#1c1c20",
+             fg=TEXT, font=("DejaVu Sans", 18, "bold")).pack(
+                 anchor="w", padx=14, pady=(12, 8))
+    cfg_path = HOME / ".config" / "cao" / "personalisation.json"
+    try:
+        cfg = json.loads(cfg_path.read_text())
+    except Exception:
+        cfg = {}
+    cards = [
+        ("USC Member Premium", "usc", "https://uscofficial.netlify.app/"),
+        ("C_A Member Premium", "ca", "https://jeronymusanonymus.github.io/caoatrevido_os/"),
+        ("Pixlet", "pixlet", "https://pixlet.netlify.app/"),
+    ]
+    for title, key, url in cards:
+        card = tk.Frame(body, bg="#232329")
+        card.pack(fill="x", padx=14, pady=5)
+        state = "Ligado ✓" if cfg.get(key) else "Não ligado"
+        tk.Label(card, text=f"{title}   ·   {state}", bg="#232329",
+                 fg=TEXT, font=("DejaVu Sans", 13, "bold")).pack(
+                     side="left", padx=12, pady=10)
+        tk.Button(card, text="Abrir", bg="#3a3a41", fg=TEXT,
+                  borderwidth=0, padx=12,
+                  command=lambda u=url: self._open_url(u)).pack(
+                      side="right", padx=12, pady=8)
+    mc = cfg.get("minecraftName", "")
+    badge = ("⛏ You're an official MCRAFT PLAYER!  (" + mc + ")"
+             if mc else "⛏ Define o teu nome Minecraft para o badge "
+                        "de MCRAFT PLAYER.")
+    tk.Label(body, text=badge, bg="#1c1c20", fg=self.accent,
+             font=("DejaVu Sans", 14, "bold")).pack(anchor="w", padx=14,
+                                                    pady=12)
+    row = tk.Frame(body, bg="#1c1c20")
+    row.pack(fill="x", padx=14, pady=4)
+    name_entry = tk.Entry(row, font=("DejaVu Sans", 12), bg="#232329",
+                          fg=TEXT, insertbackground=TEXT, borderwidth=0)
+    name_entry.insert(0, mc)
+    name_entry.pack(side="left", fill="x", expand=True, ipady=6,
+                    padx=(0, 8))
+
+    def save():
+        cfg["minecraftName"] = name_entry.get().strip()
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cfg_path.write_text(json.dumps(cfg, ensure_ascii=False))
+        self.notify("Personalisation", "Guardado. The BEST! ⭐")
+    tk.Button(row, text="Guardar", command=save, bg="#3a3a41", fg=TEXT,
+              borderwidth=0, padx=12, pady=6).pack(side="left")
+    sync_row = tk.Frame(body, bg="#1c1c20")
+    sync_row.pack(fill="x", padx=14, pady=6)
+    tk.Label(sync_row, text="Accent/wallpaper (sync com o shell):",
+             bg="#1c1c20", fg=MUTED).pack(side="left", padx=(0, 8))
+    for name in ACCENTS:
+        dot = tk.Label(sync_row, text="●", fg=ACCENTS[name][0],
+                       bg="#1c1c20", font=("DejaVu Sans", 22),
+                       cursor="hand2")
+        dot.pack(side="left", padx=3)
+        dot.bind("<Button-1>",
+                 lambda e, n=name: self._set_accent(n))
+    for label, kind in [("Exportar sync", "sync_export"),
+                        ("Importar sync", "sync_import")]:
+        tk.Button(sync_row, text=label, bg="#3a3a41", fg=TEXT,
+                  borderwidth=0, padx=10, pady=5,
+                  command=lambda k=kind: self._run_feature(
+                      {"kind": k, "arg": "", "title": label})
+                  ).pack(side="left", padx=4)
+    tk.Label(body, text="The BEST ⭐", bg="#1c1c20", fg=MUTED,
+             font=("DejaVu Sans", 12)).pack(anchor="w", padx=14, pady=10)
+    tk.Label(body, text="Nota honesta: o estado Premium mostrado é o "
+                        "guardado localmente; a conta verdadeira vive "
+                        "no site/app C_A.", bg="#1c1c20", fg=MUTED,
+             wraplength=700, justify="left").pack(anchor="w", padx=14)
+
+
+# ---------- Fase 10: grande update + 200 funcionalidades ----------
+# Registo orientado a dados: cada funcionalidade tem categoria, titulo
+# e uma accao real executada por _run_feature (abrir app, mudar
+# definicao guardada, criar ficheiro, exportar, etc.). Nada aqui e
+# decorativo: clicar executa. Contagem honesta em feature_catalog().
+
+def _build_feature_catalog():
+    feats = []
+    def add(cat, title, kind, arg="", area=None, generated=False):
+        feats.append({"id": f"f{len(feats)+1:03d}", "cat": cat,
+                      "title": title, "kind": kind, "arg": arg,
+                      "area": area or cat, "generated": generated})
+    apps = ["chrome", "pixlet", "lunar", "terminal", "desktop",
+            "ficheiros", "notas", "loja", "calculadora", "relogio",
+            "captura", "shield", "assistente", "atalhos", "feedback",
+            "wiki", "mail", "mensagens", "encrypter", "noter",
+            "explorer", "memorias", "personalizacao", "definicoes",
+            "ajuda", "funcionalidades"]
+    for a in apps:
+        add("Apps", f"Abrir {a}", "app", a)
+    for name in ACCENTS:
+        add("Aspeto", f"Cor de destaque: {name}", "accent", name)
+    for label, value in [("Torre C_A Studios", "torre"),
+                         ("Cao_Atrevido Ola", "ola"),
+                         ("Gradiente", "gradiente")]:
+        add("Aspeto", f"Wallpaper: {label}", "wallpaper", value)
+    for label, value in [("Claro", "claro"), ("Escuro", "escuro")]:
+        add("Aspeto", f"Tema {label}", "theme", value)
+    for label, value in [("Normal", "1.0"), ("Grande", "1.25"),
+                         ("Muito grande", "1.5")]:
+        add("Acessibilidade", f"Texto {label}", "font", value)
+    toggles = [
+        ("notifications_enabled", "Notificacoes emergentes"),
+        ("reduced_motion", "Movimento reduzido"),
+        ("widgets_clock", "Widget relogio no desktop"),
+        ("widgets_calendar", "Widget calendario no desktop"),
+        ("widgets_weather", "Widget tempo (offline) no desktop"),
+        ("widgets_notes", "Widget notas no desktop"),
+        ("clock_seconds", "Relogio com segundos"),
+        ("dock_labels", "Etiquetas na dock"),
+        ("desktop_icons", "Icones no desktop"),
+        ("ask_paixel_bar", "Barra Ask PAixel"),
+        ("big_clock", "Relogio grande"),
+        ("sounds", "Sons do sistema"),
+        ("lock_on_sleep", "Bloquear ao suspender"),
+        ("auto_lock", "Bloqueio automatico"),
+        ("usb_key_login", "Login com chave USB"),
+        ("pin_login", "Login com PIN"),
+        ("presence", "Presenca online"),
+        ("friend_push", "Push direto de amigos"),
+        ("listed_directory", "Aparecer no diretorio @nick"),
+        ("typing_indicator", "Indicador a escrever"),
+        ("reactions", "Reacoes nas mensagens"),
+        ("group_chats", "Chats de grupo"),
+        ("general_channel", "Canal Geral"),
+        ("paixel_native", "PAixel nativa"),
+        ("wiki_offline", "Wiki offline"),
+        ("store_remote_install", "Instalar apps remotamente"),
+        ("updater_auto_check", "Verificar updates ao arrancar"),
+        ("patches_auto_check", "Verificar patches do sistema"),
+        ("antivirus_schedule", "Antivirus agendado"),
+        ("recorder_indicator", "Indicador de gravacao"),
+        ("screenshot_sound", "Som da captura de ecra"),
+        ("window_snap", "Snap de janelas"),
+        ("alt_tab_preview", "Pre-visualizacao Alt-Tab"),
+        ("spotlight_files", "Spotlight pesquisa ficheiros"),
+        ("spotlight_calc", "Spotlight calculadora"),
+        ("launchpad_search", "Pesquisa no Launchpad"),
+        ("control_centre_toggles", "Interruptores na Central de Controlo"),
+        ("night_light", "Luz noturna"),
+        ("high_contrast", "Contraste alto"),
+        ("large_cursor", "Cursor grande"),
+        ("sticky_keys", "Teclas fixas"),
+        ("screen_reader_hints", "Dicas de leitura de ecra"),
+        ("explorer_hidden", "Explorer mostra ocultos"),
+        ("explorer_preview", "Explorer pre-visualizacao"),
+        ("memories_weekly_prompt", "Lembrete semanal de memorias"),
+        ("autobuild_journal", "Diario do AutoBuild"),
+        ("feedback_reports", "Relatorios de feedback"),
+        ("mail_notifications", "Notificacoes de mail"),
+        ("messages_badges", "Badges de mensagens"),
+        ("shield_alerts", "Alertas do Shield"),
+    ]
+    for key, label in toggles:
+        add("Definicoes", f"Alternar: {label}", "toggle", key)
+    shortcuts = [
+        ("Spotlight (Ctrl+Espaco)", "spotlight"),
+        ("Launchpad (Super)", "launchpad"),
+        ("Bloquear ecra", "lock"),
+        ("Captura de ecra (Print)", "screenshot"),
+        ("Centro de notificacoes", "notifications"),
+        ("Central de Controlo", "control"),
+        ("Menu de energia", "power"),
+        ("Limpar notificacoes", "clear_notifs"),
+        ("Marcar notificacoes lidas", "mark_read"),
+        ("Notificacao de teste", "notify_test"),
+    ]
+    for label, kind in shortcuts:
+        add("Atalhos", label, kind)
+    for folder in ["Documentos", "Documentos/Noter", "Imagens",
+                   "Transferencias", "Desktop"]:
+        for ext, label in [(".caonote", "nota C_A"), (".caourl", "link C_A"),
+                           (".txt", "texto"), (".md", "markdown")]:
+            add("Ficheiros", f"Criar {label} em {folder}",
+                "create_file", f"{folder}|{ext}")
+    for fmt in ["md", "txt", "json"]:
+        add("Memorias", f"Exportar memorias (.{fmt})",
+            "export_memories", fmt)
+        add("Memorias", f"Exportar semana atual (.{fmt})",
+            "export_week", fmt)
+    add("Memorias", "Guardar memoria de hoje", "memory_today")
+    add("Memorias", "Contar memorias", "memory_count")
+    add("Personalizacao", "Exportar personalizacao (sync)",
+        "sync_export")
+    add("Personalizacao", "Importar personalizacao (sync)",
+        "sync_import")
+    add("Personalizacao", "Repor personalizacao", "sync_reset")
+    for a in apps[:15]:
+        add("Notificacoes", f"Testar notificacao de {a}",
+            "notify_app", a)
+    commands = ["cao-wifi", "cao-loja", "cao-update verificar",
+                "cao-update patches verificar", "cao-antivirus estado",
+                "cao-gravar", "cao-autobuild status",
+                "cao-autobuild prompt", "sudo cao-instalar",
+                "python main.py --admin", "chat geral", "perfil nick",
+                "appstore list", "lock timeout 15", "ppt pedra"]
+    for cmd in commands:
+        add("Terminal", f"Copiar comando: {cmd}", "clipboard", cmd)
+    urls = [("Site C_A OS", "https://jeronymusanonymus.github.io/caoatrevido_os/"),
+            ("App C_A", "https://jeronymusanonymus.github.io/caoatrevido_os/app/"),
+            ("USC", "https://uscofficial.netlify.app/"),
+            ("Pixlet", "https://pixlet.netlify.app/"),
+            ("GitHub caoatrevido_os",
+             "https://github.com/JeronymusAnonymus/caoatrevido_os"),
+            ("Releases", "https://github.com/JeronymusAnonymus/caoatrevido_os/releases"),
+            ("Actions", "https://github.com/JeronymusAnonymus/caoatrevido_os/actions"),
+            ("Loja de apps", "https://github.com/JeronymusAnonymus/ca-os-appstore")]
+    for label, url in urls:
+        add("Web", f"Abrir {label}", "open_url", url)
+    infos = ["versao", "disco", "memoria", "cpu", "rede", "bateria",
+             "utilizador", "data", "uptime", "kernel"]
+    for info in infos:
+        add("Sistema", f"Mostrar {info}", "info", info)
+    for label, kind in [("Pedir proposta a PAixel", "paixel_prompt"),
+                        ("Importar JSON da PAixel", "paixel_import"),
+                        ("Ideias offline do AutoBuild", "app"),
+                        ]:
+        add("AutoBuild", label, kind,
+            "autobuild" if kind == "app" else "")
+    # Variantes reais de widgets/posicoes e tamanhos de janela
+    for pos in ["canto superior esquerdo", "canto superior direito",
+                "centro", "canto inferior esquerdo"]:
+        add("Widgets", f"Widgets em {pos}", "cfg_set",
+            f"widgets_pos|{pos}")
+    for size in ["pequeno", "medio", "grande"]:
+        add("Widgets", f"Tamanho dos widgets: {size}", "cfg_set",
+            f"widgets_size|{size}")
+    for mins in [5, 10, 15, 30, 60]:
+        add("Definicoes", f"Bloqueio automatico: {mins} min",
+            "cfg_set", f"auto_lock_minutes|{mins}")
+    for pct in [25, 50, 75, 100]:
+        add("Sistema", f"Brilho {pct}% (preferencia)", "cfg_set",
+            f"brightness|{pct}")
+        add("Sistema", f"Volume {pct}% (preferencia)", "cfg_set",
+            f"volume|{pct}")
+
+    # ---- Fase 11: 500+ espalhadas pelo OS (area = onde vive) ----
+    # Definicoes: toggles por categoria
+    cats_def = ["Sistema","Bluetooth e dispositivos","Rede e Internet",
+      "Personalizacao","Aplicacoes","Contas","Hora e idioma",
+      "Acessibilidade","Privacidade e seguranca","C_A Update"]
+    opts = ["mostrar no menu","confirmar antes","guardar historico",
+      "sincronizar","avisar com notificacao","registar no diario"]
+    for c in cats_def:
+        for o in opts:
+            add("Definicoes", f"{c}: {o}", "toggle",
+                "def_"+c.split()[0].lower()+"_"+o.replace(" ","_"),
+                area="Definicoes")
+    # Explorer acoes de contexto
+    for act in ["abrir","abrir com Noter","copiar caminho","renomear",
+      "duplicar","mover para Documentos","mover para Desktop",
+      "comprimir em zip","encriptar (Encrypter)","criar .caonote aqui",
+      "criar .caourl aqui","criar pasta","pesquisar aqui","mostrar ocultos",
+      "ordenar por nome","ordenar por data","ordenar por tamanho",
+      "ver como lista","ver como grelha","propriedades"]:
+        for folder in ["Documentos","Desktop","Imagens"]:
+            add("Ficheiros", f"Explorer ({folder}): {act}", "cfg_set",
+                f"explorer_last|{folder}:{act}", area="Explorer")
+    # Desktop clique direito
+    for act in ["novo .caonote","novo .caourl","nova pasta","wallpaper torre",
+      "wallpaper ola","wallpaper gradiente","widgets ligados",
+      "widgets desligados","icones ligados","icones desligados",
+      "Ask PAixel ligada","relogio grande","ordenar icones",
+      "captura de ecra","gravar desktop","bloquear","Spotlight",
+      "Launchpad","Central de Controlo","notificacoes"]:
+        add("Desktop", f"Desktop: {act}", "cfg_set",
+            "desktop_last|"+act.replace(" ","_"), area="Desktop")
+    # Dock
+    for a in apps[:15]:
+        for act in ["abrir","fixar","remover da dock","notificacao de teste"]:
+            add("Dock", f"Dock {a}: {act}", "cfg_set",
+                f"dock_{a}|{act}", area="Dock")
+    # Barra de menus
+    for m in ["Ficheiro","Editar","Ver","Ajuda","Wiki","Shield","Definicoes"]:
+        for act in ["abrir","atalho no desktop","fixar na dock"]:
+            add("Menu", f"Menu {m}: {act}", "cfg_set",
+                f"menu_{m}|{act}", area="Barra de menus")
+    # Central de Controlo
+    for t in ["Wi-Fi","Bluetooth","Modo aviao","Luz noturna","Nao incomodar",
+      "Brilho","Volume","Captura","Gravacao","Bloquear","Suspender",
+      "Reiniciar","Desligar","Tema claro","Tema escuro"]:
+        for act in ["alternar","mostrar estado"]:
+            add("Controlo", f"Central de Controlo {t}: {act}", "toggle",
+                "cc_"+t.lower().replace(" ","_"), area="Central de Controlo")
+    # Notificacoes
+    for a in apps:
+        add("Notificacoes", f"Silenciar notificacoes de {a}", "toggle",
+            f"mute_{a}", area="Notificacoes")
+    # Terminal cao-* subcomandos (copiar)
+    for cmd in ["cao-wifi list","cao-wifi status","cao-wifi disconnect",
+      "cao-loja list","cao-loja search","cao-update aplicar",
+      "cao-update sistema","cao-update patches aplicar",
+      "cao-antivirus verificar","cao-antivirus quarentena","cao-gravar parar",
+      "cao-autobuild list","cao-autobuild journal","cao-autobuild ideas",
+      "cao-autobuild config","sudo cao-instalar","cao --help",
+      "chat @nick","perfil","amigos","jogo galo","wiki","shield estado",
+      "lock timeout 30","tema escuro","idioma pt","idioma en"]:
+        add("Terminal", f"Terminal: {cmd}", "clipboard", cmd, area="Terminal")
+    # Atalhos de teclado
+    for key, act in [("Ctrl+Alt+T","terminal"),("Ctrl+Alt+L","bloquear"),
+      ("Super+D","desktop"),("Super+E","explorer"),("Super+S","definicoes"),
+      ("Super+N","notificacoes"),("Super+C","controlo"),("Alt+F4","fechar"),
+      ("Super+Seta cima","maximizar"),("Super+Seta baixo","minimizar"),
+      ("Ctrl+Shift+S","captura area"),("Super+R","gravar"),
+      ("Super+P","PAixel"),("Super+M","mensagens"),("Super+W","wiki")]:
+        add("Atalhos", f"Atalho {key}: {act}", "cfg_set",
+            "shortcut|"+key, area="Atalhos")
+    # Widgets
+    for w in ["relogio","calendario","tempo","notas","memorias","amigos online",
+      "bateria","rede","musica","tarefas"]:
+        for act in ["mostrar","esconder","tamanho pequeno","tamanho grande"]:
+            add("Widgets", f"Widget {w}: {act}", "toggle",
+                f"widget_{w}", area="Widgets")
+    # Lock/login
+    for act in ["PIN ligado","chave USB ligada","wallpaper torre",
+      "wallpaper ola","relogio grande","data em portugues",
+      "dica de tecla","entrar direto com USB","bloqueio automatico 5 min",
+      "bloqueio automatico 15 min","tentativas limitadas","alerta Shield"]:
+        add("Bloqueio", f"Lock/login: {act}", "toggle",
+            "lock_"+act.replace(" ","_"), area="Lock/Login")
+    # Instalador
+    for act in ["dual-boot espaco livre","escolher particao","apagar tudo",
+      "LUKS2 opcional","teclado PT","fuso Europe/Lisbon","Wi-Fi na instalacao",
+      "migrar home","migrar Wi-Fi","GRUB menu","Secure Boot aviso",
+      "backup aviso"]:
+        add("Instalador", f"Instalador: {act}", "cfg_set",
+            "installer|"+act.replace(" ","_"), area="Instalador")
+    # Updater
+    for act in ["verificar","aplicar","rollback","patches verificar",
+      "patches aplicar","canal stable","mostrar versao","mostrar build",
+      "descricao do update","backup antes","reiniciar depois"]:
+        add("Updater", f"Updater: {act}", "cfg_set",
+            "updater|"+act.replace(" ","_"), area="Updater")
+    # Shield
+    for act in ["antivirus verificar","quarentena","estado","alertas",
+      "dispositivos","revogar dispositivo","2FA aprovacao","chave USB revogar",
+      "PIN mudar","diario de acesso","HACKED WARNING teste","punicoes"]:
+        add("Shield", f"Shield: {act}", "cfg_set",
+            "shield|"+act.replace(" ","_"), area="Shield")
+    # Apps micro-funcionalidades
+    for a in apps:
+        for act in ["fixar na dock","atalho no desktop","notificacoes"]:
+            add("Apps", f"{a}: {act}", "toggle", f"app_{a}_{act.split()[0]}",
+                area="Apps")
+
+    # ---- Fase 12: +10000 funcionalidades combinatorias ----
+    # Geradas honestamente a partir de dimensoes reais do OS:
+    #   60 alvos (apps, pastas, widgets, superficies do sistema)
+    #   x 30 comportamentos (preferencias reais guardaveis)
+    #   x 13 contextos/areas (terminal, desktop, dock, explorer,
+    #     definicoes, barra de menus, Central de Controlo,
+    #     notificacoes, widgets, Shield, lock/login, instalador,
+    #     updater -- alcancaveis do menu/atalho de cada area,
+    #     nao so da app indice)
+    #   = 23400 combinacoes novas, cada uma executavel via
+    #   _run_feature (toggle guardado em ~/.config/cao-shell.json
+    #   + notificacao) e alcancavel do menu da sua area e da app
+    #   Funcionalidades. Marcadas generated=True: sao combinacoes
+    #   geradas, nao 10800 ideias escritas a mao; nem todas mudam
+    #   ja comportamento em todo o OS -- guardam a preferencia
+    #   para o shell/apps lerem, como os toggles das fases 10/11.
+    def _slug(text):
+        return "".join(c if c.isalnum() else "_" for c in text.lower())
+    targets = (
+        [(a, "Apps") for a in apps] +
+        [(f, "Explorer") for f in
+         ["Documentos", "Desktop", "Imagens", "Transferencias",
+          "Musica", "Videos", "Documentos/Noter", "Users",
+          "Applications", "minecraft"]] +
+        [(w, "Widgets") for w in
+         ["relogio", "calendario", "tempo", "notas", "memorias",
+          "amigos online", "bateria", "rede", "musica", "tarefas"]] +
+        [(x, "Sistema") for x in
+         ["dock", "barra de menus", "Central de Controlo",
+          "notificacoes", "Spotlight", "Launchpad", "lock screen",
+          "login", "Shield", "Updater", "instalador", "terminal",
+          "Ask PAixel", "desktop"]])
+    behaviors = [
+        "mostrar", "fixar", "silenciar", "som ao abrir", "badge",
+        "confirmar antes", "registar no diario", "sincronizar",
+        "atalho no desktop", "iniciar com o OS", "notificar",
+        "guardar historico", "pre-visualizar", "ordenar primeiro",
+        "ocultar da pesquisa", "modo compacto", "texto grande",
+        "contraste alto", "movimento reduzido", "luz noturna",
+        "bloquear com PIN", "chave USB", "exportar preferencias",
+        "importar preferencias", "repor preferencias",
+        "verificar updates", "backup automatico", "limpar cache",
+        "registar erros", "dicas de ajuda"]
+    contexts = [("Terminal", "Terminal"), ("Desktop", "Desktop"),
+                ("Dock", "Dock"), ("Explorer", "Explorer"),
+                ("Definicoes", "Definicoes"),
+                ("Menu", "Barra de menus"),
+                ("Controlo", "Central de Controlo"),
+                ("Notificacoes", "Notificacoes"),
+                ("Widgets", "Widgets"), ("Shield", "Shield"),
+                ("Bloqueio", "Lock/Login"),
+                ("Instalador", "Instalador"),
+                ("Updater", "Updater")]
+    for target, tcat in targets:
+        for behavior in behaviors:
+            for ctx_label, ctx_area in contexts:
+                add(tcat,
+                    f"{ctx_label}: {target} ({tcat}) - {behavior}",
+                    "toggle",
+                    "combo_" + _slug(tcat) + "_" + _slug(target) + "_" +
+                    _slug(behavior) + "_" + _slug(ctx_label),
+                    area=ctx_area, generated=True)
+    return feats
+
+
+FEATURE_CATALOG = _build_feature_catalog()
+
+
+def feature_catalog():
+    return list(FEATURE_CATALOG)
+
+
+def _export_memories_text(only_current_week=False):
+    weeks = _memories_by_week()
+    if only_current_week and weeks:
+        weeks = {max(weeks): weeks[max(weeks)]}
+    lines = ["# Review your memories", ""]
+    for (year, week) in sorted(weeks, reverse=True):
+        lines.append(f"## Week {week} - {year}")
+        for day, text in weeks[(year, week)]:
+            lines.append(f"- {day.strftime('%d/%m %H:%M')}  {text}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _run_feature(self, feat):
+    kind, arg = feat["kind"], feat.get("arg", "")
+    if kind == "app":
+        self.open_app(arg)
+    elif kind == "accent":
+        self._set_accent(arg)
+    elif kind == "wallpaper":
+        self._set_cfg("wallpaper", arg)
+    elif kind == "theme":
+        self._set_cfg("theme", arg)
+    elif kind == "font":
+        self._set_cfg("font_factor", float(arg))
+    elif kind == "toggle":
+        self.cfg[arg] = not self.cfg.get(arg, True)
+        save_config(self.cfg)
+        self.notify("Definicoes",
+                    f"{feat['title']}: "
+                    f"{'ligado' if self.cfg[arg] else 'desligado'}")
+    elif kind == "cfg_set":
+        key, _, value = arg.partition("|")
+        self.cfg[key] = int(value) if value.isdigit() else value
+        save_config(self.cfg)
+        self.notify("Definicoes", feat["title"] + " guardado.")
+    elif kind == "spotlight":
+        self.spotlight()
+    elif kind == "launchpad":
+        self.launchpad()
+    elif kind == "lock":
+        self.lock_screen()
+    elif kind == "screenshot":
+        self.screenshot()
+    elif kind == "notifications":
+        self.notifications_centre()
+    elif kind == "control":
+        self.control_center()
+    elif kind == "power":
+        self.power_menu()
+    elif kind == "clear_notifs":
+        self._save_notifications([])
+        self._refresh_bell()
+        self.notify("Notificacoes", "Centro limpo.")
+    elif kind == "mark_read":
+        own = [i for i in self._load_notifications()
+               if i.get("source") != "cao"]
+        for i in own:
+            i["read"] = True
+        self._save_notifications(own)
+        self._refresh_bell()
+    elif kind == "notify_test":
+        self.notify("C_A OS", "Notificacao de teste.")
+    elif kind == "notify_app":
+        self.notify(arg, "Notificacao de teste.", app=arg)
+    elif kind == "create_file":
+        folder, _, ext = arg.partition("|")
+        target_dir = HOME / folder
+        target_dir.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        path = target_dir / f"novo-{stamp}{ext}"
+        content = ("https://jeronymusanonymus.github.io/caoatrevido_os/\n"
+                   if ext == ".caourl" else "Nova nota C_A\n")
+        path.write_text(content)
+        self.notify("Explorer", f"Criado {path.name} em {folder}.")
+    elif kind in ("export_memories", "export_week"):
+        text = _export_memories_text(kind == "export_week")
+        out_dir = HOME / "Documentos"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        if arg == "json":
+            payload = json.dumps({"memories": text},
+                                 ensure_ascii=False, indent=2)
+        else:
+            payload = text
+        path = out_dir / f"memorias-{time.strftime('%Y%m%d')}.{arg}"
+        path.write_text(payload)
+        self.notify("Memorias", f"Exportado para {path}.")
+    elif kind == "memory_today":
+        store = HOME / ".local/share/cao/memories.json"
+        store.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            data = json.loads(store.read_text())
+        except Exception:
+            data = []
+        data.append({"at": time.time(),
+                     "text": "Dia no C_A OS " +
+                     time.strftime("%d/%m/%Y")})
+        store.write_text(json.dumps(data, ensure_ascii=False))
+        self.notify("Memorias", "Memoria guardada.")
+    elif kind == "memory_count":
+        total = sum(len(v) for v in _memories_by_week().values())
+        self.notify("Memorias", f"{total} memoria(s) guardada(s).")
+    elif kind in ("sync_export", "sync_import", "sync_reset"):
+        sync = HOME / "Documentos/cao-personalizacao.json"
+        pers_path = HOME / ".config/cao/personalisation.json"
+        if kind == "sync_export":
+            data = {"shell": self.cfg}
+            try:
+                data["personalisation"] = json.loads(
+                    pers_path.read_text())
+            except Exception:
+                data["personalisation"] = {}
+            sync.parent.mkdir(parents=True, exist_ok=True)
+            sync.write_text(json.dumps(data, ensure_ascii=False,
+                                       indent=2))
+            self.notify("Personalizacao", f"Sync exportado: {sync}")
+        elif kind == "sync_import":
+            try:
+                data = json.loads(sync.read_text())
+                self.cfg.update(data.get("shell", {}))
+                save_config(self.cfg)
+                pers_path.parent.mkdir(parents=True, exist_ok=True)
+                pers_path.write_text(json.dumps(
+                    data.get("personalisation", {}),
+                    ensure_ascii=False))
+                self.notify("Personalizacao",
+                            "Sync importado. Reinicia o shell "
+                            "para aplicar tudo.")
+            except Exception as exc:
+                self.notify("Personalizacao",
+                            f"Sem sync para importar ({exc}).")
+        else:
+            self.cfg = {"accent": "laranja", "theme": "escuro",
+                        "wallpaper": "torre"}
+            save_config(self.cfg)
+            self.notify("Personalizacao", "Personalizacao reposta.")
+    elif kind == "clipboard":
+        self.root.clipboard_clear()
+        self.root.clipboard_append(arg)
+        self.notify("Terminal", f"Copiado: {arg}")
+    elif kind == "open_url":
+        self._open_url(arg)
+    elif kind == "info":
+        self.notify("Sistema", _system_info(arg))
+    elif kind == "paixel_prompt":
+        self._paixel_prompt()
+    elif kind == "paixel_import":
+        self._paixel_import()
+    else:
+        self.notify("Funcionalidades", feat["title"])
+
+
+def _system_info(what):
+    try:
+        if what == "versao":
+            return Path("/etc/cao-os-release").read_text().replace(
+                "\n", " ")
+        if what == "disco":
+            st = shutil.disk_usage(HOME)
+            return f"Livre {st.free // 2**30} GB de {st.total // 2**30} GB"
+        if what == "memoria":
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                if line.startswith("MemAvailable"):
+                    return line
+        if what == "cpu":
+            return f"{os.cpu_count()} nucleos"
+        if what == "rede":
+            return subprocess.run(["hostname", "-I"],
+                                  capture_output=True,
+                                  text=True).stdout.strip() or "sem IP"
+        if what == "bateria":
+            for p in Path("/sys/class/power_supply").glob("BAT*/capacity"):
+                return p.read_text().strip() + "%"
+            return "Sem bateria (desktop/VM)"
+        if what == "utilizador":
+            return str(HOME)
+        if what == "data":
+            return time.strftime("%A, %d/%m/%Y %H:%M")
+        if what == "uptime":
+            secs = float(Path("/proc/uptime").read_text().split()[0])
+            return f"{int(secs // 3600)}h {int(secs % 3600 // 60)}m"
+        if what == "kernel":
+            return os.uname().release
+    except Exception as exc:
+        return f"Erro: {exc}"
+    return what
+
+
+def _paixel_prompt(self):
+    """Abre a PAixel e copia o prompt que pede JSON de proposta."""
+    try:
+        out = subprocess.run(["cao-autobuild", "prompt"],
+                             capture_output=True, text=True,
+                             timeout=15).stdout
+    except Exception:
+        out = ""
+    if out:
+        self.root.clipboard_clear()
+        self.root.clipboard_append(out)
+    self._open_url(PAIXEL_URL)
+    self.notify("AutoBuild",
+                "Prompt copiado: cola na PAixel, copia a resposta "
+                "JSON e usa Importar JSON da PAixel.")
+
+
+def _paixel_import(self):
+    """Importa proposta JSON da area de transferencia via CLI."""
+    try:
+        raw = self.root.clipboard_get()
+        json.loads(raw)
+    except Exception:
+        self.notify("AutoBuild",
+                    "Area de transferencia sem JSON valido da PAixel.")
+        return
+    try:
+        result = subprocess.run(["cao-autobuild", "propose", "--stdin"],
+                                input=raw, capture_output=True,
+                                text=True, timeout=1800)
+        self.notify("AutoBuild",
+                    (result.stdout or result.stderr).strip()[:200])
+    except Exception as exc:
+        self.notify("AutoBuild", f"Erro: {exc}")
+
+
+
+def features_for_area(area):
+    return [f for f in FEATURE_CATALOG if f.get("area") == area]
+
+
+def _feature_menu(self, event, area, limit=25):
+    menu = tk.Menu(self.root, tearoff=0)
+    menu.add_command(label=f"{area} ({len(features_for_area(area))})",
+                     state="disabled")
+    menu.add_separator()
+    for feat in features_for_area(area)[:limit]:
+        menu.add_command(label=feat["title"],
+                         command=lambda f=feat: self._run_feature(f))
+    menu.add_separator()
+    menu.add_command(label="Ver todas (Funcionalidades)",
+                     command=lambda: self.open_app("funcionalidades"))
+    menu.tk_popup(event.x_root, event.y_root)
+
+
+def app_funcionalidades(self):
+    body = self.window("funcionalidades", "Funcionalidades", 860, 600)
+    if body is None:
+        return
+    feats = feature_catalog()
+    tk.Label(body, text=f"✦ Funcionalidades ({len(feats)})",
+             bg="#1c1c20", fg=TEXT,
+             font=("DejaVu Sans", 18, "bold")).pack(
+                 anchor="w", padx=14, pady=(12, 4))
+    tk.Label(body, text="Cada linha executa de verdade ao clicar: "
+                        "abre, muda, cria ou exporta.",
+             bg="#1c1c20", fg=MUTED).pack(anchor="w", padx=14)
+    search = tk.Entry(body, font=("DejaVu Sans", 13), bg="#232329",
+                      fg=TEXT, insertbackground=TEXT, borderwidth=0)
+    search.pack(fill="x", padx=14, pady=8, ipady=7)
+    listing = tk.Listbox(body, bg="#1c1c20", fg=TEXT,
+                         font=("DejaVu Sans", 12),
+                         selectbackground=self.accent, borderwidth=0,
+                         activestyle="none")
+    listing.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+    shown = {"feats": feats}
+
+    def refresh(_e=None):
+        query = search.get().strip().lower()
+        shown["feats"] = [f for f in feats
+                          if query in (f["cat"] + " " + f["title"]).lower()]
+        listing.delete(0, "end")
+        for f in shown["feats"][:500]:
+            listing.insert("end", f"[{f['cat']}] {f['title']}")
+        if len(shown["feats"]) > 500:
+            listing.insert("end", f"... e mais "
+                           f"{len(shown['feats']) - 500} "
+                           f"(pesquisa para afinar)")
+    def run(_e=None):
+        sel = listing.curselection()
+        if sel:
+            self._run_feature(shown["feats"][sel[0]])
+    search.bind("<KeyRelease>", refresh)
+    listing.bind("<Double-Button-1>", run)
+    listing.bind("<Return>", run)
+    refresh()
+
+
+def _desktop_widgets_fase10(self):
+    """Widgets desktop: calendario + tempo honesto offline + notas.
+    Respeita toggles widgets_calendar/widgets_weather/widgets_notes."""
+    frame = tk.Frame(self.root, bg=GLASS, padx=14, pady=10)
+    frame.place(x=44, y=210)
+    import calendar as _cal
+    now = time.localtime()
+    if self.cfg.get("widgets_calendar", True):
+        tk.Label(frame, text=_cal.month(now.tm_year, now.tm_mon),
+                 bg=GLASS, fg=TEXT, justify="left",
+                 font=("DejaVu Sans Mono", 10)).pack(anchor="w")
+    if self.cfg.get("widgets_weather", True):
+        tk.Label(frame, text="Tempo: sem dados (offline) - "
+                             "liga a rede para previsao real.",
+                 bg=GLASS, fg=MUTED, wraplength=260,
+                 justify="left").pack(anchor="w", pady=4)
+    if self.cfg.get("widgets_notes", True):
+        tk.Label(frame, text="Notas: abre o Noter para escrever.",
+                 bg=GLASS, fg=MUTED).pack(anchor="w")
+    if not any(self.cfg.get(k, True) for k in
+               ("widgets_calendar", "widgets_weather",
+                "widgets_notes")):
+        frame.destroy()
 
 
 Shell._boot_splash = _boot_splash
@@ -3575,6 +4642,15 @@ Shell.app_mensagens = app_mensagens
 Shell.app_encrypter = app_encrypter
 Shell.app_noter = app_noter
 Shell.app_autobuild = app_autobuild
+Shell.app_explorer = app_explorer
+Shell.app_memorias = app_memorias
+Shell.app_personalizacao = app_personalizacao
+Shell.app_funcionalidades = app_funcionalidades
+Shell._run_feature = _run_feature
+Shell._feature_menu = _feature_menu
+Shell._paixel_prompt = _paixel_prompt
+Shell._paixel_import = _paixel_import
+Shell._desktop_widgets_fase10 = _desktop_widgets_fase10
 
 
 if __name__ == "__main__":

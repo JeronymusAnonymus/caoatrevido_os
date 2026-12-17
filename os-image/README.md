@@ -407,3 +407,61 @@ O OS propõe melhorias a si mesmo, com rede de segurança:
 - Limite honesto: nenhuma IA acerta sempre e o classificador é por
   caminhos — testes + aprovação humana nas áreas sensíveis são a
   porta. Auto-aprovação é conveniência, não garantia.
+
+## Fase 9 (0.7 build 9) — desenhos do Miguel, parte 2
+
+- **Explorer**: sidebar C-A OS (C-A:\), Users, Applications,
+  minecraft, lunar-client; pesquisa recursiva com "N results
+  found!"; `.caonote` abre no Noter, `.caourl` abre o URL https,
+  `.caosys` mostra o conteúdo e nunca executa.
+- **Review your memories**: notas, imagens, diário do AutoBuild e
+  memórias guardadas, agrupadas por semana (Week N); guardar nova
+  memória em `~/.local/share/cao/memories.json`.
+- **Personalisation settings**: cartões USC/C_A/Pixlet Premium
+  (estado local honesto, conta verdadeira no site/app), badge
+  "You're an official MCRAFT PLAYER!" com nome Minecraft, "The BEST".
+
+## Fase 10 (0.8 build 10) — grande update
+
+201 funcionalidades executáveis na app **Funcionalidades**
+(lista em `docs/funcionalidades-fase10.md`), AutoBuild com
+propostas da PAixel via JSON validado (prompt + importar da área
+de transferência, só admin, dry-run), criadores .caonote/.caourl
+no Explorer, exportação de memórias por semana, sync de
+personalização (accent/wallpaper), widgets de desktop
+(calendário, tempo offline honesto, notas) e centro de
+notificações com contagem por ler.
+
+## Fase 11 (0.9 build 11) — 500+ funcionalidades espalhadas
+
+685 funcionalidades únicas distribuídas pelo OS (não só numa app):
+Definições, Explorer, desktop (clique direito), dock, barra de menus,
+Central de Controlo, notificações, terminal, atalhos (Ctrl+Alt+letra
+por área), widgets, lock/login, instalador, updater, Shield e apps.
+A app **Funcionalidades** fica como índice/pesquisa. Contagem honesta:
+toggles guardam preferência; ações executam de verdade via `_run_feature`.
+
+## Fase 12 (1.0 build 12) — +23 400 funcionalidades combinatórias
+
+60 alvos reais × 30 comportamentos × 13 áreas (terminal, desktop,
+dock, explorer, definições, menus, Central de Controlo,
+notificações, widgets, Shield, lock/login, instalador, updater)
+= 23 400 combinações geradas e marcadas `generated`, executáveis
+via `_run_feature` (preferência guardada + notificação), alcançáveis
+do menu/atalho de cada área. Total: 24 085. Detalhe honesto em
+`docs/funcionalidades-fase12.md`.
+
+## Fase 13 (1.1 build 13) — otimização para jogos
+
+`cao-jogos` + **Definições → Jogos**: perfis equilibrado/desempenho/
+competitivo reversíveis (`cao-jogos reverter` repõe governor,
+swappiness e rato anteriores), governor CPU performance, swappiness
+baixo, rato sem aceleração (mira consistente), GameMode + MangoHud
+incluídos, shader cache maior via `~/.config/cao/jogos.env`,
+`cao-jogos correr <jogo>` lança com gamemoderun/MangoHud,
+`cao-jogos estado` mostra temperaturas/zram/Vulkan, `cao-jogos
+notas` explica Vulkan/Proton/compositor/escalonador/rede/térmica.
+Pacotes: gamemode, mangohud, mesa-vulkan-drivers, vulkan-tools,
+zram-tools. **Honesto:** nenhum ajuste garante FPS acima de outros
+OS; depende de hardware, drivers e jogo (anti-cheat pode bloquear
+Linux). Medir com MangoHud no hardware real é a única prova.

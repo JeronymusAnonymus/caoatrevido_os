@@ -1,7 +1,7 @@
 {
-  "build": 8,
+  "build": 13,
   "channel": "stable",
-  "description": "C_A AutoBuild: o OS propõe melhorias a si mesmo numa branch própria, com testes+audit como porta; risco baixo entra sozinho, segurança/login/regras/instalador/eliminações precisam de aprovação humana; rollback, limite diário, diário e dry-run ligado por predefinição.",
+  "description": "Fase 13: otimizacao para jogos honesta e reversivel (cao-jogos + Definicoes > Jogos): perfis equilibrado/desempenho/competitivo, governor performance, swappiness, rato sem aceleracao, GameMode/MangoHud, shader cache, Vulkan/Proton notas, temperaturas, zram. Sem promessas de FPS.",
   "min_version": "0.1",
-  "version": "0.6"
+  "version": "1.1"
 }

@@ -72,3 +72,9 @@ ntfs-3g
 cryptsetup
 cryptsetup-initramfs
 console-setup
+# Fase 13: gaming (GameMode, MangoHud, Vulkan Mesa, zram)
+gamemode
+mangohud
+mesa-vulkan-drivers
+vulkan-tools
+zram-tools

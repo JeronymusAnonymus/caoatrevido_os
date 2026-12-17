@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""cao-jogos - otimizacao honesta para jogos no C_A OS (fase 13).
+
+Ajustes reais e reversiveis de Linux gaming, sem promessas de FPS:
+nenhum ajuste garante "melhor que outros OS" - depende de hardware,
+drivers e do jogo. O que fazemos e remover obstaculos conhecidos.
+
+Comandos:
+  estado                 mostra governor, temperaturas, ferramentas
+  perfil <nome>          equilibrado | desempenho | competitivo
+  reverter               repoe o estado anterior ao perfil
+  correr <comando...>    lanca jogo com gamemoderun/MangoHud se existirem
+  notas                  Vulkan/Proton/shader-cache/escalonador (texto)
+
+Tudo o que muda fica registado em ~/.config/cao/jogos-estado.json
+para o reverter ser exato. Variaveis de ambiente vao para
+~/.config/cao/jogos.env (source manual ou via 'correr').
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+CFG = Path.home() / ".config" / "cao"
+STATE = CFG / "jogos-estado.json"
+ENV_FILE = CFG / "jogos.env"
+
+PROFILES = {
+    # governor, swappiness, mouse_accel_off, mangohud, shader_cache_mb
+    "equilibrado": dict(governor="schedutil", swappiness=60,
+                        mouse_accel=False, mangohud=False,
+                        shader_cache_mb=1024),
+    "desempenho": dict(governor="performance", swappiness=10,
+                       mouse_accel=True, mangohud=True,
+                       shader_cache_mb=4096),
+    "competitivo": dict(governor="performance", swappiness=1,
+                        mouse_accel=True, mangohud=True,
+                        shader_cache_mb=8192),
+}
+
+
+def read_first(pattern):
+    for p in sorted(Path("/sys/devices/system/cpu").glob(pattern)):
+        try:
+            return p.read_text().strip()
+        except OSError:
+            pass
+    return None
+
+
+def governor():
+    return read_first("cpu*/cpufreq/scaling_governor")
+
+
+def set_governor(name):
+    done = []
+    for p in sorted(Path("/sys/devices/system/cpu").glob(
+            "cpu*/cpufreq/scaling_governor")):
+        try:
+            avail = (p.parent / "scaling_available_governors")
+            if avail.exists() and name not in avail.read_text().split():
+                continue
+            subprocess.run(["sudo", "tee", str(p)], input=name + "\n",
+                           capture_output=True, text=True, check=False)
+            done.append(str(p))
+        except OSError:
+            pass
+    return done
+
+
+def swappiness():
+    try:
+        return int(Path("/proc/sys/vm/swappiness").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def set_swappiness(value):
+    subprocess.run(["sudo", "tee", "/proc/sys/vm/swappiness"],
+                   input=f"{value}\n", capture_output=True, text=True,
+                   check=False)
+
+
+def temperatures():
+    out = []
+    for zone in sorted(Path("/sys/class/thermal").glob("thermal_zone*")):
+        try:
+            kind = (zone / "type").read_text().strip()
+            milli = int((zone / "temp").read_text())
+            out.append((kind, milli / 1000.0))
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+def zram_active():
+    try:
+        return "zram" in Path("/proc/swaps").read_text()
+    except OSError:
+        return False
+
+
+def mouse_accel_off(on):
+    # X11: xset m 0 0 desliga aceleracao (input cru p/ mira consistente).
+    if shutil.which("xset") and os.environ.get("DISPLAY"):
+        subprocess.run(["xset", "m", "0", "0"] if on else ["xset", "m"],
+                       capture_output=True, check=False)
+        return True
+    return False
+
+
+def write_env(profile):
+    CFG.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "# Gerado por cao-jogos - variaveis para jogos (reversivel:",
+        "# apaga este ficheiro ou corre 'cao-jogos reverter').",
+        f"export __GL_SHADER_DISK_CACHE_SIZE={profile['shader_cache_mb'] * 1024 * 1024}",
+        "export __GL_SHADER_DISK_CACHE=1",
+        "export DXVK_STATE_CACHE=1",
+        "export VKD3D_SHADER_CACHE=1",
+    ]
+    if profile["mangohud"]:
+        lines.append("export MANGOHUD=1")
+    ENV_FILE.write_text("\n".join(lines) + "\n")
+
+
+def estado():
+    print(f"Governor CPU: {governor() or 'desconhecido'}")
+    print(f"Swappiness: {swappiness()}")
+    print(f"zram ativo: {'sim' if zram_active() else 'nao'}")
+    for tool in ("gamemoderun", "mangohud", "vulkaninfo", "steam"):
+        print(f"{tool}: {shutil.which(tool) or 'nao instalado'}")
+    temps = temperatures()
+    if temps:
+        for kind, celsius in temps:
+            print(f"Temperatura {kind}: {celsius:.0f} C")
+    else:
+        print("Temperaturas: sem sensores legiveis")
+    if STATE.exists():
+        print("Perfil aplicado:", json.loads(
+            STATE.read_text()).get("perfil"))
+
+
+def perfil(name):
+    if name not in PROFILES:
+        print("Perfis:", ", ".join(PROFILES))
+        return 2
+    prof = PROFILES[name]
+    CFG.mkdir(parents=True, exist_ok=True)
+    backup = {"perfil": name, "governor_antes": governor(),
+              "swappiness_antes": swappiness()}
+    STATE.write_text(json.dumps(backup, indent=2))
+    changed = set_governor(prof["governor"])
+    set_swappiness(prof["swappiness"])
+    accel = mouse_accel_off(prof["mouse_accel"])
+    write_env(prof)
+    print(f"Perfil {name} aplicado:")
+    print(f"  governor -> {prof['governor']} ({len(changed)} CPUs)")
+    print(f"  swappiness -> {prof['swappiness']}")
+    print(f"  aceleracao do rato desligada: {'sim' if accel else 'sem X11'}")
+    print(f"  shader cache: {prof['shader_cache_mb']} MB (jogos.env)")
+    print("  Reverter: cao-jogos reverter")
+    print("  Nota honesta: isto remove obstaculos; FPS depende de "
+          "hardware/drivers/jogo.")
+    return 0
+
+
+def reverter():
+    if not STATE.exists():
+        print("Sem perfil aplicado; nada a reverter.")
+        return 0
+    backup = json.loads(STATE.read_text())
+    if backup.get("governor_antes"):
+        set_governor(backup["governor_antes"])
+    if backup.get("swappiness_antes") is not None:
+        set_swappiness(backup["swappiness_antes"])
+    mouse_accel_off(False)
+    ENV_FILE.unlink(missing_ok=True)
+    STATE.unlink(missing_ok=True)
+    print("Estado anterior reposto.")
+    return 0
+
+
+def correr(cmd):
+    if not cmd:
+        print("Uso: cao-jogos correr <comando...>")
+        return 2
+    env = dict(os.environ)
+    if ENV_FILE.exists():
+        for line in ENV_FILE.read_text().splitlines():
+            if line.startswith("export ") and "=" in line:
+                key, value = line[7:].split("=", 1)
+                env[key] = value
+    prefix = []
+    if shutil.which("gamemoderun"):
+        prefix.append("gamemoderun")
+    if shutil.which("mangohud") and env.get("MANGOHUD") == "1":
+        prefix.append("mangohud")
+    print("A lancar:", " ".join(prefix + cmd))
+    return subprocess.run(prefix + cmd, env=env).returncode
+
+
+NOTES = """Notas honestas de gaming no C_A OS
+- Vulkan: drivers Mesa (Intel/AMD) ou NVIDIA proprietario; verifica
+  com 'vulkaninfo'. Sem Vulkan, Proton/DXVK nao corre.
+- Proton (Steam): ativa Steam Play para todos os titulos; Proton GE
+  ajuda em alguns jogos. Anti-cheat pode bloquear Linux - nao e
+  contornavel por ajustes.
+- Shader cache maior (jogos.env) reduz stutter de compilacao.
+- Compositor: Openbox nao faz bypass automatico; jogos em ecra
+  inteiro sem compositor pesado ja evitam a maior parte do atraso.
+- Escalonador: kernel Debian padrao (CFS/EEVDF). Kernels "gaming"
+  (zen/xanmod) sao opcao manual via Loja/apt - ganhos variam e
+  podem partir drivers; nao instalamos por omissao.
+- Rede: cabo > Wi-Fi para latencia; nao ha tweak magico de ping.
+- Termica: 'cao-jogos estado' mostra temperaturas; acima de ~90 C
+  o CPU/GPU reduz relogios (thermal throttling) e nenhum ajuste
+  de software compensa arrefecimento insuficiente.
+- Nenhum ajuste garante FPS acima de outros OS. Medir com MangoHud
+  no teu hardware e a unica prova.
+"""
+
+
+def main(argv):
+    if not argv or argv[0] == "estado":
+        estado()
+        return 0
+    if argv[0] == "perfil" and len(argv) == 2:
+        return perfil(argv[1])
+    if argv[0] == "reverter":
+        return reverter()
+    if argv[0] == "correr":
+        return correr(argv[1:])
+    if argv[0] == "notas":
+        print(NOTES)
+        return 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

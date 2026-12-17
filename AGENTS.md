@@ -1889,3 +1889,65 @@ do destinatário (45s).
   logs/chat/argv (credential helper efémero via ambiente).
 - Limite honesto: classificador por caminhos, IA pode errar;
   testes + humano nas áreas sensíveis são a porta.
+
+## Fase 9 (0.7 build 9)
+
+Explorer (pesquisa, .caonote/.caosys/.caourl, C-A:\), Review your memories por semanas, Personalisation settings (USC/C_A/Pixlet Premium, MCRAFT PLAYER). Desenhos do Miguel 17 dez 2026, taskbar de baixo ignorada como pedido.
+
+## Fase 10 (0.8 build 10) — grande update, 201 funcionalidades
+
+- **Registo de funcionalidades** no `cao-shell`
+  (`FEATURE_CATALOG`/`feature_catalog()`/`_run_feature`): 201
+  entradas únicas executáveis na app **Funcionalidades**
+  (pesquisa + duplo clique executa): abrir apps, accent/wallpaper/
+  tema/texto, 50 toggles de definições guardados, atalhos, criar
+  ficheiros .caonote/.caourl/.txt/.md, exportar memórias, sync de
+  personalização, notificações de teste, comandos copiados, URLs,
+  info do sistema, widgets e preferências. Lista completa em
+  `docs/funcionalidades-fase10.md`. Contagem honesta: 201
+  implementadas e ligadas ao executor; toggles guardam preferência
+  em `~/.config/cao-shell.json` e os principais (notificações,
+  widgets, movimento reduzido) são respeitados pelo shell já;
+  os restantes ficam guardados para as apps lerem.
+- **AutoBuild PAixel real**: `cao-autobuild prompt` imprime o
+  prompt que pede JSON de proposta; app AutoBuild copia o prompt,
+  abre a PAixel e importa a resposta JSON da área de
+  transferência (`propose --stdin`). `validate_import` recusa
+  caminhos absolutos/`..`/`.git`, >20 ficheiros, conteúdos
+  não-texto; classificador de risco + testes + aprovação humana
+  nas áreas sensíveis continuam a ser a porta. Só admin, dry-run.
+- **Explorer**: botões criadores + Nota .caonote / + Link .caourl /
+  + Texto .txt na pasta atual.
+- **Memórias**: exportar semana atual/todas em .md/.txt/.json
+  para Documentos; botão na app.
+- **Personalisation**: accent clicável + exportar/importar sync
+  (`Documentos/cao-personalizacao.json`, shell + personalisation).
+- **Widgets desktop**: calendário do mês, tempo honesto offline
+  (sem dados inventados), notas; toggles próprios.
+- **Notificações**: cabeçalho com contagem por ler e ajuda.
+
+## Fase 11 (0.9 build 11)
+- 685 funcionalidades com campo `area`, alcançáveis do sítio natural
+  (menus de contexto, Ctrl+Alt+letra por área, desktop/menubar
+  clique direito); app Funcionalidades = índice. Teste exige ≥500 e
+  todas as áreas. Commit local, não publicado sem o Miguel dizer.
+
+## Fase 12 (1.0 build 12)
+- +23 400 funcionalidades **combinatórias geradas** (60 alvos ×
+  30 comportamentos × 13 áreas), total 24 085 únicas, marcadas
+  `generated=True`; executáveis via `_run_feature` (toggle guardado
+  + notificação), alcançáveis por área (menus Ctrl+Alt+letra,
+  clique direito desktop/menubar), app Funcionalidades = índice
+  (cap 500 linhas). Honesto: combinações geradas, nem todas mudam
+  já comportamento em todo o OS. Ver
+  `docs/funcionalidades-fase12.md`. Teste exige ≥10 000 geradas e
+  ≥1 000 por área nas 13 áreas. Commit local, não publicado sem o
+  Miguel dizer.
+
+## Fase 13 (1.1 build 13) — gaming
+- `cao-jogos` (estado/perfil/reverter/correr/notas) + Definições →
+  Jogos: governor, swappiness, rato sem aceleração, GameMode/
+  MangoHud, shader cache env, temperaturas, zram, notas Vulkan/
+  Proton. Reversível com backup em ~/.config/cao/jogos-estado.json.
+  Sem promessas de FPS/"melhor que outros OS". Commit local, não
+  publicado sem o Miguel dizer.
