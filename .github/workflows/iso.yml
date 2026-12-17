@@ -33,7 +33,7 @@ jobs:
           set -o pipefail
           sudo env BUILD_DIR=/opt/cao-build bash ./build.sh 2>&1 | tee /tmp/cao-build.log
           ls -lh out/
-          sha256sum out/cao-os-0.1-amd64.iso | tee out/SHA256SUMS.txt
+          sha256sum out/cao-os-0.1-amd64.iso | sudo tee out/SHA256SUMS.txt
 
       - name: Mostrar erro nas anotacoes (se falhar)
         if: failure()
