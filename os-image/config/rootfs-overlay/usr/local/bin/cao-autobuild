@@ -280,19 +280,20 @@ def run_gate(repo, cfg):
         cmds = [cfg["test_cmd"]]
     else:
         cmds = [
-            [sys.executable, "-m", "unittest", "discover", "-s",
-             "cao_atrevido_os/tests"],
-            [sys.executable, "-m",
-             "caoatrevido_os.caoatrevido_os.security_audit"],
+            [sys.executable, "-m", "unittest", "discover", "-s", "tests"],
+            [sys.executable, "-m", "caoatrevido_os.security_audit"],
         ]
+    gate_cwd = Path(repo) / "cao_atrevido_os"
+    if not gate_cwd.is_dir():
+        gate_cwd = Path(repo)
     notes = []
     for cmd in cmds:
         if isinstance(cmd, str):
-            result = subprocess.run(cmd, shell=True, cwd=repo,
+            result = subprocess.run(cmd, shell=True, cwd=gate_cwd,
                                     capture_output=True, text=True,
                                     timeout=1800)
         else:
-            result = subprocess.run(cmd, cwd=repo, capture_output=True,
+            result = subprocess.run(cmd, cwd=gate_cwd, capture_output=True,
                                     text=True, timeout=1800)
         tail = (result.stdout + result.stderr).strip().splitlines()[-3:]
         notes.append(" ".join(tail))
