@@ -1,7 +1,7 @@
 {
-  "build": 30,
+  "build": 31,
   "channel": "stable",
-  "description": "Fase 30: Java built-in (default-jre grafico + default-jdk-headless) e TLauncher na dock/Launchpad (launcher nao oficial de terceiros, descarregado do site oficial tlauncher.org no 1.o clique para ~/.local/share/tlauncher; o Updater instala o Java em instalacoes antigas). Inclui teclado PT por defeito com botoes PT/US e perfil local generico (Cao_Atrevido/ADMIN so para o Miguel). Mantem Fase 29: jogos pequenos (snake/campo minado/2048) + pagina sobre, desenho, mapamental, cartoes, tradutor offline.",
+  "description": "Fase 31: C_A Tools tipo 3uTools - pen de update limpo (cao-tools criar-pen/aplicar/restaurar, checksum SHA-256 verificado, pedido de versao preservar dados ou limpo, backup de /home para a pen primeiro, confirmacao nome exato + SIM, recusa disco do sistema) + Definicoes C_A Tools. Mantem Fase 30: Java built-in e TLauncher nao oficial, teclado PT botoes PT/US, perfil local generico. Mantem Fase 29: jogos e sobre polida, desenho, mapamental, cartoes, tradutor offline. jogos snake campo minado 2048 sobre.",
   "min_version": "0.1",
-  "version": "2.8"
+  "version": "2.9"
 }

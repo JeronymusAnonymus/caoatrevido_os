@@ -3198,6 +3198,30 @@ class Shell:
                             lambda t=tipo: self._run_term(
                                 ["cao-imprimir", "resultado", t]))
 
+
+        def show_tools():
+            self._settings_title(content, "C_A Tools")
+            note("Pen de update limpo tipo 3uTools (cao-tools): grava a "
+                 "ISO com checksum verificado, pedido de versao, "
+                 "preservar dados ou limpo, backup primeiro. "
+                 "Reinstalar apaga a particao do sistema - sempre "
+                 "nome exato do disco + SIM.")
+            frame = card("Estado", "Pedido de update na pen")
+            card_button(frame, "Ver",
+                        lambda: self._run_term(["cao-tools", "estado"]))
+            frame = card("Criar pen de update",
+                         "cao-tools criar-pen --iso ... --disco /dev/sdX "
+                         "--versao 2.8 --modo preservar")
+            card_button(frame, "Ajuda",
+                        lambda: self._run_term(
+                            ["cao-tools", "criar-pen", "--help"]),
+                        accent=True)
+            frame = card("Aplicar update da pen",
+                         "Arranca pela pen e corre cao-tools aplicar")
+            card_button(frame, "Ajuda",
+                        lambda: self._run_term(
+                            ["cao-tools", "aplicar", "--help"]))
+
         def show_scanner():
             self._settings_title(content, "Scanner")
             note("Scanners SANE (cao-scanner). Digitalizacoes ficam em "
@@ -3733,6 +3757,7 @@ class Shell:
             ("bateria", "Energia e bateria", show_bateria),
             ("terminal", "Terminal e touchpad", show_terminal),
             ("update", "C_A Update", show_update),
+            ("tools", "C_A Tools", show_tools),
         ]
         renderers = {key: fn for key, _label, fn in categories}
         renderers.update({

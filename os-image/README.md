@@ -1132,6 +1132,17 @@ novo (stdlib). Provado nos testes com passos do Snake
 seguro e cascata, fusões do 2048 nas 4 direções e
 recordes; fotos em `~/workspace/linux29-photos/`.
 
+## Fase 31 (2.9 build 31) - C_A Tools
+
+Pen de update limpo tipo 3uTools: `sudo cao-tools criar-pen
+--iso cao-os.iso --disco /dev/sdX --versao 2.8 --modo preservar`
+verifica o SHA-256 contra SHA256SUMS.txt, grava a ISO bootavel e
+cria particao CAO-TOOLS com o pedido. Arrancar pela pen e
+`sudo cao-tools aplicar --disco /dev/sdY` faz backup de /home
+para a pen, reinstala (cao-instalar) e permite restaurar dados.
+Modo limpo nao repoe dados. Confirmacao: nome exato + SIM;
+recusa disco do sistema/live. Honesto: reinstalar apaga a
+particao do sistema; preservar = backup + reposicao.
 ## Fase 30 (2.8 build 30) — Java built-in + TLauncher
 
 **Java built-in**: a imagem traz `default-jre` (runtime gráfico,

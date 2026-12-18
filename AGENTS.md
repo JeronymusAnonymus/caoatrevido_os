@@ -2365,6 +2365,9 @@ Explorer (pesquisa, .caonote/.caosys/.caourl, C-A:\), Review your memories por s
   Alteracoes por commitar/publicar sem o Miguel dizer
   (fases 15-28 mesma worktree).
 
+## C_A Tools fase 31 (2.9 build 31)
+
+- `cao-tools` pen update limpo, checksum, backup, preservar/limpo, confirmacao nome+SIM. Definições > C_A Tools.
 ## Teclado PT/US (2026-12-17, branch `fix-teclado-pt`)
 
 - Sessão gráfica arranca em layout PT por defeito: `.xinitrc` lê

@@ -151,6 +151,7 @@ ICONS = {
     "def-bateria": ("Energia e bateria", "definicoes",
                     "#15803d", "#052e16", "bateria_saude"),
     "def-update": ("C_A Update", "definicoes", "#16a34a", "#052e16", "atualizar"),
+    "def-tools": ("C_A Tools", "definicoes", "#ea580c", "#7c2d12", "pen_update"),
     # ----- tipos de ficheiro (Explorer / Ficheiros) -----
     "pasta": ("Pasta", "ficheiros", "#fbbf24", "#d97706", "pasta_aberta"),
     "ficheiro": ("Ficheiro", "ficheiros", "#e7e5e4", "#a8a29e", "documento"),
@@ -609,6 +610,13 @@ def _atualizar(g):
     g.circle(50, 50, 29, fill=(255, 255, 255, 30))
     g.line([(50, 68), (50, 36)], 8)
     g.line([(36, 48), (50, 33), (64, 48)], 8, AMBER)
+
+
+def _pen_update(g):
+    g.rect(38, 22, 62, 58, 6, fill=W, outline=None)
+    g.rect(44, 58, 56, 76, 4, fill=AMBER, outline=None)
+    g.line([(50, 48), (50, 32)], 7, ORANGE)
+    g.line([(41, 39), (50, 30), (59, 39)], 7, ORANGE)
 
 
 def _pasta_aberta(g):

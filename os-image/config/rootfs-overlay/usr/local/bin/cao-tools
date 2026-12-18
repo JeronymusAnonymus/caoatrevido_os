@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""C_A Tools - tipo 3uTools para o C_A OS.
+
+Cria uma pen de update limpo: grava a ISO (bootavel), verifica o
+checksum SHA-256, e cria uma particao CAO-TOOLS no espaco livre com
+o pedido de update (versao, preservar dados ou limpo, backup).
+Ao arrancar pela pen, `cao-tools aplicar` le o pedido, faz backup
+dos dados do utilizador para a pen (se pedido), reinstala o sistema
+com cao-instalar e repoe os dados.
+
+Seguranca: recusa o disco do sistema/live, exige nome exato do
+disco + SIM, nunca apaga sem confirmacao. Sem garantias falsas:
+reinstalar apaga a particao do sistema; preservar dados = backup
++ reposicao de /home, nao magia.
+"""
+import argparse, hashlib, json, os, shutil, subprocess, sys, tarfile, time
+from pathlib import Path
+
+CONFIG_NAME = "cao-tools-pedido.json"
+BACKUP_NAME = "cao-tools-backup.tar.gz"
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def verificar_iso(iso, sums=None):
+    """Devolve (ok, digest, esperado|None)."""
+    digest = sha256_file(iso)
+    esperado = None
+    candidatos = [sums] if sums else [str(Path(iso).parent / "SHA256SUMS.txt")]
+    for cand in candidatos:
+        if cand and Path(cand).exists():
+            for linha in Path(cand).read_text().splitlines():
+                partes = linha.split()
+                if len(partes) >= 2 and Path(iso).name in partes[1]:
+                    esperado = partes[0].lower()
+    return (esperado is None or esperado == digest), digest, esperado
+
+def validar_pedido(p):
+    if p.get("modo") not in ("preservar", "limpo"):
+        raise ValueError("modo tem de ser preservar ou limpo")
+    if not str(p.get("versao", "")).strip():
+        raise ValueError("versao em falta")
+    return {"versao": str(p["versao"]), "modo": p["modo"],
+            "backup": bool(p.get("backup", True)),
+            "criado": p.get("criado") or time.strftime("%Y-%m-%dT%H:%M:%S")}
+
+def disco_sistema():
+    discos = set()
+    for alvo in ("/", "/run/live/medium"):
+        try:
+            src = subprocess.check_output(
+                ["findmnt", "-no", "SOURCE", alvo], text=True).strip()
+            pk = subprocess.check_output(
+                ["lsblk", "-no", "PKNAME", src], text=True).strip()
+            if pk:
+                discos.add("/dev/" + pk.splitlines()[0])
+        except Exception:
+            pass
+    return discos
+
+def confirmar(disco, frase):
+    print(f"ATENCAO: {frase}")
+    print(f"Disco alvo: {disco} - TODOS os dados nele serao apagados.")
+    nome = input(f"Escreve o nome exato do disco ({disco}): ").strip()
+    if nome != disco:
+        print("Nome nao confere. Cancelado."); return False
+    return input("Escreve SIM para continuar: ").strip() == "SIM"
+
+def criar_pen(args):
+    iso = Path(args.iso)
+    if not iso.exists():
+        print(f"ISO nao encontrada: {iso}"); return 1
+    ok, digest, esperado = verificar_iso(iso, args.sums)
+    print(f"SHA-256: {digest}")
+    if esperado:
+        print("Checksum:", "OK" if ok else "NAO CONFERE")
+        if not ok:
+            print("ISO corrompida ou errada. Nao gravo."); return 1
+    else:
+        print("Sem SHA256SUMS.txt - checksum nao verificado contra fonte.")
+    if args.disco in disco_sistema():
+        print("Recuso: esse e o disco do sistema/live."); return 1
+    pedido = validar_pedido({"versao": args.versao, "modo": args.modo,
+                             "backup": not args.sem_backup})
+    if args.dry_run:
+        print("Dry-run: gravaria", iso, "em", args.disco, pedido)
+        return 0
+    if os.geteuid() != 0:
+        print("Corre com sudo."); return 1
+    if not confirmar(args.disco, "criar pen C_A Tools"):
+        return 1
+    subprocess.run(["dd", f"if={iso}", f"of={args.disco}", "bs=4M",
+                    "status=progress", "conv=fsync"], check=True)
+    # Particao CAO-TOOLS no espaco livre apos a ISO (config + backup)
+    subprocess.run(["sgdisk", "-e", args.disco], check=False)
+    subprocess.run(["sgdisk", "-n", "0:0:0", "-t", "0:0700",
+                    "-c", "0:CAO-TOOLS", args.disco], check=False)
+    subprocess.run(["partprobe", args.disco], check=False)
+    print("Pen gravada. Particao CAO-TOOLS criada se havia espaco livre;")
+    print("formata-a FAT32 e copia o pedido:")
+    print(json.dumps(pedido, ensure_ascii=False, indent=2))
+    Path("/tmp/" + CONFIG_NAME).write_text(json.dumps(pedido, indent=2))
+    print(f"Pedido guardado em /tmp/{CONFIG_NAME}")
+    print("Arranca o PC pela pen e corre: sudo cao-tools aplicar")
+    return 0
+
+def encontrar_pedido():
+    for base in ("/run/live/medium", "/media", "/mnt"):
+        for p in Path(base).rglob(CONFIG_NAME):
+            return p
+    return None
+
+def fazer_backup(destino, origem="/home"):
+    destino = Path(destino)
+    with tarfile.open(destino, "w:gz") as tar:
+        tar.add(origem, arcname="home")
+    return destino
+
+def aplicar(args):
+    pedido_path = Path(args.pedido) if args.pedido else encontrar_pedido()
+    if not pedido_path or not pedido_path.exists():
+        print("Pedido nao encontrado na pen."); return 1
+    pedido = validar_pedido(json.loads(pedido_path.read_text()))
+    print("Pedido de update:", pedido)
+    if args.dry_run:
+        print("Dry-run: backup + reinstalar + repor dados (se preservar).")
+        return 0
+    if os.geteuid() != 0:
+        print("Corre com sudo."); return 1
+    if not confirmar(args.disco, "reinstalar o C_A OS (update limpo)"):
+        return 1
+    backup = pedido_path.parent / BACKUP_NAME
+    if pedido["backup"] or pedido["modo"] == "preservar":
+        print("Backup de /home para a pen...")
+        fazer_backup(backup, args.home)
+        print("Backup:", backup)
+    env = dict(os.environ, CAO_INSTALLER_TEST="1",
+               CAO_INSTALLER_DISK=args.disco, CAO_INSTALLER_CONFIRM="SIM",
+               CAO_INSTALLER_MODE="apagar")
+    subprocess.run(["cao-instalar"], env=env, check=True)
+    if pedido["modo"] == "preservar" and backup.exists():
+        print("Dados preservados em", backup,
+              "- repoe apos primeiro arranque com cao-tools restaurar")
+    print("Update limpo concluido para versao", pedido["versao"])
+    return 0
+
+def restaurar(args):
+    backup = Path(args.backup)
+    if not backup.exists():
+        print("Backup nao encontrado."); return 1
+    with tarfile.open(backup) as tar:
+        membros = [m for m in tar.getmembers()
+                   if not m.name.startswith("/") and ".." not in m.name]
+        tar.extractall(args.destino, members=membros)
+    print("Restaurado para", args.destino); return 0
+
+def estado(args):
+    print("C_A Tools: pen de update limpo com backup e checksum.")
+    print("Pedido na pen:", encontrar_pedido() or "nenhum")
+    return 0
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="cao-tools")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("criar-pen"); p.add_argument("--iso", required=True)
+    p.add_argument("--disco", required=True); p.add_argument("--versao", required=True)
+    p.add_argument("--modo", choices=["preservar", "limpo"], default="preservar")
+    p.add_argument("--sums"); p.add_argument("--sem-backup", action="store_true")
+    p.add_argument("--dry-run", action="store_true"); p.set_defaults(fn=criar_pen)
+    p = sub.add_parser("verificar-iso"); p.add_argument("iso"); p.add_argument("--sums")
+    p.set_defaults(fn=lambda a: (print(verificar_iso(a.iso, a.sums)), 0)[1])
+    p = sub.add_parser("aplicar"); p.add_argument("--disco", required=True)
+    p.add_argument("--pedido"); p.add_argument("--home", default="/home")
+    p.add_argument("--dry-run", action="store_true"); p.set_defaults(fn=aplicar)
+    p = sub.add_parser("restaurar"); p.add_argument("backup")
+    p.add_argument("--destino", default="/"); p.set_defaults(fn=restaurar)
+    p = sub.add_parser("estado"); p.set_defaults(fn=estado)
+    args = ap.parse_args(argv)
+    return args.fn(args)
+
+if __name__ == "__main__":
+    sys.exit(main())
