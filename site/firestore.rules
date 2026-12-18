@@ -491,7 +491,7 @@ service cloud.firestore {
     // friend request and 1-80 characters for messages.
     function validNotification() {
       let data = request.resource.data;
-      return ((data.type in ['friend_request', 'message']
+      return ((data.type in ['friend_request', 'message', 'autobuild']
             && data.keys().hasOnly(['type', 'fromUid', 'fromNick',
               'preview', 'createdAt'])
             && data.keys().hasAll(['type', 'fromUid', 'fromNick',
@@ -532,7 +532,7 @@ service cloud.firestore {
     // base fields again, which clears notifiedAt and rings anew.
     function validNotificationNotified() {
       let data = request.resource.data;
-      return ((resource.data.type in ['friend_request', 'message']
+      return ((resource.data.type in ['friend_request', 'message', 'autobuild']
             && data.keys().hasOnly(['type', 'fromUid', 'fromNick',
               'preview', 'createdAt', 'notifiedAt'])
             && data.keys().hasAll(['type', 'fromUid', 'fromNick',
@@ -979,6 +979,11 @@ service cloud.firestore {
                 + request.resource.data.get('groupId', '')
               : request.resource.data.type + '_'
                 + request.resource.data.fromUid)
+          && validNotification();
+        allow create, update: if isOwner(userId) && isAdmin()
+          && request.resource.data.type == 'autobuild'
+          && request.resource.data.fromUid == userId
+          && notificationId == 'autobuild_' + userId
           && validNotification();
         allow update: if isOwner(userId)
           && validNotificationNotified();

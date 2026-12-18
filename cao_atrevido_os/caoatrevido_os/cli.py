@@ -1813,6 +1813,36 @@ class TerminalApp:
             >= NOTIFICATION_CHECK_INTERVAL_SECONDS
         )
 
+    def notify_autobuild(self, text, kind="resumo", proposal_id=""):
+        """AutoBuild sends: conversation + inbox + push to phone.
+
+        Runs in Miguel's signed-in OS session (admin only in
+        rules). Push is direct Web Push from the OS (no CORS);
+        the app global listener also banners/badges live, and
+        notifiedAt stops double ringing.
+        """
+        client=self.firebase_client
+        uid=self.current_user_id or getattr(client,"local_id",None)
+        if client is None or not uid: return False
+        try:
+            write_msg=getattr(client,"write_autobuild_message",None)
+            if callable(write_msg): write_msg(uid,text,kind,proposal_id)
+            entry_id=None
+            write_notif=getattr(client,"write_notification",None)
+            if callable(write_notif):
+                entry_id=write_notif(uid,"autobuild","",str(text)[:80])
+            payload={"title":"AutoBuild"+(" pede autorização" if kind=="autorizacao" else ""),
+                     "body":str(text)[:120],"tag":"notification-"+str(entry_id or "autobuild_"+uid),
+                     "url":"./#mensagens"}
+            if self._send_push_notification(uid,payload) and entry_id:
+                mark=getattr(client,"mark_notification_notified",None)
+                if callable(mark):
+                    try: mark(uid,{"notificationId":entry_id})
+                    except Exception: pass
+            return True
+        except Exception:
+            return False
+
     def maybe_check_notifications(self, force: bool = False) -> int:
         """Ring the phone for new friend/message inbox entries.
 
@@ -1858,7 +1888,7 @@ class TerminalApp:
                     continue
                 if entry.get("notifiedAt"):
                     continue
-                if entry.get("fromUid") == uid:
+                if entry.get("fromUid") == uid and entry.get("type") != "autobuild":
                     continue
                 nick = entry.get("fromNick")
                 who = (
@@ -1884,6 +1914,13 @@ class TerminalApp:
                         "body": str(entry.get("preview") or ""),
                         "tag": "notification-"
                         + str(entry.get("notificationId") or ""),
+                        "url": "./#mensagens",
+                    }
+                elif entry.get("type") == "autobuild":
+                    payload = {
+                        "title": "AutoBuild",
+                        "body": str(entry.get("preview") or ""),
+                        "tag": "notification-" + str(entry.get("notificationId") or ""),
                         "url": "./#mensagens",
                     }
                 elif entry.get("type") == "group_message":

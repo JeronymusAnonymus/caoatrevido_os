@@ -1683,7 +1683,7 @@ function updateMessagesBadge() {
   // removed); whichever count is higher is the honest badge.
   setTabBadge(
     "tab-mensagens-badge",
-    Math.max(unread, messageNotificationCount)
+    Math.max(unread, messageNotificationCount) + autobuildPendingCount
   );
 }
 
@@ -2319,6 +2319,8 @@ function loadPuter() {
 
 
 let autobuildMessages = [];
+let seenAutobuildIds = null;
+let autobuildPendingCount = 0;
 function autobuildConversationRow() {
   const li = el("li");
   const row = button("", "conversation-row", () => void openThread("autobuild", null));
@@ -4674,7 +4676,7 @@ function renderFriendNotifications(snapshot) {
     ...entryDoc.data(),
   }));
   messageNotificationCount = entries.filter(
-    (entry) => entry.type === "message" || entry.type === "group_message"
+    (entry) => entry.type === "message" || entry.type === "group_message" || entry.type === "autobuild"
   ).length;
   renderHome();
   updateMessagesBadge();
@@ -4712,6 +4714,14 @@ function renderFriendNotifications(snapshot) {
         announceArrival(
           "Mensagem de " + who,
           entry.preview || "",
+          "notification-" + entry.id,
+          "mensagens",
+          () => markNotificationNotified(entry.id)
+        );
+      } else if (entry.type === "autobuild") {
+        announceArrival(
+          "AutoBuild",
+          entry.preview || "Nova mensagem do AutoBuild.",
           "notification-" + entry.id,
           "mensagens",
           () => markNotificationNotified(entry.id)
@@ -5413,6 +5423,23 @@ function startWatchers(user) {
       }
     )
   );
+  if (isAdminUser(user)) {
+    unsubscribers.push(onSnapshot(
+      query(collection(db, "users", user.uid, "autobuildMessages"), orderBy("createdAt", "desc"), limit(20)),
+      (snap) => {
+        const msgs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        autobuildPendingCount = msgs.filter((m) => m.kind === "autorizacao" && (!m.status || m.status === "pendente")).length;
+        updateMessagesBadge();
+        if (seenAutobuildIds === null) { seenAutobuildIds = new Set(msgs.map((m) => m.id)); return; }
+        for (const m of msgs) {
+          if (seenAutobuildIds.has(m.id)) continue;
+          seenAutobuildIds.add(m.id);
+          announceArrival("AutoBuild" + (m.kind === "autorizacao" ? " pede autorização" : ""), String(m.text || "").slice(0, 120), "autobuild-" + m.id, "mensagens");
+        }
+      },
+      () => {}
+    ));
+  }
 }
 
 // ---------- Auth ----------

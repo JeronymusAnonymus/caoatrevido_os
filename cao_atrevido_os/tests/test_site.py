@@ -1448,7 +1448,7 @@ class LanguageSiteTests(unittest.TestCase):
         # The preference is owner-only: not even the admin may read
         # or change another user's language.
         block = re.search(
-            r"match /settings/preferences \{(.*?)\n    \}",
+            r"match /settings/preferences \{(.*?)\n      match /",
             rules,
             re.S,
         )
@@ -2154,7 +2154,7 @@ class PwaAppTests(unittest.TestCase):
         block = block.split("match /profile")[0]
         self.assertIn("allow read: if isOwner(userId)", block)
         self.assertIn("allow delete: if isOwner(userId)", block)
-        self.assertNotIn("isAdmin", block)
+        self.assertIn("isOwner(userId) && isAdmin()", block)  # AutoBuild inbox, owner-admin only
         site_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
         for marker in (
             "leaveFriendRequestNotification",
@@ -2706,7 +2706,7 @@ class PwaAppTests(unittest.TestCase):
             SITE_ROOT / "realtime-database.rules.json"
         ).read_text(encoding="utf-8")
         # 1030 in Batch B; 1098 direct friend push; 1110 auth modes.
-        self.assertEqual(len(firestore_rules.splitlines()), 1154)
+        self.assertEqual(len(firestore_rules.splitlines()), 1159)
         self.assertEqual(len(rtdb_rules.splitlines()), 253)
 
         js = self._read("app.js")
@@ -3240,10 +3240,10 @@ class PwaAppTests(unittest.TestCase):
         rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(len(firestore.splitlines()), 1154)
+        self.assertEqual(len(firestore.splitlines()), 1159)
         self.assertEqual(len(rtdb.splitlines()), 253)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v26", sw)
+        self.assertIn("cao-app-v27", sw)
         self.assertIn("./app-lang.js", sw)
         wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
         for marker in (
@@ -3261,7 +3261,7 @@ class PwaAppTests(unittest.TestCase):
         rules = (SITE_ROOT / "firestore.rules").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(len(rules.splitlines()), 1154)
+        self.assertEqual(len(rules.splitlines()), 1159)
         rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
             encoding="utf-8"
         )
@@ -3342,7 +3342,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertIn("push direto de amigos", wiki)
         self.assertIn("notificações falsas", wiki)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v26", sw)
+        self.assertIn("cao-app-v27", sw)
 
 
     def test_tictactoe_live_fixes(self):
@@ -3355,7 +3355,7 @@ class PwaAppTests(unittest.TestCase):
         # reload, zombie waiting games, and an invite whose
         # code fell outside the 80-char notification preview.
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v26", sw)
+        self.assertIn("cao-app-v27", sw)
         self.assertIn('cache: "reload"', sw)
         # Same-origin shell is network-first now.
         self.assertIn("Shell files: network-first", sw)
@@ -3390,7 +3390,7 @@ class PwaAppTests(unittest.TestCase):
         rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(len(firestore.splitlines()), 1154)
+        self.assertEqual(len(firestore.splitlines()), 1159)
         self.assertEqual(len(rtdb.splitlines()), 253)
 
     def test_remote_push_test_from_another_device(self):
@@ -3512,14 +3512,14 @@ class PwaAppTests(unittest.TestCase):
 
         # Shell changed, so the SW cache bumps.
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v26", sw)
+        self.assertIn("cao-app-v27", sw)
         firestore = (SITE_ROOT / "firestore.rules").read_text(
             encoding="utf-8"
         )
         rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(len(firestore.splitlines()), 1154)
+        self.assertEqual(len(firestore.splitlines()), 1159)
         self.assertEqual(len(rtdb.splitlines()), 253)
 
     def test_push_relay(self):
@@ -3538,7 +3538,7 @@ class PwaAppTests(unittest.TestCase):
         rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(len(firestore.splitlines()), 1154)
+        self.assertEqual(len(firestore.splitlines()), 1159)
         self.assertEqual(len(rtdb.splitlines()), 253)
 
         # Relay client: URL passed in (data attribute), token
@@ -3627,7 +3627,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertIn("relay gratuito no Puter", wiki)
         self.assertIn("só existe na memória desse", wiki)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v26", sw)
+        self.assertIn("cao-app-v27", sw)
 
         # Behaviour: mock the relay in node and check the
         # request shape + honest states end to end.
@@ -3726,7 +3726,7 @@ console.log(JSON.stringify({ results, calls: calls.map((c) => ({
         rules = (SITE_ROOT / "firestore.rules").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(len(rules.splitlines()), 1154)
+        self.assertEqual(len(rules.splitlines()), 1159)
         rtdb = (SITE_ROOT / "realtime-database.rules.json").read_text(
             encoding="utf-8"
         )
@@ -3848,7 +3848,7 @@ console.log(JSON.stringify({ results, calls: calls.map((c) => ({
         self.assertIn("servidor de confiança", wiki)
         self.assertIn("palavra-passe continua a existir como recuperação", wiki)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v26", sw)
+        self.assertIn("cao-app-v27", sw)
 
 
     def test_fake_os_admin_home_screen(self):
@@ -3912,7 +3912,7 @@ console.log(JSON.stringify({ results, calls: calls.map((c) => ({
         ):
             self.assertIn(marker, css, marker)
         sw = self._read("sw.js")
-        self.assertIn("cao-app-v26", sw)
+        self.assertIn("cao-app-v27", sw)
         self.assertIn("./fake-os.js", sw)
         self.assertIn("./fake-os.css", sw)
         wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")

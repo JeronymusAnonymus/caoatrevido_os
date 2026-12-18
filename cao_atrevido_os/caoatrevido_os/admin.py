@@ -497,7 +497,7 @@ def parse_security_alert_document(
 # keeps one pending entry per sender and type; a repeat
 # overwrites it. The owner may add notifiedAt once their
 # app/OS has rung the phone, so the two never ring twice.
-NOTIFICATION_TYPES = ("friend_request", "message", "group_message")
+NOTIFICATION_TYPES = ("friend_request", "message", "group_message", "autobuild")
 MAX_NOTIFICATION_PREVIEW = 80
 MAX_NOTIFICATIONS = 50
 MAX_GROUP_NAME = 40

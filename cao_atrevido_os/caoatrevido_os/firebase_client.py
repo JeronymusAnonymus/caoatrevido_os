@@ -1261,6 +1261,18 @@ class FirebaseClient:
         )
         return entry_id
 
+    def write_autobuild_message(self, uid, text, kind="resumo", proposal_id=""):
+        """AutoBuild (admin session) writes its conversation message."""
+        if not self.is_authenticated:
+            raise FirebaseError("login necessario")
+        url=(self.FIRESTORE_BASE+"/projects/"+urllib.parse.quote(str(self.project_id),safe="")
+             +"/databases/(default)/documents/users/"+urllib.parse.quote(uid,safe="")+"/autobuildMessages")
+        fields={"text":{"stringValue":str(text)[:2000]},"kind":{"stringValue":kind if kind in ("resumo","autorizacao") else "resumo"},
+                "proposalId":{"stringValue":str(proposal_id)[:128]},"status":{"stringValue":"pendente"},
+                "createdAt":{"timestampValue":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat().replace("+00:00","Z")}}
+        doc=self._request(url,method="POST",payload={"fields":fields},authenticated=True)
+        return str(doc.get("name","")).rsplit("/",1)[-1]
+
     def list_notifications(
         self, uid: str, limit: int = MAX_NOTIFICATIONS
     ) -> List[Dict[str, Any]]:
