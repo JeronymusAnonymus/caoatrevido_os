@@ -54,6 +54,7 @@ function bootUrl(url){
   boot({url:url,async:true,size:size},url+" ("+Math.round(size/1048576)+" MB, streaming)");
  }).catch(function(err){setStatus("Erro: "+err.message);});
 }
+document.getElementById("vm-start-default").addEventListener("click",function(){var u=section.dataset.defaultIso;document.getElementById("vm-url").value=u;bootUrl(u);});
 document.getElementById("vm-start-url").addEventListener("click",function(){
  bootUrl(document.getElementById("vm-url").value.trim());});
 stopBtn.addEventListener("click",function(){destroyEmulator();setStatus("Parado.");});

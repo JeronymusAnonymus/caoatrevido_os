@@ -1,0 +1,5 @@
+export PS1='cao@cao-os-i386:\w\$ '
+alias ajuda='cat /etc/ajuda'
+alias versao='echo "C_A OS i386 Edicao Browser 1.0 (kernel $(uname -r))"'
+alias sobre='cat /etc/motd; echo "Edicao i386 pequena para VM no browser (v86). ISO completa amd64 em Descarregar."'
+alias apps='echo "Terminal, ficheiros (ls/cat), editor vi, rede nao incluida nesta edicao"'
