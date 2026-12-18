@@ -676,10 +676,13 @@ class SiteTests(unittest.TestCase):
         self.assertIn("<dd>69</dd>", status)
         self.assertIn(f"<dd>{len(wiki_pages)}</dd>", status)
         self.assertIn("testes a passar", status)
-        self.assertIn("17 dez 2026", status)
-        self.assertIn("2.7 build 29", status)
-        self.assertIn("649 testes", status)
+        self.assertIn("18 dez 2026", status)
+        self.assertIn("2.9 build 31", status)
+        self.assertIn("660 testes", status)
         self.assertIn("Netlify", status)
+        # 50 named real features, exactly.
+        fifty = html.split('id="funcionalidades-50"')[1].split("</section>")[0]
+        self.assertEqual(fifty.count("<li>"), 50)
         # No invented numbers: no download counts, user counts or
         # uptime figures anywhere on the landing page.
         lowered = html.lower()
