@@ -628,17 +628,14 @@ class Shell:
         # Segunda opcao: skin a dizer "Olá!" (wallpaper.png).
         choice = self.cfg.get("wallpaper", "torre")
         if choice not in ("torre", "ola"):
-            for (x, y, r, col) in [
-                    (0.78, 0.22, 0.34, self.accent),
-                    (0.12, 0.78, 0.30, self.accent_soft),
-                    (0.55, 0.95, 0.26, self.accent)]:
-                c.create_oval(self.W * x - self.W * r, self.H * y - self.W * r,
-                              self.W * x + self.W * r, self.H * y + self.W * r,
-                              fill=self._mix(col, self.bg_dark, 0.72), outline="")
+            self._wallpaper_fallback(c)
             return
         try:
             from PIL import Image, ImageTk
-            path = ("/usr/share/cao/lock-wallpaper.png"
+            override = HOME / ".config" / "cao" / "lock-wallpaper.png"
+            path = (str(override) if choice == "torre"
+                    and override.exists() else
+                    "/usr/share/cao/lock-wallpaper.png"
                     if choice == "torre"
                     else "/usr/share/cao/wallpaper.png")
             img = Image.open(path).convert("RGB")
@@ -654,12 +651,23 @@ class Shell:
             return
         except Exception:
             pass
-        for (x, y, r, col) in [
-                (0.78, 0.22, 0.34, self.accent), (0.12, 0.78, 0.30, self.accent_soft),
-                (0.55, 0.95, 0.26, self.accent)]:
+        self._wallpaper_fallback(c)
+
+    def _wallpaper_fallback(self, c):
+        """Sem imagem: gradiente azul-noite suave, sem circulos
+        castanhos gigantes (o laranja misturado dava castanho)."""
+        for i in range(60):
+            frac = i / 60
+            col = self._mix("#16202e", "#0a0d12", frac)
+            c.create_rectangle(0, self.H * frac, self.W,
+                               self.H * (frac + 1 / 60) + 1,
+                               fill=col, outline=col)
+        # brilhos pequenos e muito suaves nos cantos
+        for (x, y, r, col) in [(0.88, 0.08, 0.16, "#1d4e5f"),
+                               (0.06, 0.92, 0.14, "#3a2a18")]:
             c.create_oval(self.W * x - self.W * r, self.H * y - self.W * r,
                           self.W * x + self.W * r, self.H * y + self.W * r,
-                          fill=self._mix(col, self.bg_dark, 0.72), outline="")
+                          fill=col, outline="")
 
     @staticmethod
     def _mix(c1, c2, frac):
@@ -1101,15 +1109,18 @@ class Shell:
         return found
 
     def _desktop_icons(self):
-        frame = tk.Frame(self.root, bg=self.bg_dark)
-        frame.place(x=self.W - 118, y=64)
-        for app_id, icon, name in [a for a in self.apps()[:5]]:
-            cell_cv, cell = self._rounded(frame, 104, 104, 32, GLASS)
-            cell_cv.pack(pady=6)
-            self._icon_label(cell, self._app_icon_id(app_id), icon, 52,
+        # cabem acima da dock + Ask PAixel, nunca sobrepostos;
+        # direto no root, sem faixa escura atras dos cartoes
+        max_icons = max(1, (self.H - 64 - 230) // 92)
+        for i, (app_id, icon, name) in enumerate(
+                self.apps()[:max_icons]):
+            cell_cv, cell = self._rounded(self.root, 92, 88, 20, GLASS)
+            cell_cv.place(x=self.W - 104, y=64 + i * 92)
+            self._icon_label(cell, self._app_icon_id(app_id), icon, 40,
                              GLASS).pack()
-            tk.Label(cell, text=name, bg=GLASS, fg=TEXT,
-                     font=("DejaVu Sans", 9, "bold")).pack()
+            tk.Label(cell, text=name, bg=GLASS, fg=TEXT, wraplength=72,
+                     justify="center",
+                     font=("DejaVu Sans", 8, "bold")).pack()
             cell.bind("<Button-1>", lambda e, a=app_id: self.open_app(a))
             for child in cell.winfo_children():
                 child.bind("<Button-1>", lambda e, a=app_id: self.open_app(a))
@@ -1150,16 +1161,19 @@ class Shell:
     def _dock(self):
         dock_apps = self.apps()[:15]
         dock_cv, dock = self._rounded(
-            self.root, self.W - 32, 112, 56)
+            self.root, self.W - 32, 112, 30)
         dock_cv.place(relx=0.5, rely=1.0, anchor="s", y=-14)
         self.dock_buttons = {}
         for app_id, icon, name in dock_apps:
             icon_id = self._app_icon_id(app_id)
             cell = tk.Frame(dock, bg=GLASS)
             cell.pack(side="left", padx=3, pady=1)
-            b = self._icon_label(cell, icon_id, icon, 46, GLASS)
+            b = self._icon_label(cell, icon_id, icon, 42, GLASS)
             b.pack()
-            pretty = name if len(name) <= 11 else name[:10] + "…"
+            pretty = {"Lunar Client": "Lunar", "Terminal C_A": "Terminal",
+                      "Desktop C_A": "Desktop",
+                      "Editor de captura": "Editor",
+                      "C_A Shield": "Shield"}.get(name, name)
             lab = tk.Label(cell, text=pretty, bg=GLASS, fg="#e8e8ee",
                            font=("DejaVu Sans", 8, "bold"))
             lab.pack(pady=(1, 0))
@@ -1176,7 +1190,7 @@ class Shell:
                 else:
                     btn.config(font=("DejaVu Sans", 30), bg=self.accent)
             def dock_leave(_e, btn=b, iid=icon_id):
-                small = self._icon_image(iid, 46)
+                small = self._icon_image(iid, 42)
                 if small is not None:
                     btn.config(image=small, bg=GLASS)
                 else:
@@ -9833,14 +9847,14 @@ def _boot_splash(self):
 
 
 def _desktop_widget(self):
-    frame = tk.Frame(self.root, bg=self.bg_dark)
-    frame.place(x=44, y=64)
-    self._big_clock = tk.Label(frame, text="", bg=self.bg_dark, fg="white",
-                               font=("DejaVu Sans", 64, "bold"))
-    self._big_clock.pack(anchor="w")
-    self._big_date = tk.Label(frame, text="", bg=self.bg_dark, fg=MUTED,
-                              font=("DejaVu Sans", 16))
-    self._big_date.pack(anchor="w")
+    card_cv, frame = self._rounded(self.root, 330, 150, 24, GLASS)
+    card_cv.place(x=28, y=64)
+    self._big_clock = tk.Label(frame, text="", bg=GLASS, fg="white",
+                               font=("DejaVu Sans", 56, "bold"))
+    self._big_clock.pack(anchor="w", padx=10)
+    self._big_date = tk.Label(frame, text="", bg=GLASS, fg=MUTED,
+                              font=("DejaVu Sans", 14))
+    self._big_date.pack(anchor="w", padx=10)
     def tick():
         if self._big_clock.winfo_exists():
             self._big_clock.config(text=time.strftime("%H:%M"))
@@ -9849,7 +9863,7 @@ def _desktop_widget(self):
             self.root.after(10000, tick)
     tick()
     # Barra "Ask PAixel…" (desenho: por cima da dock)
-    bar_cv, bar = self._rounded(self.root, 560, 72, 36)
+    bar_cv, bar = self._rounded(self.root, 560, 72, 28)
     bar_cv.place(relx=0.5, rely=1.0, anchor="s", y=-132)
     tk.Label(bar, text="✧", bg=GLASS, fg=self.accent,
              font=("DejaVu Sans", 14)).pack(side="left", padx=4)
@@ -11857,26 +11871,26 @@ def app_funcionalidades(self):
 def _desktop_widgets_fase10(self):
     """Widgets desktop: calendario + tempo honesto offline + notas.
     Respeita toggles widgets_calendar/widgets_weather/widgets_notes."""
-    frame = tk.Frame(self.root, bg=GLASS, padx=14, pady=10)
-    frame.place(x=44, y=210)
+    card_cv, frame = self._rounded(self.root, 330, 262, 24, GLASS)
+    card_cv.place(x=28, y=226)
     import calendar as _cal
     now = time.localtime()
     if self.cfg.get("widgets_calendar", True):
         tk.Label(frame, text=_cal.month(now.tm_year, now.tm_mon),
                  bg=GLASS, fg=TEXT, justify="left",
-                 font=("DejaVu Sans Mono", 10)).pack(anchor="w")
+                 font=("DejaVu Sans Mono", 10)).pack(anchor="w", padx=12)
     if self.cfg.get("widgets_weather", True):
         tk.Label(frame, text="Tempo: sem dados (offline) - "
                              "liga a rede para previsao real.",
                  bg=GLASS, fg=MUTED, wraplength=260,
-                 justify="left").pack(anchor="w", pady=4)
+                 justify="left").pack(anchor="w", padx=12, pady=4)
     if self.cfg.get("widgets_notes", True):
         tk.Label(frame, text="Notas: abre o Noter para escrever.",
-                 bg=GLASS, fg=MUTED).pack(anchor="w")
+                 bg=GLASS, fg=MUTED).pack(anchor="w", padx=12)
     if not any(self.cfg.get(k, True) for k in
                ("widgets_calendar", "widgets_weather",
                 "widgets_notes")):
-        frame.destroy()
+        card_cv.destroy()
 
 
 Shell._boot_splash = _boot_splash
