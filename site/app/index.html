@@ -705,5 +705,16 @@
   <div id="fake-os" hidden aria-label="C_A OS — ecrã principal"></div>
 
   <script type="module" src="app.js"></script>
+  <script>
+    // Submit guard: if app.js module fails to load, never reload
+    // silently — show the error instead (2026-12-18 login bug).
+    document.addEventListener("submit", function (event) {
+      if (event.target && event.target.id === "signin-form" && !window.__caoAppReady) {
+        event.preventDefault();
+        var e = document.getElementById("auth-error");
+        if (e) { e.textContent = "A app não carregou totalmente. Fecha e reabre a app; se continuar, verifica a ligação."; e.hidden = false; }
+      }
+    }, true);
+  </script>
 </body>
 </html>

@@ -227,7 +227,6 @@ let seenAlertIds = null;
 // sender, preview, createdAt), and a newer signature rings
 // again. The first snapshot only seeds, like approvals.
 let seenNotificationSignatures = null;
-    unreadNotificationEntries = [];
 let unreadNotificationEntries = [];
 let pendingApprovalCount = 0;
 let securityAlertCount = 0;
@@ -5401,6 +5400,8 @@ $("signin-form").addEventListener("submit", async (event) => {
     signinButton.textContent = "Entrar";
   }
 });
+
+window.__caoAppReady = true;
 
 $("signout-button").addEventListener("click", async () => {
   stopPresence(true);
