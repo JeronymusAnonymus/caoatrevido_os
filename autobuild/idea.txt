@@ -1,1 +1,11 @@
-ideia: pagina wiki atalhos fase 34
+ideias para o AutoBuild - 2026-12-18 (pedido do Cao_Atrevido)
+1. pagina wiki: como usar a VM no browser (grafico i386, setas, Enter, Q)
+2. pagina wiki: as tres muralhas de seguranca (firewall, sandbox, arranque verificado)
+3. tema novo para o site: por-do-sol
+4. app isolada: conversor de unidades de armazenamento
+5. pagina wiki: chatbot de ajuda do site e videos tutoriais
+6. texto de ajuda: como aprovar o 2FA com um toque
+7. pagina wiki: conversa do AutoBuild na app (so para o Cao_Atrevido)
+8. app isolada: contador de palavras e caracteres
+9. tema novo para o desktop: noite estrelada
+10. pagina wiki: instalar o C_A OS passo a passo
