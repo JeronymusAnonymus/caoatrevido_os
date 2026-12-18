@@ -1,48 +1,30 @@
 <!DOCTYPE html>
 <html lang="pt"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>C_A OS — VM no browser (ISO via v86)</title>
-<link rel="stylesheet" href="styles.css"/>
+<title>C_A OS — VM</title>
 <style>
-.vm-screen{background:#000;border-radius:16px;min-height:420px;display:flex;align-items:center;justify-content:center;overflow:auto;color:#9fb3c8;font-family:ui-monospace,Menlo,monospace}
-.vm-screen canvas{max-width:100%;height:auto}
-.vm-row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.vm-row input[type=url]{flex:1;min-width:220px;padding:12px;border-radius:12px}
-.vm-term{background:#0b0f14;color:#d7ffd7;font-family:ui-monospace,Menlo,monospace;border-radius:16px;padding:16px;min-height:220px;white-space:pre-wrap;word-break:break-word}
-.vm-row input[type=text]{flex:1;padding:12px;border-radius:12px}
-.vm-status{font-family:ui-monospace,Menlo,monospace}
-</style>
-</head><body>
-<header class="site-header"><div class="header-inner">
-<a class="brand" href="index.html"><span class="brand-mark">C_A</span><span class="brand-text"><strong>C_A OS</strong><small>C_A Studios</small></span></a>
-<nav class="site-nav"><a href="index.html">Início</a><a href="vm.html" aria-current="page">VM</a><a href="descarregar.html">Descarregar</a><a href="app/">App</a></nav>
-</div></header>
-<main><section class="hero"
- data-v86-lib="https://cdn.jsdelivr.net/npm/v86@0.5.494/build/libv86.js"
- data-v86-wasm="https://cdn.jsdelivr.net/npm/v86@0.5.494/build/v86.wasm"
- data-v86-bios="https://cdn.jsdelivr.net/gh/copy/v86@master/bios/seabios.bin"
- data-v86-vgabios="https://cdn.jsdelivr.net/gh/copy/v86@master/bios/vgabios.bin"
- data-iso-partes="11" data-iso-base="vm-iso/parte-">
-<p class="hero-eyebrow">Sem servidor · Corre no teu browser · v86/WebAssembly</p>
-<h1>VM no browser — arrancar uma ISO</h1>
-<p class="hero-text">Esta página arranca uma <strong>ISO real</strong> num PC emulado (v86) dentro do teu browser. Escolhe um ficheiro ISO do teu aparelho ou cola o URL de uma ISO alojada com CORS e pedidos por intervalos (streaming: só os blocos pedidos são descarregados). Nada é enviado para servidor nenhum.</p>
-<p class="hero-text"><strong>Edição i386 pronta:</strong> terminal C_A de 32 bits, <strong>6,7 MiB</strong> (kernel Linux 6.1 + busybox), feita para esta VM. Prime <strong>Arrancar C_A OS i386</strong> — a ISO vem embutida neste site (a release do GitHub não permite leitura por outros sites, CORS), por isso arranca sem depender de terceiros. <strong>Limites honestos:</strong> o v86 emula um PC x86 de 32 bits, 1 núcleo, lento; a ISO amd64 completa (~688 MB) não arranca aqui, continua em <a href="descarregar.html">Descarregar</a>. Sem rede nem disco persistente; fechar a página apaga tudo.</p>
-<div class="vm-screen" id="screen_container"><div id="vm-placeholder">Escolhe uma ISO para arrancar.</div><canvas style="display:none"></canvas></div>
-<p class="vm-status" id="vm-status" aria-live="polite">Parado.</p>
-<div class="vm-row">
-<button class="button button-primary" id="vm-start-default" type="button">Arrancar C_A OS i386</button>
-<label class="button" for="vm-file">Escolher ISO do aparelho</label>
-<input id="vm-file" type="file" accept=".iso,.img" hidden/>
-<input id="vm-url" type="url" placeholder="URL da ISO (https, com CORS) — ou abre vm.html?iso=URL"/>
-<button class="button button-primary" id="vm-start-url" type="button">Arrancar do URL</button>
-<button class="button" id="vm-stop" type="button" disabled>Parar</button>
-<button class="button" id="vm-restart" type="button" disabled>Reiniciar</button>
-<label>RAM <select id="vm-ram"><option value="256">256 MB</option><option value="512" selected>512 MB</option><option value="1024">1 GB</option></select></label>
-</div>
-<h2>Terminal de demonstração (alternativa leve)</h2>
-<p>Sem ISO, experimenta o terminal C_A em JavaScript:</p>
-<div class="vm-term" id="vm-out" aria-live="polite"></div>
-<form class="vm-row" id="vm-form"><input id="vm-in" type="text" autocomplete="off" placeholder="Escreve help e prime Enter" aria-label="Comando"/><button class="button button-primary" type="submit">Executar</button></form>
-<p>Comandos: help · versao · apps · sobre · data · limpar · eco &lt;texto&gt;</p>
-</section></main>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:system-ui,sans-serif}
+#screen_container{position:fixed;inset:0;background:#000;display:flex;align-items:center;justify-content:center;color:#9fb3c8;font-family:ui-monospace,Menlo,monospace}
+#screen_container canvas{max-width:100vw;max-height:100vh;width:auto;height:auto}
+.vm-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:10;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;align-items:center;background:rgba(10,12,16,.82);backdrop-filter:blur(10px);padding:8px;border-radius:999px;max-width:96vw}
+.vm-bar button,.vm-bar label,.vm-bar select{background:#1c222c;color:#fff;border:1px solid #333d4d;border-radius:999px;padding:8px 12px;font-size:13px;cursor:pointer}
+.vm-bar .primary{background:#f97316;border-color:#f97316;font-weight:700}
+.vm-bar input[type=url]{background:#0b0f14;color:#fff;border:1px solid #333d4d;border-radius:999px;padding:8px 12px;width:170px}
+#vm-status{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:10;color:#dbe7f5;background:rgba(10,12,16,.72);padding:6px 12px;border-radius:999px;font:12px ui-monospace,Menlo,monospace;max-width:96vw;text-align:center}
+</style></head><body>
+<section data-v86-lib="https://cdn.jsdelivr.net/npm/v86@0.5.494/build/libv86.js" data-v86-wasm="https://cdn.jsdelivr.net/npm/v86@0.5.494/build/v86.wasm" data-v86-bios="https://cdn.jsdelivr.net/gh/copy/v86@master/bios/seabios.bin" data-v86-vgabios="https://cdn.jsdelivr.net/gh/copy/v86@master/bios/vgabios.bin" data-iso-partes="11" data-iso-base="vm-iso/parte-">
+<div id="screen_container"><div id="vm-placeholder">C_A OS VM — prime Arrancar.</div><canvas style="display:none"></canvas></div>
+<p id="vm-status" aria-live="polite">Parado.</p>
+<div class="vm-bar">
+<button class="primary" id="vm-start-default" type="button">Arrancar C_A OS i386</button>
+<label for="vm-file">ISO do aparelho</label><input id="vm-file" type="file" accept=".iso,.img" hidden/>
+<input id="vm-url" type="url" placeholder="URL ISO (CORS)"/>
+<button id="vm-start-url" type="button">URL</button>
+<button id="vm-stop" type="button" disabled>Parar</button>
+<button id="vm-restart" type="button" disabled>Reiniciar</button>
+<select id="vm-ram" aria-label="RAM"><option value="256">256 MB</option><option value="512" selected>512 MB</option><option value="1024">1 GB</option></select>
+<button id="vm-full" type="button">Ecrã inteiro</button>
+</div></section>
+<script>document.getElementById("vm-full").addEventListener("click",function(){document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();});</script>
 <script src="vm.js"></script>
 </body></html>
