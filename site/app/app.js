@@ -302,12 +302,13 @@ let presenceListeners = new Map();
 let presenceHeartbeat = null;
 let directoryEntries = [];
 let directoryLoaded = false;
-// PAixel AI nativa (Pollinations, sem conta): history lives
-// only on this phone, per account.
+// PAixel AI nativa (Puter): history lives only on this phone,
+// per account; the Puter script loads lazily on first open.
 let paixelHistory = [];
 let paixelBusy = false;
 let paixelGeneration = 0;
 let paixelStreamingText = null;
+let puterLoadPromise = null;
 const avatarUuidCache = new Map();
 // Batch C: account theme/language (settings/preferences, shared
 // with site/OS) + multiplayer tic-tac-toe session state.
@@ -2263,14 +2264,16 @@ async function leaveGroup() {
   }
 }
 
-// PAixel AI nativa: pinned entry in the chats list, opening a
-// real thread inside the app. Replies come from Pollinations
-// (free, anonymous, no account/sign-in, no API key, nothing
-// written to Firebase). The endpoint and official-chat address
-// live in data attributes in index.html, keeping app.js free
-// of non-Firebase URLs. History is localStorage only, per
-// account, capped in premium.js. Free-tier limit: one request
-// at a time per IP, at least 45s apart, 100/day.
+// PAixel AI nativa (pedido do Miguel): a pinned entry in the
+// chats list, right after the general channel, opening a real
+// thread inside the app. Replies come from the Puter API
+// (puter.ai.chat, user-pays: each user authenticates with
+// their own Puter account; no API keys, no server, nothing
+// written to Firebase). The Puter script loads lazily when
+// the thread first opens; its address and the official-chat
+// address live in data attributes in index.html, keeping
+// app.js free of non-Firebase URLs. History is localStorage
+// only, per account, capped in premium.js.
 function paixelHistoryStorageKey() {
   return currentUser
     ? "cao-paixel-history-" + currentUser.uid
@@ -2302,25 +2305,36 @@ function savePaixelHistory() {
   }
 }
 
-async function askPaixel(history, language) {
-  const listEl = $("conversations-list");
-  const api = listEl ? listEl.dataset.paixelApi : "";
-  if (!api) throw new Error("PAixel API address missing");
-  const response = await fetch(api, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "openai-fast",
-      messages: buildPaixelMessages(history, language),
-    }),
-  });
-  if (!response.ok) {
-    throw new Error("Pollinations HTTP " + response.status);
+function loadPuter() {
+  if (window.puter && window.puter.ai) {
+    return Promise.resolve(window.puter);
   }
-  const data = await response.json().catch(() => null);
-  const answer = paixelChunkText(data);
-  if (!answer.trim()) throw new Error("Empty response from Pollinations");
-  return answer.trim();
+  if (puterLoadPromise) return puterLoadPromise;
+  const listEl = $("conversations-list");
+  const src = listEl ? listEl.dataset.puterSrc : "";
+  puterLoadPromise = new Promise((resolve, reject) => {
+    if (!src) {
+      reject(new Error("Puter script address missing"));
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = true;
+    script.onload = () => {
+      if (window.puter && window.puter.ai) {
+        resolve(window.puter);
+      } else {
+        puterLoadPromise = null;
+        reject(new Error("Puter failed to load"));
+      }
+    };
+    script.onerror = () => {
+      puterLoadPromise = null;
+      reject(new Error("Puter script failed to load (network)"));
+    };
+    document.head.append(script);
+  });
+  return puterLoadPromise;
 }
 
 
@@ -2382,7 +2396,7 @@ function paixelConversationRow() {
     "conversation-preview",
     last
       ? (last.role === "user" ? "Tu: " : "") + last.content
-      : "Assistente de IA sem conta — as conversas são enviadas para a Pollinations"
+      : "Assistente de IA via Puter — as conversas são enviadas para a Puter"
   );
   text.append(name, preview);
   const meta = el("span", "conversation-meta");
@@ -2496,26 +2510,52 @@ async function sendPaixelMessage(text) {
   renderPaixelMessages();
   setPaixelBusy(true);
   $("thread-status").textContent = "";
+  $("paixel-signin").hidden = true;
+  let answer = "";
   try {
-    const answer = await askPaixel(paixelHistory, currentLanguage);
+    const puter = await loadPuter();
     if (generation !== paixelGeneration) return;
+    // Default Puter model (no model parameter): the free,
+    // user-pays default is the honest choice — no keys, and
+    // each user's own Puter account covers their usage.
+    const stream = await puter.ai.chat(
+      buildPaixelMessages(paixelHistory, currentLanguage),
+      { stream: true }
+    );
+    for await (const chunk of stream) {
+      if (generation !== paixelGeneration) break;
+      answer += paixelChunkText(chunk);
+      paixelStreamingText = answer;
+      renderPaixelMessages();
+    }
+    if (generation !== paixelGeneration) return;
+    if (!answer.trim()) {
+      throw new Error("Empty response from Puter");
+    }
     paixelHistory.push({
       role: "assistant",
-      content: answer,
+      content: answer.trim(),
       createdAt: new Date().toISOString(),
     });
     savePaixelHistory();
   } catch (error) {
     if (generation !== paixelGeneration) return;
     const kind = classifyPaixelError(error);
-    if (kind === "quota") {
+    if (kind === "auth") {
       $("thread-status").textContent =
-        "Limite gratuito da PAixel atingido (1 pedido de " +
-        "cada vez, 45s entre pedidos). Espera um pouco.";
+        "A Puter pede início de sessão para responderes. " +
+        "Usa o botão «Iniciar sessão na Puter» acima e " +
+        "envia a mensagem outra vez.";
+      $("paixel-signin").hidden = false;
+    } else if (kind === "quota") {
+      $("thread-status").textContent =
+        "A Puter recusou por limite de utilização da tua " +
+        "conta Puter. Tenta mais tarde.";
     } else if (kind === "network") {
       $("thread-status").textContent =
-        "Não foi possível falar com a Pollinations. " +
-        "Verifica a ligação e tenta outra vez.";
+        "Não foi possível falar com a Puter. Verifica a " +
+        "ligação (o script da Puter pode estar bloqueado) " +
+        "e tenta outra vez.";
     } else {
       $("thread-status").textContent =
         "A PAixel AI não conseguiu responder agora. " +
@@ -2702,7 +2742,7 @@ function updateThreadHeader() {
     headerAvatar.style.background = "";
     headerAvatar.style.color = "";
     $("thread-subtitle").textContent =
-      "Assistente de IA sem conta — as conversas são enviadas para a Pollinations";
+      "Assistente de IA via Puter — as conversas são enviadas para a Puter";
   } else if (openConversation.kind === "geral") {
     headerAvatar.classList.remove("paixel-avatar");
     headerAvatar.textContent = "#";
@@ -2810,7 +2850,16 @@ async function openThread(kind, id) {
     loadPaixelHistory();
     paixelStreamingText = null;
     setPaixelBusy(false);
+    $("paixel-signin").hidden = true;
     renderPaixelMessages();
+    // Lazy: the Puter script only loads when PAixel opens.
+    void loadPuter().catch(() => {
+      if (openConversation && openConversation.kind === "paixel") {
+        $("thread-status").textContent =
+          "Não foi possível carregar a Puter. Verifica a " +
+          "ligação e tenta outra vez.";
+      }
+    });
     $("thread-input").focus();
     return;
   }
@@ -3448,6 +3497,21 @@ $("paixel-official").addEventListener("click", () => {
   const listEl = $("conversations-list");
   const url = listEl ? listEl.dataset.paixelUrl : "";
   if (url) window.open(url, "_blank", "noopener");
+});
+$("paixel-signin").addEventListener("click", () => {
+  void (async () => {
+    try {
+      const puter = await loadPuter();
+      await puter.auth.signIn();
+      $("paixel-signin").hidden = true;
+      $("thread-status").textContent =
+        "Sessão Puter iniciada. Envia a mensagem outra vez.";
+    } catch (error) {
+      $("thread-status").textContent =
+        "Não foi possível iniciar sessão na Puter. " +
+        "Tenta outra vez, ou usa o chat oficial.";
+    }
+  })();
 });
 $("group-create-open").addEventListener("click", openGroupCreate);
 $("group-create-back").addEventListener("click", backFromGroupCreate);

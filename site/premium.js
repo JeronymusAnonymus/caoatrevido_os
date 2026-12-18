@@ -203,9 +203,10 @@ export function filterDirectoryEntries(entries, query, selfUid) {
 }
 
 // PAixel AI in the app chats (pedido do Miguel): the native
-// PAixel thread talks to Pollinations from the browser
-// (free, anonymous, no account/sign-in, no API keys, no
-// server; free tier: 1 request at a time, 45s apart). These helpers are pure so the suite can
+// PAixel thread talks to the Puter API from the browser
+// (puter.ai.chat, user-pays — each user authenticates with
+// their own Puter account and covers their own usage; no API
+// keys, no server). These helpers are pure so the suite can
 // run them in node: the system prompt, the local history
 // shape/cap, streaming-chunk text extraction and honest error
 // classification. History lives only on the device
@@ -260,7 +261,7 @@ export const PAIXEL_SYSTEM_PROMPT_EN =
   "Do not invent facts about the user's accounts, balances " +
   "or personal data, because you have no access to them.";
 
-// The messages array sent to Pollinations: system prompt
+// The messages array sent to puter.ai.chat: system prompt
 // first (in the account's language, Batch C), then the
 // (already capped) local history.
 export function buildPaixelMessages(history, language) {
@@ -277,8 +278,8 @@ export function buildPaixelMessages(history, language) {
   ];
 }
 
-// One response/chunk -> its text piece. Pollinations returns
-// OpenAI-style choices; shapes vary (delta, message.content
+// One streaming chunk -> its text piece. Puter chunk shapes
+// vary by model/provider (OpenAI-style delta, message.content
 // string or parts array, plain text), so accept them all and
 // return "" for anything unrecognised.
 export function paixelChunkText(chunk) {
@@ -303,9 +304,8 @@ export function paixelChunkText(chunk) {
   return "";
 }
 
-// Honest error buckets for the UI copy: rate limits (the free
-// anonymous tier allows one request at a time, 45s apart),
-// network problems, or generic. No sign-in exists any more.
+// Honest error buckets for the UI copy: Puter sign-in needed,
+// quota/rate limits, network/script problems, or generic.
 export function classifyPaixelError(error) {
   const text = String(
     (error && (error.message || error.code || error)) || ""
@@ -315,7 +315,7 @@ export function classifyPaixelError(error) {
   ) {
     return "auth";
   }
-  if (/quota|rate|limit|402|429|credit|usage|insufficient|too many/.test(text)) {
+  if (/quota|rate|limit|429|credit|usage|insufficient/.test(text)) {
     return "quota";
   }
   if (

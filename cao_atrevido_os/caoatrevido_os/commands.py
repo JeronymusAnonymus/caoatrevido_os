@@ -149,7 +149,7 @@ class CommandEngine:
         "friends [requests|add <@nick>|accept <@nick>|decline <@nick>|remove <@nick>]": "Lista os amigos e gere os pedidos de amizade (pelo @nick, ou pelo UID Firebase).",
         "chat [geral|<@nick> [mensagem]]": "Conversa no terminal com os amigos (canal geral ou mensagem direta), pela Realtime Database.",
         "winaccess <comando Windows>": "Executa um comando Windows; bloqueado no modo de segurança.",
-        "PAixel [pergunta]": "Pergunta à PAixel AI (sem conta, via Pollinations).",
+        "PAixel [pergunta]": "Abre o chat web oficial da PAixel.",
         "USCinfo [estado|jogadores|motd]": "Consulta a API pública da Uma Simples Casa.",
         "SOS": "Executa o diagnóstico local.",
         "uimode": "Alterna as cores ANSI do terminal.",
@@ -716,7 +716,7 @@ class CommandEngine:
             if len(question) > 2000:
                 return CommandResult("A pergunta para a PAixel não pode exceder 2000 caracteres.")
             return CommandResult(
-                "A perguntar à PAixel (sem conta)...",
+                "A abrir a aplicação web PAixel...",
                 action="paixel:" + question,
             )
         if command_key == "uscinfo":

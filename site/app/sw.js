@@ -31,7 +31,7 @@
 // the app at the right tab — there are deliberately no action
 // buttons, because this worker has no Firebase session and
 // must never write anything.
-const CACHE_NAME = "cao-app-v29";
+const CACHE_NAME = "cao-app-v30";
 
 const SHELL_FILES = [
   "./",
@@ -106,7 +106,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // PAixel AI talks to Pollinations: network only,
+  // PAixel AI talks to Puter (script + API): network only,
   // never precached and never cached — the checks below only
   // ever cache same-origin shell files and Firebase modules.
   const isSameOrigin = url.origin === self.location.origin;
