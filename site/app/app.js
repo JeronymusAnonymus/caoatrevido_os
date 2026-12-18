@@ -226,6 +226,8 @@ let seenAlertIds = null;
 // sender, preview, createdAt), and a newer signature rings
 // again. The first snapshot only seeds, like approvals.
 let seenNotificationSignatures = null;
+    unreadNotificationEntries = [];
+let unreadNotificationEntries = [];
 let pendingApprovalCount = 0;
 let securityAlertCount = 0;
 let messageNotificationCount = 0;
@@ -4328,9 +4330,10 @@ async function showLocalNotification(
   title,
   body,
   tag,
-  targetTab = "shield"
+  targetTab = "shield",
+  force = false
 ) {
-  if (pushNotificationsActive) return false;
+  if (pushNotificationsActive && !force) return false;
   if (!notificationsLocallyEnabled()) return false;
   if (!("Notification" in window) || Notification.permission !== "granted") {
     return false;
@@ -4377,7 +4380,8 @@ function announceArrival(
   body,
   tag,
   targetTab = "shield",
-  onLocalShown = null
+  onLocalShown = null,
+  force = false
 ) {
   showAlertBanner(title, body, targetTab);
   const badgeId =
@@ -4387,7 +4391,7 @@ function announceArrival(
         ? "tab-mensagens-badge"
         : "tab-shield-badge";
   $(badgeId).classList.add("pulse");
-  void showLocalNotification(title, body, tag, targetTab).then(
+  void showLocalNotification(title, body, tag, targetTab, force).then(
     (shown) => {
       if (shown && onLocalShown) void onLocalShown();
     }
@@ -4503,6 +4507,26 @@ async function markNotificationNotified(notificationId) {
   }
 }
 
+async function clearNotificationCentre() {
+  // Abrir/ler a app limpa a central de notificações do telemóvel.
+  try {
+    const registration = await swRegistrationPromise;
+    if (registration && registration.getNotifications) {
+      const shown = await registration.getNotifications();
+      for (const notification of shown) notification.close();
+    }
+  } catch (error) {}
+  for (const entry of unreadNotificationEntries) {
+    void markNotificationNotified(entry.id);
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && currentUser) {
+    void clearNotificationCentre();
+  }
+});
+
 function renderFriendNotifications(snapshot) {
   const listEl = $("friend-notifications-list");
   const statusEl = $("friend-notifications-status");
@@ -4520,10 +4544,14 @@ function renderFriendNotifications(snapshot) {
     entries.length === 0
       ? "Sem notificações. Pedidos de amizade e mensagens de amigos aparecem aqui."
       : `${entries.length} notificação(ões) por ver.`;
+  unreadNotificationEntries = entries;
   if (seenNotificationSignatures === null) {
     seenNotificationSignatures = new Map(
       entries.map((entry) => [entry.id, notificationSignature(entry)])
     );
+    // Abrir a app com notificações por ler: já foram lidas aqui,
+    // por isso saem da central de notificações do telemóvel.
+    void clearNotificationCentre();
   } else {
     for (const entry of entries) {
       const signature = notificationSignature(entry);
@@ -5329,6 +5357,7 @@ onAuthStateChanged(auth, async (user) => {
     seenApprovalIds = null;
     seenAlertIds = null;
     seenNotificationSignatures = null;
+    unreadNotificationEntries = [];
     pendingApprovalCount = 0;
     securityAlertCount = 0;
     messageNotificationCount = 0;

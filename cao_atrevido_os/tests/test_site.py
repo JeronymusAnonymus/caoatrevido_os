@@ -3270,7 +3270,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertEqual(len(firestore.splitlines()), 1110)
         self.assertEqual(len(rtdb.splitlines()), 253)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v21", sw)
+        self.assertIn("cao-app-v22", sw)
         self.assertIn("./app-lang.js", sw)
         wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
         for marker in (
@@ -3369,7 +3369,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertIn("push direto de amigos", wiki)
         self.assertIn("notificações falsas", wiki)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v21", sw)
+        self.assertIn("cao-app-v22", sw)
 
 
     def test_tictactoe_live_fixes(self):
@@ -3382,7 +3382,7 @@ class PwaAppTests(unittest.TestCase):
         # reload, zombie waiting games, and an invite whose
         # code fell outside the 80-char notification preview.
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v21", sw)
+        self.assertIn("cao-app-v22", sw)
         self.assertIn('cache: "reload"', sw)
         # Same-origin shell is network-first now.
         self.assertIn("Shell files: network-first", sw)
@@ -3539,7 +3539,7 @@ class PwaAppTests(unittest.TestCase):
 
         # Shell changed, so the SW cache bumps.
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v21", sw)
+        self.assertIn("cao-app-v22", sw)
         firestore = (SITE_ROOT / "firestore.rules").read_text(
             encoding="utf-8"
         )
@@ -3654,7 +3654,7 @@ class PwaAppTests(unittest.TestCase):
         self.assertIn("relay gratuito no Puter", wiki)
         self.assertIn("só existe na memória desse", wiki)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v21", sw)
+        self.assertIn("cao-app-v22", sw)
 
         # Behaviour: mock the relay in node and check the
         # request shape + honest states end to end.
@@ -3875,7 +3875,7 @@ console.log(JSON.stringify({ results, calls: calls.map((c) => ({
         self.assertIn("servidor de confiança", wiki)
         self.assertIn("palavra-passe continua a existir como recuperação", wiki)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("cao-app-v21", sw)
+        self.assertIn("cao-app-v22", sw)
 
 
     def test_fake_os_admin_home_screen(self):
@@ -3939,7 +3939,7 @@ console.log(JSON.stringify({ results, calls: calls.map((c) => ({
         ):
             self.assertIn(marker, css, marker)
         sw = self._read("sw.js")
-        self.assertIn("cao-app-v21", sw)
+        self.assertIn("cao-app-v22", sw)
         self.assertIn("./fake-os.js", sw)
         self.assertIn("./fake-os.css", sw)
         wiki = (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
