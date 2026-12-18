@@ -960,6 +960,7 @@ class Shell:
             ("jogos", "♞", "Jogos"),
             ("tarefas", "✓", "Tarefas e lembretes"),
             ("apps10m", "✦", "10 milhões de apps"),
+            ("agenda", "📅", "Agenda e meteo"),
             ("definicoes", "⚙", "Definições"),
             ("funcionalidades", "✦", "Funcionalidades"),
             ("ajuda", "?", "Ajuda"),
@@ -8223,6 +8224,29 @@ class Shell:
                     ["cao-apps10m", "mostrar", str(__import__("random").randrange(10000000))]))):
             tk.Button(bar, text=rotulo, command=fn).pack(side="left", padx=4)
         run(["cao-apps10m", "estado"])
+
+    def app_agenda(self):
+        """Agenda+meteo+busca+musica-plus (fase 34)."""
+        body = self.window("agenda", "Agenda e meteo", 860, 640)
+        if body is None: return
+        self._app_header(body, "agenda", "Agenda e meteo")
+        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT, justify="left", anchor="nw", font=("DejaVu Sans Mono", 12))
+        out.pack(fill="both", expand=True, padx=16, pady=8)
+        form = tk.Frame(body, bg="#1c1c20"); form.pack(fill="x", padx=16)
+        campo = self._campo24(form, "Pesquisa global (ex.: nota)", 36)
+        def run(args):
+            def worker():
+                _rc, txt = self._cli25(args)
+                self.root.after(0, lambda: out.config(text=txt))
+            threading.Thread(target=worker, daemon=True).start()
+        bar = tk.Frame(body, bg="#1c1c20"); bar.pack(fill="x", padx=16, pady=8)
+        for rotulo, fn in (
+                ("Agenda", lambda: run(["cao-agenda","estado"])),
+                ("Meteo", lambda: run(["cao-meteo"])),
+                ("Pesquisar", lambda: run(["cao-busca", campo.get().strip() or "nota"])),
+                ("Favoritos", lambda: run(["cao-musica-plus","favoritos"]))):
+            tk.Button(bar, text=rotulo, command=fn).pack(side="left", padx=4)
+        run(["cao-agenda","estado"])
 
     def app_captura(self):
         body = self.window("captura", "Captura — ecrã e gravação", 560, 420)

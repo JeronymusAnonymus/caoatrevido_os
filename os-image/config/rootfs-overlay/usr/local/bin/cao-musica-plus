@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""cao-musica-plus - favoritos e fila sobre cao-musica (fase 34)."""
+import json, subprocess, sys
+from pathlib import Path
+STORE=Path.home()/".local/share/cao/musica/favoritos.json"
+def load():
+    try: return json.loads(STORE.read_text())
+    except Exception: return []
+def save(x): STORE.parent.mkdir(parents=True,exist_ok=True); STORE.write_text(json.dumps(x))
+def main(a):
+    fav=load()
+    if not a or a[0]=="favoritos":
+        print("\n".join(f"{i+1}. {f}" for i,f in enumerate(fav)) or "(sem favoritos)")
+    elif a[0]=="favoritar" and len(a)>1:
+        if a[1] not in fav: fav.append(a[1]); save(fav)
+        print("favorito guardado:",a[1])
+    elif a[0]=="tocar-favoritos":
+        for f in fav: print(subprocess.run(["cao-musica","tocar",f],capture_output=True,text=True).stdout.strip())
+        if not fav: print("(sem favoritos)")
+    elif a[0]=="nota": print("Favoritos locais; reproducao via cao-musica/ffplay, sem streaming.")
+    else: print("uso: cao-musica-plus [favoritos|favoritar FICHEIRO|tocar-favoritos|nota]"); return 2
+    return 0
+if __name__=="__main__": sys.exit(main(sys.argv[1:]))

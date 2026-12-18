@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""cao-meteo - meteo desktop (fase 34). Online opcional via
+Open-Meteo (sem chave); offline mostra ultimo valor guardado ou
+diz honestamente que nao sabe. Nunca inventa previsao."""
+import json, os, sys, urllib.request
+from pathlib import Path
+CACHE=Path.home()/".cache/cao/meteo.json"
+def fetch(lat,lon):
+    url=f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code,wind_speed_10m&timezone=Europe%2FLisbon"
+    with urllib.request.urlopen(url,timeout=8) as r: return json.load(r)
+def main(a):
+    lat=os.environ.get("CAO_METEO_LAT","38.72"); lon=os.environ.get("CAO_METEO_LON","-9.14")
+    if a and a[0]=="nota": print("Fonte Open-Meteo quando online; offline = ultimo valor ou desconhecido. Local predefinido Lisboa; CAO_METEO_LAT/LON muda."); return 0
+    try:
+        d=fetch(lat,lon); c=d.get("current",{})
+        CACHE.parent.mkdir(parents=True,exist_ok=True); CACHE.write_text(json.dumps(c))
+        print(f"{c.get('temperature_2m','?')}°C vento {c.get('wind_speed_10m','?')} km/h codigo {c.get('weather_code','?')} (Open-Meteo, agora)")
+    except Exception:
+        if CACHE.exists():
+            c=json.loads(CACHE.read_text()); print(f"{c.get('temperature_2m','?')}°C (ultimo valor guardado, offline)")
+        else: print("Meteo desconhecida offline (sem valor guardado). Liga a rede e tenta outra vez.")
+    return 0
+if __name__=="__main__": sys.exit(main(sys.argv[1:]))
