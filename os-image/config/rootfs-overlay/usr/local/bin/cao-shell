@@ -306,6 +306,41 @@ def save_config(cfg):
     CONFIG.write_text(json.dumps(cfg))
 
 
+# Fase 37: configuracao de primeiro arranque + jogo predefinido.
+DEFAULT_GAMES = {
+    "minecraft": ("Minecraft", "desempenho"),
+    "roblox": ("Roblox", "equilibrado"),
+    "fortnite": ("Fortnite", "competitivo"),
+    "outro": ("Outro jogo", "equilibrado"),
+    "nenhum": ("Nenhum", None),
+}
+
+
+def needs_first_setup(cfg=None):
+    """True so no primeiro arranque (sem setup_done guardado)."""
+    return not (cfg or {}).get("setup_done")
+
+
+def journey_should_show(cfg=None):
+    """Popup 'Lets begin our journey' so da primeira vez."""
+    cfg = cfg or {}
+    return not cfg.get("assistant_intro_done") and not cfg.get("setup_done")
+
+
+def last_boot_line():
+    """Ultima linha do terminal/journal para o canto do boot."""
+    for cmd in (["journalctl", "-b", "-n", "1", "--no-pager", "-o", "cat"],
+                ["dmesg"]):
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True,
+                                 timeout=3).stdout.strip().splitlines()
+            if out:
+                return out[-1].strip()[:110]
+        except Exception:
+            pass
+    return "C_A OS a arrancar…"
+
+
 KEYBOARD_LAYOUTS = ("pt", "us")
 
 
@@ -1025,10 +1060,25 @@ class Shell:
             for child in cell.winfo_children():
                 child.bind("<Button-1>", lambda e, a=app_id: self.open_app(a))
 
+    def _rounded(self, parent, w, h, radius=26, fill=None):
+        """Canvas com retangulo arredondado (fase 37: mais redondo)."""
+        fill = fill or GLASS
+        cv = tk.Canvas(parent, width=w, height=h, bg=self.bg_dark,
+                       highlightthickness=0, bd=0)
+        cv.create_round = None
+        x0, y0, x1, y1, r = 1, 1, w - 1, h - 1, radius
+        pts = [x0+r, y0, x1-r, y0, x1, y0, x1, y0+r, x1, y1-r, x1, y1,
+               x1-r, y1, x0+r, y1, x0, y1, x0, y1-r, x0, y0+r, x0, y0]
+        cv.create_polygon(pts, smooth=True, fill=fill, outline="#4a4a52")
+        inner = tk.Frame(cv, bg=fill)
+        cv.create_window(w // 2, h // 2, window=inner)
+        return cv, inner
+
     def _dock(self):
         dock_apps = self.apps()[:15]
-        dock = tk.Frame(self.root, bg=GLASS, padx=10, pady=8)
-        dock.place(relx=0.5, rely=1.0, anchor="s", y=-14)
+        dock_cv, dock = self._rounded(
+            self.root, min(self.W - 40, 15 * 62 + 90), 84, 30)
+        dock_cv.place(relx=0.5, rely=1.0, anchor="s", y=-14)
         self.dock_buttons = {}
         for app_id, icon, name in dock_apps:
             icon_id = self._app_icon_id(app_id)
@@ -9637,15 +9687,29 @@ def _boot_splash(self):
                      cursor="").pack(pady=(self.H // 4, 0))
     tk.Label(win, text="Hey!", bg=self.bg_dark, fg="white",
              font=("DejaVu Sans", 54, "bold")).pack()
+    tk.Label(win, text="C_A OS", bg=self.bg_dark, fg="white",
+             font=("DejaVu Sans", 30, "bold")).pack()
     tk.Label(win, text="Starting…", bg=self.bg_dark, fg=MUTED,
              font=("DejaVu Sans", 16)).pack(pady=12)
+    # Fase 37: ultima linha do terminal no canto inferior direito.
+    boot_line = tk.Label(win, text=last_boot_line(), bg=self.bg_dark,
+                         fg=MUTED, font=("DejaVu Sans Mono", 10),
+                         anchor="e")
+    boot_line.place(relx=1.0, rely=1.0, anchor="se", x=-18, y=-14)
+    def refresh_line():
+        if win.winfo_exists():
+            boot_line.config(text=last_boot_line())
+            win.after(600, refresh_line)
+    win.after(600, refresh_line)
     def done():
         if win.winfo_exists():
             win.destroy()
-        if self.cfg.get("pin_hash") or self.cfg.get("usb_key_hash") \
+        if needs_first_setup(self.cfg):
+            self.app_config_inicial()
+        elif self.cfg.get("pin_hash") or self.cfg.get("usb_key_hash") \
                 or self.cfg.get("login_screen"):
             self.lock_screen(login=True)
-        elif not self.cfg.get("assistant_intro_done"):
+        elif journey_should_show(self.cfg):
             self.app_assistente(intro=True)
     win.after(1800, done)
 
@@ -9812,7 +9876,9 @@ def login_screen_fase7(self, login=False):
         if win.winfo_exists():
             win.grab_release()
             win.destroy()
-        if login and not self.cfg.get("assistant_intro_done"):
+        if login and needs_first_setup(self.cfg):
+            self.app_config_inicial()
+        elif login and journey_should_show(self.cfg):
             self.app_assistente(intro=True)
     def unlock(_e=None):
         given = entry.get()
@@ -10054,7 +10120,124 @@ def _contas_extra(self, content, card, card_button, save_cfg):
         card_button(frame, "Revogar", revoke)
 
 
+
+def app_config_inicial(self):
+    """Fase 37: configuracao grafica do primeiro arranque.
+    Conta local ou Firebase, diagnosticos opt-in, jogo predefinido
+    (aplica perfil cao-jogos). Depois abre logo o desktop."""
+    win = tk.Toplevel(self.root)
+    win.attributes("-fullscreen", True)
+    win.configure(bg=self.bg_dark)
+    win.grab_set()
+    state = {"step": 0, "account": "local", "diag": False,
+             "game": "minecraft"}
+    card_cv, card = self._rounded(win, 680, 560, 36, "#1c1c20")
+    card_cv.place(relx=0.5, rely=0.5, anchor="center")
+    title = tk.Label(card, text="", bg="#1c1c20", fg="white",
+                     font=("DejaVu Sans", 28, "bold"), wraplength=600)
+    title.pack(pady=(26, 8), padx=30)
+    sub = tk.Label(card, text="", bg="#1c1c20", fg=MUTED,
+                   font=("DejaVu Sans", 13), wraplength=600,
+                   justify="center")
+    sub.pack(padx=30, pady=4)
+    opts = tk.Frame(card, bg="#1c1c20")
+    opts.pack(pady=14)
+    name_entry = tk.Entry(card, font=("DejaVu Sans", 14),
+                          bg=GLASS_LIGHT, fg=TEXT,
+                          insertbackground=TEXT, borderwidth=0, width=30)
+    nav = tk.Frame(card, bg="#1c1c20")
+    nav.pack(side="bottom", pady=22)
+    def option(label, key, value):
+        btn = tk.Label(opts, text=label, bg=GLASS_LIGHT, fg=TEXT,
+                       font=("DejaVu Sans", 14), cursor="hand2",
+                       width=34)
+        btn.pack(pady=5, ipady=11)
+        def pick(_e=None):
+            state[key] = value
+            for child in opts.winfo_children():
+                child.config(bg=GLASS_LIGHT)
+            btn.config(bg=self.accent)
+        btn.bind("<Button-1>", pick)
+        if state[key] == value:
+            btn.config(bg=self.accent)
+    def render():
+        for child in opts.winfo_children():
+            child.destroy()
+        name_entry.pack_forget()
+        step = state["step"]
+        if step == 0:
+            title.config(text="Bem-vindo ao C_A OS 👋")
+            sub.config(text="Como queres usar o teu utilizador?")
+            option("👤  Utilizador local (só neste PC)", "account", "local")
+            option("☁  Conta C_A (Firebase, sincroniza)", "account",
+                   "firebase")
+            name_entry.pack(pady=8, ipady=9)
+            name_entry.delete(0, "end")
+            name_entry.insert(0, self.cfg.get("profile_name") or "")
+        elif step == 1:
+            title.config(text="Diagnósticos")
+            sub.config(text="Se algo correr mal, queres que o C_A OS "
+                            "prepare diagnósticos para enviares? "
+                            "Nada sai sem a tua escolha.")
+            option("✓  Sim, preparar diagnósticos em caso de erro",
+                   "diag", True)
+            option("✗  Não, nada sai deste PC", "diag", False)
+        else:
+            title.config(text="Qual é o teu jogo principal? 🎮")
+            sub.config(text="Aplicamos as definições certas para ele "
+                            "(perfil de desempenho reversível).")
+            for gid, (label, _prof) in DEFAULT_GAMES.items():
+                option(label, "game", gid)
+    def finish():
+        nome = name_entry.get().strip()[:40] if state["step"] == 0 else ""
+        if nome:
+            self.cfg["profile_name"] = nome
+        self.cfg["account_type"] = state["account"]
+        self.cfg["diagnostics_opt_in"] = bool(state["diag"])
+        label, profile = DEFAULT_GAMES[state["game"]]
+        self.cfg["default_game"] = state["game"]
+        self.cfg["gaming_profile"] = profile
+        self.cfg["setup_done"] = True
+        self.cfg["assistant_intro_done"] = True
+        save_config(self.cfg)
+        if profile:
+            try:
+                subprocess.Popen(["cao-jogos", "perfil", profile],
+                                 stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+            except Exception:
+                pass
+        win.grab_release()
+        win.destroy()
+        if state["account"] == "firebase":
+            self._open_url("https://jeronymusanonymus.github.io/"
+                           "caoatrevido_os/conta.html")
+            self.notify("Conta C_A", "Entra na tua conta no browser; "
+                                     "o desktop já está pronto.")
+        else:
+            self.notify("C_A OS", f"Tudo pronto! Jogo: {label}.")
+    def nxt():
+        if state["step"] == 0:
+            nome = name_entry.get().strip()[:40]
+            if nome:
+                self.cfg["profile_name"] = nome
+        if state["step"] < 2:
+            state["step"] += 1
+            render()
+        else:
+            finish()
+    tk.Button(nav, text="Continuar →", command=nxt, bg=self.accent,
+              fg="white", borderwidth=0, padx=30, pady=13,
+              font=("DejaVu Sans", 14, "bold")).pack()
+    render()
+
+
 def app_assistente(self, intro=False):
+    if intro:
+        # So da primeira vez: marca ja ao mostrar, mesmo se fechar
+        # sem premir o botao.
+        self.cfg["assistant_intro_done"] = True
+        save_config(self.cfg)
     body = self.window("assistente", "Assistente C_A", 640, 560)
     if body is None:
         return
@@ -11579,6 +11762,7 @@ Shell.lock_screen = lock_screen_fase7
 Shell.login_screen = login_screen_fase7
 Shell._contas_extra = _contas_extra
 Shell.app_assistente = app_assistente
+Shell.app_config_inicial = app_config_inicial
 Shell.app_atalhos = app_atalhos
 Shell.app_feedback = app_feedback
 Shell.app_wiki = app_wiki

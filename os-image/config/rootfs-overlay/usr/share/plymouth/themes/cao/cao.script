@@ -1,0 +1,20 @@
+Window.SetBackgroundTopColor(0.10, 0.06, 0.03);
+Window.SetBackgroundBottomColor(0.05, 0.03, 0.02);
+logo = Image.Text("C_A OS", 1, 1, 1, "Sans Bold 48");
+logo_sprite = Sprite(logo);
+logo_sprite.SetX(Window.GetWidth() / 2 - logo.GetWidth() / 2);
+logo_sprite.SetY(Window.GetHeight() / 2 - logo.GetHeight());
+hey = Image.Text("Hey!", 1, 0.55, 0.25, "Sans Bold 28");
+hey_sprite = Sprite(hey);
+hey_sprite.SetX(Window.GetWidth() / 2 - hey.GetWidth() / 2);
+hey_sprite.SetY(Window.GetHeight() / 2 + 10);
+msg_sprite = Sprite();
+fun message_callback(text) {
+    img = Image.Text(text, 0.75, 0.75, 0.78, "Sans 11");
+    msg_sprite.SetImage(img);
+    msg_sprite.SetX(Window.GetWidth() - img.GetWidth() - 18);
+    msg_sprite.SetY(Window.GetHeight() - img.GetHeight() - 14);
+}
+Plymouth.SetMessageFunction(message_callback);
+fun update_callback() { }
+Plymouth.SetUpdateFunction(update_callback);

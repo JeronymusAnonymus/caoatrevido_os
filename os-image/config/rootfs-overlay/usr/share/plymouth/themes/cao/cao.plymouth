@@ -1,0 +1,7 @@
+[Plymouth Theme]
+Name=C_A OS
+Description=Boot logo C_A OS com ultima linha no canto inferior direito
+ModuleName=script
+[script]
+ImageDir=/usr/share/plymouth/themes/cao
+ScriptFile=/usr/share/plymouth/themes/cao/cao.script

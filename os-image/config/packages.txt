@@ -151,3 +151,6 @@ libimobiledevice-utils
 # Fase 36: seguranca (sandbox bubblewrap + Secure Boot mokutil)
 bubblewrap
 mokutil
+# Fase 37: boot logo Plymouth
+plymouth
+plymouth-themes
