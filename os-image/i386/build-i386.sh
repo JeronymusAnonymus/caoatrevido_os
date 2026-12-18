@@ -1,5 +1,5 @@
 #!/bin/bash
-# C_A OS i386 - Edicao Browser (v86): ISO pequena de terminal, 32 bits.
+# C_A OS i386 - Edicao Browser (v86): ISO pequena com desktop grafico, 32 bits.
 # Kernel Debian bookworm 686-pae (trixie ja nao tem kernel i386) + busybox
 # estatico (trixie) + isolinux. ISO El Torito via xorriso (boot-info-table
 # correto; o make_iso.py manual nao arrancava no SeaBIOS/v86).
@@ -23,6 +23,9 @@ cp "$WORK/x/usr/bin/busybox" "$R/bin/busybox"; chmod +x "$R/bin/busybox"
 for a in sh ls cat echo clear mount hostname uname free awk setsid cttyhack sleep vi ps df clear poweroff reboot mkdir rm cp mv grep head tail wc date id env; do
   ln -sf busybox "$R/bin/$a"; done
 cp init "$R/init"; chmod +x "$R/init"
+# desktop grafico freestanding (framebuffer), sem libc
+gcc -m32 -nostdlib -static -ffreestanding -fno-stack-protector -Os -s -o "$R/bin/desktop" desktop.c
+chmod +x "$R/bin/desktop"
 cp motd ajuda "$R/etc/"; cp profile "$R/etc/profile"; cp profile "$R/root/.profile"
 echo "C_A OS i386 (Edicao Browser)" > "$R/etc/os-release"
 python3 mkinitrd.py "$R" "$WORK/initrd.gz"
@@ -38,15 +41,17 @@ PROMPT 0
 TIMEOUT 10
 LABEL cao
   KERNEL /vmlinuz
-  APPEND initrd=/initrd.gz console=tty0 quiet
+  APPEND initrd=/initrd.gz console=tty0 console=ttyS0,115200 quiet vga=788
 CFG
 if command -v xorriso >/dev/null 2>&1; then
   xorriso -as mkisofs -o "$OUT/cao-os-i386.iso" \
     -b isolinux/isolinux.bin -c isolinux/boot.cat \
     -no-emul-boot -boot-load-size 4 -boot-info-table \
     -J -R -V "C_A OS I386" "$I"
+elif python3 -c "import pycdlib" 2>/dev/null; then
+  python3 make_iso_pycdlib.py "$OUT/cao-os-i386.iso" "$I"
 else
-  echo "AVISO: xorriso nao encontrado, a usar make_iso.py (pode nao arrancar)" >&2
+  echo "AVISO: sem xorriso nem pycdlib, a usar make_iso.py (pode nao arrancar)" >&2
   python3 make_iso.py "$OUT/cao-os-i386.iso" "$I"
 fi
 (cd "$OUT" && sha256sum cao-os-i386.iso > SHA256SUMS.txt && ls -lh cao-os-i386.iso && cat SHA256SUMS.txt)

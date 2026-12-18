@@ -5,5 +5,6 @@ export HOME=/root PATH=/bin:/sbin TERM=linux
 clear
 cat /etc/motd
 echo "Kernel: $(uname -r) ($(uname -m))  RAM livre: $(free -m | awk '/Mem:/{print $4}') MB"
-echo "Escreve 'ajuda' para comandos C_A, ou usa o shell (busybox)."
+echo "Escreve 'ajuda' para comandos C_A, 'grafico' para o desktop, ou usa o shell."
+if [ -e /dev/fb0 ]; then /bin/desktop; fi
 while true; do setsid cttyhack sh -l; echo "Sessao terminada; a reiniciar shell..."; sleep 1; done
