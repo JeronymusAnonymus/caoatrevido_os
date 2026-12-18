@@ -53,10 +53,15 @@ jobs:
             os-image/out/SHA256SUMS.txt
           retention-days: 30
 
-      - name: Publicar na Release (só em tags v*)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+      - name: Publicar na Release (direto)
+        uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'iso-latest' }}
+          name: C_A OS ISO
+          fail_on_unmatched_files: true
+          body: |
+            ISO amd64 do C_A OS, construida automaticamente pelo workflow.
+            Commit: ${{ github.sha }}
           files: |
             os-image/out/cao-os-0.1-amd64.iso
             os-image/out/SHA256SUMS.txt
