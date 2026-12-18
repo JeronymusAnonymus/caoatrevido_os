@@ -677,7 +677,7 @@ class SiteTests(unittest.TestCase):
         self.assertIn(f"<dd>{len(wiki_pages)}</dd>", status)
         self.assertIn("testes a passar", status)
         self.assertIn("18 dez 2026", status)
-        self.assertIn("2.9 build 31", status)
+        self.assertIn("3.0 build 32", status)
         self.assertIn("660 testes", status)
         self.assertIn("Netlify", status)
         # 50 named real features, exactly.

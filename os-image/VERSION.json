@@ -1,7 +1,7 @@
 {
-  "build": 31,
+  "build": 32,
   "channel": "stable",
-  "description": "Fase 31: C_A Tools tipo 3uTools - pen de update limpo (cao-tools criar-pen/aplicar/restaurar, checksum SHA-256 verificado, pedido de versao preservar dados ou limpo, backup de /home para a pen primeiro, confirmacao nome exato + SIM, recusa disco do sistema) + Definicoes C_A Tools. Mantem Fase 30: Java built-in e TLauncher nao oficial, teclado PT botoes PT/US, perfil local generico. Mantem Fase 29: jogos e sobre polida, desenho, mapamental, cartoes, tradutor offline. jogos snake campo minado 2048 sobre.",
+  "description": "Fase 32: Tarefas e lembretes locais (cao-tarefas prioridades/prazos/atrasadas/exportar, cao-lembretes devidos sem demonio, app Tarefas no shell) + saude do sistema (cao-saude disco/memoria/carga/uptime, diagnostico de leitura). Mantem Fase 31 C_A Tools, Fase 30 Java/TLauncher/teclado PT/perfil generico. Fase 31: C_A Tools tipo 3uTools - pen de update limpo (cao-tools criar-pen/aplicar/restaurar, checksum SHA-256 verificado, pedido de versao preservar dados ou limpo, backup de /home para a pen primeiro, confirmacao nome exato + SIM, recusa disco do sistema) + Definicoes C_A Tools. Mantem Fase 30: Java built-in e TLauncher nao oficial, teclado PT botoes PT/US, perfil local generico. Mantem Fase 29: jogos e sobre polida, desenho, mapamental, cartoes, tradutor offline. jogos snake campo minado 2048 sobre.",
   "min_version": "0.1",
-  "version": "2.9"
+  "version": "3.0"
 }

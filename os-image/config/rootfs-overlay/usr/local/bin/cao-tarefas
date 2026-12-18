@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""cao-tarefas - tarefas locais (fase 32). Sem conta/nuvem.
+Comandos: adicionar TEXTO [--prioridade alta|media|baixa] [--prazo AAAA-MM-DD]
+ listar [--todas] | concluir ID | reabrir ID | remover ID --confirmar
+ estatisticas | exportar | nota
+Estado: ~/.local/share/cao/tarefas.json (CAO_TAREFAS_FILE)."""
+import argparse, json, os, sys
+from datetime import date
+from pathlib import Path
+FILE=Path(os.environ.get("CAO_TAREFAS_FILE",Path.home()/".local/share/cao/tarefas.json"))
+def load():
+    try:
+        d=json.loads(FILE.read_text()); return d if isinstance(d,list) else []
+    except Exception: return []
+def save(t):
+    FILE.parent.mkdir(parents=True,exist_ok=True); FILE.write_text(json.dumps(t,ensure_ascii=False,indent=2))
+def main():
+    p=argparse.ArgumentParser(prog="cao-tarefas"); s=p.add_subparsers(dest="cmd",required=True)
+    a=s.add_parser("adicionar"); a.add_argument("texto",nargs="+"); a.add_argument("--prioridade",choices=["alta","media","baixa"],default="media"); a.add_argument("--prazo")
+    l=s.add_parser("listar"); l.add_argument("--todas",action="store_true")
+    for n in ("concluir","reabrir","remover"):
+        q=s.add_parser(n); q.add_argument("id",type=int)
+        if n=="remover": q.add_argument("--confirmar",action="store_true")
+    s.add_parser("estatisticas"); s.add_parser("exportar"); s.add_parser("nota")
+    args=p.parse_args(); t=load()
+    if args.cmd=="nota":
+        print("Tarefas locais neste aparelho; sem sincronizacao nem avisos com o OS fechado."); return
+    if args.cmd=="adicionar":
+        if args.prazo:
+            try: date.fromisoformat(args.prazo)
+            except ValueError: print("Prazo invalido, usa AAAA-MM-DD."); return 2
+        nid=max([x["id"] for x in t],default=0)+1
+        t.append({"id":nid,"texto":" ".join(args.texto),"prioridade":args.prioridade,"prazo":args.prazo,"feita":False,"criada":date.today().isoformat()})
+        save(t); print(f"Tarefa {nid} adicionada."); return
+    if args.cmd=="listar":
+        ordem={"alta":0,"media":1,"baixa":2}; hoje=date.today().isoformat()
+        rows=[x for x in t if args.todas or not x["feita"]]
+        rows.sort(key=lambda x:(x["feita"],ordem.get(x["prioridade"],1),x["prazo"] or "9999",x["id"]))
+        if not rows: print("Sem tarefas."); return
+        for x in rows:
+            atraso=" ATRASADA" if x["prazo"] and x["prazo"]<hoje and not x["feita"] else ""
+            print(f"{x['id']}\t{'[x]' if x['feita'] else '[ ]'}\t{x['prioridade']}\t{x['prazo'] or '-'}{atraso}\t{x['texto']}")
+        return
+    if args.cmd in ("concluir","reabrir","remover"):
+        x=next((y for y in t if y["id"]==args.id),None)
+        if not x: print("Tarefa nao encontrada."); return 2
+        if args.cmd=="remover":
+            if not args.confirmar: print("Usa --confirmar para remover."); return 2
+            t.remove(x); save(t); print("Removida."); return
+        x["feita"]=args.cmd=="concluir"; save(t); print("Concluida." if x["feita"] else "Reaberta."); return
+    if args.cmd=="estatisticas":
+        hoje=date.today().isoformat()
+        print(f"Total: {len(t)}\nAbertas: {sum(not x['feita'] for x in t)}\nConcluidas: {sum(x['feita'] for x in t)}\nAtrasadas: {sum(bool(x['prazo'] and x['prazo']<hoje and not x['feita']) for x in t)}"); return
+    if args.cmd=="exportar":
+        for x in t: print(f"- [{'x' if x['feita'] else ' '}] {x['texto']} ({x['prioridade']}{', prazo '+x['prazo'] if x['prazo'] else ''})")
+if __name__=="__main__": sys.exit(main())

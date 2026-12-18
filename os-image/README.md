@@ -1132,6 +1132,18 @@ novo (stdlib). Provado nos testes com passos do Snake
 seguro e cascata, fusões do 2048 nas 4 direções e
 recordes; fotos em `~/workspace/linux29-photos/`.
 
+## Fase 32 (3.0 build 32) - Tarefas, lembretes e saude
+
+- `cao-tarefas`: adicionar com prioridade/prazo, listar (atrasadas
+  marcadas), concluir/reabrir/remover com confirmacao, estatisticas,
+  exportar Markdown. Local, sem conta nem nuvem.
+- `cao-lembretes`: adicionar/listar/devidos/concluir. Sem demonio:
+  nao avisa com o OS fechado, mostra os devidos ao abrir.
+- `cao-saude estado`: disco, memoria, carga e uptime de /proc;
+  diagnostico de leitura, nao repara nada sozinho.
+- App **Tarefas e lembretes** no shell + 3 icones exclusivos novos
+  (96 no total).
+
 ## Fase 31 (2.9 build 31) - C_A Tools
 
 Pen de update limpo tipo 3uTools: `sudo cao-tools criar-pen

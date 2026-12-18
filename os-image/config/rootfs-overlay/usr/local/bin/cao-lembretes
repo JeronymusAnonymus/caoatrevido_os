@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""cao-lembretes - lembretes locais (fase 32).
+adicionar "AAAA-MM-DD HH:MM" TEXTO | listar | devidos | concluir ID | nota
+Sem demonio: devidos mostra os que ja passaram; nao avisa com OS fechado."""
+import argparse, json, os, sys
+from datetime import datetime
+from pathlib import Path
+FILE=Path(os.environ.get("CAO_LEMBRETES_FILE",Path.home()/".local/share/cao/lembretes.json"))
+def load():
+    try:
+        d=json.loads(FILE.read_text()); return d if isinstance(d,list) else []
+    except Exception: return []
+def save(t):
+    FILE.parent.mkdir(parents=True,exist_ok=True); FILE.write_text(json.dumps(t,ensure_ascii=False,indent=2))
+def agora():
+    v=os.environ.get("CAO_LEMBRETES_AGORA")
+    return datetime.fromisoformat(v) if v else datetime.now()
+def main():
+    p=argparse.ArgumentParser(prog="cao-lembretes"); s=p.add_subparsers(dest="cmd",required=True)
+    a=s.add_parser("adicionar"); a.add_argument("quando"); a.add_argument("texto",nargs="+")
+    s.add_parser("listar"); s.add_parser("devidos"); s.add_parser("nota")
+    c=s.add_parser("concluir"); c.add_argument("id",type=int)
+    args=p.parse_args(); t=load()
+    if args.cmd=="nota": print("Lembretes locais; sem avisos com o OS fechado (sem demonio)."); return
+    if args.cmd=="adicionar":
+        try: q=datetime.fromisoformat(args.quando)
+        except ValueError: print('Data invalida, usa "AAAA-MM-DD HH:MM".'); return 2
+        nid=max([x["id"] for x in t],default=0)+1
+        t.append({"id":nid,"quando":q.isoformat(timespec="minutes"),"texto":" ".join(args.texto),"feito":False})
+        save(t); print(f"Lembrete {nid} para {q:%Y-%m-%d %H:%M}."); return
+    if args.cmd=="concluir":
+        x=next((y for y in t if y["id"]==args.id),None)
+        if not x: print("Nao encontrado."); return 2
+        x["feito"]=True; save(t); print("Concluido."); return
+    rows=sorted([x for x in t if not x["feito"]],key=lambda x:x["quando"])
+    if args.cmd=="devidos": rows=[x for x in rows if datetime.fromisoformat(x["quando"])<=agora()]
+    if not rows: print("Sem lembretes devidos." if args.cmd=="devidos" else "Sem lembretes."); return
+    for x in rows: print(f"{x['id']}\t{x['quando'].replace('T',' ')}\t{x['texto']}")
+if __name__=="__main__": sys.exit(main())

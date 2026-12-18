@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""cao-saude - saude do sistema (fase 32): disco, memoria, carga, uptime.
+estado | nota. Le /proc e statvfs; nao repara nada sozinho."""
+import os, shutil, sys, time
+from pathlib import Path
+def mem():
+    d={}
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            k,v=line.split(":",1); d[k]=int(v.split()[0])//1024
+    except Exception: pass
+    return d
+def main():
+    cmd=sys.argv[1] if len(sys.argv)>1 else "estado"
+    if cmd=="nota": print("Diagnostico de leitura; nao apaga nem repara ficheiros."); return
+    if cmd!="estado": print("Uso: cao-saude [estado|nota]"); return 2
+    total,used,free=shutil.disk_usage(Path.home())
+    pct=used*100//total if total else 0
+    m=mem(); mt=m.get("MemTotal",0); ma=m.get("MemAvailable",0)
+    mpct=(mt-ma)*100//mt if mt else 0
+    try: up=int(float(Path("/proc/uptime").read_text().split()[0]))
+    except Exception: up=0
+    try: load=os.getloadavg()[0]
+    except Exception: load=0
+    avisos=[]
+    if pct>=90: avisos.append("disco quase cheio")
+    if mpct>=90: avisos.append("memoria quase cheia")
+    print(f"Disco: {pct}% usado ({free//2**30} GiB livres)")
+    print(f"Memoria: {mpct}% usada ({ma} MiB disponiveis de {mt} MiB)")
+    print(f"Carga (1 min): {load:.2f} em {os.cpu_count() or 1} nucleos")
+    print(f"Ligado ha: {up//3600}h {(up%3600)//60}m")
+    print("Estado: "+(", ".join(avisos) if avisos else "sem avisos"))
+if __name__=="__main__": sys.exit(main())

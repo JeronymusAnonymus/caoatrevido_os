@@ -958,6 +958,7 @@ class Shell:
             ("cartoes", "▤", "Cartões"),
             ("tradutor", "A文", "Tradutor"),
             ("jogos", "♞", "Jogos"),
+            ("tarefas", "✓", "Tarefas e lembretes"),
             ("definicoes", "⚙", "Definições"),
             ("funcionalidades", "✦", "Funcionalidades"),
             ("ajuda", "?", "Ajuda"),
@@ -8160,6 +8161,39 @@ class Shell:
                 text=self._cli25(
                     ["cao-minijogos", "estado"])[1]), False)])
         tab_snake()
+
+
+    def app_tarefas(self):
+        """Tarefas, lembretes e saude do sistema (fase 32)."""
+        body = self.window("tarefas", "Tarefas e lembretes", 860, 640)
+        if body is None:
+            return
+        self._app_header(body, "tarefas", "Tarefas e lembretes")
+        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT,
+                       justify="left", anchor="nw",
+                       font=("DejaVu Sans Mono", 12))
+        out.pack(fill="both", expand=True, padx=16, pady=8)
+        form = tk.Frame(body, bg="#1c1c20"); form.pack(fill="x", padx=16)
+        campo = self._campo24(form, "Nova tarefa", 36)
+        def run(args):
+            def worker():
+                _rc, txt = self._cli25(args)
+                self.root.after(0, lambda: out.config(text=txt))
+            threading.Thread(target=worker, daemon=True).start()
+        def add():
+            txt = campo.get().strip()
+            if txt:
+                campo.delete(0, "end")
+                run(["cao-tarefas", "adicionar", txt])
+        bar = tk.Frame(body, bg="#1c1c20"); bar.pack(fill="x", padx=16, pady=8)
+        for rotulo, fn in (
+                ("Adicionar", add),
+                ("Tarefas", lambda: run(["cao-tarefas", "listar", "--todas"])),
+                ("Lembretes", lambda: run(["cao-lembretes", "listar"])),
+                ("Devidos", lambda: run(["cao-lembretes", "devidos"])),
+                ("Saúde", lambda: run(["cao-saude", "estado"]))):
+            tk.Button(bar, text=rotulo, command=fn).pack(side="left", padx=4)
+        run(["cao-tarefas", "listar", "--todas"])
 
     def app_captura(self):
         body = self.window("captura", "Captura — ecrã e gravação", 560, 420)

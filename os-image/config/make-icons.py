@@ -119,6 +119,12 @@ ICONS = {
                  "letras_troca"),
     "jogos": ("Jogos", "apps", "#16a34a", "#052e16",
               "cobra_jogos"),
+    "tarefas": ("Tarefas", "apps", "#ea580c", "#431407",
+                "lista_check"),
+    "lembretes": ("Lembretes", "apps", "#7c3aed", "#2e1065",
+                  "sino_hora"),
+    "saude": ("Saúde do sistema", "apps", "#059669", "#022c22",
+              "pulso_saude"),
     "definicoes": ("Definições", "apps", "#6b7280", "#1f2937", "engrenagem"),
     "funcionalidades": ("Funcionalidades", "apps", "#f59e0b", "#b45309", "camadas"),
     "ajuda": ("Ajuda", "apps", "#0891b2", "#164e63", "ajuda"),
@@ -1048,6 +1054,25 @@ def _cobra_jogos(g):
             (34, 76), (66, 76)], 13, W)
     g.dot(24, 30, 9, AMBER)
     g.dot(78, 24, 8, ORANGE)
+
+
+def _lista_check(g):
+    g.rect(24, 18, 76, 84, 8, fill=W, outline=None)
+    for y in (34, 52, 70):
+        g.line([(32, y), (38, y + 6), (48, y - 6)], 6, ORANGE)
+        g.line([(54, y), (68, y)], 6, DARK)
+
+
+def _sino_hora(g):
+    g.poly([(50, 18), (70, 42), (74, 68), (26, 68), (30, 42)], fill=AMBER)
+    g.dot(50, 78, 8, W)
+    g.line([(50, 34), (50, 52), (62, 58)], 6, DARK)
+
+
+def _pulso_saude(g):
+    g.line([(16, 54), (36, 54), (46, 30), (58, 76), (68, 54),
+            (86, 54)], 8, W)
+    g.dot(86, 54, 6, ORANGE)
 
 
 GLYPHS = {name[1:]: fn for name, fn in list(globals().items())
