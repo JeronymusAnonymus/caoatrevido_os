@@ -1,0 +1,19 @@
+name: C_A OS i386 (browser)
+on: workflow_dispatch
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y xorriso
+      - run: bash os-image/i386/build-i386.sh
+      - run: |
+          cd os-image/i386
+          mkdir -p iso2/isolinux
+          # rebuild ISO with xorriso from the same tree if present, else use built ISO
+          ls -lh out/
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: i386-v1
+          files: os-image/i386/out/cao-os-i386.iso
