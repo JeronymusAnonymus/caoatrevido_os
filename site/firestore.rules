@@ -822,6 +822,24 @@ service cloud.firestore {
     match /users/{userId} {
       allow read, write: if isOwner(userId);
 
+
+      // AutoBuild conversation (admin only): only AutoBuild sends
+      // summaries / authorization requests; Miguel approves or
+      // rejects via status. Nobody else sees this conversation.
+      match /autobuildMessages/{messageId} {
+        allow read, create: if isOwner(userId) && isAdmin()
+          && request.resource.data.keys().hasOnly(['text','kind','proposalId','status','createdAt'])
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 2000
+          && request.resource.data.kind in ['resumo','autorizacao']
+          && request.resource.data.status in ['pendente','aprovado','rejeitado'];
+        allow update: if isOwner(userId) && isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decidedAt'])
+          && request.resource.data.status in ['aprovado','rejeitado'];
+        allow delete: if isOwner(userId) && isAdmin();
+      }
+
       match /devices/{deviceId} {
         allow read, write: if isOwner(userId);
       }

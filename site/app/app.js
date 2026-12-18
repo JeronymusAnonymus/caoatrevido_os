@@ -2317,6 +2317,46 @@ function loadPuter() {
   return puterLoadPromise;
 }
 
+
+let autobuildMessages = [];
+function autobuildConversationRow() {
+  const li = el("li");
+  const row = button("", "conversation-row", () => void openThread("autobuild", null));
+  const avatar = el("span", "conversation-avatar", "A");
+  const text = el("span", "conversation-text");
+  text.append(el("span", "conversation-name", "AutoBuild"), el("span", "conversation-preview", "Resumos e pedidos de autorização — só ele manda"));
+  row.append(avatar, text, el("span", "conversation-meta"));
+  li.append(row); return li;
+}
+function renderAutobuildMessages() {
+  const logEl = $("thread-messages"); if (!logEl) return;
+  logEl.innerHTML = "";
+  if (!autobuildMessages.length) {
+    logEl.append(el("p", "thread-empty", "Olá Miguel, sou o AutoBuild. Aqui mando resumos do que construí e peço autorização quando preciso. Só eu mando nesta conversa; tu aprovas ou rejeitas nos botões."));
+    return;
+  }
+  for (const m of autobuildMessages) {
+    const row = el("div", "msg-row theirs");
+    const sr = el("div", "msg-sender-row");
+    sr.append(el("span", "conversation-avatar msg-sender-avatar", "A"), el("p", "msg-sender", "AutoBuild" + (m.kind === "autorizacao" ? " · pede autorização" : " · resumo")));
+    row.append(sr, el("div", "msg-bubble", String(m.text || "")));
+    if (m.kind === "autorizacao") {
+      if (m.status === "aprovado" || m.status === "rejeitado") {
+        row.append(el("p", "msg-time", m.status === "aprovado" ? "✓ Aprovado por ti" : "✗ Rejeitado por ti"));
+      } else {
+        const actions = el("div", "msg-actions");
+        const decide = async (status) => {
+          try { await updateDoc(doc(db, "users", currentUser.uid, "autobuildMessages", m.id), { status, decidedAt: serverTimestamp() }); }
+          catch { $("thread-status").textContent = "Não deu para guardar a decisão — cola as regras novas."; }
+        };
+        actions.append(button("✓ Aprovar", "button button-primary", () => void decide("aprovado")), button("✗ Rejeitar", "button", () => void decide("rejeitado")));
+        row.append(actions);
+      }
+    }
+    logEl.append(row);
+  }
+  logEl.scrollTop = logEl.scrollHeight;
+}
 function paixelConversationRow() {
   const li = el("li");
   const row = button("", "conversation-row paixel-row", () => {
@@ -2649,6 +2689,7 @@ function renderConversations() {
     listEl.append(li);
     if (conversation.kind === "geral") {
       listEl.append(paixelConversationRow());
+      if (isAdminUser(currentUser)) listEl.append(autobuildConversationRow());
     }
     if (conversation.kind === "dm") {
       void loadProfileCached(conversation.friendUid).then((profile) => {
@@ -2670,7 +2711,10 @@ function updateThreadHeader() {
   $("group-manage-open").hidden = openConversation.kind !== "group";
   const headerAvatar = $("thread-avatar");
   $("paixel-panel").hidden = openConversation.kind !== "paixel";
-  if (openConversation.kind === "paixel") {
+  if (openConversation.kind === "autobuild") {
+    headerAvatar.textContent = "A";
+    $("thread-subtitle").textContent = "Só o AutoBuild manda — resumos e pedidos de autorização";
+  } else if (openConversation.kind === "paixel") {
     headerAvatar.textContent = "P";
     headerAvatar.classList.add("paixel-avatar");
     headerAvatar.style.background = "";
@@ -2768,6 +2812,18 @@ async function openThread(kind, id) {
   } else if (kind === "group") {
     void dismissFriendNotification("group_message_" + id);
   }
+  if (kind === "autobuild") {
+    if (!isAdminUser(currentUser)) return;
+    $("thread-form").hidden = true;
+    renderAutobuildMessages();
+    const q = query(collection(db, "users", currentUser.uid, "autobuildMessages"), orderBy("createdAt", "asc"), limit(100));
+    threadUnsubscribe = onSnapshot(q, (snap) => {
+      autobuildMessages = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      renderAutobuildMessages();
+    }, () => { $("thread-status").textContent = "Sem acesso às mensagens do AutoBuild — cola as regras novas."; });
+    return;
+  }
+  $("thread-form").hidden = false;
   if (kind === "paixel") {
     loadPaixelHistory();
     paixelStreamingText = null;
@@ -3310,7 +3366,10 @@ async function leaveGroupMessageNotifications(group, text) {
 async function sendThreadMessage(event) {
   event.preventDefault();
   if (!currentUser || !openConversation) return;
-  if (openConversation.kind === "paixel") {
+  if (openConversation.kind === "autobuild") {
+    headerAvatar.textContent = "A";
+    $("thread-subtitle").textContent = "Só o AutoBuild manda — resumos e pedidos de autorização";
+  } else if (openConversation.kind === "paixel") {
     if (paixelBusy) {
       // The send button reads "Parar" while streaming.
       stopPaixel();
