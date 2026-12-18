@@ -225,40 +225,13 @@ class SiteTests(unittest.TestCase):
         download_html = (SITE_ROOT / "descarregar.html").read_text(
             encoding="utf-8"
         )
-        self.assertIn('id="download-button"', download_html)
-        # The download is a sparse checkout of the OS folder only:
-        # the whole-repo ZIP (which bundled the site code) is gone.
-        self.assertIn(SPARSE_CLONE_COMMAND, download_html)
-        self.assertIn("git sparse-checkout set cao_atrevido_os", download_html)
-        self.assertIn('id="download-commands"', download_html)
-        self.assertIn('id="download-status"', download_html)
-        self.assertNotIn("codeload.github.com", download_html)
-        self.assertNotIn("caoatrevido_os-main", download_html)
-        # The instructions match the new layout: the OS folder first.
-        self.assertIn("cd cao_atrevido_os", download_html)
-        self.assertIn("python main.py", download_html)
-        # The copy button is wired in app.js (with a visible fallback
-        # when the clipboard is unavailable).
-        app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
-        self.assertIn("download-button", app_js)
-        self.assertIn("download-commands", app_js)
-        self.assertIn("navigator.clipboard.writeText", app_js)
-        # pip is a prerequisite, listed next to Python 3.9+: it is
-        # the installer itself, so it is not in requirements.txt,
-        # but the setup assistant upgrades it before installing.
-        # Windows installer (.exe) is offered first; the release
-        # v0.1 asset is published, so no "Em breve" marking, with
-        # the SmartScreen warning stated (self-signed certificate)
-        # and the honest not-yet-tested-on-real-Windows note.
-        self.assertIn("C_A-OS-Setup-0.1.exe", download_html)
-        self.assertIn("releases/download/v0.1/C_A-OS-Setup-0.1.exe", download_html)
-        self.assertNotIn("Em breve", download_html)
-        self.assertIn("ainda não", download_html)
-        self.assertIn("testado num Windows real", download_html)
-        self.assertIn("SmartScreen", download_html)
-        self.assertIn("Python 3.9 ou superior</strong> com o", download_html)
-        self.assertIn("<strong>pip</strong>", download_html)
-        self.assertIn("atualiza", download_html)
+        # Python OS archived (Miguel, 18 Dec 2026): no Python
+        # download, no Windows exe, focus is Linux ISO.
+        self.assertIn("OS Python — arquivado", download_html)
+        self.assertIn("C_A OS Linux", download_html)
+        self.assertNotIn("C_A-OS-Setup-0.1.exe", download_html)
+        self.assertNotIn("python main.py", download_html)
+        self.assertNotIn("sparse-checkout", download_html)
 
     def test_no_whole_repo_zip_link_anywhere_on_the_site(self):
         # The whole-repo ZIP bundled the site code with the OS
