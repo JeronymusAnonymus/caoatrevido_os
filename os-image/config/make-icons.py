@@ -125,6 +125,7 @@ ICONS = {
                   "sino_hora"),
     "saude": ("Saúde do sistema", "apps", "#059669", "#022c22",
               "pulso_saude"),
+    "telefone": ("Telefone USB", "apps", "#0ea5e9", "#075985", "telemovel"),
     "definicoes": ("Definições", "apps", "#6b7280", "#1f2937", "engrenagem"),
     "funcionalidades": ("Funcionalidades", "apps", "#f59e0b", "#b45309", "camadas"),
     "ajuda": ("Ajuda", "apps", "#0891b2", "#164e63", "ajuda"),
@@ -348,6 +349,12 @@ def _calculadora(g):
             g.dot(x, y - 4, 3.4, AMBER if (row, col) == (2, 0) else W)
     g.line([(60, 68), (60, 76)], 4, ORANGE)
     g.line([(56, 72), (64, 72)], 4, ORANGE)
+
+
+def _telemovel(g):
+    g.rect(34, 14, 66, 86, r=8, w=7)
+    g.line([(44, 24), (56, 24)], w=5)
+    g.dot(50, 76, 4)
 
 
 def _relogio(g):

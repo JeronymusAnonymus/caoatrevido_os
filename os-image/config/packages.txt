@@ -141,3 +141,10 @@ zbar-tools
 # descarrega-o do site oficial no 1.o clique.
 default-jre
 default-jdk-headless
+# Fase 35: telefone USB (MTP Android + iPhone + tether)
+gvfs-backends
+gvfs-fuse
+jmtpfs
+ifuse
+usbmuxd
+libimobiledevice-utils

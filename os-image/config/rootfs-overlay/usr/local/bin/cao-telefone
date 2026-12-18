@@ -1,0 +1,434 @@
+#!/usr/bin/env python3
+"""cao-telefone - telemovel ligado por USB no C_A OS (fase 35).
+
+Quando ligas o telefone ao computador por USB, o C_A OS deteta-o
+(entrada USB), mostra notificacao, abre os ficheiros (MTP no
+Android, fotos/ficheiros no iPhone via ifuse/gvfs) e pode usar a
+ligacao do telefone como internet (tethering USB).
+
+Comandos:
+  estado            telefones ligados agora (nome, modo, tether?)
+  listar            todos os dispositivos USB + marca os telefones
+  ficheiros         monta e abre os ficheiros do telefone
+  montar            monta (MTP/iPhone) sem abrir janela
+  desmontar         desmonta com seguranca (antes de desligar o cabo)
+  tether            estado da internet pelo telefone (USB)
+  tether ligar      pede IP ao telefone (precisa tethering USB ON
+                    no telefone: Definicoes > Hotspot > USB)
+  vigiar [SEG]      fica a vigiar: notifica quando um telefone
+                    entra/sai (omissao: sempre; SEG = segundos)
+  evento            chamado pela regra udev ao ligar: escreve a
+                    notificacao para o shell mostrar
+  login registar    regista ESTE telefone como confiavel p/ entrar
+                    (so o hash do numero de serie fica guardado)
+  login estado      login por telefone ligado? telefone presente?
+  login verificar   sai 0 se o telefone confiavel esta ligado
+  login revogar     apaga o registo (telefone ja nao entra)
+  nota              ajuda: desbloquear, confiar, tethering
+
+Limites honestos: no Android tens de desbloquear o ecra e escolher
+"Transferencia de ficheiros/Android Auto" (MTP); no iPhone tens de
+tocar "Confiar" neste computador. Sem isso so carrega. O login por
+telefone e como a chave USB: quem tiver o teu telefone e o ligar
+entra - o PIN/palavra-passe continuam a funcionar e podes revogar.
+Isto protege o login do shell, nao encripta o disco (LUKS faz isso).
+"""
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SYSFS = Path(os.environ.get("CAO_USB_SYSFS", "/sys/bus/usb/devices"))
+NETSYS = Path(os.environ.get("CAO_NET_SYSFS", "/sys/class/net"))
+HOME = Path.home()
+CFG = HOME / ".config" / "cao" / "telefone-login.json"
+NOTIF = HOME / ".cache" / "cao" / "notifications.json"
+MOUNT = HOME / "Telefone"
+
+# Fabricantes de telefones (VID USB)
+MARCAS = {
+    "05ac": "Apple iPhone", "04e8": "Samsung", "18d1": "Google",
+    "2717": "Xiaomi", "12d1": "Huawei", "2a70": "OnePlus",
+    "22d9": "OnePlus/Oppo", "22b8": "Motorola", "1004": "LG",
+    "0fce": "Sony", "0421": "Nokia", "2e04": "Nokia/HMD",
+    "0bb4": "HTC", "19d2": "ZTE", "17ef": "Lenovo",
+    "0b05": "ASUS", "2a45": "Meizu", "2916": "realme",
+    "1bbb": "Alcatel", "0489": "Foxconn/Android",
+}
+
+
+def _read(p):
+    try:
+        return p.read_text().strip()
+    except Exception:
+        return ""
+
+
+def dispositivos():
+    """Todos os dispositivos USB de sysfs (testavel com fake)."""
+    out = []
+    if not SYSFS.is_dir():
+        return out
+    for d in sorted(SYSFS.iterdir()):
+        vid = _read(d / "idVendor").lower()
+        if not vid:
+            continue
+        interfaces = []
+        for i in sorted(d.glob(d.name + ":*")):
+            cls = _read(i / "bInterfaceClass").lower()
+            sub = _read(i / "bInterfaceSubClass").lower()
+            if cls:
+                interfaces.append((cls, sub))
+        out.append({
+            "id": d.name, "vid": vid,
+            "pid": _read(d / "idProduct").lower(),
+            "fabricante": _read(d / "manufacturer"),
+            "produto": _read(d / "product"),
+            "serie": _read(d / "serial"),
+            "interfaces": interfaces,
+        })
+    return out
+
+
+def _modo(dev):
+    """mtp | ptp | tether | adb | carga, pelas classes USB."""
+    classes = [c for c, _s in dev["interfaces"]]
+    pares = dev["interfaces"]
+    if ("06", "01") in pares:
+        return "mtp/ptp (ficheiros)"
+    if "e0" in classes or "02" in classes:
+        return "tether (internet USB)"
+    if "ff" in classes:
+        return "adb/depuracao ou fabricante"
+    if "08" in classes:
+        return "armazenamento"
+    return "so carga / outro"
+
+
+def telefones(devs=None):
+    devs = dispositivos() if devs is None else devs
+    tels = []
+    for d in devs:
+        marca = MARCAS.get(d["vid"])
+        modo = _modo(d)
+        if marca or modo.startswith("mtp"):
+            d = dict(d)
+            d["marca"] = marca or "Telefone (MTP)"
+            d["modo"] = modo
+            d["nome"] = d["produto"] or d["marca"]
+            tels.append(d)
+    return tels
+
+
+def _hash_serie(dev):
+    base = "%s:%s:%s" % (dev["vid"], dev["pid"], dev["serie"])
+    return hashlib.sha256(base.encode()).hexdigest()
+
+
+def _login_cfg():
+    try:
+        return json.loads(CFG.read_text())
+    except Exception:
+        return {}
+
+
+def login_confiavel_ligado():
+    cfg = _login_cfg()
+    guardado = cfg.get("hash")
+    if not guardado:
+        return None
+    for t in telefones():
+        if t["serie"] and _hash_serie(t) == guardado:
+            return t
+    return None
+
+
+def notificar(titulo, corpo):
+    """Escreve na fila que o shell le (toast + centro)."""
+    try:
+        items = json.loads(NOTIF.read_text())
+        if not isinstance(items, list):
+            items = []
+    except Exception:
+        items = []
+    items.insert(0, {"title": titulo, "body": corpo,
+                     "app": "telefone", "time": time.time(),
+                     "read": False, "source": "telefone"})
+    NOTIF.parent.mkdir(parents=True, exist_ok=True)
+    NOTIF.write_text(json.dumps(items[:50]))
+    if shutil.which("notify-send"):
+        subprocess.run(["notify-send", titulo, corpo],
+                       capture_output=True)
+
+
+def _run(cmd, timeout=30):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(cmd, 1, "", str(exc))
+
+
+def cmd_estado():
+    tels = telefones()
+    if not tels:
+        print("Nenhum telefone ligado por USB.")
+        print("Liga o cabo e desbloqueia o ecra do telefone.")
+        return 0
+    for t in tels:
+        print("📱 %s (%s) %s:%s" % (t["nome"], t["marca"],
+                                    t["vid"], t["pid"]))
+        print("   Modo: %s" % t["modo"])
+        if t["modo"].startswith("so carga"):
+            print("   So esta a carregar: no telefone escolhe "
+                  "'Transferencia de ficheiros' (Android) ou "
+                  "toca 'Confiar' (iPhone).")
+    conf = login_confiavel_ligado()
+    if _login_cfg().get("hash"):
+        print("Login por telefone: registado%s."
+              % (" e PRESENTE (entra direto)" if conf
+                 else ", mas nao e este/nao esta ligado"))
+    return 0
+
+
+def cmd_listar():
+    devs = dispositivos()
+    if not devs:
+        print("Sem dispositivos USB visiveis.")
+        return 0
+    ids_tel = {t["id"] for t in telefones(devs)}
+    for d in devs:
+        marca = "📱" if d["id"] in ids_tel else "  "
+        print("%s %s:%s %s %s" % (marca, d["vid"], d["pid"],
+                                  d["fabricante"], d["produto"]))
+    return 0
+
+
+def montar():
+    """Monta ficheiros: gvfs MTP/AFC, senao jmtpfs/ifuse."""
+    tels = telefones()
+    if not tels:
+        print("Nenhum telefone ligado.")
+        return 1
+    t = tels[0]
+    MOUNT.mkdir(parents=True, exist_ok=True)
+    if shutil.which("gio"):
+        r = _run(["gio", "mount", "-li"])
+        for linha in r.stdout.splitlines():
+            if "mtp://" in linha or "afc://" in linha:
+                uri = linha.split()[-1]
+                _run(["gio", "mount", uri])
+                print("Montado via gvfs: %s" % uri)
+                print("Abre Ficheiros > %s" % t["nome"])
+                return 0
+    if t["vid"] == "05ac" and shutil.which("ifuse"):
+        r = _run(["ifuse", str(MOUNT)])
+        if r.returncode == 0:
+            print("iPhone montado em %s" % MOUNT)
+            return 0
+        print("ifuse falhou (tocaste 'Confiar'?): %s"
+              % (r.stderr.strip() or r.stdout.strip()))
+        return 1
+    if shutil.which("jmtpfs"):
+        r = _run(["jmtpfs", str(MOUNT)])
+        if r.returncode == 0:
+            print("Telefone montado em %s" % MOUNT)
+            return 0
+        print("jmtpfs falhou (ecra desbloqueado + MTP?): %s"
+              % (r.stderr.strip() or r.stdout.strip()))
+        return 1
+    print("Sem gvfs/jmtpfs/ifuse instalados - atualiza o OS.")
+    return 1
+
+
+def cmd_ficheiros():
+    rc = montar()
+    if rc == 0 and MOUNT.is_dir() and any(MOUNT.iterdir()):
+        if shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", str(MOUNT)])
+        print("Ficheiros em %s" % MOUNT)
+    return rc
+
+
+def cmd_desmontar():
+    feito = False
+    if shutil.which("fusermount"):
+        r = _run(["fusermount", "-u", str(MOUNT)])
+        feito = r.returncode == 0
+    if shutil.which("gio"):
+        _run(["gio", "mount", "-u", "mtp://"])
+    print("Desmontado. Ja podes desligar o cabo." if feito
+          else "Nada montado em %s (ou ja desmontado)." % MOUNT)
+    return 0
+
+
+def _iface_tether():
+    if not NETSYS.is_dir():
+        return None
+    for i in sorted(NETSYS.iterdir()):
+        if i.name.startswith(("usb", "enx", "rndis")):
+            return i.name
+    return None
+
+
+def cmd_tether(args):
+    iface = _iface_tether()
+    if not args or args[0] == "estado":
+        if iface:
+            estado = _read(NETSYS / iface / "operstate")
+            print("Interface tether: %s (%s)" % (iface, estado))
+            r = _run(["ip", "-brief", "addr", "show", iface])
+            print(r.stdout.strip())
+        else:
+            print("Sem tether USB. No telefone: Definicoes > "
+                  "Hotspot/Partilha > Tethering USB = ON, "
+                  "depois 'cao-telefone tether ligar'.")
+        return 0
+    if args[0] == "ligar":
+        if not iface:
+            print("Nao vejo interface USB de rede. Ativa o "
+                  "tethering USB no telefone primeiro.")
+            return 1
+        for cmd in (["nmcli", "device", "connect", iface],
+                    ["dhclient", iface]):
+            if shutil.which(cmd[0]):
+                r = _run(cmd, timeout=40)
+                if r.returncode == 0:
+                    print("Internet pelo telefone ligada (%s)."
+                          % iface)
+                    return 0
+        print("Nao consegui obter IP em %s (tethering ON?)."
+              % iface)
+        return 1
+    print("Uso: cao-telefone tether [estado|ligar]")
+    return 2
+
+
+def cmd_vigiar(args):
+    segundos = int(args[0]) if args and args[0].isdigit() else 0
+    vistos = {t["id"] for t in telefones()}
+    fim = time.time() + segundos if segundos else None
+    print("A vigiar entrada USB de telefones (Ctrl+C para parar)…")
+    try:
+        while fim is None or time.time() < fim:
+            time.sleep(2)
+            agora = {t["id"]: t for t in telefones()}
+            for i, t in agora.items():
+                if i not in vistos:
+                    notificar("📱 Telefone ligado",
+                              "%s (%s). Abre Telefone USB para "
+                              "ficheiros/tether."
+                              % (t["nome"], t["modo"]))
+                    print("Entrou: %s" % t["nome"])
+            for i in vistos - set(agora):
+                print("Saiu: %s" % i)
+            vistos = set(agora)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def cmd_evento():
+    """Regra udev: telefone entrou na USB."""
+    tels = telefones()
+    if tels:
+        t = tels[0]
+        notificar("📱 Telefone ligado",
+                  "%s (%s). Abre Telefone USB para ficheiros, "
+                  "tether ou login." % (t["nome"], t["modo"]))
+        print(t["nome"])
+    return 0
+
+
+def cmd_login(args):
+    if not args:
+        print("Uso: cao-telefone login registar|estado|"
+              "verificar|revogar")
+        return 2
+    acao = args[0]
+    if acao == "registar":
+        tels = [t for t in telefones() if t["serie"]]
+        if not tels:
+            print("Liga o telefone (com numero de serie visivel) "
+                  "e tenta outra vez.")
+            return 1
+        t = tels[0]
+        CFG.parent.mkdir(parents=True, exist_ok=True)
+        CFG.write_text(json.dumps(
+            {"hash": _hash_serie(t), "nome": t["nome"],
+             "marca": t["marca"]}))
+        print("Telefone confiavel registado: %s" % t["nome"])
+        print("Ao ligares este telefone por USB, entras direto "
+              "(login/bloqueio). So o hash ficou guardado.")
+        print("Aviso: quem tiver o telefone e o ligar entra. "
+              "Revoga com 'cao-telefone login revogar'.")
+        return 0
+    if acao == "estado":
+        cfg = _login_cfg()
+        if not cfg.get("hash"):
+            print("Login por telefone: nao registado.")
+            return 0
+        conf = login_confiavel_ligado()
+        print("Login por telefone: %s registado; %s."
+              % (cfg.get("nome", "telefone"),
+                 "PRESENTE agora" if conf else "nao ligado"))
+        return 0
+    if acao == "verificar":
+        return 0 if login_confiavel_ligado() else 1
+    if acao == "revogar":
+        try:
+            CFG.unlink()
+        except Exception:
+            pass
+        print("Registo revogado. Esse telefone ja nao entra.")
+        return 0
+    print("Uso: cao-telefone login registar|estado|verificar|revogar")
+    return 2
+
+
+def cmd_nota():
+    print("Telefone por USB no C_A OS:")
+    print("1. Liga o cabo USB (dados, nao so carga).")
+    print("2. Android: desbloqueia e escolhe 'Transferencia de "
+          "ficheiros'. iPhone: toca 'Confiar neste computador'.")
+    print("3. Ficheiros: cao-telefone ficheiros | App Telefone USB")
+    print("4. Internet: ativa Tethering USB no telefone, depois "
+          "cao-telefone tether ligar")
+    print("5. Login: cao-telefone login registar (uma vez); depois "
+          "ligar o telefone entra direto.")
+    print("Antes de desligar o cabo: cao-telefone desmontar")
+    return 0
+
+
+def main(argv):
+    if not argv or argv[0] == "estado":
+        return cmd_estado()
+    cmd, args = argv[0], argv[1:]
+    if cmd == "listar":
+        return cmd_listar()
+    if cmd == "ficheiros":
+        return cmd_ficheiros()
+    if cmd == "montar":
+        return montar()
+    if cmd == "desmontar":
+        return cmd_desmontar()
+    if cmd == "tether":
+        return cmd_tether(args)
+    if cmd == "vigiar":
+        return cmd_vigiar(args)
+    if cmd == "evento":
+        return cmd_evento()
+    if cmd == "login":
+        return cmd_login(args)
+    if cmd == "nota":
+        return cmd_nota()
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,2 @@
+# C_A OS fase 35: telefone ligado por USB -> notificacao no shell
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="05ac|04e8|18d1|2717|12d1|2a70|22b8|1004|0fce|2e04", RUN+="/usr/local/bin/cao-telefone evento"

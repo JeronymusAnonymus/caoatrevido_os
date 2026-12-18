@@ -157,3 +157,5 @@ update-initramfs -u
 : > /etc/machine-id
 rm -f /var/lib/dbus/machine-id
 rm -rf /tmp/packages.txt /root/.cache
+
+chmod +x /usr/local/bin/cao-telefone 2>/dev/null || true

@@ -961,6 +961,7 @@ class Shell:
             ("tarefas", "✓", "Tarefas e lembretes"),
             ("apps10m", "✦", "10 milhões de apps"),
             ("agenda", "📅", "Agenda e meteo"),
+            ("telefone", "📱", "Telefone USB"),
             ("definicoes", "⚙", "Definições"),
             ("funcionalidades", "✦", "Funcionalidades"),
             ("ajuda", "?", "Ajuda"),
@@ -8248,6 +8249,30 @@ class Shell:
             tk.Button(bar, text=rotulo, command=fn).pack(side="left", padx=4)
         run(["cao-agenda","estado"])
 
+    def app_telefone(self):
+        """Telefone USB (fase 35): detetar, ficheiros, tether, login."""
+        body = self.window("telefone", "Telefone USB", 860, 640)
+        if body is None: return
+        self._app_header(body, "telefone", "Telefone USB")
+        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT, justify="left", anchor="nw", font=("DejaVu Sans Mono", 12))
+        out.pack(fill="both", expand=True, padx=16, pady=8)
+        def run(args):
+            def worker():
+                _rc, txt = self._cli25(args)
+                self.root.after(0, lambda: out.config(text=txt))
+            threading.Thread(target=worker, daemon=True).start()
+        bar = tk.Frame(body, bg="#1c1c20"); bar.pack(fill="x", padx=16, pady=8)
+        for rotulo, fn in (
+                ("Estado", lambda: run(["cao-telefone", "estado"])),
+                ("Ficheiros", lambda: run(["cao-telefone", "ficheiros"])),
+                ("Desmontar", lambda: run(["cao-telefone", "desmontar"])),
+                ("Tether ligar", lambda: run(["cao-telefone", "tether", "ligar"])),
+                ("Login registar", lambda: run(["cao-telefone", "login", "registar"])),
+                ("Login revogar", lambda: run(["cao-telefone", "login", "revogar"])),
+                ("Ajuda", lambda: run(["cao-telefone", "nota"]))):
+            tk.Button(bar, text=rotulo, command=fn).pack(side="left", padx=4)
+        run(["cao-telefone", "estado"])
+
     def app_captura(self):
         body = self.window("captura", "Captura — ecrã e gravação", 560, 420)
         if body is None:
@@ -9561,6 +9586,16 @@ def _find_usb_key(cfg):
     return None
 
 
+def _telefone_confiavel():
+    """Fase 35: telefone confiavel ligado por USB (cao-telefone)."""
+    try:
+        return subprocess.run(
+            ["cao-telefone", "login", "verificar"],
+            capture_output=True, timeout=5).returncode == 0
+    except Exception:
+        return False
+
+
 def _fase7_start(self):
     self._desktop_widget()
     self._desktop_widgets_fase10()
@@ -9790,9 +9825,12 @@ def login_screen_fase7(self, login=False):
             usb_msg.config(text="Chave USB reconhecida. Bem-vindo!")
             win.after(700, succeed)
             return
+        if _telefone_confiavel():
+            usb_msg.config(text="Telefone confiavel ligado. Bem-vindo!")
+            win.after(700, succeed)
+            return
         win.after(1200, poll_usb)
-    if self.cfg.get("usb_key_hash"):
-        poll_usb()
+    poll_usb()
 
 
 LOCK_WALLPAPER_OVERRIDE = HOME / ".config" / "cao" / "lock-wallpaper.png"
@@ -9913,7 +9951,7 @@ def lock_screen_fase7(self, login=False):
     def poll_usb():
         if not win.winfo_exists() or state["sliding"]:
             return
-        if _find_usb_key(self.cfg):
+        if _find_usb_key(self.cfg) or _telefone_confiavel():
             state["sliding"] = True
             win.grab_release()
             win.destroy()
@@ -9922,8 +9960,7 @@ def lock_screen_fase7(self, login=False):
             return
         win.after(1200, poll_usb)
 
-    if self.cfg.get("usb_key_hash"):
-        poll_usb()
+    poll_usb()
 
 
 def _contas_extra(self, content, card, card_button, save_cfg):
