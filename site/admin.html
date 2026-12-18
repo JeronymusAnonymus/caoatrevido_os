@@ -81,6 +81,40 @@
         coleções «reports» no Firestore.</p>
       </div>
     </section>
+
+    <section class="section" id="admin-panel" hidden aria-label="Painel de administração">
+      <h2>Painel de administração</h2>
+      <p class="section-lead">Só para a conta admin, com sessão
+      iniciada e 2FA do site. Gera workflows e mostra as regras
+      Firebase atuais para copiares — colar é sempre nas tuas
+      contas (GitHub / Firebase Console). Sem backdoor e sem
+      credenciais guardadas aqui.</p>
+      <div class="admin-panel">
+        <h3>Workflows GitHub (.txt para colar em .github/workflows/)</h3>
+        <p>
+          <button type="button" class="button" data-workflow="iso.yml">iso.yml</button>
+          <button type="button" class="button" data-workflow="testes.yml">testes.yml</button>
+          <button type="button" class="button" data-workflow="autobuild-trigger.yml">autobuild-trigger.yml</button>
+        </p>
+        <h3>Regras Firebase atuais (para colar no Console)</h3>
+        <p>
+          <button type="button" class="button" id="admin-panel-firestore">Firestore rules</button>
+          <button type="button" class="button" id="admin-panel-rtdb">Realtime Database rules</button>
+        </p>
+        <p id="admin-panel-status" role="status">Escolhe um ficheiro acima.</p>
+        <label for="admin-panel-text">Conteúdo</label>
+        <textarea id="admin-panel-text" rows="18" readonly
+          style="width:100%;font-family:monospace"></textarea>
+        <p>
+          <button type="button" class="button button-primary" id="admin-panel-copy">Copiar</button>
+          <button type="button" class="button" id="admin-panel-download">Descarregar .txt</button>
+        </p>
+        <p class="honest-note">Este painel não escreve no GitHub
+        nem no Firebase por ti: prepara o texto certo, tu colas
+        e publicas nas tuas contas. É de propósito — nenhuma
+        página pública deve ter esse poder.</p>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">
@@ -95,5 +129,6 @@
   </footer>
   <script type="module" src="app.js"></script>
   <script type="module" src="admin-terminal.js"></script>
+  <script type="module" src="admin-panel.js"></script>
 </body>
 </html>
