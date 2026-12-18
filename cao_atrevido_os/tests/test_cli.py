@@ -611,28 +611,21 @@ class TerminalAppTests(unittest.TestCase):
             self.assertIn("MOTD: Casa > Mundo [31m", output)
             self.assertTrue(any(line.startswith("Atualizado: ") for line in output))
 
-    def test_paixel_opens_official_chat_and_keeps_question_out_of_browser_request(self):
+    def test_paixel_asks_pollinations_without_signin(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             output: List[str] = []
-            opened: List[str] = []
             app = TerminalApp(
                 project_root=Path(temporary_directory),
                 output_fn=output.append,
-                browser_open=lambda url: opened.append(url) or True,
             )
-
             result = app.engine.execute("PAixel Como está?")
-            self.assertTrue(app.perform_action(result, "test-user"))
-
-            self.assertEqual(
-                opened,
-                [
-                    "https://pixlet.netlify.app/pixelapps/aplica%C3%A7%C3%B5espremium/"
-                    "paixel/html-ai-project/"
-                ],
-            )
-            self.assertTrue(any("A pergunta não foi enviada" in line for line in output))
-            self.assertTrue(any("Como está?" in line for line in output))
+            self.assertEqual(result.action, "paixel:Como está?")
+            with patch("urllib.request.urlopen") as urlopen:
+                urlopen.return_value.__enter__.return_value.read.return_value = (
+                    b'{"choices":[{"message":{"content":"Estou bem!"}}]}'
+                )
+                self.assertTrue(app.perform_action(result, "test-user"))
+            self.assertTrue(any("PAixel: Estou bem!" in line for line in output))
 
     def test_workspace_search_is_case_insensitive_and_stays_inside_workspace(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

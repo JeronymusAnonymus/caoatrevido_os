@@ -3113,19 +3113,35 @@ class TerminalApp:
         )
 
     def open_paixel(self, question: str = "") -> None:
+        # PAixel via Pollinations: free, anonymous, no sign-in.
+        if not question:
+            self.output_fn("Uso: PAixel <pergunta> (sem conta, via Pollinations)")
+            return
+        import json as _json
+        import urllib.request as _urlreq
+        payload = _json.dumps({
+            "model": "openai-fast",
+            "messages": [
+                {"role": "system", "content":
+                 "És a PAixel AI do C_A OS. Responde em português "
+                 "europeu, de forma amigável, clara e breve."},
+                {"role": "user", "content": question},
+            ],
+        }).encode()
+        req = _urlreq.Request(
+            "https://text.pollinations.ai/openai", data=payload,
+            headers={"Content-Type": "application/json"})
         try:
-            opened = self.browser_open(PAIXEL_URL)
-        except (webbrowser.Error, OSError) as error:
-            self.output_fn("Não foi possível abrir a PAixel no navegador: " + str(error))
-            return
-        if not opened:
-            self.output_fn("Não foi possível abrir a PAixel no navegador padrão.")
-            return
-        self.output_fn("PAixel aberta no navegador.")
-        if question:
+            with _urlreq.urlopen(req, timeout=90) as resp:
+                data = _json.loads(resp.read().decode())
+            answer = data["choices"][0]["message"]["content"].strip()
+        except Exception:
             self.output_fn(
-                "A pergunta não foi enviada. Copia-a para o chat da PAixel: " + question
-            )
+                "A PAixel não conseguiu responder agora. O nível "
+                "gratuito permite 1 pedido de cada vez, 45s entre "
+                "pedidos. Tenta daqui a pouco.")
+            return
+        self.output_fn("PAixel: " + answer)
 
     def open_uscinfo(self, topic: str = "todos") -> None:
         if topic not in {"todos", "estado", "jogadores", "motd"}:

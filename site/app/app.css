@@ -1411,7 +1411,7 @@ code {
   width: 22px; height: 22px; font-size: 0.7rem; border-radius: 50%;
 }
 
-/* PAixel AI nativa (Puter): privacy note + actions above the
+/* PAixel AI nativa (Pollinations, sem conta): privacy note + actions above the
    thread; bubbles reuse .msg-bubble (pre-wrap, textContent). */
 .paixel-panel {
   padding: 12px 14px;

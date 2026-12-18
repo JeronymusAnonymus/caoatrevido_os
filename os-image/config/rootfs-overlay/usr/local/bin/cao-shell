@@ -9606,6 +9606,27 @@ import secrets as _secrets
 
 PAIXEL_URL = ("https://pixlet.netlify.app/pixelapps/"
               "aplica%C3%A7%C3%B5espremium/paixel/html-ai-project/")
+PAIXEL_API = "https://text.pollinations.ai/openai"
+
+
+def ask_paixel(question):
+    """PAixel via Pollinations: free, anonymous, no sign-in."""
+    import urllib.request
+    payload = json.dumps({
+        "model": "openai-fast",
+        "messages": [
+            {"role": "system", "content":
+             "És a PAixel AI do C_A OS. Responde em português "
+             "europeu, de forma amigável, clara e breve."},
+            {"role": "user", "content": question},
+        ],
+    }).encode()
+    req = urllib.request.Request(
+        PAIXEL_API, data=payload,
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=90) as resp:
+        data = json.loads(resp.read().decode())
+    return data["choices"][0]["message"]["content"].strip()
 CAO_APP_URL = "https://jeronymusanonymus.github.io/caoatrevido_os/app/"
 USB_KEY_NAME = ".cao-usb-key"
 SECURITY_ALERT_FILE = HOME / ".cache" / "cao" / "security-alert.json"
@@ -9745,10 +9766,18 @@ def _desktop_widget(self):
     def ask(_e=None):
         question = entry.get().strip()
         if question and question != "Ask PAixel…":
-            self._open_url(PAIXEL_URL)
-            self.notify("PAixel", "Pergunta pronta para colares: " + question)
             entry.delete(0, "end")
             entry.insert(0, "Ask PAixel…")
+            self.notify("PAixel", "A pensar… (sem conta, via Pollinations)")
+            def work():
+                try:
+                    answer = ask_paixel(question)
+                except Exception:
+                    answer = ("Não consegui responder agora. O nível "
+                              "gratuito permite 1 pedido de cada vez, "
+                              "45s entre pedidos. Tenta daqui a pouco.")
+                self.root.after(0, lambda: self.notify("PAixel", answer))
+            threading.Thread(target=work, daemon=True).start()
     entry.bind("<FocusIn>", focus_in)
     entry.bind("<Return>", ask)
     tk.Button(bar, text="→", command=ask, bg=self.accent, fg="white",
