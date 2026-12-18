@@ -85,7 +85,7 @@ function run(raw){
  print("cao@browser:~$ "+raw);
  if(cmd==="help")print("help versao apps sobre data limpar eco <texto>");
  else if(cmd==="versao")print("C_A OS 2.9 build 31 (demo no browser)");
- else if(cmd==="apps")print("69 apps na loja · Terminal · Ficheiros · Notas · Loja · Definições");
+ else if(cmd==="apps")print("89 apps na loja · Terminal · Ficheiros · Notas · Loja · Definições");
  else if(cmd==="sobre")print("C_A Studios. ISO completa em Descarregar; aqui, v86 + demo leve.");
  else if(cmd==="data")print(new Date().toLocaleString("pt-PT"));
  else if(cmd==="limpar")out.textContent="";

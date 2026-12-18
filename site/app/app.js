@@ -118,7 +118,7 @@ const TIER_DETAIL = {
   plus: "Premium Plus: tudo do Premium — cor de destaque à tua escolha, nome colorido com selo Premium e o jogo pedra-papel-tesoura no terminal.",
 };
 
-// The 69 apps published in the C_A OS App Store — the same catalogue
+// The 89 apps published in the C_A OS App Store — the same catalogue
 // as STORE_APPS in site/app.js (a test fails if the ids diverge).
 const STORE_APPS = [
   { id: "codepode", name: "CodePode", description: "Editor de texto e código do espaço de trabalho C_A. Edita ficheiros, não executa código." },
@@ -189,6 +189,26 @@ const STORE_APPS = [
   { id: "nether_coords", name: "Coordenadas Nether", description: "Converte coordenadas Overworld e Nether." },
   { id: "encantamentos", name: "Encantamentos Minecraft", description: "Guia offline de encantamentos." },
   { id: "receitas_mc", name: "Receitas Minecraft", description: "Guia offline de receitas de crafting." },
+  { id: "gorjeta", name: "Gorjeta e divisão", description: "Calcula gorjeta e divide a conta por pessoas." },
+  { id: "desconto", name: "Desconto", description: "Preço final depois de um desconto." },
+  { id: "combustivel", name: "Combustível", description: "Custo e consumo de uma viagem de carro." },
+  { id: "velocidade", name: "Velocidade e ritmo", description: "Converte km/h, m/s e ritmo por km." },
+  { id: "temperatura", name: "Temperatura", description: "Converte Celsius, Fahrenheit e Kelvin." },
+  { id: "geometria", name: "Geometria", description: "Área e perímetro de retângulo e círculo." },
+  { id: "pitagoras", name: "Pitágoras", description: "Hipotenusa e catetos de um triângulo retângulo." },
+  { id: "equacao2", name: "Equação quadrática", description: "Raízes de ax²+bx+c=0." },
+  { id: "media_notas", name: "Média de notas", description: "Média simples e ponderada de notas." },
+  { id: "primos", name: "Números primos", description: "Testa primalidade e encontra o primo seguinte." },
+  { id: "fatorial", name: "Fatorial", description: "Fatorial e combinações de um número." },
+  { id: "mdc_mmc", name: "MDC e MMC", description: "Máximo divisor comum e mínimo múltiplo comum." },
+  { id: "fracoes", name: "Frações", description: "Simplifica frações e mostra o decimal." },
+  { id: "tempo_viagem", name: "Tempo de viagem", description: "Tempo estimado por distância e velocidade." },
+  { id: "calorias", name: "Calorias diárias", description: "Estimativa de calorias diárias (indicativa)." },
+  { id: "sono", name: "Ciclos de sono", description: "Horas de deitar para acordar em ciclos de 90 min." },
+  { id: "bateria", name: "Tempo de carga", description: "Estimativa do tempo para carregar uma bateria." },
+  { id: "conversor_tempo", name: "Conversor de tempo", description: "Segundos, minutos, horas e dias." },
+  { id: "silabas", name: "Contador de sílabas", description: "Estimativa de sílabas de uma palavra ou frase." },
+  { id: "quiz_bandeiras", name: "Quiz de bandeiras", description: "Adivinha o país pelas cores da bandeira." },
 ];
 
 // admin-terminal.js initialises the default app at import time;
