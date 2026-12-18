@@ -651,7 +651,169 @@ dd { margin: 0 0 0.5rem; color: var(--muted); }
 .person-main { flex: 1; min-width: 0; }
 .person-presence { color: var(--muted); font-size: 0.9rem; margin: 0.15rem 0; }
 .person-presence.online { color: #1d9e57; font-weight: 600; }
-.wiki-videos { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
-.wiki-videos figure { margin: 0; }
-.wiki-videos video { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; }
-.wiki-videos figcaption { margin-top: 0.4rem; font-size: 0.92rem; }
+
+/* ---------- Help chatbot (bottom right) ---------- */
+
+.help-chat-button {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 60;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.8rem 1.1rem;
+  background: linear-gradient(135deg, var(--accent), #ff9a3d);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 800;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+.help-chat-button:hover { filter: brightness(1.06); }
+.help-chat-button:focus-visible,
+.help-chat-close:focus-visible,
+.help-chat-chip:focus-visible,
+.help-chat-form button:focus-visible,
+.help-chat-form input:focus-visible {
+  outline: 3px solid var(--accent-soft);
+  outline-offset: 2px;
+}
+
+.help-chat-panel {
+  position: fixed;
+  right: 1rem;
+  bottom: 4.6rem;
+  z-index: 60;
+  width: min(24rem, calc(100vw - 2rem));
+  max-height: min(36rem, calc(100dvh - 6rem));
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 6px);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.help-chat-panel[hidden] { display: none; }
+
+.help-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 1rem;
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--border);
+}
+.help-chat-close {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0.1rem 0.35rem;
+}
+.help-chat-note {
+  margin: 0;
+  padding: 0.65rem 1rem 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.help-chat-messages {
+  padding: 0.85rem 1rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.help-chat-message {
+  max-width: 88%;
+  padding: 0.65rem 0.8rem;
+  border-radius: 14px;
+  font-size: 0.95rem;
+}
+.help-chat-message p { margin: 0; }
+.help-chat-bot {
+  align-self: flex-start;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-bottom-left-radius: 4px;
+}
+.help-chat-user {
+  align-self: flex-end;
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  border-bottom-right-radius: 4px;
+}
+.help-chat-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+.help-chat-links a {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.2rem 0.6rem;
+  background: var(--surface);
+  text-decoration: none;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.help-chat-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0 1rem 0.75rem;
+}
+.help-chat-chip {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.3rem 0.65rem;
+  cursor: pointer;
+}
+.help-chat-chip:hover { border-color: var(--accent); }
+
+.help-chat-form {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem 1rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface-raised);
+}
+.help-chat-form input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  padding: 0.55rem 0.85rem;
+}
+.help-chat-form button {
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 800;
+  padding: 0.55rem 1rem;
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .help-chat-button { right: 0.75rem; bottom: 0.75rem; }
+  .help-chat-panel {
+    right: 0.75rem;
+    bottom: 4.25rem;
+    width: calc(100vw - 1.5rem);
+  }
+}

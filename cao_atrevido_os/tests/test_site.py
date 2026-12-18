@@ -3939,5 +3939,30 @@ console.log(JSON.stringify({ results, calls: calls.map((c) => ({
         self.assertIn("Fake OS — ecrã principal na app (só admin)", wiki)
         self.assertIn("apenas visual", wiki)
 
+    def test_help_chatbot_bottom_right_on_site_pages(self):
+        for name in (
+            "index.html", "aplicacoes.html", "wiki.html",
+            "descarregar.html", "conta.html",
+        ):
+            html = (SITE_ROOT / name).read_text(encoding="utf-8")
+            self.assertIn('<script src="help-chat.js" defer></script>', html, name)
+        # VM stays fullscreen-only; admin keeps its own tools.
+        for name in ("vm.html", "admin.html"):
+            html = (SITE_ROOT / name).read_text(encoding="utf-8")
+            self.assertNotIn("help-chat.js", html, name)
+        js = (SITE_ROOT / "help-chat.js").read_text(encoding="utf-8")
+        for marker in (
+            "help-chat-button", "Ajuda C_A OS", "findHelpTopic",
+            "Nada do que escreveres é enviado", "descarregar.html",
+            "vm.html", "wiki.html",
+        ):
+            self.assertIn(marker, js, marker)
+        self.assertNotIn("fetch(", js)
+        self.assertNotIn("token", js.lower())
+        css = (SITE_ROOT / "styles.css").read_text(encoding="utf-8")
+        self.assertIn(".help-chat-button", css)
+        self.assertIn("right: 1rem;", css)
+        self.assertIn("bottom: 1rem;", css)
+
 if __name__ == "__main__":
     unittest.main()
