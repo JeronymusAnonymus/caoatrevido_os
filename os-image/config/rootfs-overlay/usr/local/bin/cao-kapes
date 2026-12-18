@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""cao-kapes - mensagens confidenciais codificadas, so para o Cao_Atrevido.
+
+MECANISMO apenas: este ficheiro publico NAO contem o dicionario.
+O dicionario vive so num ficheiro local do dono
+(~/.config/cao/kapes.json, permissoes 600), importado por ele:
+
+  cao-kapes importar <ficheiro.json>   importa o dicionario local
+                                       (JSON: {"portugues": "codigo", ...})
+  cao-kapes estado                     dicionario presente? quantas entradas
+  cao-kapes codificar <texto...>       portugues -> codigo
+  cao-kapes descodificar <texto...>    codigo -> portugues
+  cao-kapes aviso <texto...>           codifica e guarda como aviso
+                                       confidencial local (so codigo)
+  cao-kapes avisos                     lista os avisos (so codigo)
+  cao-kapes apagar                     apaga dicionario e avisos locais
+
+So funciona com a identidade local do dono
+(~/.config/cao/identity.json com o nick do Cao_Atrevido); para
+qualquer outra identidade recusa sem mostrar nada.
+
+Limites honestos: a identidade local e um ficheiro na maquina -
+quem tiver acesso total ao disco pode falsifica-la. A protecao
+real e o dicionario nunca sair da maquina (permissoes 600, nunca
+publicado, nunca sincronizado) e os avisos guardarem so o codigo.
+"""
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+CFG_DIR = HOME / ".config" / "cao"
+DICT_PATH = Path(os.environ.get("CAO_KAPES_DICT", CFG_DIR / "kapes.json"))
+IDENTITY_PATH = Path(os.environ.get(
+    "CAO_IDENTITY", CFG_DIR / "identity.json"))
+AVISOS_PATH = HOME / ".local" / "share" / "cao" / "kapes-avisos.json"
+ADMIN_NICK = "cao_atrevido"
+
+
+def is_owner():
+    try:
+        ident = json.loads(IDENTITY_PATH.read_text())
+    except Exception:
+        return False
+    if not isinstance(ident, dict):
+        return False
+    nick = str(ident.get("nick") or "").strip().lstrip("@").lower()
+    return nick == ADMIN_NICK
+
+
+def load_dict():
+    try:
+        data = json.loads(DICT_PATH.read_text())
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    clean = {}
+    for k, v in data.items():
+        k, v = str(k).strip(), str(v).strip()
+        if k and v:
+            clean[k] = v
+    return clean or None
+
+
+def save_private(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def translate(text, mapping):
+    """Substitui frases/palavras conhecidas (maior primeiro),
+    preservando pontuacao e maiuscula inicial. Desconhecido fica."""
+    if not mapping:
+        return text
+    keys = sorted(mapping, key=len, reverse=True)
+    pattern = re.compile(
+        r"(?<!\w)(" + "|".join(re.escape(k) for k in keys) + r")(?!\w)",
+        re.IGNORECASE)
+
+    def repl(m):
+        found = m.group(1)
+        for k in keys:
+            if k.lower() == found.lower():
+                out = mapping[k]
+                break
+        else:
+            return found
+        if found[:1].isupper():
+            out = out[:1].upper() + out[1:]
+        return out
+
+    return pattern.sub(repl, text)
+
+
+def main(argv):
+    if not argv or argv[0] in ("ajuda", "--help", "-h"):
+        print(__doc__)
+        return 0
+    if not is_owner():
+        print("Recusado: isto e so para o Cao_Atrevido.")
+        return 1
+    cmd, args = argv[0], argv[1:]
+
+    if cmd == "importar":
+        if not args:
+            print("Uso: cao-kapes importar <ficheiro.json>")
+            return 2
+        try:
+            data = json.loads(Path(args[0]).read_text())
+        except Exception as e:
+            print(f"Nao consegui ler o dicionario: {e}")
+            return 1
+        if not isinstance(data, dict) or not data:
+            print("Dicionario invalido: JSON {\"portugues\": \"codigo\"}.")
+            return 1
+        clean = {str(k).strip(): str(v).strip()
+                 for k, v in data.items() if str(k).strip() and str(v).strip()}
+        if not clean:
+            print("Dicionario vazio.")
+            return 1
+        save_private(DICT_PATH, clean)
+        print(f"Dicionario importado localmente: {len(clean)} entradas "
+              f"(so nesta maquina, permissoes 600).")
+        return 0
+
+    if cmd == "estado":
+        d = load_dict()
+        if d:
+            print(f"Dicionario local presente: {len(d)} entradas.")
+        else:
+            print("Sem dicionario local. Importa com: "
+                  "cao-kapes importar <ficheiro.json>")
+        return 0
+
+    if cmd in ("codificar", "descodificar", "aviso"):
+        d = load_dict()
+        if not d:
+            print("Sem dicionario local - importa primeiro "
+                  "(cao-kapes importar <ficheiro.json>).")
+            return 1
+        text = " ".join(args).strip()
+        if not text:
+            print(f"Uso: cao-kapes {cmd} <texto...>")
+            return 2
+        if cmd == "descodificar":
+            print(translate(text, {v: k for k, v in d.items()}))
+            return 0
+        coded = translate(text, d)
+        if cmd == "codificar":
+            print(coded)
+            return 0
+        # aviso: guarda SO o codigo, nunca o texto original
+        try:
+            avisos = json.loads(AVISOS_PATH.read_text())
+            if not isinstance(avisos, list):
+                avisos = []
+        except Exception:
+            avisos = []
+        avisos.append({"quando": int(time.time()), "codigo": coded})
+        save_private(AVISOS_PATH, avisos)
+        print(coded)
+        return 0
+
+    if cmd == "avisos":
+        try:
+            avisos = json.loads(AVISOS_PATH.read_text())
+        except Exception:
+            avisos = []
+        if not avisos:
+            print("Sem avisos.")
+            return 0
+        for a in avisos:
+            quando = time.strftime("%d/%m %H:%M",
+                                   time.localtime(a.get("quando", 0)))
+            print(f"[{quando}] {a.get('codigo', '')}")
+        return 0
+
+    if cmd == "apagar":
+        for p in (DICT_PATH, AVISOS_PATH):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+        print("Dicionario e avisos locais apagados.")
+        return 0
+
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
