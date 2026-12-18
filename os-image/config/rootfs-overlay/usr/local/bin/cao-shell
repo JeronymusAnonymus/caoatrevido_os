@@ -959,6 +959,7 @@ class Shell:
             ("tradutor", "A文", "Tradutor"),
             ("jogos", "♞", "Jogos"),
             ("tarefas", "✓", "Tarefas e lembretes"),
+            ("apps10m", "✦", "10 milhões de apps"),
             ("definicoes", "⚙", "Definições"),
             ("funcionalidades", "✦", "Funcionalidades"),
             ("ajuda", "?", "Ajuda"),
@@ -8194,6 +8195,34 @@ class Shell:
                 ("Saúde", lambda: run(["cao-saude", "estado"]))):
             tk.Button(bar, text=rotulo, command=fn).pack(side="left", padx=4)
         run(["cao-tarefas", "listar", "--todas"])
+
+    def app_apps10m(self):
+        """Catalogo 10.000.000 apps geradas (fase 33, honesto)."""
+        body = self.window("apps10m", "10 milhões de apps", 860, 640)
+        if body is None:
+            return
+        self._app_header(body, "apps10m", "10 milhões de apps")
+        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT,
+                       justify="left", anchor="nw",
+                       font=("DejaVu Sans Mono", 12))
+        out.pack(fill="both", expand=True, padx=16, pady=8)
+        form = tk.Frame(body, bg="#1c1c20"); form.pack(fill="x", padx=16)
+        campo = self._campo24(form, "Procurar (ex.: musica)", 36)
+        def run(args):
+            def worker():
+                _rc, txt = self._cli25(args)
+                self.root.after(0, lambda: out.config(text=txt))
+            threading.Thread(target=worker, daemon=True).start()
+        bar = tk.Frame(body, bg="#1c1c20"); bar.pack(fill="x", padx=16, pady=8)
+        for rotulo, fn in (
+                ("Estado", lambda: run(["cao-apps10m", "estado"])),
+                ("Listar", lambda: run(["cao-apps10m", "listar"])),
+                ("Procurar", lambda: run(
+                    ["cao-apps10m", "procurar", campo.get().strip() or "musica"])),
+                ("Aleatória", lambda: run(
+                    ["cao-apps10m", "mostrar", str(__import__("random").randrange(10000000))]))):
+            tk.Button(bar, text=rotulo, command=fn).pack(side="left", padx=4)
+        run(["cao-apps10m", "estado"])
 
     def app_captura(self):
         body = self.window("captura", "Captura — ecrã e gravação", 560, 420)

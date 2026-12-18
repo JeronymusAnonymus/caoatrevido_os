@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Catalogo de 10.000.000 de apps do C_A OS (fase 33).
+
+Honesto: nao sao 10 milhoes de programas escritos a mao nem
+instalados. Sao 10.000.000 de entradas de catalogo geradas por
+combinacao: 1.000 temas x 1.000 tipos x 10 variantes. Cada
+entrada tem ID/nome unicos e abre uma vista gerada (descricao,
+categoria e acao base do tipo). Geracao preguicosa: nada fica
+guardado em disco; o indice descodifica a entrada.
+"""
+import sys
+
+A = ["musica", "fotos", "notas", "tarefas", "jogos", "estudo",
+     "trabalho", "casa", "viagens", "saude"]
+B = ["pessoal", "familiar", "escolar", "profissional", "criativo",
+     "rapido", "seguro", "offline", "social", "inteligente"]
+C = ["diario", "semanal", "mensal", "anual", "expresso", "pro",
+     "lite", "plus", "mini", "max"]
+TEMAS = [f"{a} {b} {c}" for a in A for b in B for c in C]      # 1000
+TIPOS = [f"{a} {b} {c}" for a in
+         ["editor", "gestor", "leitor", "criador", "analisador",
+          "organizador", "conversor", "explorador", "planeador",
+          "assistente"]
+         for b in B for c in C]                                  # 1000
+VARIANTES = ["Classica", "Moderna", "Escura", "Clara", "Compacta",
+             "Grande", "Turbo", "Zen", "Retro", "Neon"]         # 10
+TOTAL = len(TEMAS) * len(TIPOS) * len(VARIANTES)                # 10_000_000
+
+
+def app_por_indice(i):
+    if not 0 <= i < TOTAL:
+        raise IndexError(i)
+    variante = i % 10
+    tipo = (i // 10) % 1000
+    tema = i // 10000
+    return {
+        "id": f"app-{i:08d}",
+        "indice": i,
+        "nome": f"{TIPOS[tipo].title()} de {TEMAS[tema]} "
+                f"{VARIANTES[variante]}",
+        "tema": TEMAS[tema], "tipo": TIPOS[tipo],
+        "variante": VARIANTES[variante],
+        "gerada": True,
+    }
+
+
+def procurar(termo, limite=20):
+    termo = termo.lower()
+    achados = []
+    for i in range(TOTAL):
+        app = app_por_indice(i)
+        if termo in app["nome"].lower():
+            achados.append(app)
+            if len(achados) >= limite:
+                break
+    return achados
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "estado"
+    if cmd == "estado":
+        print(f"Catalogo: {TOTAL:,} apps (entradas geradas por "
+              "combinacao: 1.000 temas x 1.000 tipos x 10 variantes)")
+        print("Honesto: entradas de catalogo geradas, nao programas "
+              "instalados um a um.")
+    elif cmd == "listar":
+        inicio = int(argv[2]) if len(argv) > 2 else 0
+        for i in range(inicio, min(inicio + 20, TOTAL)):
+            a = app_por_indice(i)
+            print(f"{a['id']}  {a['nome']}")
+    elif cmd == "mostrar" and len(argv) > 2:
+        a = app_por_indice(int(argv[2]))
+        for k, v in a.items():
+            print(f"{k}: {v}")
+    elif cmd == "procurar" and len(argv) > 2:
+        for a in procurar(" ".join(argv[2:])):
+            print(f"{a['id']}  {a['nome']}")
+    else:
+        print("uso: cao-apps10m estado|listar [inicio]|"
+              "mostrar <indice>|procurar <termo>")
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))
