@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="pt"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>C_A OS — VM no browser</title>
+<link rel="stylesheet" href="styles.css"/>
+<style>.vm-term{background:#0b0f14;color:#d7ffd7;font-family:ui-monospace,Menlo,monospace;border-radius:16px;padding:16px;min-height:420px;white-space:pre-wrap;word-break:break-word}.vm-row{display:flex;gap:8px;margin-top:10px}.vm-row input{flex:1;padding:12px;border-radius:12px}</style>
+</head><body>
+<header class="site-header"><div class="header-inner">
+<a class="brand" href="index.html"><span class="brand-mark">C_A</span><span class="brand-text"><strong>C_A OS</strong><small>C_A Studios</small></span></a>
+<nav class="site-nav"><a href="index.html">Início</a><a href="vm.html" aria-current="page">VM</a><a href="descarregar.html">Descarregar</a><a href="app/">App</a></nav>
+</div></header>
+<main><section class="hero">
+<p class="hero-eyebrow">Sem servidor · Corre no teu browser</p>
+<h1>VM no browser</h1>
+<p class="hero-text">Experimenta o terminal do C_A OS aqui mesmo. <strong>Limite honesto:</strong> isto é uma demonstração do terminal a correr em JavaScript no teu browser — não é ainda a ISO Linux completa em WebVM/v86, não tem rede nem disco real, e nada sai do teu aparelho. A ISO completa está em <a href="descarregar.html">Descarregar</a>.</p>
+<div class="vm-term" id="vm-out" aria-live="polite"></div>
+<form class="vm-row" id="vm-form"><input id="vm-in" autocomplete="off" placeholder="Escreve help e prime Enter" aria-label="Comando"/><button class="button button-primary" type="submit">Executar</button></form>
+<p>Comandos: help · versao · apps · sobre · data · limpar · eco &lt;texto&gt;</p>
+</section></main>
+<script src="vm.js"></script>
+</body></html>
