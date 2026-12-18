@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
 Disallow: /admin.html
+Disallow: /conta.html
+Disallow: /app/
 
-Sitemap: https://caoos.netlify.app/sitemap.xml
+Sitemap: https://jeronymusanonymus.github.io/caoatrevido_os/sitemap.xml
