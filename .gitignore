@@ -10,3 +10,4 @@ functions/.env*
 # in cao_atrevido_os/firebase_config.json, and Netlify needs the file
 # in the repo to deploy caoos.netlify.app. Never put passwords or tokens
 # in the site.
+tools/build/
