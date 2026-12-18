@@ -801,6 +801,21 @@ service cloud.firestore {
         && data.installedAt is timestamp;
     }
 
+    // Remote OS commands queued by the owner's app. Exact safe
+    // allowlist only: no arbitrary shell text can be stored.
+    function validRemoteCommand() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['type','targetDeviceId','status','createdAt','result','completedAt'])
+        && data.keys().hasAll(['type','targetDeviceId','status','createdAt'])
+        && data.type in ['ping','check-updates','lock','sync','install-pending']
+        && data.targetDeviceId is string
+        && data.targetDeviceId.size() >= 1 && data.targetDeviceId.size() <= 128
+        && data.status in ['pending','done','failed']
+        && data.createdAt is timestamp
+        && (!('result' in data) || (data.result is string && data.result.size() <= 500))
+        && (!('completedAt' in data) || data.completedAt is timestamp);
+    }
+
     // Each user may only read/write their own data, including their
     // devices subcollection. Nobody can read or write another user's
     // devices, even if they know the other user's UID.
@@ -1002,6 +1017,17 @@ service cloud.firestore {
       // writes or deletes their own records — the site reads them
       // to show "Já adicionada" with the device names, and nobody
       // else, not even the admin, may read them.
+      match /remoteCommands/{commandId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && validRemoteCommand()
+          && request.resource.data.status == 'pending';
+        allow update: if isOwner(userId) && validRemoteCommand()
+          && request.resource.data.type == resource.data.type
+          && request.resource.data.targetDeviceId == resource.data.targetDeviceId
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isOwner(userId);
+      }
+
       match /installedApps/{recordId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && validInstalledApp()

@@ -209,6 +209,7 @@ let userProfile = null;
 let selectedAccentKey = DEFAULT_ACCENT_KEY;
 let pendingInstalls = {};
 let installedApps = {};
+let remoteCommands = [];
 let unsubscribers = [];
 // Friends' profiles, cached by UID (profile doc or null), like the site.
 const friendProfiles = new Map();
@@ -3908,9 +3909,51 @@ function renderDevices() {
     item.append(renameInput, actions);
     list.append(item);
   }
+  renderRemoteControl();
   renderHome();
   renderApps();
 }
+
+function renderRemoteControl() {
+  const select = $("remote-device");
+  if (!select) return;
+  const previous = select.value;
+  select.innerHTML = "";
+  for (const device of devices.filter((d) => !d.revoked)) {
+    const option = document.createElement("option");
+    option.value = device.id;
+    option.textContent = `${device.name || device.id} · ${device.osVersion || "OS"}`;
+    select.append(option);
+  }
+  if (previous) select.value = previous;
+  const list = $("remote-commands-list");
+  list.innerHTML = "";
+  for (const cmd of remoteCommands.slice(0, 10)) {
+    list.append(el("li", "", `${cmd.type} · ${cmd.status}${cmd.result ? " · " + cmd.result : ""}`));
+  }
+  $("remote-status").textContent = devices.length
+    ? "Escolhe um dispositivo ligado e envia um comando."
+    : "Sem dispositivos OS registados.";
+}
+
+document.querySelectorAll("[data-remote-command]").forEach((buttonEl) => {
+  buttonEl.addEventListener("click", async () => {
+    const deviceId = $("remote-device").value;
+    if (!currentUser || !deviceId) return;
+    buttonEl.disabled = true;
+    try {
+      await addDoc(collection(db, "users", currentUser.uid, "remoteCommands"), {
+        type: buttonEl.dataset.remoteCommand,
+        targetDeviceId: deviceId,
+        status: "pending",
+        createdAt: serverTimestamp(),
+      });
+      $("remote-status").textContent = "Comando na fila. O OS executa quando estiver ligado (até 45 s).";
+    } catch (error) {
+      $("remote-status").textContent = "Não foi possível enviar. Se as regras novas ainda não foram publicadas, publica-as primeiro.";
+    } finally { buttonEl.disabled = false; }
+  });
+});
 
 function showDevicesError(message) {
   const errorEl = $("devices-error");
@@ -5222,6 +5265,11 @@ function startWatchers(user) {
       }
     ),
     onSnapshot(
+      query(collection(db, "users", user.uid, "remoteCommands"), orderBy("createdAt", "desc"), limit(20)),
+      (snapshot) => { remoteCommands = snapshot.docs.map((d) => ({ id: d.id, ...d.data() })); renderRemoteControl(); },
+      () => { remoteCommands = []; }
+    ),
+    onSnapshot(
       query(
         collection(db, "users", user.uid, "loginApprovals"),
         orderBy("createdAt", "desc"),
@@ -5353,6 +5401,7 @@ onAuthStateChanged(auth, async (user) => {
     userProfile = null;
     pendingInstalls = {};
     installedApps = {};
+    remoteCommands = [];
     friendProfiles.clear();
     seenApprovalIds = null;
     seenAlertIds = null;

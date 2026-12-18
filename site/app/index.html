@@ -606,6 +606,22 @@
         </p>
         <ul id="devices-list" class="row-list"></ul>
 
+        <h3 class="section-title">Controlar o OS Linux</h3>
+        <article class="card">
+          <p class="muted small">Quando o C_A OS estiver ligado e com sessão iniciada, ele verifica esta fila a cada 45 segundos e executa só comandos seguros. Sem comandos de shell livres.</p>
+          <label>Dispositivo <select id="remote-device"></select></label>
+          <div class="row-actions">
+            <button class="button" type="button" data-remote-command="ping">Testar ligação</button>
+            <button class="button" type="button" data-remote-command="check-updates">Verificar updates</button>
+            <button class="button" type="button" data-remote-command="install-pending">Instalar fila</button>
+            <button class="button" type="button" data-remote-command="sync">Sincronizar</button>
+            <button class="button" type="button" data-remote-command="lock">Bloquear OS</button>
+          </div>
+          <p id="remote-status" class="muted small" role="status"></p>
+          <ul id="remote-commands-list" class="row-list"></ul>
+          <p class="muted small">Ferramentas: C_A Tools, pen de update limpo, chave USB de login e recuperação estão na página Descarregar do site.</p>
+        </article>
+
         <h3 class="section-title">Dispositivos web (navegadores)</h3>
         <p class="muted small">
           Navegadores onde entraste no site. Um navegador

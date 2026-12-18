@@ -369,6 +369,30 @@ class FirebaseClient:
                 return
             raise
 
+    def _remote_commands_url(self, uid: str) -> str:
+        if not self.is_authenticated:
+            raise FirebaseError("Faça login no Firebase antes de usar a nuvem.")
+        return (self.FIRESTORE_BASE + "/projects/" + urllib.parse.quote(str(self.project_id), safe="") + "/databases/(default)/documents/users/" + urllib.parse.quote(uid, safe="") + "/remoteCommands")
+
+    def list_remote_commands(self, uid: str):
+        result = self._request(self._remote_commands_url(uid), authenticated=True)
+        out=[]
+        for document in result.get("documents", []) if isinstance(result.get("documents", []), list) else []:
+            if not isinstance(document, dict): continue
+            fields=document.get("fields", {})
+            if not isinstance(fields, dict): continue
+            def sv(k):
+                v=fields.get(k, {}).get("stringValue", "")
+                return v if isinstance(v,str) else ""
+            out.append({"id": str(document.get("name","")).rsplit("/",1)[-1], "type": sv("type"), "targetDeviceId": sv("targetDeviceId"), "status": sv("status") or "pending"})
+        return out
+
+    def complete_remote_command(self, uid: str, command_id: str, status: str, result: str) -> None:
+        url=self._remote_commands_url(uid)+"/"+urllib.parse.quote(command_id, safe="")
+        mask="&".join("updateMask.fieldPaths="+f for f in ("status","result","completedAt"))
+        payload={"fields":{"status":{"stringValue":status},"result":{"stringValue":result[:500]},"completedAt":{"timestampValue":datetime.now(timezone.utc).isoformat()}}}
+        self._request(url+"?"+mask, method="PATCH", payload=payload, authenticated=True)
+
     def mark_pending_install_failed(
         self, uid: str, app_id: str, error: str
     ) -> None:

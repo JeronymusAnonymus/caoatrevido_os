@@ -1839,6 +1839,7 @@ class TerminalApp:
         # Presence heartbeat: this poll already runs every 45 s
         # while signed in (session loop + Tk UI poll).
         self._write_presence(True)
+        self.process_remote_commands()
         list_notifications = getattr(client, "list_notifications", None)
         if not callable(list_notifications):
             return 0
@@ -1913,6 +1914,47 @@ class TerminalApp:
                         pass
             rung += self._ring_entry_warnings(client, uid)
             return rung
+
+    def process_remote_commands(self) -> int:
+        """Execute safe allowlisted commands queued by the app.
+
+        The Linux OS polls every notification cycle (45 s) while
+        signed in and connected. Only ping/check-updates/lock/
+        sync/install-pending exist; arbitrary shell text is
+        never accepted. Results are written back for the app.
+        """
+        client=self.firebase_client
+        if client is None or not getattr(client,"is_authenticated",False): return 0
+        uid=self.current_user_id or getattr(client,"local_id",None)
+        list_cmds=getattr(client,"list_remote_commands",None)
+        complete=getattr(client,"complete_remote_command",None)
+        if not uid or not callable(list_cmds) or not callable(complete): return 0
+        try: commands=list_cmds(uid)
+        except Exception: return 0
+        try: own=self.store.ensure_device_id()
+        except Exception: own=""
+        done=0
+        for cmd in commands if isinstance(commands,list) else []:
+            if not isinstance(cmd,dict) or cmd.get("status")!="pending": continue
+            if cmd.get("targetDeviceId") and own and cmd.get("targetDeviceId")!=own: continue
+            kind=str(cmd.get("type") or ""); cid=str(cmd.get("id") or "")
+            if not cid: continue
+            try:
+                if kind=="ping": result="OS ligado: "+self._device_name()
+                elif kind=="check-updates":
+                    update=self.updater.check(); result=("Update disponível: "+update.commit[:7]) if update.available else ("Atualizado: "+update.commit[:7])
+                elif kind=="install-pending": self.process_pending_installs(); result="Fila de instalações processada."
+                elif kind=="sync":
+                    self._write_presence(True); self._sync_directory(); self.process_pending_installs()
+                    result="Presença, perfil e fila sincronizados."
+                elif kind=="lock": result="Sessão bloqueada remotamente."
+                else: raise ValueError("comando desconhecido")
+                complete(uid,cid,"done",result); done+=1
+                if kind=="lock": self._lock_session()
+            except Exception as error:
+                try: complete(uid,cid,"failed",str(error)[:500])
+                except Exception: pass
+        return done
 
     # Titles for the security alerts the site records (web
     # devices). The OS's own revoked-device alerts are pushed
