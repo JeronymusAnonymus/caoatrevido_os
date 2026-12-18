@@ -962,6 +962,7 @@ class Shell:
             ("apps10m", "✦", "10 milhões de apps"),
             ("agenda", "📅", "Agenda e meteo"),
             ("telefone", "📱", "Telefone USB"),
+            ("seguranca", "🛡", "Segurança"),
             ("definicoes", "⚙", "Definições"),
             ("funcionalidades", "✦", "Funcionalidades"),
             ("ajuda", "?", "Ajuda"),
@@ -8272,6 +8273,30 @@ class Shell:
                 ("Ajuda", lambda: run(["cao-telefone", "nota"]))):
             tk.Button(bar, text=rotulo, command=fn).pack(side="left", padx=4)
         run(["cao-telefone", "estado"])
+
+    def app_seguranca(self):
+        """Seguranca (fase 36): firewall fechada, sandbox, arranque."""
+        body = self.window("seguranca", "Segurança", 860, 640)
+        if body is None: return
+        self._app_header(body, "seguranca", "Segurança")
+        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT, justify="left", anchor="nw", font=("DejaVu Sans Mono", 12))
+        out.pack(fill="both", expand=True, padx=16, pady=8)
+        def run(args):
+            def worker():
+                _rc, txt = self._cli25(args)
+                self.root.after(0, lambda: out.config(text=txt))
+            threading.Thread(target=worker, daemon=True).start()
+        bar = tk.Frame(body, bg="#1c1c20"); bar.pack(fill="x", padx=16, pady=8)
+        for rotulo, fn in (
+                ("Estado", lambda: run(["cao-seguranca", "estado"])),
+                ("Fechar firewall", lambda: run(["cao-seguranca", "fechar", "--confirmar"])),
+                ("Arranque", lambda: run(["cao-seguranca", "arranque"])),
+                ("Guardar manifesto", lambda: run(["cao-seguranca", "arranque", "guardar"])),
+                ("Verificar /boot", lambda: run(["cao-seguranca", "arranque", "verificar"])),
+                ("Sandbox (exemplo)", lambda: run(["cao-seguranca", "sandbox", "--seco", "--", "echo", "ola"])),
+                ("Limites", lambda: run(["cao-seguranca", "nota"]))):
+            tk.Button(bar, text=rotulo, command=fn).pack(side="left", padx=4)
+        run(["cao-seguranca", "estado"])
 
     def app_captura(self):
         body = self.window("captura", "Captura — ecrã e gravação", 560, 420)

@@ -1,0 +1,13 @@
+[Unit]
+Description=C_A OS: firewall fechada por defeito (fase 36)
+After=network-pre.target
+Before=network.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cao-seguranca aplicar-arranque
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

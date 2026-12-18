@@ -1178,3 +1178,28 @@ autenticação nenhuma. Ícone exclusivo novo `tlauncher` (cubo
 genérico + T, sem copiar o logótipo). Inclui ainda o teclado PT
 por defeito com botões PT/US e o perfil local genérico
 (Cao_Atrevido/ADMIN só para o Miguel).
+
+## Fase 36 (3.4 build 36) — segurança em três muralhas
+
+A ideia do pai do Miguel: cada OS tem uma coisa única; a nossa é
+tentar chegar o mais perto possível de um sistema inviolável —
+sem fingir que 100% existe. Três muralhas (`cao-seguranca` +
+app **Segurança** no shell + ícone exclusivo novo, 98 no total):
+
+1. **Firewall fechada por defeito**: `cao-seguranca.service`
+   aplica no arranque (uma vez, com marcador) ufw com entrada e
+   encaminhamento **negados**, saída permitida (updates/apps),
+   registo ligado. Abrir portas: `cao-firewall permitir 22/tcp`.
+2. **Sandbox de apps**: `cao-seguranca sandbox -- CMD` corre o
+   comando em bubblewrap — sistema só de leitura, casa vazia,
+   **sem rede** (`--rede` abre a pedido), ficheiros só numa
+   pasta escolhida (`--pasta` leitura, `--pasta-escrita`).
+   Sem bubblewrap, recusa em vez de correr sem isolamento.
+3. **Arranque verificado (verificações)**: Secure Boot, TPM e
+   LUKS detetados; manifesto SHA-256 de `/boot`
+   (`arranque guardar`/`verificar`) deteta alterações.
+
+**Honesto:** a ISO/GRUB continuam não assinados para Secure
+Boot e nenhum sistema é inviolável; isto são três muralhas a
+sério (rede, apps, arranque), não uma promessa impossível.
+Pacotes novos: `bubblewrap`, `mokutil`.

@@ -136,6 +136,9 @@ usermod -aG bluetooth cao 2>/dev/null || true
 # ligar a firewall (cao-firewall ligar); nao filtra nada sozinho
 # nem liga a firewall por omissao.
 systemctl enable ufw.service 2>/dev/null || true
+# Fase 36: firewall fechada por defeito no arranque (uma vez).
+systemctl enable cao-seguranca.service 2>/dev/null || true
+chmod +x /usr/local/bin/cao-seguranca 2>/dev/null || true
 # Som (fase 5): PipeWire por utilizador em todas as sessões.
 systemctl --global enable pipewire.service wireplumber.service pipewire-pulse.service 2>/dev/null || true
 # ClamAV: freshclam automático falha sem rede/assinaturas na live e

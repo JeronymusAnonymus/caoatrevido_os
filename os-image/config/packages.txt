@@ -148,3 +148,6 @@ jmtpfs
 ifuse
 usbmuxd
 libimobiledevice-utils
+# Fase 36: seguranca (sandbox bubblewrap + Secure Boot mokutil)
+bubblewrap
+mokutil

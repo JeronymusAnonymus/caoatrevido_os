@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+"""cao-seguranca - muralhas do C_A OS (fase 36).
+
+Tres camadas, sem fingir inviolabilidade:
+1. Firewall fechada por defeito: entrada e encaminhamento negados,
+   saida permitida (updates/apps), registo ligado, ufw ativo.
+   Aplicada no arranque por cao-seguranca.service (uma vez, com
+   marcador) e a pedido com `fechar`.
+2. Sandbox de apps: corre um comando isolado com bubblewrap -
+   sistema so de leitura, casa temporaria vazia, sem rede por
+   defeito (--rede abre), sem acesso aos teus ficheiros exceto
+   uma pasta que escolhas (--pasta, so leitura; --pasta-escrita
+   permite escrever nela).
+3. Arranque verificado (verificacoes honestas): Secure Boot
+   ligado? TPM presente? disco encriptado (LUKS)? hashes SHA-256
+   dos ficheiros de /boot guardados e comparados depois
+   (`arranque guardar` / `arranque verificar`) para detetar
+   alteracoes. A ISO continua NAO assinada para Secure Boot:
+   isto deteta e informa, nao assina nada.
+
+Comandos:
+  estado                 resumo das tres muralhas
+  fechar [--confirmar]   firewall: deny entrada/encaminhado + ligar
+  aplicar-arranque       idempotente (servico de arranque)
+  sandbox [--rede] [--pasta DIR] [--pasta-escrita DIR] -- CMD...
+  sandbox --seco ...     mostra o comando bubblewrap sem correr
+  arranque               verificacoes de arranque
+  arranque guardar       guarda hashes de /boot (manifesto)
+  arranque verificar     compara /boot com o manifesto
+  nota                   limites honestos
+
+CAO_SEGURANCA_ESTADO muda a pasta de estado (testes).
+CAO_SEGURANCA_BOOT muda a pasta verificada (testes).
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+FIREWALL_CMDS = [
+    ["default", "deny", "incoming"],
+    ["default", "deny", "routed"],
+    ["default", "allow", "outgoing"],
+    ["logging", "low"],
+    ["--force", "enable"],
+]
+
+
+def estado_dir():
+    base = os.environ.get("CAO_SEGURANCA_ESTADO")
+    return Path(base) if base else Path("/var/lib/cao-seguranca")
+
+
+def boot_dir():
+    return Path(os.environ.get("CAO_SEGURANCA_BOOT", "/boot"))
+
+
+def run(cmd, timeout=60):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(cmd, 1, "", str(exc))
+
+
+def ufw_cmd(args):
+    if os.environ.get("CAO_FIREWALL_DIRETO") == "1":
+        return ["ufw"] + args
+    try:
+        euid = os.geteuid()
+    except AttributeError:
+        euid = 0
+    if euid != 0 and shutil.which("sudo"):
+        return ["sudo", "-n", "ufw"] + args
+    return ["ufw"] + args
+
+
+def firewall_estado():
+    if not shutil.which("ufw"):
+        return "ufw nao instalado (sem firewall a gerir)"
+    res = run(ufw_cmd(["status", "verbose"]), timeout=30)
+    texto = res.stdout + res.stderr
+    if "Status: active" in texto:
+        fechada = "deny (incoming)" in texto
+        return ("ativa, entrada negada por defeito" if fechada
+                else "ativa, mas entrada NAO negada por defeito")
+    if "Status: inactive" in texto:
+        return "INATIVA (corre: cao-seguranca fechar)"
+    return "estado desconhecido (ufw pede root/sudo)"
+
+
+def cmd_fechar(confirmar=False, arranque=False):
+    if not shutil.which("ufw"):
+        print("ufw nao esta instalado: nada foi fechado. "
+              "Instala 'ufw' (apt) - sem ele nao ha firewall.")
+        return 1
+    if not confirmar and not arranque:
+        try:
+            ans = input("Fechar a firewall (negar entrada e "
+                        "encaminhamento, ligar o ufw)? "
+                        "SSH de entrada fica cortado ate "
+                        "permitires 22/tcp. [s/N] ").strip().lower()
+        except EOFError:
+            ans = ""
+        if ans not in ("s", "sim", "y", "yes"):
+            print("Cancelado. Nada foi alterado.")
+            return 1
+    for args in FIREWALL_CMDS:
+        res = run(ufw_cmd(args))
+        if res.returncode != 0:
+            detalhe = (res.stdout + res.stderr).strip()
+            print("Falhou: ufw " + " ".join(args)
+                  + (f" - {detalhe.splitlines()[-1]}" if detalhe
+                     else "")
+                  + ". A firewall pode ter ficado a meio; "
+                  "verifica com cao-firewall estado.")
+            return 1
+    print("Firewall fechada: entrada e encaminhamento negados "
+          "por defeito, saida permitida, registo ligado, ufw "
+          "ativo. Para abrir uma porta: cao-firewall permitir "
+          "PORTA/tcp (ex.: 22/tcp para SSH).")
+    return 0
+
+
+def cmd_aplicar_arranque():
+    marcador = estado_dir() / "firewall-aplicada"
+    if marcador.exists():
+        print("Firewall ja aplicada neste sistema (marcador "
+              "presente); nada a fazer.")
+        return 0
+    codigo = cmd_fechar(confirmar=True, arranque=True)
+    if codigo == 0:
+        try:
+            marcador.parent.mkdir(parents=True, exist_ok=True)
+            marcador.write_text("aplicada\n")
+        except OSError as exc:
+            print(f"Aviso: nao consegui guardar o marcador: {exc}")
+    return codigo
+
+
+def sandbox_cmd(comando, rede=False, pasta=None, pasta_escrita=None,
+                casa=None):
+    """Comando bubblewrap: sistema ro, casa vazia, sem rede."""
+    casa = casa or str(Path.home())
+    cmd = ["bwrap", "--die-with-parent", "--new-session",
+           "--unshare-all"]
+    if rede:
+        cmd.append("--share-net")
+    for origem in ("/usr", "/lib", "/lib64", "/bin", "/sbin",
+                   "/etc"):
+        if Path(origem).exists():
+            cmd += ["--ro-bind", origem, origem]
+    cmd += ["--proc", "/proc", "--dev", "/dev",
+            "--tmpfs", "/tmp", "--tmpfs", casa,
+            "--setenv", "HOME", casa,
+            "--chdir", casa]
+    if pasta:
+        destino = str(Path(casa) / "partilhada")
+        cmd += ["--ro-bind", str(Path(pasta).resolve()), destino]
+    if pasta_escrita:
+        destino = str(Path(casa) / "trabalho")
+        cmd += ["--bind", str(Path(pasta_escrita).resolve()),
+                destino]
+    return cmd + ["--"] + list(comando)
+
+
+def cmd_sandbox(args):
+    comando = args.comando
+    if comando and comando[0] == "--":
+        comando = comando[1:]
+    if not comando:
+        print("Uso: cao-seguranca sandbox [--rede] [--pasta DIR] "
+              "-- COMANDO...")
+        return 2
+    for pasta in (args.pasta, args.pasta_escrita):
+        if pasta and not Path(pasta).is_dir():
+            print(f"Pasta nao existe: {pasta}")
+            return 1
+    cmd = sandbox_cmd(comando, rede=args.rede, pasta=args.pasta,
+                      pasta_escrita=args.pasta_escrita)
+    if args.seco:
+        print(" ".join(cmd))
+        return 0
+    if not shutil.which("bwrap"):
+        print("bubblewrap nao esta instalado: a app NAO correu "
+              "(nao corro sem sandbox a fingir isolamento). "
+              "Instala 'bubblewrap' (apt).")
+        return 1
+    print("A correr em sandbox: sem rede"
+          + (" (rede ABERTA a teu pedido)" if args.rede else "")
+          + ", casa vazia, sistema so de leitura.")
+    try:
+        return subprocess.run(cmd).returncode
+    except OSError as exc:
+        print(f"Nao consegui arrancar a sandbox: {exc}")
+        return 1
+
+
+def secure_boot_estado():
+    if shutil.which("mokutil"):
+        res = run(["mokutil", "--sb-state"], timeout=15)
+        texto = (res.stdout + res.stderr).lower()
+        if "enabled" in texto:
+            return "ligado"
+        if "disabled" in texto:
+            return "desligado"
+    efivars = Path("/sys/firmware/efi/efivars")
+    if efivars.is_dir():
+        for ficheiro in efivars.glob("SecureBoot-*"):
+            try:
+                dados = ficheiro.read_bytes()
+            except OSError:
+                continue
+            if len(dados) > 4:
+                return "ligado" if dados[4] == 1 else "desligado"
+        return "UEFI sem variavel SecureBoot legivel"
+    return "sem UEFI detetado (BIOS/VM)"
+
+
+def tpm_estado():
+    for caminho in ("/dev/tpmrm0", "/dev/tpm0",
+                    "/sys/class/tpm/tpm0"):
+        if Path(caminho).exists():
+            return f"presente ({caminho})"
+    return "nao detetado"
+
+
+def luks_estado():
+    if shutil.which("lsblk"):
+        res = run(["lsblk", "-o", "TYPE", "-n"], timeout=15)
+        if "crypt" in (res.stdout or ""):
+            return "disco encriptado detetado (LUKS/crypt)"
+        return "sem volume encriptado detetado"
+    return "lsblk indisponivel"
+
+
+def manifesto_path():
+    base = os.environ.get("CAO_SEGURANCA_ESTADO")
+    pasta = Path(base) if base else Path.home() / ".config/cao"
+    return pasta / "boot-manifesto.json"
+
+
+def hashes_boot():
+    raiz = boot_dir()
+    resultado = {}
+    if not raiz.is_dir():
+        return resultado
+    for ficheiro in sorted(raiz.rglob("*")):
+        if ficheiro.is_file() and not ficheiro.is_symlink():
+            try:
+                if ficheiro.stat().st_size > 512 * 1024 * 1024:
+                    continue
+                digest = hashlib.sha256()
+                with ficheiro.open("rb") as fh:
+                    for bloco in iter(lambda: fh.read(1 << 20), b""):
+                        digest.update(bloco)
+            except OSError:
+                continue
+            resultado[str(ficheiro.relative_to(raiz))] = \
+                digest.hexdigest()
+    return resultado
+
+
+def cmd_arranque(acao=None):
+    if acao == "guardar":
+        hashes = hashes_boot()
+        if not hashes:
+            print(f"Sem ficheiros legiveis em {boot_dir()}: "
+                  "nada guardado.")
+            return 1
+        destino = manifesto_path()
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(json.dumps(
+            {"boot": str(boot_dir()), "hashes": hashes},
+            indent=1, sort_keys=True))
+        print(f"Manifesto guardado: {len(hashes)} ficheiro(s) "
+              f"de {boot_dir()} com SHA-256 em {destino}.")
+        return 0
+    if acao == "verificar":
+        destino = manifesto_path()
+        if not destino.exists():
+            print("Sem manifesto: corre primeiro "
+                  "'cao-seguranca arranque guardar'.")
+            return 1
+        guardado = json.loads(destino.read_text()).get("hashes", {})
+        atual = hashes_boot()
+        alterados = sorted(k for k in guardado
+                           if atual.get(k) != guardado[k])
+        novos = sorted(k for k in atual if k not in guardado)
+        if not alterados and not novos:
+            print(f"Arranque integro: {len(guardado)} ficheiro(s) "
+                  "iguais ao manifesto.")
+            return 0
+        for nome in alterados:
+            print(f"ALTERADO ou em falta: {nome}")
+        for nome in novos:
+            print(f"NOVO desde o manifesto: {nome}")
+        print("Se nao foste tu (update legitimo tambem muda "
+              "/boot), trata como suspeito e guarda manifesto "
+              "novo so depois de confirmares.")
+        return 1
+    print("Arranque verificado (verificacoes, nao assinatura):")
+    print(f"  Secure Boot: {secure_boot_estado()}")
+    print(f"  TPM: {tpm_estado()}")
+    print(f"  Disco: {luks_estado()}")
+    destino = manifesto_path()
+    print("  Manifesto /boot: "
+          + ("presente (verifica com 'arranque verificar')"
+             if destino.exists()
+             else "ausente (cria com 'arranque guardar')"))
+    print("Honesto: a ISO/GRUB do C_A OS nao sao assinados para "
+          "Secure Boot; estas verificacoes detetam alteracoes, "
+          "nao impedem um arranque adulterado por si so.")
+    return 0
+
+
+def cmd_estado():
+    print("Muralhas do C_A OS (fase 36):")
+    print(f"  1. Firewall: {firewall_estado()}")
+    print("  2. Sandbox: "
+          + ("bubblewrap presente (cao-seguranca sandbox -- CMD)"
+             if shutil.which("bwrap")
+             else "bubblewrap AUSENTE (instala 'bubblewrap')"))
+    print(f"  3. Arranque: Secure Boot {secure_boot_estado()}; "
+          f"TPM {tpm_estado()}; {luks_estado()}")
+    print("Nenhum sistema e inviolavel: isto sao tres muralhas "
+          "a serio, nao uma promessa impossivel.")
+    return 0
+
+
+def cmd_nota():
+    print("O que cada muralha faz e nao faz:")
+    print("- Firewall fechada: ninguem de fora inicia ligacoes "
+          "contigo; nao ve conteudo nem trava apps que corres.")
+    print("- Sandbox: uma app isolada nao le a tua casa nem usa "
+          "rede (sem --rede); nao protege contra falhas do "
+          "kernel nem contra ti a dar-lhe a pasta errada.")
+    print("- Arranque: deteta Secure Boot/TPM/LUKS e alteracoes "
+          "em /boot; a ISO nao e assinada, por isso nao e "
+          "arranque verificado completo.")
+    print("Juntas: rede, apps e arranque - o atacante tem de "
+          "passar as tres. Inviolavel a 100% nao existe; "
+          "isto e o mais perto que construimos ate agora.")
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cao-seguranca")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("estado")
+    fechar = sub.add_parser("fechar")
+    fechar.add_argument("--confirmar", action="store_true")
+    sub.add_parser("aplicar-arranque")
+    sandbox = sub.add_parser("sandbox")
+    sandbox.add_argument("--rede", action="store_true")
+    sandbox.add_argument("--pasta")
+    sandbox.add_argument("--pasta-escrita")
+    sandbox.add_argument("--seco", action="store_true")
+    sandbox.add_argument("comando", nargs=argparse.REMAINDER)
+    arranque = sub.add_parser("arranque")
+    arranque.add_argument("acao", nargs="?",
+                          choices=("guardar", "verificar"))
+    sub.add_parser("nota")
+    args = p.parse_args(argv)
+    if args.cmd == "fechar":
+        return cmd_fechar(confirmar=args.confirmar)
+    if args.cmd == "aplicar-arranque":
+        return cmd_aplicar_arranque()
+    if args.cmd == "sandbox":
+        return cmd_sandbox(args)
+    if args.cmd == "arranque":
+        return cmd_arranque(args.acao)
+    if args.cmd == "nota":
+        return cmd_nota()
+    return cmd_estado()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -126,6 +126,7 @@ ICONS = {
     "saude": ("Saúde do sistema", "apps", "#059669", "#022c22",
               "pulso_saude"),
     "telefone": ("Telefone USB", "apps", "#0ea5e9", "#075985", "telemovel"),
+    "seguranca": ("Segurança", "apps", "#b91c1c", "#450a0a", "escudo_chave"),
     "definicoes": ("Definições", "apps", "#6b7280", "#1f2937", "engrenagem"),
     "funcionalidades": ("Funcionalidades", "apps", "#f59e0b", "#b45309", "camadas"),
     "ajuda": ("Ajuda", "apps", "#0891b2", "#164e63", "ajuda"),
