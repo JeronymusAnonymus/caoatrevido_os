@@ -2590,6 +2590,42 @@ async function setAuthModeSetting(mode) {
   }
 }
 
+
+// Trusted-device one-tap approval (Miguel, 2026-12-18): a
+// signed-in trusted session sees a big one-tap banner for a
+// pending 2FA request. NOT a bypass: nothing auto-approves,
+// same-network alone approves nothing, and only the owner
+// session can decide (Firestore rules). One tap = one decision.
+const oneTapDismissed = new Set();
+function showOneTapApproval(entry) {
+  if (!entry || oneTapDismissed.has(entry.id)) return;
+  if (document.getElementById("one-tap-approval")) return;
+  const box = document.createElement("div");
+  box.id = "one-tap-approval";
+  box.setAttribute("role", "alertdialog");
+  box.style.cssText = "position:fixed;left:12px;right:12px;bottom:96px;z-index:9999;background:var(--surface,#1c1c1e);color:var(--text,#fff);border:2px solid #f97316;border-radius:18px;padding:16px;box-shadow:0 12px 40px rgba(0,0,0,.45)";
+  const title = document.createElement("p");
+  title.style.cssText = "font-weight:700;font-size:17px;margin:0 0 6px";
+  title.textContent = "🔐 Pedido de entrada";
+  const body = document.createElement("p");
+  body.style.margin = "0 0 12px";
+  body.textContent = `${entry.deviceName || entry.deviceId || "Um dispositivo"} quer entrar ${entry.source === "site" ? "no site" : entry.source === "unlock" ? "(desbloquear sessão)" : "no C_A OS"}. Foste tu?`;
+  const row = document.createElement("div");
+  row.style.cssText = "display:flex;gap:10px";
+  const ok = document.createElement("button");
+  ok.textContent = "✓ Aprovar (1 toque)";
+  ok.className = "button button-primary";
+  ok.style.cssText = "flex:1;padding:14px;font-size:16px";
+  ok.addEventListener("click", () => { oneTapDismissed.add(entry.id); box.remove(); decideLoginApproval(entry, "approved"); });
+  const no = document.createElement("button");
+  no.textContent = "Recusar";
+  no.className = "button";
+  no.style.cssText = "flex:1;padding:14px;font-size:16px";
+  no.addEventListener("click", () => { oneTapDismissed.add(entry.id); box.remove(); decideLoginApproval(entry, "denied"); });
+  row.append(ok, no); box.append(title, body, row);
+  document.body.append(box);
+}
+
 function watchLoginApprovals(user) {
   if (unsubscribeLoginApprovals) unsubscribeLoginApprovals();
   const section = $("login-approvals");
@@ -2620,6 +2656,7 @@ function watchLoginApprovals(user) {
       } else {
         statusEl.textContent = tSite("approvals_pending_count", currentLanguage, { count: pending.length });
       }
+      if (pending.length) showOneTapApproval(pending[0]);
       for (const entry of pending) {
         const item = document.createElement("li");
         const text = document.createElement("p");
