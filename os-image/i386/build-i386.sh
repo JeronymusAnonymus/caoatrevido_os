@@ -1,8 +1,9 @@
 #!/bin/bash
 # C_A OS i386 - Edicao Browser (v86): ISO pequena de terminal, 32 bits.
 # Kernel Debian bookworm 686-pae (trixie ja nao tem kernel i386) + busybox
-# estatico (trixie) + isolinux. Sem root, sem xorriso: ISO El Torito e
-# escrita por make_iso.py. Saida: out/cao-os-i386.iso (+ SHA256SUMS.txt)
+# estatico (trixie) + isolinux. ISO El Torito via xorriso (boot-info-table
+# correto; o make_iso.py manual nao arrancava no SeaBIOS/v86).
+# Saida: out/cao-os-i386.iso (+ SHA256SUMS.txt)
 set -euo pipefail
 cd "$(dirname "$0")"
 WORK="${WORK:-$PWD/.work}"; OUT="${OUT:-$PWD/out}"; mkdir -p "$OUT" "$WORK/debs" "$WORK/x"
@@ -39,5 +40,13 @@ LABEL cao
   KERNEL /vmlinuz
   APPEND initrd=/initrd.gz console=tty0 quiet
 CFG
-python3 make_iso.py "$OUT/cao-os-i386.iso" "$I"
+if command -v xorriso >/dev/null 2>&1; then
+  xorriso -as mkisofs -o "$OUT/cao-os-i386.iso" \
+    -b isolinux/isolinux.bin -c isolinux/boot.cat \
+    -no-emul-boot -boot-load-size 4 -boot-info-table \
+    -J -R -V "C_A OS I386" "$I"
+else
+  echo "AVISO: xorriso nao encontrado, a usar make_iso.py (pode nao arrancar)" >&2
+  python3 make_iso.py "$OUT/cao-os-i386.iso" "$I"
+fi
 (cd "$OUT" && sha256sum cao-os-i386.iso > SHA256SUMS.txt && ls -lh cao-os-i386.iso && cat SHA256SUMS.txt)

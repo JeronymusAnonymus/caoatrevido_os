@@ -21,11 +21,11 @@
  data-v86-wasm="https://cdn.jsdelivr.net/npm/v86@0.5.494/build/v86.wasm"
  data-v86-bios="https://cdn.jsdelivr.net/gh/copy/v86@master/bios/seabios.bin"
  data-v86-vgabios="https://cdn.jsdelivr.net/gh/copy/v86@master/bios/vgabios.bin"
- data-default-iso="https://github.com/JeronymusAnonymus/caoatrevido_os/releases/download/i386-v1/cao-os-i386.iso">
+ data-iso-partes="11" data-iso-base="vm-iso/parte-">
 <p class="hero-eyebrow">Sem servidor · Corre no teu browser · v86/WebAssembly</p>
 <h1>VM no browser — arrancar uma ISO</h1>
 <p class="hero-text">Esta página arranca uma <strong>ISO real</strong> num PC emulado (v86) dentro do teu browser. Escolhe um ficheiro ISO do teu aparelho ou cola o URL de uma ISO alojada com CORS e pedidos por intervalos (streaming: só os blocos pedidos são descarregados). Nada é enviado para servidor nenhum.</p>
-<p class="hero-text"><strong>Edição i386 pronta:</strong> terminal C_A de 32 bits, <strong>6,7 MiB</strong> (kernel Linux 6.1 + busybox), feita para esta VM. Prime <strong>Arrancar C_A OS i386</strong> — descarrega por streaming da release do GitHub. <strong>Limites honestos:</strong> o v86 emula um PC x86 de 32 bits, 1 núcleo, lento; a ISO amd64 completa (~688 MB) não arranca aqui, continua em <a href="descarregar.html">Descarregar</a>. Sem rede nem disco persistente; fechar a página apaga tudo.</p>
+<p class="hero-text"><strong>Edição i386 pronta:</strong> terminal C_A de 32 bits, <strong>6,7 MiB</strong> (kernel Linux 6.1 + busybox), feita para esta VM. Prime <strong>Arrancar C_A OS i386</strong> — a ISO vem embutida neste site (a release do GitHub não permite leitura por outros sites, CORS), por isso arranca sem depender de terceiros. <strong>Limites honestos:</strong> o v86 emula um PC x86 de 32 bits, 1 núcleo, lento; a ISO amd64 completa (~688 MB) não arranca aqui, continua em <a href="descarregar.html">Descarregar</a>. Sem rede nem disco persistente; fechar a página apaga tudo.</p>
 <div class="vm-screen" id="screen_container"><div id="vm-placeholder">Escolhe uma ISO para arrancar.</div><canvas style="display:none"></canvas></div>
 <p class="vm-status" id="vm-status" aria-live="polite">Parado.</p>
 <div class="vm-row">

@@ -52,9 +52,23 @@ function bootUrl(url){
   var size=parseInt(r.headers.get("content-length")||"0",10);
   if(!r.ok||!size)throw new Error("sem tamanho legível (CORS/HEAD) — o streaming precisa de content-length");
   boot({url:url,async:true,size:size},url+" ("+Math.round(size/1048576)+" MB, streaming)");
- }).catch(function(err){setStatus("Erro: "+err.message);});
+ }).catch(function(err){setStatus("Erro: "+err.message+" (releases do GitHub nao dao CORS a outros sites; usa o botao Arrancar C_A OS i386 ou escolhe o ficheiro)");});
 }
-document.getElementById("vm-start-default").addEventListener("click",function(){var u=section.dataset.defaultIso;document.getElementById("vm-url").value=u;bootUrl(u);});
+function bootEmbedded(){
+ var n=parseInt(section.dataset.isoPartes||"0",10),base=section.dataset.isoBase||"vm-iso/parte-";
+ if(!n){setStatus("ISO embutida nao configurada.");return;}
+ setStatus("A descarregar a ISO i386 deste site (11 partes, ~7 MB)...");
+ var jobs=[];for(var i=0;i<n;i++){(function(k){
+  jobs.push(fetch(base+(k<10?"0":"")+k+".txt").then(function(r){
+   if(!r.ok)throw new Error("parte "+k+" HTTP "+r.status);return r.text();}));})(i);}
+ Promise.all(jobs).then(function(texts){
+  var b64=texts.join("").replace(/\s+/g,"");
+  var bin=atob(b64),buf=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
+  boot({buffer:buf.buffer},"C_A OS i386 embutida ("+Math.round(buf.length/1048576)+" MB)");
+ }).catch(function(err){setStatus("Erro a descarregar a ISO embutida: "+err.message);});
+}
+document.getElementById("vm-start-default").addEventListener("click",bootEmbedded);
 document.getElementById("vm-start-url").addEventListener("click",function(){
  bootUrl(document.getElementById("vm-url").value.trim());});
 stopBtn.addEventListener("click",function(){destroyEmulator();setStatus("Parado.");});
