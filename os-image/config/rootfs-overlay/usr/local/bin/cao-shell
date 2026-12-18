@@ -646,6 +646,7 @@ class Shell:
             left = (img.width - self.W) // 2
             top = (img.height - self.H) // 2
             img = img.crop((left, top, left + self.W, top + self.H))
+            self._wallpaper_pil = img
             self._wallpaper_img = ImageTk.PhotoImage(img)
             c.create_image(0, 0, anchor="nw", image=self._wallpaper_img)
             return
@@ -655,19 +656,43 @@ class Shell:
 
     def _wallpaper_fallback(self, c):
         """Sem imagem: gradiente azul-noite suave, sem circulos
-        castanhos gigantes (o laranja misturado dava castanho)."""
+        castanhos gigantes (o laranja misturado dava castanho).
+        Renderizado em PIL e guardado: os cantos dos cartoes
+        recortam daqui, sem quadrados escuros mal recortados."""
+        try:
+            from PIL import Image, ImageDraw, ImageFilter, ImageTk
+            top = (22, 32, 46)
+            bot = (10, 13, 18)
+            img = Image.new("RGB", (self.W, self.H))
+            d = ImageDraw.Draw(img)
+            for y in range(self.H):
+                f = y / max(1, self.H - 1)
+                d.line([(0, y), (self.W, y)], fill=tuple(
+                    int(top[i] + (bot[i] - top[i]) * f)
+                    for i in range(3)))
+            glow = Image.new("RGB", (self.W, self.H), (0, 0, 0))
+            gd = ImageDraw.Draw(glow)
+            for (x, y, r, col) in [(0.88, 0.08, 0.16, (10, 26, 34)),
+                                   (0.06, 0.92, 0.14, (26, 18, 8))]:
+                gd.ellipse([self.W * x - self.W * r,
+                            self.H * y - self.W * r,
+                            self.W * x + self.W * r,
+                            self.H * y + self.W * r], fill=col)
+            img = Image.blend(img, Image.blend(
+                img, glow.filter(ImageFilter.GaussianBlur(90)), 0.85),
+                0.55)
+            self._wallpaper_pil = img
+            self._wallpaper_img = ImageTk.PhotoImage(img)
+            c.create_image(0, 0, anchor="nw", image=self._wallpaper_img)
+            return
+        except Exception:
+            pass
         for i in range(60):
             frac = i / 60
             col = self._mix("#16202e", "#0a0d12", frac)
             c.create_rectangle(0, self.H * frac, self.W,
                                self.H * (frac + 1 / 60) + 1,
                                fill=col, outline=col)
-        # brilhos pequenos e muito suaves nos cantos
-        for (x, y, r, col) in [(0.88, 0.08, 0.16, "#1d4e5f"),
-                               (0.06, 0.92, 0.14, "#3a2a18")]:
-            c.create_oval(self.W * x - self.W * r, self.H * y - self.W * r,
-                          self.W * x + self.W * r, self.H * y + self.W * r,
-                          fill=col, outline="")
 
     @staticmethod
     def _mix(c1, c2, frac):
@@ -1130,7 +1155,11 @@ class Shell:
         recuado para os cantos se verem (nada de quadrados)."""
         fill = fill or GLASS
         r = min(radius, h // 2, w // 2)
-        cv = tk.Canvas(parent, width=w, height=h, bg=self.bg_dark,
+        try:
+            parent_bg = parent.cget("bg")
+        except Exception:
+            parent_bg = fill
+        cv = tk.Canvas(parent, width=w, height=h, bg=parent_bg,
                        highlightthickness=0, bd=0)
         # corpo: retangulos centrais + 4 arcos (pieslice) nos cantos
         cv.create_rectangle(r, 1, w - r, h - 1, fill=fill, outline="")
@@ -1156,7 +1185,47 @@ class Shell:
         inset = max(8, int(r * 0.42))
         cv.create_window(inset, inset, window=inner, anchor="nw",
                          width=w - 2 * inset, height=h - 2 * inset)
+        if parent is self.root:
+            # Cantos limpos: atras da curva ve-se o wallpaper real
+            # (recorte exato na posicao do cartao), nao um quadrado
+            # escuro mal recortado.
+            cv.bind("<Configure>",
+                    lambda _e, c=cv: self._rounded_corners(c))
+            cv.bind("<Map>", lambda _e, c=cv: self._rounded_corners(c))
+            cv.after(400, lambda c=cv: self._rounded_corners(c))
         return cv, inner
+
+    def _rounded_corners(self, cv):
+        """Pinta o recorte do wallpaper atras de um cartao do
+        desktop para os cantos arredondados ficarem transparentes."""
+        try:
+            if not cv.winfo_exists():
+                return
+            if not cv.winfo_ismapped():
+                cv.after(300, lambda c=cv: self._rounded_corners(c))
+                return
+            img = getattr(self, "_wallpaper_pil", None)
+            if img is None:
+                return
+            x, y = cv.winfo_x(), cv.winfo_y()
+            w, h = cv.winfo_width(), cv.winfo_height()
+            if w < 4 or h < 4 or (x, y, w, h) == getattr(
+                    cv, "_corner_box", None):
+                return
+            from PIL import Image, ImageTk
+            crop = Image.new("RGB", (w, h), (16, 16, 20))
+            sx, sy = max(0, x), max(0, y)
+            piece = img.crop((sx, sy, min(self.W, x + w),
+                              min(self.H, y + h)))
+            crop.paste(piece, (sx - x, sy - y))
+            cv._corner_img = ImageTk.PhotoImage(crop)
+            cv._corner_box = (x, y, w, h)
+            cv.delete("cornerbg")
+            cv.create_image(0, 0, anchor="nw", image=cv._corner_img,
+                            tags="cornerbg")
+            cv.tag_lower("cornerbg")
+        except Exception:
+            pass
 
     def _dock(self):
         dock_apps = self.apps()[:15]
@@ -1223,7 +1292,7 @@ class Shell:
         win = tk.Toplevel(self.root)
         win.title(title)
         win.geometry(f"{w}x{h}+{max(20, (self.W - w) // 2)}+{max(50, (self.H - h) // 2)}")
-        win.configure(bg=self.bg_dark)
+        win.configure(bg="#1c1c20")
         win.overrideredirect(True)
         shell_cv, shell_in = self._rounded(win, w, h, 34, "#1c1c20")
         shell_cv.pack(fill="both", expand=True)
