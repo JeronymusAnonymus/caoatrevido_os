@@ -1,20 +1,45 @@
 <!DOCTYPE html>
 <html lang="pt"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>C_A OS — VM no browser</title>
+<title>C_A OS — VM no browser (ISO via v86)</title>
 <link rel="stylesheet" href="styles.css"/>
-<style>.vm-term{background:#0b0f14;color:#d7ffd7;font-family:ui-monospace,Menlo,monospace;border-radius:16px;padding:16px;min-height:420px;white-space:pre-wrap;word-break:break-word}.vm-row{display:flex;gap:8px;margin-top:10px}.vm-row input{flex:1;padding:12px;border-radius:12px}</style>
+<style>
+.vm-screen{background:#000;border-radius:16px;min-height:420px;display:flex;align-items:center;justify-content:center;overflow:auto;color:#9fb3c8;font-family:ui-monospace,Menlo,monospace}
+.vm-screen canvas{max-width:100%;height:auto}
+.vm-row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.vm-row input[type=url]{flex:1;min-width:220px;padding:12px;border-radius:12px}
+.vm-term{background:#0b0f14;color:#d7ffd7;font-family:ui-monospace,Menlo,monospace;border-radius:16px;padding:16px;min-height:220px;white-space:pre-wrap;word-break:break-word}
+.vm-row input[type=text]{flex:1;padding:12px;border-radius:12px}
+.vm-status{font-family:ui-monospace,Menlo,monospace}
+</style>
 </head><body>
 <header class="site-header"><div class="header-inner">
 <a class="brand" href="index.html"><span class="brand-mark">C_A</span><span class="brand-text"><strong>C_A OS</strong><small>C_A Studios</small></span></a>
 <nav class="site-nav"><a href="index.html">Início</a><a href="vm.html" aria-current="page">VM</a><a href="descarregar.html">Descarregar</a><a href="app/">App</a></nav>
 </div></header>
-<main><section class="hero">
-<p class="hero-eyebrow">Sem servidor · Corre no teu browser</p>
-<h1>VM no browser</h1>
-<p class="hero-text">Experimenta o terminal do C_A OS aqui mesmo. <strong>Limite honesto:</strong> isto é uma demonstração do terminal a correr em JavaScript no teu browser — não é ainda a ISO Linux completa em WebVM/v86, não tem rede nem disco real, e nada sai do teu aparelho. A ISO completa está em <a href="descarregar.html">Descarregar</a>.</p>
+<main><section class="hero"
+ data-v86-lib="https://cdn.jsdelivr.net/npm/v86@0.5.494/build/libv86.js"
+ data-v86-wasm="https://cdn.jsdelivr.net/npm/v86@0.5.494/build/v86.wasm"
+ data-v86-bios="https://cdn.jsdelivr.net/gh/copy/v86@master/bios/seabios.bin"
+ data-v86-vgabios="https://cdn.jsdelivr.net/gh/copy/v86@master/bios/vgabios.bin">
+<p class="hero-eyebrow">Sem servidor · Corre no teu browser · v86/WebAssembly</p>
+<h1>VM no browser — arrancar uma ISO</h1>
+<p class="hero-text">Esta página arranca uma <strong>ISO real</strong> num PC emulado (v86) dentro do teu browser. Escolhe um ficheiro ISO do teu aparelho ou cola o URL de uma ISO alojada com CORS e pedidos por intervalos (streaming: só os blocos pedidos são descarregados). Nada é enviado para servidor nenhum.</p>
+<p class="hero-text"><strong>Limites honestos:</strong> o v86 emula um PC <strong>x86 de 32 bits, 1 núcleo</strong> — é lento (muito mais lento que o teu PC) e <strong>não arranca a ISO amd64 atual do C_A OS</strong> (64 bits, ~688 MB; também é grande demais para alojar no GitHub Pages). Para o C_A OS completo no browser falta uma edição <strong>i386 pequena</strong> (terminal, dezenas de MB) alojada com streaming — esta página já está pronta para ela: basta o URL. Até lá, podes arrancar qualquer ISO de 32 bits, e a ISO completa continua em <a href="descarregar.html">Descarregar</a>. Sem rede nem disco persistente na VM; fechar a página apaga tudo.</p>
+<div class="vm-screen" id="screen_container"><div id="vm-placeholder">Escolhe uma ISO para arrancar.</div><canvas style="display:none"></canvas></div>
+<p class="vm-status" id="vm-status" aria-live="polite">Parado.</p>
+<div class="vm-row">
+<label class="button" for="vm-file">Escolher ISO do aparelho</label>
+<input id="vm-file" type="file" accept=".iso,.img" hidden/>
+<input id="vm-url" type="url" placeholder="URL da ISO (https, com CORS) — ou abre vm.html?iso=URL"/>
+<button class="button button-primary" id="vm-start-url" type="button">Arrancar do URL</button>
+<button class="button" id="vm-stop" type="button" disabled>Parar</button>
+<button class="button" id="vm-restart" type="button" disabled>Reiniciar</button>
+<label>RAM <select id="vm-ram"><option value="256">256 MB</option><option value="512" selected>512 MB</option><option value="1024">1 GB</option></select></label>
+</div>
+<h2>Terminal de demonstração (alternativa leve)</h2>
+<p>Sem ISO, experimenta o terminal C_A em JavaScript:</p>
 <div class="vm-term" id="vm-out" aria-live="polite"></div>
-<form class="vm-row" id="vm-form"><input id="vm-in" autocomplete="off" placeholder="Escreve help e prime Enter" aria-label="Comando"/><button class="button button-primary" type="submit">Executar</button></form>
+<form class="vm-row" id="vm-form"><input id="vm-in" type="text" autocomplete="off" placeholder="Escreve help e prime Enter" aria-label="Comando"/><button class="button button-primary" type="submit">Executar</button></form>
 <p>Comandos: help · versao · apps · sobre · data · limpar · eco &lt;texto&gt;</p>
 </section></main>
 <script src="vm.js"></script>
