@@ -110,8 +110,63 @@
           </form>
         </section>
       </article>
+
+      <section aria-label="Vídeos tutoriais">
+        <h3>Vídeos tutoriais</h3>
+        <p class="section-lead">Guias em vídeo, passo a passo, para
+        resolver os problemas mais comuns. Prime ▶ num vídeo para o
+        carregar e ver aqui mesmo.</p>
+        <div class="wiki-videos">
+          <figure>
+            <video controls preload="none" playsinline data-video="wiki-videos/instalar.txt" aria-label="Instalar o C_A OS"></video>
+            <figcaption><strong>Instalar o C_A OS</strong> — descarregar a ISO, pen USB e instalar no disco.</figcaption>
+          </figure>
+          <figure>
+            <video controls preload="none" playsinline data-video="wiki-videos/vm-browser.txt" aria-label="Experimentar na VM do browser"></video>
+            <figcaption><strong>Experimentar na VM do browser</strong> — arrancar o C_A OS sem instalar nada.</figcaption>
+          </figure>
+          <figure>
+            <video controls preload="none" playsinline data-video="wiki-videos/login-2fa.txt" aria-label="Entrar e aprovar o 2FA"></video>
+            <figcaption><strong>Entrar e aprovar o 2FA</strong> — PIN, chave USB, telemóvel e aprovação com 1 toque.</figcaption>
+          </figure>
+          <figure>
+            <video controls preload="none" playsinline data-video="wiki-videos/app-login.txt" aria-label="A app não entra"></video>
+            <figcaption><strong>A app não entra?</strong> — fechar e reabrir, cache e o que verificar.</figcaption>
+          </figure>
+          <figure>
+            <video controls preload="none" playsinline data-video="wiki-videos/updater.txt" aria-label="Atualizar e destravar o Updater"></video>
+            <figcaption><strong>Atualizar e destravar o Updater</strong> — Definições → Updater e recuperação se ficar preso.</figcaption>
+          </figure>
+          <figure>
+            <video controls preload="none" playsinline data-video="wiki-videos/teclado.txt" aria-label="Teclado sem @"></video>
+            <figcaption><strong>Teclado sem @?</strong> — mudar o layout para português (PT/US).</figcaption>
+          </figure>
+        </div>
+      </section>
     </section>
   </main>
+  <script>
+    // Tutorial videos are stored as base64 text (the publish route is
+    // text-only); decode on first play so the page stays light.
+    document.querySelectorAll("video[data-video]").forEach(function (video) {
+      var loading = false;
+      video.addEventListener("play", function () {
+        if (video.src || loading) return;
+        loading = true;
+        fetch(video.dataset.video)
+          .then(function (r) { return r.text(); })
+          .then(function (b64) {
+            var bin = atob(b64.replace(/\s+/g, ""));
+            var bytes = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            video.src = URL.createObjectURL(
+              new Blob([bytes], { type: "video/mp4" }));
+            video.play();
+          })
+          .catch(function () { loading = false; });
+      });
+    });
+  </script>
 
   <footer class="site-footer">
     <p><strong>C_A OS</strong> · feito pela C_A Studios</p>

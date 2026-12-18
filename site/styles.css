@@ -651,3 +651,7 @@ dd { margin: 0 0 0.5rem; color: var(--muted); }
 .person-main { flex: 1; min-width: 0; }
 .person-presence { color: var(--muted); font-size: 0.9rem; margin: 0.15rem 0; }
 .person-presence.online { color: #1d9e57; font-weight: 600; }
+.wiki-videos { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+.wiki-videos figure { margin: 0; }
+.wiki-videos video { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; }
+.wiki-videos figcaption { margin-top: 0.4rem; font-size: 0.92rem; }
