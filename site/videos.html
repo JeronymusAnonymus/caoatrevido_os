@@ -1,0 +1,14 @@
+<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Arquivo de vídeos — C_A OS</title>
+<link rel="stylesheet" href="styles.css"></head><body><main style="max-width:900px;margin:auto;padding:24px">
+<h1>🎬 Arquivo de vídeos do C_A OS</h1><p>Página não listada: todos os vídeos do projeto num só sítio. Prime ▶ para carregar.</p>
+<article><h2>Fase 37: boot logo + configuração inicial + desktop redondo</h2><video controls preload="none" data-src="videos-arquivo/fase37-boot-setup.txt" style="width:100%;border-radius:18px;background:#000"></video></article><article><h2>C_A OS em 12 segundos</h2><video controls preload="none" data-src="videos-arquivo/cao-os-video.txt" style="width:100%;border-radius:18px;background:#000"></video></article><article><h2>24.085 funcionalidades (scroll)</h2><video controls preload="none" data-src="videos-arquivo/funcionalidades-video.txt" style="width:100%;border-radius:18px;background:#000"></video></article><article><h2>Promo C_A OS</h2><video controls preload="none" data-src="videos-arquivo/cao-os-promo.txt" style="width:100%;border-radius:18px;background:#000"></video></article><article><h2>Trailer oficial (EN)</h2><video controls preload="none" data-src="videos-arquivo/cao-os-trailer-en2.txt" style="width:100%;border-radius:18px;background:#000"></video></article>
+<p>Vídeos tutoriais: <a href="wiki.html">wiki</a> · Trailer no YouTube: <a href="https://www.youtube.com/watch?v=2rj1gdnJulU">ver</a></p></main>
+<script>
+document.querySelectorAll('video[data-src]').forEach(v=>{let done=false;
+async function load(){if(done)return;done=true;const r=await fetch(v.dataset.src);const b=await r.text();
+const bin=atob(b.trim());const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+v.src=URL.createObjectURL(new Blob([bytes],{type:'video/mp4'}));}
+new IntersectionObserver((e,o)=>{if(e[0].isIntersecting){load();o.disconnect();}}).observe(v);
+v.addEventListener('click',load);});
+</script></body></html>
