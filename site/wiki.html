@@ -148,24 +148,44 @@
   </main>
   <script>
     // Tutorial videos are stored as base64 text (the publish route is
-    // text-only); decode on first play so the page stays light.
+    // text-only). A <video> with no src never fires "play", so load when
+    // the video scrolls near the viewport or is clicked, then play.
     document.querySelectorAll("video[data-video]").forEach(function (video) {
       var loading = false;
-      video.addEventListener("play", function () {
-        if (video.src || loading) return;
+      function load(autoplay) {
+        if (video.src) { if (autoplay) video.play(); return; }
+        if (loading) return;
         loading = true;
         fetch(video.dataset.video)
-          .then(function (r) { return r.text(); })
+          .then(function (r) {
+            if (!r.ok) throw new Error(r.status);
+            return r.text();
+          })
           .then(function (b64) {
             var bin = atob(b64.replace(/\s+/g, ""));
             var bytes = new Uint8Array(bin.length);
             for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
             video.src = URL.createObjectURL(
               new Blob([bytes], { type: "video/mp4" }));
-            video.play();
+            video.preload = "metadata";
+            if (autoplay) video.play();
           })
-          .catch(function () { loading = false; });
-      });
+          .catch(function () {
+            loading = false;
+            video.title = "Não foi possível carregar o vídeo. Prime outra vez.";
+          });
+      }
+      video.addEventListener("click", function () { load(true); });
+      if ("IntersectionObserver" in window) {
+        var io = new IntersectionObserver(function (entries) {
+          entries.forEach(function (e) {
+            if (e.isIntersecting) { load(false); io.disconnect(); }
+          });
+        }, { rootMargin: "300px" });
+        io.observe(video);
+      } else {
+        load(false);
+      }
     });
   </script>
 
