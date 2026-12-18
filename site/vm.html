@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <html lang="pt"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>C_A OS — VM</title>
+<meta name="description" content="Testa o C_A OS diretamente no browser, em ecrã inteiro e sem instalar nada: desktop gráfico i386 a arrancar na VM online." />
+<title>C_A OS na VM do browser — Testar sem instalar</title>
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:system-ui,sans-serif}
 #screen_container{position:fixed;inset:0;background:#000;display:flex;align-items:center;justify-content:center;color:#9fb3c8;font-family:ui-monospace,Menlo,monospace}
@@ -11,7 +12,39 @@
 .vm-bar .primary{background:#f97316;border-color:#f97316;font-weight:700}
 .vm-bar input[type=url]{background:#0b0f14;color:#fff;border:1px solid #333d4d;border-radius:999px;padding:8px 12px;width:170px}
 #vm-status{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:10;color:#dbe7f5;background:rgba(10,12,16,.72);padding:6px 12px;border-radius:999px;font:12px ui-monospace,Menlo,monospace;max-width:96vw;text-align:center}
-</style></head><body>
+</style>  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <meta name="author" content="C_A Studios" />
+  <meta name="theme-color" content="#f97316" />
+  <link rel="canonical" href="https://caoos.netlify.app/vm.html" />
+  <link rel="icon" href="app/icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="app/icons/icon-192.png" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="C_A OS" />
+  <meta property="og:locale" content="pt_PT" />
+  <meta property="og:title" content="C_A OS na VM do browser — Testar sem instalar" />
+  <meta property="og:description" content="Testa o C_A OS diretamente no browser, em ecrã inteiro e sem instalar nada: desktop gráfico i386 a arrancar na VM online." />
+  <meta property="og:url" content="https://caoos.netlify.app/vm.html" />
+  <meta property="og:image" content="https://caoos.netlify.app/app/icons/icon-512.png" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="C_A OS na VM do browser — Testar sem instalar" />
+  <meta name="twitter:description" content="Testa o C_A OS diretamente no browser, em ecrã inteiro e sem instalar nada: desktop gráfico i386 a arrancar na VM online." />
+  <meta name="twitter:image" content="https://caoos.netlify.app/app/icons/icon-512.png" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "C_A OS na VM do browser — Testar sem instalar",
+  "description": "Testa o C_A OS diretamente no browser, em ecrã inteiro e sem instalar nada: desktop gráfico i386 a arrancar na VM online.",
+  "url": "https://caoos.netlify.app/vm.html",
+  "inLanguage": "pt-PT",
+  "isPartOf": {
+    "@type": "WebSite",
+    "name": "C_A OS",
+    "url": "https://caoos.netlify.app/"
+  }
+}
+  </script>
+</head><body>
 <section data-v86-lib="https://cdn.jsdelivr.net/npm/v86@0.5.494/build/libv86.js" data-v86-wasm="https://cdn.jsdelivr.net/npm/v86@0.5.494/build/v86.wasm" data-v86-bios="https://cdn.jsdelivr.net/gh/copy/v86@master/bios/seabios.bin" data-v86-vgabios="https://cdn.jsdelivr.net/gh/copy/v86@master/bios/vgabios.bin" data-iso-partes="11" data-iso-base="https://jeronymusanonymus.github.io/caoatrevido_os/vm-iso/parte-">
 <div id="screen_container"><div id="vm-placeholder">C_A OS VM — prime Arrancar.</div><canvas style="display:none"></canvas></div>
 <p id="vm-status" aria-live="polite">Parado.</p>
