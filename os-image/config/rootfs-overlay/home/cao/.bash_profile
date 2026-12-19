@@ -8,11 +8,15 @@ if [ -z "$CAO_STARTED" ]; then
         /dev/tty1)
             export CAO_STARTED=1
             if grep -q 'cao.mode=terminal' /proc/cmdline 2>/dev/null; then
+                plymouth quit 2>/dev/null || true
                 cao
             else
-                echo "A arrancar o ambiente gráfico do C_A OS..."
-                if ! cao-desktop; then
+                # Fase 41: bootlogo fica no ecra ate ao grafico;
+                # nada de echo por cima do splash.
+                if ! cao-desktop >/tmp/cao-desktop.log 2>&1; then
+                    plymouth quit 2>/dev/null || true
                     echo "O ambiente gráfico não arrancou; a abrir o terminal do C_A OS."
+                    echo "(registo: /tmp/cao-desktop.log)"
                     cao
                 fi
             fi

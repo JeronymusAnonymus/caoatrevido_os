@@ -91,6 +91,7 @@ def xinitrc_text():
         "fi\n"
         "setxkbmap pt 2>/dev/null || true\n"
         "openbox &\n"
+        "plymouth quit --retain-splash 2>/dev/null || true\n"
         "exec cao-shell\n")
 
 

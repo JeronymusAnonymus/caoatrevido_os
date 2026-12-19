@@ -2413,3 +2413,22 @@ Explorer (pesquisa, .caonote/.caosys/.caourl, C-A:\), Review your memories por s
 - Testes fase40 (9) + fotos/video Xvfb. Pins de versao antigos
   atualizados p/ 3.8/40; restam falhas pre-existentes de
   icones/emoji (agenda) na suite completa.
+
+## Fase 41 (3.9 build 41) — reboot no update, scroll, bootlogo
+- `cao-update aplicar` reinicia automaticamente no fim
+  (contagem 10s Ctrl+C cancela, `--sem-reiniciar` nao reinicia;
+  patches falhados NAO reiniciam). Backup/rollback mantidos.
+- Scroll roda do rato: dispatcher global unico em cao-shell
+  (`_wheel_dispatch`, Button-4/5+MouseWheel, Listbox/Text nao
+  roubados) + `_scrollable`; janela generica de TODAS as apps,
+  Definições (conteudo+categorias) e Launchpad rolam.
+- Bootlogo sempre: Plymouth tema cao com imagem bootlogo.png
+  no meio + UMA linha canto inferior direito (mensagem ou
+  palavra-passe LUKS com bolinhas, callbacks password/question);
+  GRUB quiet splash loglevel=3 (ISO e instalador - faltava no
+  instalado); plymouth-quit override, .xinitrc fecha com
+  --retain-splash, .bash_profile sem echo sobre o splash.
+  Updater sincroniza tema/override/profile e corre
+  ensure_boot_splash (GRUB+plymouthd.conf+initramfs+update-grub)
+  para instalacoes antigas ganharem isto no update+reinicio.
+  Hardware real: confirmar no OptiPlex apos update.

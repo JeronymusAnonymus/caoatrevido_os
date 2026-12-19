@@ -29,6 +29,9 @@ fi
 case "$CAO_KB" in pt|us) ;; *) CAO_KB="pt" ;; esac
 setxkbmap "$CAO_KB" 2>/dev/null || setxkbmap pt 2>/dev/null || true
 openbox &
+# Fase 41: fechar o splash so agora, retendo a imagem ate o
+# X/shell desenhar (sem terminal visivel pelo meio).
+plymouth quit --retain-splash 2>/dev/null || true
 # Fase 24: apps de arranque XDG do utilizador/sistema, uma vez
 # por sessao (cao-arranque executar; marcador no runtime dir).
 # Em segundo plano para atrasos nao bloquearem o shell.

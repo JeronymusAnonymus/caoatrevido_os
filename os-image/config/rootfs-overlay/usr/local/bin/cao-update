@@ -14,12 +14,16 @@ Uso claro:
   cao-update aplicar    instala E re-sincroniza todos os cao*
                         mesmo já estando na versão mais recente
                         (comandos novos em falta chegam assim)
+                        e REINICIA automaticamente no fim
+                        (contagem de 10s, Ctrl+C cancela o
+                        reinício; --sem-reiniciar não reinicia)
 """
 import json
 import os
 import shutil
 import subprocess
 import sys
+import time
 import tarfile
 import tempfile
 import urllib.request
@@ -30,6 +34,7 @@ MANIFEST_URL = ("https://raw.githubusercontent.com/JeronymusAnonymus/"
 TARBALL_URL = ("https://codeload.github.com/JeronymusAnonymus/"
                "caoatrevido_os/tar.gz/refs/heads/main")
 RELEASE_FILE = Path("/etc/cao-os-release")
+REBOOT_AFTER = True  # fase 41: aplicar reinicia no fim
 
 # Opções apt/dpkg: nunca bloquear à espera de resposta (conffile,
 # needrestart, listchanges) e esperar pelo lock em vez de crashar.
@@ -143,12 +148,140 @@ def sync_overlay(overlay, dest_root=Path("/")):
         dst = dest_root / "usr/share/cao/wallpaper.png"
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(wallpaper, dst)
+    # Fase 41 boot: tema Plymouth + override do plymouth-quit
+    # (splash fica até ao ambiente gráfico) chegam por update a
+    # instalações antigas, não só em ISO nova.
+    for rel in ("usr/share/plymouth/themes/cao/cao.plymouth",
+                "usr/share/plymouth/themes/cao/cao.script",
+                "etc/systemd/system/plymouth-quit.service.d/cao.conf",
+                "etc/systemd/system/getty@tty1.service.d/autologin.conf",
+                "etc/initramfs-tools/hooks/zz-cao-crypt-pt"):
+        src = overlay / rel
+        if src.exists():
+            dst = dest_root / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            copied.append(rel)
+    # Bootlogo do tema: gerado/copiado do /opt (nunca binário no
+    # snapshot); sem ele o script Plymouth usa só texto.
+    logo_src = dest_root / "opt/cao-os/bootlogo.png"
+    if logo_src.exists():
+        dst = (dest_root /
+               "usr/share/plymouth/themes/cao/bootlogo.png")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(logo_src, dst)
+    # .bash_profile/.xinitrc do utilizador principal: sem isto o
+    # terminal aparece por cima do splash em instalações antigas.
+    # Backup .bak-cao41 da primeira vez, nunca apagar o do user.
+    for rel in ("home/cao/.bash_profile", "home/cao/.xinitrc"):
+        src = overlay / rel
+        dst = dest_root / rel
+        if src.exists() and dst.parent.exists():
+            if dst.exists() and dst.read_bytes() != src.read_bytes():
+                bak = dst.with_name(dst.name + ".bak-cao41")
+                if not bak.exists():
+                    shutil.copy2(dst, bak)
+            shutil.copy2(src, dst)
+            copied.append(rel)
     return copied
+
+
+def ensure_boot_splash(dest_root=Path("/"), runner=None):
+    """Bootlogo sempre: quiet splash no GRUB + tema Plymouth cao.
+
+    Sem quiet/splash o kernel/systemd escrevem no terminal (era o
+    bug no instalado: o instalador não os punha). Devolve lista de
+    avisos; falha aqui não desfaz o update, mas diz-se honesto.
+    """
+    dest_root = Path(dest_root)
+    runner = runner or (lambda cmd: subprocess.run(
+        cmd, capture_output=True, text=True))
+    warnings = []
+    grub = dest_root / "etc/default/grub"
+    if grub.exists():
+        text = grub.read_text()
+        lines = []
+        for line in text.splitlines():
+            if line.startswith("GRUB_CMDLINE_LINUX_DEFAULT="):
+                value = line.split("=", 1)[1].strip().strip('"')
+                for flag in ("quiet", "splash", "loglevel=3",
+                             "vt.global_cursor_default=0"):
+                    key = flag.split("=")[0]
+                    if key not in value.split() and \
+                            not any(p.startswith(key + "=")
+                                    for p in value.split()):
+                        value = (value + " " + flag).strip()
+                line = f'GRUB_CMDLINE_LINUX_DEFAULT="{value}"'
+            lines.append(line)
+        if not any(l.startswith("GRUB_CMDLINE_LINUX_DEFAULT=")
+                   for l in lines):
+            lines.append('GRUB_CMDLINE_LINUX_DEFAULT="quiet splash '
+                         'loglevel=3 vt.global_cursor_default=0"')
+        grub.write_text("\n".join(lines) + "\n")
+    conf_dir = dest_root / "etc/plymouth"
+    conf_dir.mkdir(parents=True, exist_ok=True)
+    (conf_dir / "plymouthd.conf").write_text(
+        "[Daemon]\nTheme=cao\nShowDelay=0\n")
+    if str(dest_root) != "/":
+        return warnings
+    # Sistema real: regenerar initrd (tema+logo+hook LUKS dentro)
+    # e grub.cfg. Sem isto o splash novo só entrava em ISO nova.
+    for cmd in (["plymouth-set-default-theme", "cao"],
+                ["update-initramfs", "-u"],
+                ["update-grub"]):
+        if not shutil.which(cmd[0]):
+            warnings.append(f"sem {cmd[0]}: boot splash pode "
+                            "precisar de ISO nova")
+            continue
+        proc = runner(cmd)
+        if getattr(proc, "returncode", 1) != 0:
+            warnings.append(f"{cmd[0]} falhou: boot splash "
+                            "pode não ficar completo")
+    return warnings
+
+
+def reboot_after_update(countdown=None, runner=None, sleep=None):
+    """Reinicia após aplicar com sucesso (pedido do Miguel).
+
+    Contagem visível e cancelável com Ctrl+C; guarda trabalho
+    antes. Devolve True se o reinício foi pedido.
+    """
+    if countdown is None:
+        try:
+            countdown = int(os.environ.get(
+                "CAO_UPDATE_REBOOT_SECONDS", "10"))
+        except ValueError:
+            countdown = 10
+    runner = runner or (lambda cmd: subprocess.run(cmd))
+    sleep = sleep or time.sleep
+    print("Update aplicado. O C_A OS vai reiniciar "
+          f"em {countdown}s (Ctrl+C cancela o reinício; "
+          "guarda o teu trabalho já).")
+    try:
+        for left in range(countdown, 0, -1):
+            print(f"  reiniciar em {left}...", flush=True)
+            sleep(1)
+    except KeyboardInterrupt:
+        print("Reinício cancelado. Reinicia tu quando puderes: "
+              "sudo reboot")
+        return False
+    subprocess.run(["sync"], check=False)
+    for cmd in (["systemctl", "reboot"], ["reboot"]):
+        if shutil.which(cmd[0]):
+            proc = runner(cmd)
+            if getattr(proc, "returncode", 1) == 0:
+                return True
+    print("Não consegui reiniciar automaticamente; "
+          "corre: sudo reboot", file=sys.stderr)
+    return False
 
 
 def apply(remote):
     if os.geteuid() != 0:
-        os.execvp("sudo", ["sudo", "cao-update", "aplicar"])
+        args = ["sudo", "cao-update", "aplicar"]
+        if not REBOOT_AFTER:
+            args.append("--sem-reiniciar")
+        os.execvp("sudo", args)
     print("A descarregar o update do GitHub…")
     tmp = Path(tempfile.mkdtemp(prefix="cao-update-"))
     tarball = tmp / "repo.tar.gz"
@@ -222,13 +355,14 @@ def apply(remote):
             print("AVISO: Java nao instalado (sem rede?). "
                   "Tenta: sudo apt install default-jre "
                   "default-jdk-headless")
+    for aviso in ensure_boot_splash():
+        print("AVISO boot: " + aviso)
     RELEASE_FILE.write_text(
         f"VERSION={remote.get('version')}\nBUILD={remote.get('build')}\n"
         f"CHANNEL={remote.get('channel', 'stable')}\n")
     subprocess.run(["chown", "-R", "cao:cao", "/opt/cao-os"], check=False)
     print(f"Atualizado para {remote.get('version')} "
           f"(build {remote.get('build')}). Backup em /opt/cao-os.backup.")
-    print("Reinicia a sessão gráfica para usar a versão nova.")
 
 
 def parse_upgradable(text):
@@ -343,6 +477,10 @@ def main(argv):
                   "Para instalar: cao-update aplicar")
         return 0 if code in (0, 1) else 2
     if cmd in ("aplicar", "update"):
+        global REBOOT_AFTER
+        if "--sem-reiniciar" in argv or "--no-reboot" in argv or \
+                os.environ.get("CAO_UPDATE_NO_REBOOT") == "1":
+            REBOOT_AFTER = False
         # Update completo: C_A OS (repo) + patches do sistema (Debian).
         code, _local, remote = check()
         if code in (0, 1):
@@ -363,7 +501,19 @@ def main(argv):
         else:
             print("C_A OS: sem ligação ao GitHub; a verificar patches "
                   "do sistema na mesma.")
-        return patches_apply()
+            return patches_apply()
+        rc = patches_apply()
+        if rc != 0:
+            print("Patches falharam: NÃO reinicio automaticamente.",
+                  file=sys.stderr)
+            return rc
+        # Fase 41: reinicia logo após aplicar com sucesso.
+        if REBOOT_AFTER:
+            reboot_after_update()
+        else:
+            print("Sem reinício automático (--sem-reiniciar). "
+                  "Reinicia quando puderes: sudo reboot")
+        return 0
     if cmd == "patches":
         sub = argv[2] if len(argv) > 2 else "verificar"
         if sub in ("verificar", "check"):
@@ -385,7 +535,7 @@ def main(argv):
             for line in tail:
                 print("  " + line, file=sys.stderr)
         return rc
-    print("Uso: cao-update [verificar|aplicar|sistema|patches verificar|patches aplicar]", file=sys.stderr)
+    print("Uso: cao-update [verificar|aplicar [--sem-reiniciar]|sistema|patches verificar|patches aplicar]", file=sys.stderr)
     return 2
 
 

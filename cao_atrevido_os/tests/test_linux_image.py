@@ -307,7 +307,7 @@ class Phase15ScannerTests(unittest.TestCase):
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         # Fase 16 subiu a versao; o scanner continua presente.
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("3.8", 40))
+                         ("3.9", 41))
 
     def test_scanner_no_device_and_fake_scan(self):
         import os
@@ -405,7 +405,7 @@ class Phase16BackupClipboardFocusTests(unittest.TestCase):
             self.assertIn(cli, setup)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("3.8", 40))
+                         ("3.9", 41))
 
     def test_backup_create_verify_restore_and_safety(self):
         import tarfile
@@ -654,7 +654,7 @@ class Phase17IconsTests(unittest.TestCase):
         self.assertIn("hicolor/256x256/apps", setup)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("3.8", 40))
+                         ("3.9", 41))
         self.assertIn("Fase 30", manifest["description"])
 
 
@@ -804,7 +804,7 @@ class Phase18BluetoothEcraTests(unittest.TestCase):
             self.assertIn(marker, setup)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("3.8", 40))
+                         ("3.9", 41))
         self.assertIn("desenho", manifest["description"])
         self.assertIn("tradutor", manifest["description"])
 
@@ -1054,7 +1054,7 @@ class Phase19AcessibilidadeParentalEditorTests(unittest.TestCase):
             self.assertIn(marker, setup)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("3.8", 40))
+                         ("3.9", 41))
         self.assertIn("Fase 30", manifest["description"])
         self.assertIn("cartoes", manifest["description"])
 
@@ -1438,7 +1438,7 @@ class Phase20FirewallVpnDiscoBateriaTests(unittest.TestCase):
             self.assertIn(marker, setup)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("3.8", 40))
+                         ("3.9", 41))
         self.assertIn("Fase 30", manifest["description"])
         for palavra in ("desenho", "mapamental",
                         "cartoes", "tradutor"):
@@ -1828,7 +1828,7 @@ class Phase21PartilhaOcrVozTests(unittest.TestCase):
             self.assertIn(marker, setup)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("3.8", 40))
+                         ("3.9", 41))
         self.assertIn("Fase 30", manifest["description"])
         for palavra in ("desenho", "mapamental",
                         "cartoes", "tradutor"):
@@ -2173,14 +2173,14 @@ class Phase22CalendarioNotasTerminalTouchpadTests(unittest.TestCase):
             self.assertIn(marker, setup)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("3.8", 40))
+                         ("3.9", 41))
         self.assertIn("Fase 30", manifest["description"])
         for palavra in ("desenho", "mapamental",
                         "cartoes", "tradutor"):
             self.assertIn(palavra, manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=3.8", release)
+        self.assertIn("VERSION=3.9", release)
         self.assertIn("BUILD=32", release)
         from importlib.machinery import SourceFileLoader
         import importlib.util
@@ -2467,11 +2467,11 @@ class Phase23TempoMonitorLojaTests(unittest.TestCase):
         # das fases 22/23 acima continuam obrigatorios.
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("3.8", 40))
+                         ("3.9", 41))
         self.assertIn("Fase 30", manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=3.8", release)
+        self.assertIn("VERSION=3.9", release)
         self.assertIn("BUILD=32", release)
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 24 (2.2 build 24)", readme)
@@ -2813,14 +2813,14 @@ class Phase24PdfArquivosFontesArranqueTests(unittest.TestCase):
         manifest = json.loads((OS_IMAGE / "VERSION.json")
                               .read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("3.8", 40))
+                         ("3.9", 41))
         self.assertIn("Fase 30", manifest["description"])
         for palavra in ("desenho", "mapamental",
                         "cartoes", "tradutor", "offline"):
             self.assertIn(palavra, manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=3.8", release)
+        self.assertIn("VERSION=3.9", release)
         self.assertIn("BUILD=32", release)
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 24 (2.2 build 24)", readme)
@@ -3227,14 +3227,14 @@ class Phase25MusicaImagemCofrePomodoroTests(unittest.TestCase):
         manifest = json.loads((OS_IMAGE / "VERSION.json")
                               .read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("3.8", 40))
+                         ("3.9", 41))
         self.assertIn("Fase 30", manifest["description"])
         for palavra in ("desenho", "mapamental",
                         "cartoes", "tradutor", "offline"):
             self.assertIn(palavra, manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=3.8", release)
+        self.assertIn("VERSION=3.9", release)
         self.assertIn("BUILD=32", release)
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 25 (2.3 build 25)", readme)
@@ -3661,14 +3661,14 @@ class Phase26VideoLivrosCalcConversorTests(unittest.TestCase):
         manifest = json.loads((OS_IMAGE / "VERSION.json")
                               .read_text())
         self.assertEqual((manifest["version"],
-                          manifest["build"]), ("3.8", 40))
+                          manifest["build"]), ("3.9", 41))
         self.assertIn("Fase 30", manifest["description"])
         for palavra in ("desenho", "mapamental",
                         "cartoes", "tradutor", "offline"):
             self.assertIn(palavra, manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=3.8", release)
+        self.assertIn("VERSION=3.9", release)
         self.assertIn("BUILD=32", release)
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 26 (2.4 build 26)", readme)
@@ -4042,14 +4042,14 @@ class Phase27CodigoGitMarkdownQrTests(unittest.TestCase):
         manifest = json.loads((OS_IMAGE / "VERSION.json")
                               .read_text())
         self.assertEqual((manifest["version"],
-                          manifest["build"]), ("3.8", 40))
+                          manifest["build"]), ("3.9", 41))
         self.assertIn("Fase 30", manifest["description"])
         for palavra in ("desenho", "mapamental",
                         "cartoes", "tradutor", "offline"):
             self.assertIn(palavra, manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=3.8", release)
+        self.assertIn("VERSION=3.9", release)
         self.assertIn("BUILD=32", release)
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 27 (2.5 build 27)", readme)
@@ -4335,14 +4335,14 @@ class Phase28DesenhoMapaCartoesTradutorTests(unittest.TestCase):
         manifest = json.loads((OS_IMAGE / "VERSION.json")
                               .read_text())
         self.assertEqual((manifest["version"],
-                          manifest["build"]), ("3.8", 40))
+                          manifest["build"]), ("3.9", 41))
         self.assertIn("Fase 30", manifest["description"])
         for palavra in ("desenho", "mapamental", "cartoes",
                         "tradutor", "offline"):
             self.assertIn(palavra, manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=3.8", release)
+        self.assertIn("VERSION=3.9", release)
         self.assertIn("BUILD=32", release)
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 28 (2.6 build 28)", readme)
@@ -4566,14 +4566,14 @@ class Phase28DesenhoMapaCartoesTradutorTests(unittest.TestCase):
         manifest = json.loads((OS_IMAGE / "VERSION.json")
                               .read_text())
         self.assertEqual((manifest["version"],
-                          manifest["build"]), ("3.8", 40))
+                          manifest["build"]), ("3.9", 41))
         self.assertIn("Fase 30", manifest["description"])
         for palavra in ("snake", "campo", "2048", "sobre",
                         "desenho", "tradutor", "offline"):
             self.assertIn(palavra, manifest["description"])
         release = (OS_IMAGE / "config/rootfs-overlay/etc/"
                    "cao-os-release").read_text()
-        self.assertIn("VERSION=3.8", release)
+        self.assertIn("VERSION=3.9", release)
         self.assertIn("BUILD=32", release)
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 29 (2.7 build 29)", readme)
@@ -4728,7 +4728,7 @@ class Phase28DesenhoMapaCartoesTradutorTests(unittest.TestCase):
             tools.validar_pedido({"versao": "2.8", "modo": "x"})
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("3.8", 40))
+                         ("3.9", 41))
         readme = (OS_IMAGE / "README.md").read_text()
         self.assertIn("Fase 31 (2.9 build 31)", readme)
 
@@ -4788,7 +4788,7 @@ class JavaTLauncherTests(unittest.TestCase):
             self.assertIn(marker, updater)
         manifest = json.loads((OS_IMAGE / "VERSION.json").read_text())
         self.assertEqual((manifest["version"], manifest["build"]),
-                         ("3.8", 40))
+                         ("3.9", 41))
 
     def test_cli_estado_nota_e_extracao(self):
         import importlib.util

@@ -555,7 +555,7 @@ cat > "$TARGET_MNT/etc/default/grub" <<EOF
 GRUB_DEFAULT=0
 GRUB_TIMEOUT=$GRUB_TIMEOUT_VAL
 GRUB_DISTRIBUTOR="C_A OS"
-GRUB_CMDLINE_LINUX_DEFAULT="cao.mode=graphical console=ttyS0,115200 console=tty0$CMDLINE_EXTRA"
+GRUB_CMDLINE_LINUX_DEFAULT="cao.mode=graphical quiet splash loglevel=3 vt.global_cursor_default=0 console=ttyS0,115200 console=tty0$CMDLINE_EXTRA"
 GRUB_CMDLINE_LINUX=""
 GRUB_DISABLE_OS_PROBER=false
 EOF
@@ -581,6 +581,13 @@ if [ -d /sys/firmware/efi/efivars ]; then
 fi
 mount --rbind /dev "$TARGET_MNT/dev"
 cp /proc/mounts "$TARGET_MNT/etc/mtab" 2>/dev/null || true
+# Fase 41: bootlogo no tema Plymouth do instalado + tema ativo
+# antes de regenerar a initrd (senao o splash nao tinha imagem).
+mkdir -p "$TARGET_MNT/usr/share/plymouth/themes/cao" "$TARGET_MNT/etc/plymouth"
+cp "$TARGET_MNT/opt/cao-os/bootlogo.png" \
+    "$TARGET_MNT/usr/share/plymouth/themes/cao/bootlogo.png" 2>/dev/null || true
+printf '[Daemon]\nTheme=cao\nShowDelay=0\n' > "$TARGET_MNT/etc/plymouth/plymouthd.conf"
+chroot "$TARGET_MNT" plymouth-set-default-theme cao >/dev/null 2>&1 || true
 TMPDIR=/tmp chroot "$TARGET_MNT" update-initramfs -u >/dev/null 2>&1 \
     || die "update-initramfs falhou no sistema instalado"
 if [ "$ESP_EXISTING" = 1 ]; then

@@ -471,6 +471,7 @@ class Shell:
         self.W = self.root.winfo_screenwidth()
         self.H = self.root.winfo_screenheight()
         self.windows = {}
+        self._scroll_canvases = []
         self._focus_order = []
         self._alt_tab_open = False
         self._win_titles = {}
@@ -508,6 +509,19 @@ class Shell:
                                self.snap_focused(sd))
         self.root.bind_all("<Mod4-m>",
                            lambda e: self.minimize_focused())
+        # Fase 41 scroll com a roda em todo o lado: UM dispatcher
+        # global (bind_all antigos das apps substituíam-se uns aos
+        # outros e o scroll morria). X11: roda = Button-4/5.
+        self.root.bind_all("<Button-4>",
+                           lambda e: self._wheel_dispatch(e, -1),
+                           add="+")
+        self.root.bind_all("<Button-5>",
+                           lambda e: self._wheel_dispatch(e, 1),
+                           add="+")
+        self.root.bind_all("<MouseWheel>",
+                           lambda e: self._wheel_dispatch(
+                               e, -1 if e.delta > 0 else 1),
+                           add="+")
         # Fase 11: cada area do OS abre o seu menu de funcionalidades
         for seq, area in [("<Control-Alt-d>", "Definicoes"),
                           ("<Control-Alt-e>", "Explorer"),
@@ -1317,6 +1331,79 @@ class Shell:
                  font=("DejaVu Sans", 8, "bold")).pack(pady=(1, 0))
         trash.bind("<Button-1>", lambda e: self.open_app("ficheiros"))
 
+    # ---------- scroll (fase 41) ----------
+    def _wheel_dispatch(self, event, delta):
+        """Roda do rato: rola o canvas scrollable sob o ponteiro.
+
+        Listbox/Text/Treeview têm scroll próprio - não roubar.
+        Sobe a árvore de widgets até ao canvas registado.
+        """
+        try:
+            widget = event.widget
+            if widget.winfo_class() in ("Listbox", "Text",
+                                        "Treeview", "TCombobox"):
+                return
+            node = widget
+            while node is not None:
+                canvas = getattr(node, "_cao_scroll_canvas", None)
+                if canvas is not None and canvas.winfo_exists():
+                    canvas.yview_scroll(delta * 3, "units")
+                    return "break"
+                node = getattr(node, "master", None)
+        except Exception:
+            pass
+
+    def _scrollable(self, parent, bg="#1c1c20"):
+        """Área com scroll vertical (roda + barra quando transborda).
+
+        Devolve o frame de conteúdo; a altura é pelo menos a da
+        janela (layouts com expand continuam a funcionar) e cresce
+        com o conteúdo, que passa a rolar em vez de ficar cortado.
+        """
+        outer = tk.Frame(parent, bg=bg)
+        outer.pack(fill="both", expand=True)
+        canvas = tk.Canvas(outer, bg=bg, highlightthickness=0, bd=0)
+        scrollbar = tk.Scrollbar(outer, orient="vertical",
+                                 command=canvas.yview, width=10)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        content = tk.Frame(canvas, bg=bg)
+        content._cao_scroll_canvas = canvas
+        canvas._cao_scroll_canvas = canvas
+        outer._cao_scroll_canvas = canvas
+        content_id = canvas.create_window((0, 0), window=content,
+                                          anchor="nw")
+        state = {"bar": False}
+
+        def sync(_event=None):
+            try:
+                if not canvas.winfo_exists():
+                    return
+                width = canvas.winfo_width()
+                height = canvas.winfo_height()
+                if width < 2 or height < 2:
+                    return
+                need = content.winfo_reqheight()
+                canvas.itemconfig(content_id, width=width,
+                                  height=max(need, height))
+                canvas.configure(
+                    scrollregion=(0, 0, width, max(need, height)))
+                show = need > height + 4
+                if show and not state["bar"]:
+                    scrollbar.pack(side="right", fill="y")
+                    state["bar"] = True
+                elif not show and state["bar"]:
+                    scrollbar.pack_forget()
+                    state["bar"] = False
+                    canvas.yview_moveto(0)
+            except Exception:
+                pass
+
+        content.bind("<Configure>", sync)
+        canvas.bind("<Configure>", sync)
+        self._scroll_canvases.append(canvas)
+        return content
+
     # ---------- janelas ----------
     def window(self, key, title, w=720, h=480):
         if key in self.windows and self.windows[key].winfo_exists():
@@ -1344,8 +1431,11 @@ class Shell:
                 side="left", padx=(6, 0), pady=4)
         tk.Label(bar, text=title, bg=GLASS, fg=TEXT,
                  font=("DejaVu Sans", 11, "bold")).pack(side="left", padx=8)
-        body = tk.Frame(shell_in, bg="#1c1c20")
-        body.pack(fill="both", expand=True, padx=4, pady=(0, 4))
+        body_holder = tk.Frame(shell_in, bg="#1c1c20")
+        body_holder.pack(fill="both", expand=True, padx=4, pady=(0, 4))
+        # Fase 41: TODAS as apps rolam com a roda quando o conteúdo
+        # não cabe (antes ficava cortado sem forma de chegar lá).
+        body = self._scrollable(body_holder, "#1c1c20")
         drag = {"x": 0, "y": 0}
         def press(e):
             drag["x"], drag["y"] = e.x_root - win.winfo_x(), e.y_root - win.winfo_y()
@@ -1978,8 +2068,9 @@ class Shell:
                           bg=GLASS_LIGHT, fg=TEXT, insertbackground=TEXT,
                           borderwidth=0)
         search.pack(side="left", fill="x", expand=True, ipady=7, padx=(0, 8))
-        cat_box = tk.Frame(sidebar, bg=GLASS)
-        cat_box.pack(fill="x")
+        cat_holder = tk.Frame(sidebar, bg=GLASS)
+        cat_holder.pack(fill="both", expand=True)
+        cat_box = self._scrollable(cat_holder, GLASS)
         sair = tk.Label(sidebar, text="Sair do ambiente gráfico", bg=GLASS,
                         fg=MUTED, anchor="w", font=("DejaVu Sans", 11),
                         cursor="hand2")
@@ -2003,21 +2094,12 @@ class Shell:
         canvas.bind("<Configure>", lambda e: canvas.itemconfig(
             content_id, width=e.width))
 
-        def wheel(event, delta):
-            try:
-                if not canvas.winfo_exists():
-                    return
-                if not str(event.widget).startswith(str(body)):
-                    return
-                if event.widget.winfo_class() in ("Listbox", "Text"):
-                    return
-                canvas.yview_scroll(delta, "units")
-            except Exception:
-                pass
-        canvas.bind_all("<MouseWheel>", lambda e: wheel(
-            e, -1 if e.delta > 0 else 1))
-        canvas.bind_all("<Button-4>", lambda e: wheel(e, -1))
-        canvas.bind_all("<Button-5>", lambda e: wheel(e, 1))
+        # Fase 41: scroll pelo dispatcher global da roda (o
+        # bind_all daqui era substituído por outras apps e o
+        # scroll das Definições morria). Registar o canvas:
+        canvas._cao_scroll_canvas = canvas
+        content._cao_scroll_canvas = canvas
+        outer._cao_scroll_canvas = canvas
 
         # ----- ajudantes de cartões (estilo Win11) -----
         def note(text):
@@ -9588,6 +9670,7 @@ class Shell:
             return
         win = tk.Toplevel(self.root)
         win.attributes("-fullscreen", True)
+        win.geometry(f"{self.W}x{self.H}+0+0")
         win.configure(bg=self.bg_dark)
         self.windows["launchpad"] = win
         def close():
@@ -9601,8 +9684,13 @@ class Shell:
                           width=42, justify="center")
         search.pack(ipady=9)
         search.focus_force()
-        grid = tk.Frame(win, bg=self.bg_dark)
-        grid.pack(pady=18)
+        # Fase 41: Launchpad rola com a roda (antes as apps de
+        # baixo ficavam fora do ecrã sem forma de lá chegar).
+        grid_holder = tk.Frame(win, bg=self.bg_dark)
+        grid_holder.pack(fill="both", expand=True, pady=(18, 0))
+        grid_scroll = self._scrollable(grid_holder, self.bg_dark)
+        grid = tk.Frame(grid_scroll, bg=self.bg_dark)
+        grid.pack(anchor="n")
         state = {"first": None}
         def build(_event=None):
             query = search.get().strip().lower()
@@ -9637,8 +9725,8 @@ class Shell:
         search.bind("<KeyRelease>", build)
         search.bind("<Return>", launch_first)
         win.bind("<Escape>", lambda e: close())
-        tk.Label(win, text="Escreve para filtrar · Enter abre a primeira · "
-                           "Esc para fechar",
+        tk.Label(win, text="Escreve para filtrar · roda do rato rola · "
+                           "Enter abre a primeira · Esc para fechar",
                  bg=self.bg_dark, fg=MUTED).pack(pady=10)
         build()
 

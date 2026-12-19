@@ -138,7 +138,11 @@ usermod -aG bluetooth cao 2>/dev/null || true
 systemctl enable ufw.service 2>/dev/null || true
 # Fase 36: firewall fechada por defeito no arranque (uma vez).
 systemctl enable cao-seguranca.service 2>/dev/null || true
-# Fase 37: tema Plymouth C_A (boot logo + ultima linha no canto)
+# Fase 37/41: tema Plymouth C_A (bootlogo no meio + uma linha
+# no canto inferior direito, incl. palavra-passe LUKS).
+mkdir -p /usr/share/plymouth/themes/cao /etc/plymouth
+cp /opt/cao-os/bootlogo.png /usr/share/plymouth/themes/cao/bootlogo.png 2>/dev/null || true
+printf '[Daemon]\nTheme=cao\nShowDelay=0\n' > /etc/plymouth/plymouthd.conf
 plymouth-set-default-theme cao 2>/dev/null || true
 update-initramfs -u 2>/dev/null || true
 chmod +x /usr/local/bin/cao-seguranca 2>/dev/null || true
