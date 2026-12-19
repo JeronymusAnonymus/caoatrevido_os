@@ -11,6 +11,8 @@ só HTTPS público.
 Uso claro:
   cao-update            só VERIFICA (não instala nada)
   cao-update verificar  só verifica
+  cao-update arranque   JSON p/ o shell: ha update? (timeout curto,
+                        nunca bloqueia o arranque; fase 46)
   cao-update aplicar    instala E re-sincroniza todos os cao*
                         mesmo já estando na versão mais recente
                         (comandos novos em falta chegam assim)
@@ -82,10 +84,10 @@ def current():
     return data
 
 
-def fetch_manifest():
+def fetch_manifest(timeout=20):
     req = urllib.request.Request(MANIFEST_URL,
                                  headers={"User-Agent": "C-A-OS-Updater"})
-    with urllib.request.urlopen(req, timeout=20) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -115,6 +117,27 @@ def check():
     print("Isto só verificou. Para instalar/re-sincronizar "
           "comandos em falta: cao-update aplicar")
     return 0, local, remote
+
+def boot_check(timeout=6):
+    """Fase 46: verificacao de arranque p/ o shell (JSON).
+
+    Timeout curto e NUNCA levanta: sem rede devolve update=False
+    para o arranque seguir normal sem popup nem espera.
+    """
+    local = current()
+    info = {"update": False, "version": local.get("version"),
+            "build": local.get("build"), "remote_version": None,
+            "remote_build": None, "description": ""}
+    try:
+        remote = fetch_manifest(timeout=timeout)
+    except Exception:
+        return info
+    info["remote_version"] = remote.get("version")
+    info["remote_build"] = remote.get("build")
+    desc = str(remote.get("description") or "")
+    info["description"] = desc.split(". Fase ")[0][:220]
+    info["update"] = bool(is_newer(remote, local))
+    return info
 
 
 def overlay_commands(overlay):
@@ -560,6 +583,9 @@ def main(argv):
             print("cao-update sozinho só verifica. "
                   "Para instalar: cao-update aplicar")
         return 0 if code in (0, 1) else 2
+    if cmd in ("arranque", "boot-check"):
+        print(json.dumps(boot_check()))
+        return 0
     if cmd in ("aplicar", "update"):
         global REBOOT_AFTER
         if "--sem-reiniciar" in argv or "--no-reboot" in argv or \
@@ -619,7 +645,7 @@ def main(argv):
             for line in tail:
                 print("  " + line, file=sys.stderr)
         return rc
-    print("Uso: cao-update [verificar|aplicar [--sem-reiniciar]|sistema|patches verificar|patches aplicar]", file=sys.stderr)
+    print("Uso: cao-update [verificar|arranque|aplicar [--sem-reiniciar]|sistema|patches verificar|patches aplicar]", file=sys.stderr)
     return 2
 
 

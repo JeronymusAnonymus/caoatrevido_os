@@ -327,6 +327,25 @@ def journey_should_show(cfg=None):
     return not cfg.get("assistant_intro_done") and not cfg.get("setup_done")
 
 
+def update_prompt_should_show(cfg, info, today=None):
+    """Fase 46: popup de update no arranque, sem insistir.
+
+    So com update real; "Nao" adia esse build ate ao dia
+    seguinte; updater_auto_check=False desliga de vez.
+    """
+    cfg = cfg or {}
+    if not info or not info.get("update"):
+        return False
+    if cfg.get("updater_auto_check") is False:
+        return False
+    today = today or time.strftime("%Y-%m-%d")
+    if (str(cfg.get("update_snooze_build")) ==
+            str(info.get("remote_build")) and
+            cfg.get("update_snooze_date") == today):
+        return False
+    return True
+
+
 def last_boot_line():
     """Ultima linha do terminal/journal para o canto do boot."""
     for cmd in (["journalctl", "-b", "-n", "1", "--no-pager", "-o", "cat"],
@@ -903,6 +922,8 @@ class Shell:
         self.root.after(2000, self._poll_clipboard)
         self.root.after(1200, self._acess_poll)
         self._fase7_start()
+        # Fase 46: update no arranque (thread, nao bloqueia).
+        self.root.after(7000, self._update_boot_check)
 
     # ---------- icones exclusivos (fase 17) ----------
     def _icon_image(self, icon_id, size):
@@ -1979,13 +2000,83 @@ class Shell:
                           "-title", "TLauncher", "-e",
                           "cao-tlauncher"])
 
-    def _run_term(self, cmd):
+    def _run_term(self, cmd, title="C_A Jogos"):
         """Corre comando num xterm e mantem a janela aberta p/ ler."""
         import shlex
         line = " ".join(shlex.quote(c) for c in cmd)
         subprocess.Popen(["xterm"] + self._xterm_args() + [
-                          "-title", "C_A Jogos", "-e", "bash", "-c",
+                          "-title", title, "-e", "bash", "-c",
                           line + "; echo; read -p 'Enter para fechar '"])
+
+    def _update_boot_check(self):
+        """Fase 46: ao ligar, se houver update, pergunta.
+
+        Corre em thread com timeout: sem rede o arranque segue
+        normal, sem popup e sem espera.
+        """
+        def worker():
+            info = None
+            try:
+                out = subprocess.run(
+                    ["cao-update", "arranque"], capture_output=True,
+                    text=True, timeout=15).stdout.strip()
+                info = json.loads(out.splitlines()[-1])
+            except Exception:
+                info = None
+            if update_prompt_should_show(self.cfg, info):
+                self.root.after(0, lambda: self._show_update_prompt(info))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_update_prompt(self, info):
+        if getattr(self, "_update_prompt_win", None) is not None:
+            try:
+                if self._update_prompt_win.winfo_exists():
+                    return
+            except Exception:
+                pass
+        win = tk.Toplevel(self.root)
+        self._update_prompt_win = win
+        win.title("Atualizacao disponivel")
+        win.configure(bg=GLASS)
+        win.geometry(f"520x300+{max(0, self.W // 2 - 260)}"
+                     f"+{max(0, self.H // 2 - 150)}")
+        win.attributes("-topmost", True)
+        tk.Label(win, text="Ha um update do C_A OS",
+                 bg=GLASS, fg=TEXT,
+                 font=("DejaVu Sans", 20, "bold")).pack(pady=(26, 6))
+        tk.Label(win, text=(f"Versao {info.get('remote_version')} "
+                            f"(build {info.get('remote_build')}) - "
+                            f"tens a {info.get('version')} "
+                            f"(build {info.get('build')}).\n"
+                            "Queres atualizar agora? O PC reinicia "
+                            "sozinho no fim."),
+                 bg=GLASS, fg=MUTED, wraplength=460,
+                 font=("DejaVu Sans", 12)).pack(padx=24)
+        row = tk.Frame(win, bg=GLASS)
+        row.pack(pady=24)
+        def sim():
+            win.destroy()
+            self._run_term(["sudo", "cao-update", "aplicar"],
+                           title="C_A Update")
+        def nao():
+            # Nao: arranca normal; so volta a perguntar amanha
+            # (ou ja, se sair um build ainda mais novo).
+            self.cfg["update_snooze_build"] = info.get("remote_build")
+            self.cfg["update_snooze_date"] = time.strftime("%Y-%m-%d")
+            try:
+                save_config(self.cfg)
+            except Exception:
+                pass
+            win.destroy()
+        tk.Button(row, text="Sim, atualizar", borderwidth=0,
+                  padx=18, pady=10, bg=self.accent, fg="white",
+                  font=("DejaVu Sans", 12, "bold"),
+                  command=sim).pack(side="left", padx=8)
+        tk.Button(row, text="Nao, arrancar", borderwidth=0,
+                  padx=18, pady=10, bg="#3a3a41", fg=TEXT,
+                  font=("DejaVu Sans", 12),
+                  command=nao).pack(side="left", padx=8)
+        win.protocol("WM_DELETE_WINDOW", nao)
 
     def app_terminal(self):
         subprocess.Popen(["xterm"] + self._xterm_args() + [
