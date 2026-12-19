@@ -2432,3 +2432,17 @@ Explorer (pesquisa, .caonote/.caosys/.caourl, C-A:\), Review your memories por s
   ensure_boot_splash (GRUB+plymouthd.conf+initramfs+update-grub)
   para instalacoes antigas ganharem isto no update+reinicio.
   Hardware real: confirmar no OptiPlex apos update.
+
+## Fase 42 (4.0 build 42) — apps externas na dock
+- Janelas X de fora do shell (Minecraft/Lunar/Chromium/xterm)
+  seguidas via EWMH/libX11 ctypes em cao-shell (`_X11`,
+  `_ext_windows`, `_ext_action`; sem WM cai XQueryTree):
+  `_NET_CLIENT_LIST`/`_NET_ACTIVE_WINDOW`/`_NET_WM_STATE_HIDDEN`,
+  exclui janelas proprias/desktop/dock/skip-taskbar.
+- Dock: icone+nome+indicador (focada/aberta/minimizada) por app
+  externa a correr, poll 1s; clique restaura/foca
+  (`_NET_ACTIVE_WINDOW`+map/raise/focus), menu direito
+  restaurar/minimizar/fechar. Alt+Tab/overview incluem
+  `extwin:<xid>`; Super+M minimiza a externa ativa.
+- wmctrl/xdotool nos pacotes da ISO como fallback de ativacao;
+  o caminho principal nao precisa deles (update chega sem apt).

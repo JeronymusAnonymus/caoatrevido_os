@@ -154,3 +154,6 @@ mokutil
 # Fase 37: boot logo Plymouth
 plymouth
 plymouth-themes
+# Fase 42: fallback janelas externas (dock/Alt+Tab EWMH)
+wmctrl
+xdotool

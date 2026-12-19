@@ -60,6 +60,6 @@ class Fase36(unittest.TestCase):
         self.assertIn("cao-seguranca.service", chroot)
         import json
         v = json.loads((ROOT / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("3.9", 41))
+        self.assertEqual((v["version"], v["build"]), ("4.0", 42))
 if __name__ == "__main__":
     unittest.main()

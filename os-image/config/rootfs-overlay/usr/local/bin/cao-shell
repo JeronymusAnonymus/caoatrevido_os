@@ -436,6 +436,354 @@ def _apply_icon_theme(pil, theme):
         return pil
 
 
+# ---------- janelas externas X11/EWMH (fase 42) ----------
+# Apps de fora do shell (Minecraft/Lunar/Chromium/xterm...) sao
+# janelas X geridas pelo Openbox: nao vivem em self.windows, por
+# isso nao apareciam na dock nem no Alt+Tab e uma janela
+# minimizada perdia-se. Leem-se pelo EWMH (_NET_CLIENT_LIST /
+# _NET_ACTIVE_WINDOW / _NET_WM_STATE) via libX11 (ctypes, sem
+# pacote novo); sem WM (Xvfb/testes) cai para XQueryTree.
+# wmctrl/xdotool, se existirem, sao so fallback de ativacao.
+
+def _ext_glyph(title, cls):
+    t = f"{title} {cls}".lower()
+    for needle, glyph in (("minecraft", "⛏"), ("lunar", "☾"),
+                          ("tlauncher", "T"), ("chrom", "◎"),
+                          ("firefox", "◎"), ("xterm", "⌨"),
+                          ("terminal", "⌨"), ("java", "⛏"),
+                          ("pixlet", "✦")):
+        if needle in t:
+            return glyph
+    return "▣"
+
+
+def _ext_label(title, cls):
+    name = (title or cls or "App").strip() or "App"
+    low = name.lower()
+    for needle, pretty in (("minecraft", "Minecraft"),
+                           ("lunar", "Lunar")):
+        if needle in low or needle in (cls or "").lower():
+            return pretty
+    return name[:11]
+
+
+_X_ERR_HANDLER = None
+
+
+class _X11:
+    """Mini-cliente EWMH sobre libX11; tudo best-effort."""
+
+    def __init__(self):
+        import ctypes
+        self.ct = ctypes
+        self.lib = ctypes.CDLL("libX11.so.6")
+        L = self.lib
+        L.XOpenDisplay.restype = ctypes.c_void_p
+        L.XInternAtom.restype = ctypes.c_ulong
+        L.XDefaultRootWindow.restype = ctypes.c_ulong
+        L.XDefaultScreen.restype = ctypes.c_int
+        # argtypes obrigatorios: sem eles o ctypes trunca
+        # ponteiros/Atom de 64 bits e o shell segfaulta.
+        vp, ul, ci = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int
+        L.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        L.XInternAtom.argtypes = [vp, ctypes.c_char_p, ci]
+        L.XDefaultRootWindow.argtypes = [vp]
+        L.XDefaultScreen.argtypes = [vp]
+        L.XGetWindowProperty.argtypes = [
+            vp, ul, ul, ctypes.c_long, ctypes.c_long, ci, ul,
+            ctypes.POINTER(ul), ctypes.POINTER(ci),
+            ctypes.POINTER(ul), ctypes.POINTER(ul),
+            ctypes.POINTER(vp)]
+        L.XGetWindowProperty.restype = ci
+        L.XQueryTree.argtypes = [vp, ul, ctypes.POINTER(ul),
+                                 ctypes.POINTER(ul),
+                                 ctypes.POINTER(vp),
+                                 ctypes.POINTER(ctypes.c_uint)]
+        L.XQueryTree.restype = ci
+        L.XGetWindowAttributes.argtypes = [vp, ul, vp]
+        L.XGetWindowAttributes.restype = ci
+        L.XSendEvent.argtypes = [vp, ul, ci, ctypes.c_long, vp]
+        for fn in ("XMapWindow", "XRaiseWindow", "XFlush",
+                   "XCloseDisplay"):
+            getattr(L, fn).argtypes = [vp] + ([ul] if fn in
+                                              ("XMapWindow",
+                                               "XRaiseWindow")
+                                              else [])
+        L.XSetInputFocus.argtypes = [vp, ul, ci, ul]
+        L.XIconifyWindow.argtypes = [vp, ul, ci]
+        L.XFree.argtypes = [vp]
+        # Janela morta a meio da leitura nao pode matar o shell.
+        # O handler tem de viver para sempre (global): se o
+        # CFUNCTYPE for libertado, o proximo erro X do Tk salta
+        # para memoria morta e o shell segfaulta (provado Xvfb).
+        global _X_ERR_HANDLER
+        if _X_ERR_HANDLER is None:
+            err = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p,
+                                   ctypes.c_void_p)
+            _X_ERR_HANDLER = err(lambda d, e: 0)
+        L.XSetErrorHandler(_X_ERR_HANDLER)
+        self.dpy = L.XOpenDisplay(None)
+        if not self.dpy:
+            raise RuntimeError("sem DISPLAY")
+        self.root = L.XDefaultRootWindow(self.dpy)
+        self.screen = L.XDefaultScreen(self.dpy)
+        self.atoms = {name: L.XInternAtom(self.dpy, name.encode(), 0)
+                      for name in (
+                          "_NET_CLIENT_LIST", "_NET_ACTIVE_WINDOW",
+                          "_NET_WM_NAME", "UTF8_STRING", "WM_NAME",
+                          "WM_CLASS", "WM_STATE", "_NET_WM_STATE",
+                          "_NET_WM_STATE_HIDDEN",
+                          "_NET_WM_STATE_SKIP_TASKBAR",
+                          "_NET_WM_WINDOW_TYPE",
+                          "_NET_WM_WINDOW_TYPE_DESKTOP",
+                          "_NET_WM_WINDOW_TYPE_DOCK",
+                          "_NET_CLOSE_WINDOW")}
+
+    def close(self):
+        try:
+            self.lib.XCloseDisplay(self.dpy)
+        except Exception:
+            pass
+
+    def _prop(self, win, atom, want_type=0):
+        ct = self.ct
+        type_ret = ct.c_ulong()
+        fmt = ct.c_int()
+        n = ct.c_ulong()
+        after = ct.c_ulong()
+        data = ct.c_void_p()
+        rc = self.lib.XGetWindowProperty(
+            self.dpy, win, atom, 0, 4096, 0, want_type,
+            ct.byref(type_ret), ct.byref(fmt), ct.byref(n),
+            ct.byref(after), ct.byref(data))
+        if rc != 0 or not data.value:
+            return None, 0, 0
+        size = n.value * (fmt.value // 8)
+        raw = ct.string_at(data.value, size)
+        self.lib.XFree(data)
+        return raw, type_ret.value, fmt.value
+
+    def _atoms_prop(self, win, name):
+        raw, _t, fmt = self._prop(win, self.atoms[name])
+        if not raw or fmt != 32:
+            return []
+        ct = self.ct
+        return list((ct.c_ulong * (len(raw) // 8)).from_buffer_copy(raw))
+
+    def _text_prop(self, win, name):
+        raw, _t, _f = self._prop(win, self.atoms[name])
+        if not raw:
+            return ""
+        return raw.split(b"\0")[0].decode("utf-8", "replace")
+
+    def _class(self, win):
+        raw, _t, _f = self._prop(win, self.atoms["WM_CLASS"])
+        if not raw:
+            return ""
+        parts = [p.decode("utf-8", "replace")
+                 for p in raw.split(b"\0") if p]
+        return parts[-1] if parts else ""
+
+    def _iconic(self, win):
+        raw, _t, fmt = self._prop(win, self.atoms["WM_STATE"])
+        if raw and fmt == 32 and len(raw) >= 8:
+            state = self.ct.c_ulong.from_buffer_copy(raw[:8]).value
+            return state == 3  # IconicState
+        return False
+
+    def _viewable(self, win):
+        ct = self.ct
+
+        class Attrs(ct.Structure):
+            _fields_ = [("x", ct.c_int), ("y", ct.c_int),
+                        ("width", ct.c_int), ("height", ct.c_int),
+                        ("border_width", ct.c_int),
+                        ("depth", ct.c_int),
+                        ("visual", ct.c_void_p),
+                        ("root", ct.c_ulong), ("cls", ct.c_int),
+                        ("bit_gravity", ct.c_int),
+                        ("win_gravity", ct.c_int),
+                        ("backing_store", ct.c_int),
+                        ("backing_planes", ct.c_ulong),
+                        ("backing_pixel", ct.c_ulong),
+                        ("save_under", ct.c_int),
+                        ("colormap", ct.c_ulong),
+                        ("map_installed", ct.c_int),
+                        ("map_state", ct.c_int),
+                        ("all_event_masks", ct.c_long),
+                        ("your_event_mask", ct.c_long),
+                        ("do_not_propagate_mask", ct.c_long),
+                        ("override_redirect", ct.c_int),
+                        ("screen", ct.c_void_p)]
+
+        attrs = Attrs()
+        if not self.lib.XGetWindowAttributes(
+                self.dpy, win, ct.byref(attrs)):
+            return False, True
+        return attrs.map_state == 2, bool(attrs.override_redirect)
+
+    def windows(self, exclude_xids=()):
+        exclude = set(exclude_xids) | {self.root}
+        active = self._atoms_prop(self.root, "_NET_ACTIVE_WINDOW")
+        active_xid = active[0] if active else None
+        xids = self._atoms_prop(self.root, "_NET_CLIENT_LIST")
+        if not xids:  # sem WM: filhos diretos da raiz
+            ct = self.ct
+            rroot, parent = ct.c_ulong(), ct.c_ulong()
+            children, n = ct.c_void_p(), ct.c_uint()
+            if self.lib.XQueryTree(self.dpy, self.root,
+                                   ct.byref(rroot), ct.byref(parent),
+                                   ct.byref(children), ct.byref(n)) \
+                    and children.value:
+                xids = list((ct.c_ulong * n.value).from_address(
+                    children.value))
+                self.lib.XFree(children)
+        # Fallback sem WM: o Tk cria wrapper+cliente, ambos
+        # filhos da raiz com o mesmo titulo - fica so o cliente
+        # (o wrapper e pai de outro candidato).
+        parents = set()
+        for xid in xids:
+            ct = self.ct
+            rroot, parent = ct.c_ulong(), ct.c_ulong()
+            children, n = ct.c_void_p(), ct.c_uint()
+            if self.lib.XQueryTree(self.dpy, xid, ct.byref(rroot),
+                                   ct.byref(parent),
+                                   ct.byref(children), ct.byref(n)):
+                if children.value:
+                    self.lib.XFree(children)
+                if parent.value and parent.value != self.root:
+                    parents.add(parent.value)
+        out = []
+        for xid in xids:
+            if xid in parents:
+                continue
+            if xid in exclude:
+                continue
+            types = self._atoms_prop(xid, "_NET_WM_WINDOW_TYPE")
+            if self.atoms["_NET_WM_WINDOW_TYPE_DESKTOP"] in types \
+                    or self.atoms["_NET_WM_WINDOW_TYPE_DOCK"] in types:
+                continue
+            states = self._atoms_prop(xid, "_NET_WM_STATE")
+            if self.atoms["_NET_WM_STATE_SKIP_TASKBAR"] in states:
+                continue
+            title = self._text_prop(xid, "_NET_WM_NAME") \
+                or self._text_prop(xid, "WM_NAME")
+            cls = self._class(xid)
+            hidden = self.atoms["_NET_WM_STATE_HIDDEN"] in states \
+                or self._iconic(xid)
+            viewable, override = self._viewable(xid)
+            if override and not title:
+                continue
+            if not viewable and not hidden:
+                continue  # nao mapeada e nao minimizada: nao e app
+            if not title and not cls:
+                continue
+            out.append({"xid": int(xid), "title": title,
+                        "cls": cls, "hidden": bool(hidden),
+                        "active": xid == active_xid})
+        return out
+
+    def _send(self, win, atom_name, data):
+        ct = self.ct
+
+        class XClientMessageEvent(ct.Structure):
+            _fields_ = [("type", ct.c_int), ("serial", ct.c_ulong),
+                        ("send_event", ct.c_int),
+                        ("display", ct.c_void_p),
+                        ("window", ct.c_ulong),
+                        ("message_type", ct.c_ulong),
+                        ("format", ct.c_int),
+                        ("data", ct.c_long * 5)]
+
+        ev = XClientMessageEvent()
+        ev.type = 33  # ClientMessage
+        ev.display = self.dpy
+        ev.window = win
+        ev.message_type = self.atoms[atom_name]
+        ev.format = 32
+        for i, value in enumerate(data[:5]):
+            ev.data[i] = value
+        mask = (1 << 19) | (1 << 20)  # SubstructureRedirect/Notify
+        self.lib.XSendEvent(self.dpy, self.root, 0, mask,
+                            ct.byref(ev))
+        self.lib.XFlush(self.dpy)
+
+    def activate(self, xid):
+        # EWMH: pede ao WM para restaurar+focar (desminimiza).
+        self._send(xid, "_NET_WM_STATE",
+                   [0, self.atoms["_NET_WM_STATE_HIDDEN"], 0, 1, 0])
+        self._send(xid, "_NET_ACTIVE_WINDOW", [1, 0, 0, 0, 0])
+        # Sem WM ninguem limpa o WM_STATE iconic: normaliza-o
+        # (com WM, ele sobrescreve com o estado real).
+        ct = self.ct
+        self.lib.XChangeProperty.argtypes = [
+            ct.c_void_p, ct.c_ulong, ct.c_ulong, ct.c_ulong,
+            ct.c_int, ct.c_int, ct.c_void_p, ct.c_int]
+        data = (ct.c_ulong * 2)(1, 0)  # NormalState
+        self.lib.XChangeProperty(
+            self.dpy, xid, self.atoms["WM_STATE"],
+            self.atoms["WM_STATE"], 32, 0, data, 2)
+        self.lib.XMapWindow(self.dpy, xid)
+        self.lib.XRaiseWindow(self.dpy, xid)
+        self.lib.XSetInputFocus(self.dpy, xid, 1, 0)
+        self.lib.XFlush(self.dpy)
+
+    def minimize(self, xid):
+        self._send(xid, "_NET_WM_STATE",
+                   [1, self.atoms["_NET_WM_STATE_HIDDEN"], 0, 1, 0])
+        self.lib.XIconifyWindow(self.dpy, xid, self.screen)
+        self.lib.XFlush(self.dpy)
+
+    def close_window(self, xid):
+        self._send(xid, "_NET_CLOSE_WINDOW", [0, 1, 0, 0, 0])
+
+
+def _ext_windows(exclude_xids=()):
+    """Lista janelas externas; [] sem X/WM (nunca levanta)."""
+    try:
+        x = _X11()
+    except Exception:
+        return []
+    try:
+        return x.windows(exclude_xids)
+    except Exception:
+        return []
+    finally:
+        x.close()
+
+
+def _ext_action(action, xid):
+    """activate/minimize/close numa janela externa. True se ok."""
+    try:
+        x = _X11()
+    except Exception:
+        x = None
+    if x is not None:
+        try:
+            getattr(x, {"activate": "activate",
+                        "minimize": "minimize",
+                        "close": "close_window"}[action])(int(xid))
+            return True
+        except Exception:
+            pass
+        finally:
+            x.close()
+    # Fallback wmctrl/xdotool se estiverem instalados.
+    hexid = hex(int(xid))
+    cmds = {"activate": [["wmctrl", "-i", "-a", hexid],
+                         ["xdotool", "windowactivate", str(xid)]],
+            "minimize": [["xdotool", "windowminimize", str(xid)]],
+            "close": [["wmctrl", "-i", "-c", hexid],
+                      ["xdotool", "windowclose", str(xid)]]}
+    for cmd in cmds.get(action, []):
+        if shutil.which(cmd[0]):
+            try:
+                return subprocess.run(cmd, timeout=5).returncode == 0
+            except Exception:
+                continue
+    return False
+
+
 class Shell:
     def __init__(self):
         self.cfg = load_config()
@@ -479,10 +827,13 @@ class Shell:
         self._win_geom = {}
         self._overview = None
         self._overview_sel = 0
+        self._ext_wins = []
+        self._ext_sig = None
         self._wallpaper()
         self._menubar()
         self._desktop_icons()
         self._dock()
+        self.root.after(600, self._poll_external)
         self.root.bind("<Control-space>", lambda e: self.spotlight())
         self.root.bind("<Super_L>", lambda e: self.launchpad())
         self.root.bind("<Print>", lambda e: self.screenshot())
@@ -1321,6 +1672,9 @@ class Shell:
                            font=("DejaVu Sans", 9, "bold"))
             dot.pack(pady=(0, 1))
             b._dot = dot
+        # Fase 42: apps externas a correr (Minecraft/Lunar/...)
+        self._ext_dock = tk.Frame(dock, bg=GLASS)
+        self._ext_dock.pack(side="left")
         sep = tk.Label(dock, text="│", bg=GLASS, fg=MUTED)
         sep.pack(side="left", padx=2)
         tcell = tk.Frame(dock, bg=GLASS)
@@ -1496,6 +1850,10 @@ class Shell:
         return True
 
     def minimize_focused(self):
+        for w in getattr(self, "_ext_wins", []):
+            if w["active"] and not w["hidden"]:
+                _ext_action("minimize", w["xid"])
+                return
         for key in reversed(self._focus_order):
             win = self.windows.get(key)
             if win is not None and win.winfo_exists() \
@@ -9506,9 +9864,109 @@ class Shell:
         self._refresh_dock_dots()
 
     def _open_window_keys(self):
-        return [k for k in reversed(self._focus_order)
+        keys = [k for k in reversed(self._focus_order)
                 if k in self.windows and self.windows[k].winfo_exists()
                 and k not in ("launchpad",)]
+        # Fase 42: janelas externas tambem entram no Alt+Tab;
+        # a ativa primeiro, minimizadas no fim.
+        ext = sorted(getattr(self, "_ext_wins", []),
+                     key=lambda w: (w["hidden"], not w["active"]))
+        return keys + [f"extwin:{w['xid']}" for w in ext]
+
+    def _ext_by_key(self, key):
+        if isinstance(key, str) and key.startswith("extwin:"):
+            xid = int(key.split(":", 1)[1])
+            for w in getattr(self, "_ext_wins", []):
+                if w["xid"] == xid:
+                    return w
+            return {"xid": xid, "title": "App", "cls": "",
+                    "hidden": False, "active": False}
+        return None
+
+    def _own_xids(self):
+        xids = set()
+        for win in [self.root, *self.windows.values(),
+                    getattr(self, "_overview", None)]:
+            try:
+                if win is not None and win.winfo_exists():
+                    xids.add(int(win.winfo_id()))
+                    xids.add(int(win.winfo_id()) + 1)
+            except Exception:
+                pass
+        return xids
+
+    def _poll_external(self):
+        """Segue janelas externas (1s) e atualiza a dock."""
+        try:
+            wins = _ext_windows(self._own_xids())
+            # A propria janela fullscreen do shell nao e app.
+            wins = [w for w in wins if w["title"] != "C_A OS"]
+            sig = tuple((w["xid"], w["title"], w["hidden"],
+                         w["active"]) for w in wins)
+            self._ext_wins = wins
+            if sig != self._ext_sig:
+                self._ext_sig = sig
+                self._refresh_ext_dock()
+        except Exception:
+            pass
+        try:
+            self.root.after(1000, self._poll_external)
+        except Exception:
+            pass
+
+    def _refresh_ext_dock(self):
+        frame = getattr(self, "_ext_dock", None)
+        if frame is None or not frame.winfo_exists():
+            return
+        for child in frame.winfo_children():
+            child.destroy()
+        for w in self._ext_wins:
+            cell = tk.Frame(frame, bg=GLASS)
+            cell.pack(side="left", padx=3, pady=1)
+            glyph = _ext_glyph(w["title"], w["cls"])
+            b = tk.Label(cell, text=glyph, bg=GLASS, fg="white",
+                         font=("DejaVu Sans", 22), width=2)
+            b.pack()
+            lab = tk.Label(cell, text=_ext_label(w["title"], w["cls"]),
+                           bg=GLASS, fg="#e8e8ee",
+                           font=("DejaVu Sans", 8, "bold"))
+            lab.pack(pady=(1, 0))
+            dot = tk.Label(
+                cell, bg=GLASS,
+                text="○" if w["hidden"] else ("●" if w["active"]
+                                              else "·"),
+                fg=MUTED if w["hidden"] else
+                (self.accent if w["active"] else "#e8e8ee"),
+                font=("DejaVu Sans", 9, "bold"))
+            dot.pack(pady=(0, 1))
+            for widget in (b, lab):
+                widget.bind("<Button-1>", lambda e, x=w["xid"]:
+                            self._activate_external(x))
+                widget.bind("<Button-3>", lambda e, ww=dict(w):
+                            self._ext_menu(e, ww))
+
+    def _activate_external(self, xid):
+        if _ext_action("activate", xid):
+            self.root.after(350, lambda: setattr(
+                self, "_ext_sig", None))
+        else:
+            self.notify("Janelas", "Não consegui focar essa app.")
+
+    def _ext_menu(self, event, w):
+        menu = tk.Menu(self.root, tearoff=0, bg=GLASS, fg=TEXT,
+                       activebackground=self.accent)
+        menu.add_command(label="Restaurar / focar",
+                         command=lambda: self._activate_external(
+                             w["xid"]))
+        menu.add_command(label="Minimizar",
+                         command=lambda: _ext_action(
+                             "minimize", w["xid"]))
+        menu.add_command(label="Fechar janela",
+                         command=lambda: _ext_action(
+                             "close", w["xid"]))
+        menu.add_command(label="Ver todas as janelas",
+                         command=self.window_overview)
+        menu.tk_popup(event.x_root, event.y_root - 60)
 
     def alt_tab(self):
         """Alt+Tab: overview; Tab seguinte muda a selecao."""
@@ -9576,8 +10034,12 @@ class Shell:
         row = tk.Frame(win, bg=self.bg_dark)
         row.pack()
         for i, key in enumerate(keys):
-            w = self.windows[key]
-            minimized = w.state() == "withdrawn"
+            ext = self._ext_by_key(key)
+            if ext is not None:
+                minimized = ext["hidden"]
+            else:
+                w = self.windows[key]
+                minimized = w.state() == "withdrawn"
             sel = i == self._overview_sel
             card = tk.Frame(row, bg=self.accent if sel else GLASS,
                             padx=4, pady=4)
@@ -9585,7 +10047,9 @@ class Shell:
             inner = tk.Frame(card, bg="#1c1c20", width=200, height=140)
             inner.pack()
             inner.pack_propagate(False)
-            title = self._win_titles.get(key, key)
+            title = (_ext_label(ext["title"], ext["cls"])
+                     if ext is not None
+                     else self._win_titles.get(key, key))
             for widget in (card, inner):
                 widget.bind("<Button-1>",
                             lambda e, k=key: self._overview_activate(k))
@@ -9603,7 +10067,10 @@ class Shell:
         if key is None and keys:
             key = keys[min(self._overview_sel, len(keys) - 1)]
         self._close_overview()
-        if key:
+        ext = self._ext_by_key(key) if key else None
+        if ext is not None:
+            self._activate_external(ext["xid"])
+        elif key:
             self.restore_window(key)
 
     def _close_overview(self):
