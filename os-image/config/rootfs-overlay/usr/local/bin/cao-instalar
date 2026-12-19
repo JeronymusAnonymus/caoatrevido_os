@@ -585,7 +585,9 @@ cp /proc/mounts "$TARGET_MNT/etc/mtab" 2>/dev/null || true
 # antes de regenerar a initrd (senao o splash nao tinha imagem).
 mkdir -p "$TARGET_MNT/usr/share/plymouth/themes/cao" "$TARGET_MNT/etc/plymouth"
 cp "$TARGET_MNT/opt/cao-os/bootlogo.png" \
-    "$TARGET_MNT/usr/share/plymouth/themes/cao/bootlogo.png" 2>/dev/null || true
+    "$TARGET_MNT/usr/share/plymouth/themes/cao/bootlogo.png" \
+    || die "bootlogo.png em falta: sem ele o Plymouth nao mostra splash"
+chmod 644 "$TARGET_MNT/usr/share/plymouth/themes/cao/bootlogo.png"
 printf '[Daemon]\nTheme=cao\nShowDelay=0\n' > "$TARGET_MNT/etc/plymouth/plymouthd.conf"
 chroot "$TARGET_MNT" plymouth-set-default-theme cao >/dev/null 2>&1 || true
 TMPDIR=/tmp chroot "$TARGET_MNT" update-initramfs -u >/dev/null 2>&1 \

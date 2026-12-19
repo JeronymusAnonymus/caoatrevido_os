@@ -7,5 +7,29 @@ cd /opt/cao-os || exit 1
 if [ -n "${DISPLAY:-}" ]; then
     exec python3 main.py "$@"
 fi
-# startx escreve o log em ~/.local/share/xorg/Xorg.0.log (ou /tmp).
-exec startx /home/cao/.xinitrc -- :0 vt1 -nolisten tcp
+# Fase 43 (bug OptiPlex: bootlogo nao apareceu, terminal preso):
+# fechar o Plymouth ANTES do startx, retendo a imagem. Antes o
+# quit so acontecia dentro do .xinitrc, ja com o X a arrancar:
+# o plymouthd segurava o DRM master/VT e o Xorg (modesetting)
+# ficava preso a espera, sem desktop e sem terminal util.
+# --retain-splash mantem o bootlogo no ecra ate o X desenhar.
+if command -v plymouth >/dev/null 2>&1 && plymouth --ping 2>/dev/null; then
+    plymouth quit --retain-splash 2>/dev/null || true
+fi
+# Watchdog anti-preso: se o X nao estiver de pe em 60s, mata o
+# startx para o .bash_profile cair no terminal do C_A com o log,
+# em vez de ficar preso para sempre. Sessao normal nao e afetada:
+# o watchdog so atua se nao houver lock do X ao fim do prazo.
+(
+    sleep 60
+    if [ ! -e /tmp/.X0-lock ]; then
+        echo "cao-desktop: X nao arrancou em 60s (watchdog fase 43)" >&2
+        pkill -f "startx /home/cao/.xinitrc" 2>/dev/null || true
+        pkill Xorg 2>/dev/null || true
+    fi
+) &
+CAO_WATCHDOG=$!
+startx /home/cao/.xinitrc -- :0 vt1 -nolisten tcp
+rc=$?
+kill "$CAO_WATCHDOG" 2>/dev/null || true
+exit $rc

@@ -141,7 +141,14 @@ systemctl enable cao-seguranca.service 2>/dev/null || true
 # Fase 37/41: tema Plymouth C_A (bootlogo no meio + uma linha
 # no canto inferior direito, incl. palavra-passe LUKS).
 mkdir -p /usr/share/plymouth/themes/cao /etc/plymouth
-cp /opt/cao-os/bootlogo.png /usr/share/plymouth/themes/cao/bootlogo.png 2>/dev/null || true
+# Fase 43: sem bootlogo.png o script Plymouth morre e nao ha
+# splash nenhum (provado na ISO release em QEMU: tema sem a
+# imagem). Falhar o build em vez de esconder com || true.
+cp /opt/cao-os/bootlogo.png /usr/share/plymouth/themes/cao/bootlogo.png
+chmod 644 /usr/share/plymouth/themes/cao/bootlogo.png \
+    /usr/share/plymouth/themes/cao/cao.plymouth \
+    /usr/share/plymouth/themes/cao/cao.script
+test -s /usr/share/plymouth/themes/cao/bootlogo.png
 printf '[Daemon]\nTheme=cao\nShowDelay=0\n' > /etc/plymouth/plymouthd.conf
 plymouth-set-default-theme cao 2>/dev/null || true
 update-initramfs -u 2>/dev/null || true

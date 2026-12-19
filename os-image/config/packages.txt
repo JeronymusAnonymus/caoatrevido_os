@@ -38,6 +38,12 @@ parted
 # Ambiente gráfico (fase 4): Xorg + Openbox + desktop Tkinter do C_A.
 # Sem browser nesta fase (Firefox ESR somaria ~200 MB à ISO).
 xserver-xorg-core
+# Fase 43: drivers de video reais + firmware grafico. Sem isto
+# hardware real (ex. OptiPlex) fica sem KMS: Plymouth nao mostra
+# bootlogo e o X nao arranca (terminal preso). O Miguel teve de
+# instalar xserver-xorg-video-all firmware-linux a mao no live.
+xserver-xorg-video-all
+firmware-linux
 xserver-xorg-legacy
 xserver-xorg-input-libinput
 xinit
