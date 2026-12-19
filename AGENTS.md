@@ -2446,3 +2446,27 @@ Explorer (pesquisa, .caonote/.caosys/.caourl, C-A:\), Review your memories por s
   `extwin:<xid>`; Super+M minimiza a externa ativa.
 - wmctrl/xdotool nos pacotes da ISO como fallback de ativacao;
   o caminho principal nao precisa deles (update chega sem apt).
+
+## Fase 44 (4.2 build 44) — remoto entre PCs + Ethernet
+- `cao-remoto estado|ethernet [ligar]|partilhar|parar|descobrir|
+  ligar IP [PIN]|nota` + app Remoto e Ethernet no shell.
+- Partilhar: x11vnc so no IP local, PIN novo 8 digitos por
+  sessao (rfbauth 600, PIN nao fica no estado), aprovacao
+  obrigatoria `-accept popup:60` neste ecra, `-once -noshared`,
+  30 min, firewall ufw aberta so p/ sub-rede local (5900/tcp +
+  5353/udp mDNS) e fechada no fim pelo supervisor `_anfitriao`
+  (apaga PIN/estado). Descoberta mDNS `_cao-remoto._tcp`
+  (avahi-publish-service/avahi-browse). Cliente tigervnc-viewer,
+  destino recusado fora de IP privado/.local.
+- Ethernet: /sys/class/net sem lo/Wi-Fi/virtuais (device+type=1),
+  cabo (carrier), velocidade/duplex, IP/gateway; `ethernet
+  ligar` ip link up + networkctl reconfigure (DHCP networkd
+  20-dhcp.network). Definições > Rede e Internet mostra Ethernet
+  + botoes Detetar/Ligar DHCP/Remoto; indicador barra Ethernet
+  com cabo tem prioridade.
+- Pacotes x11vnc/tigervnc-viewer/avahi-utils/iproute2 na imagem;
+  updater `ensure_remote_packages` instala-os em instalacoes
+  antigas e exige cao-remoto no sync. Icone exclusivo `remoto`.
+- Honesto: VNC nao e TLS (trafego sem encriptacao forte na LAN);
+  so rede de casa de confianca, nunca internet/port-forwarding.
+  Hardware real (OptiPlex + outro PC) por confirmar apos update.

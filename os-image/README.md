@@ -1203,3 +1203,26 @@ app **Segurança** no shell + ícone exclusivo novo, 98 no total):
 Boot e nenhum sistema é inviolável; isto são três muralhas a
 sério (rede, apps, arranque), não uma promessa impossível.
 Pacotes novos: `bubblewrap`, `mokutil`.
+
+## Fase 44 (4.2 build 44) — remoto entre PCs + Ethernet
+
+**Ambiente de trabalho remoto** (`cao-remoto` + app **Remoto e
+Ethernet**): no PC que partilha, `cao-remoto partilhar` gera um
+PIN novo de 8 dígitos, escuta só no IP da rede local durante
+30 minutos para **uma** ligação e exige **aprovação num popup
+neste ecrã** quando alguém liga; a firewall só abre para a
+sub-rede local enquanto a sessão vive e fecha no fim (PIN
+apagado). No outro PC, `cao-remoto descobrir` encontra PCs a
+partilhar por mDNS e `cao-remoto ligar IP PIN` abre o
+visualizador. **Honesto:** VNC não é TLS — o tráfego dentro da
+rede local não tem encriptação forte; usa só em rede de casa de
+confiança, nunca pela internet nem com port-forwarding.
+
+**Ethernet**: `cao-remoto ethernet` deteta placas de cabo
+(cabo ligado?, velocidade/duplex, IP e gateway) e
+`cao-remoto ethernet ligar` levanta a interface e pede IP por
+DHCP. Nas Definições → Rede e Internet o Ethernet aparece com
+botões para detetar/ligar, e o indicador da barra mostra
+"Ethernet ●" quando há cabo. Pacotes novos: `x11vnc`,
+`tigervnc-viewer`, `avahi-utils`, `iproute2` (o updater
+instala-os em instalações antigas).

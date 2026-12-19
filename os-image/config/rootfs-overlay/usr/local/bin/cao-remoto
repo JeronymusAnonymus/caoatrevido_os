@@ -1,0 +1,627 @@
+#!/usr/bin/env python3
+"""cao-remoto - ambiente de trabalho remoto + Ethernet (fase 44).
+
+Controlo grafico entre PCs na MESMA rede local, sem servico aberto:
+  partilhar   este PC mostra o ecra a outro PC durante 30 min,
+              UMA ligacao, PIN novo de 8 digitos gerado na hora e
+              aprovacao obrigatoria num popup neste ecra
+              (x11vnc -accept popup:60). Escuta so no IP local,
+              firewall aberta so para a sub-rede local e so
+              enquanto a sessao vive; no fim fecha tudo.
+  parar       termina a partilha ja (fecha porta e firewall).
+  estado      Ethernet (cabo/velocidade/IP) + partilha ativa?
+  ethernet    deteta placas Ethernet: cabo ligado?, velocidade,
+              duplex, IP e gateway. `ethernet ligar` levanta a
+              interface e pede DHCP (systemd-networkd).
+  descobrir   procura PCs C_A OS a partilhar na rede (mDNS/Avahi).
+  ligar IP [PIN]  abre o visualizador VNC para outro PC.
+  nota        limites honestos.
+
+Honesto: VNC (RFB) nao e TLS - o trafego do ecra/teclado vai sem
+encriptacao forte dentro da rede local. Por isso: so rede de casa
+de confianca, nunca internet nem port-forwarding no router, PIN
+novo por sessao, aprovacao no ecra, uma ligacao e 30 minutos.
+Quem aprovar no popup entrega rato e teclado a quem ligou.
+
+CAO_REMOTO_SYS muda /sys/class/net (testes).
+CAO_REMOTO_ESTADO muda a pasta de estado (testes).
+"""
+import ipaddress
+import json
+import os
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+PORTA = 5900
+SESSAO_SEGUNDOS = 30 * 60
+SERVICO_MDNS = "_cao-remoto._tcp"
+
+
+def sys_net():
+    return Path(os.environ.get("CAO_REMOTO_SYS", "/sys/class/net"))
+
+
+def estado_dir():
+    base = os.environ.get("CAO_REMOTO_ESTADO")
+    return Path(base) if base else Path.home() / ".config/cao/remoto"
+
+
+def run(cmd, timeout=30):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(cmd, 1, "", str(exc))
+
+
+def sudo_cmd(cmd):
+    try:
+        euid = os.geteuid()
+    except AttributeError:
+        euid = 0
+    if euid != 0 and shutil.which("sudo"):
+        return ["sudo", "-n"] + cmd
+    return cmd
+
+
+def _ler(path):
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return ""
+
+
+def ethernet_interfaces(raiz=None):
+    """Placas Ethernet reais: sem lo, sem Wi-Fi, sem virtuais.
+
+    Fisica = tem /device no sysfs (veth/docker nao tem) e tipo
+    Ethernet (type=1). USB-Ethernet tambem tem device. Nomes
+    en*/eth* entram mesmo se o sysfs de teste nao tiver device.
+    """
+    raiz = Path(raiz) if raiz else sys_net()
+    encontradas = []
+    try:
+        entradas = sorted(raiz.iterdir())
+    except OSError:
+        return encontradas
+    for iface in entradas:
+        nome = iface.name
+        if nome == "lo" or nome.startswith("wl"):
+            continue
+        if (iface / "wireless").exists():
+            continue
+        tipo = _ler(iface / "type")
+        if tipo and tipo != "1":
+            continue
+        fisica = (iface / "device").exists()
+        nome_eth = nome.startswith(("en", "eth"))
+        if not fisica and not nome_eth:
+            continue
+        carrier = _ler(iface / "carrier")
+        speed = _ler(iface / "speed")
+        encontradas.append({
+            "nome": nome,
+            "cabo": carrier == "1" if carrier in ("0", "1") else None,
+            "estado": _ler(iface / "operstate") or "?",
+            "velocidade": int(speed) if speed.isdigit() and
+                          int(speed) > 0 else None,
+            "duplex": _ler(iface / "duplex") or None,
+            "mac": _ler(iface / "address") or None,
+        })
+    return encontradas
+
+
+def ipv4_da_interface(nome, runner=None):
+    """[(ip, prefixo)] da interface, via `ip -4 -o addr`."""
+    runner = runner or (lambda c: run(c, timeout=10))
+    res = runner(["ip", "-4", "-o", "addr", "show", "dev", nome])
+    enderecos = []
+    for linha in (res.stdout or "").splitlines():
+        partes = linha.split()
+        if "inet" in partes:
+            cidr = partes[partes.index("inet") + 1]
+            if "/" in cidr:
+                ip, prefixo = cidr.rsplit("/", 1)
+                if prefixo.isdigit():
+                    enderecos.append((ip, int(prefixo)))
+    return enderecos
+
+
+def gateway_padrao(runner=None):
+    runner = runner or (lambda c: run(c, timeout=10))
+    res = runner(["ip", "-4", "route", "show", "default"])
+    for linha in (res.stdout or "").splitlines():
+        partes = linha.split()
+        if "via" in partes:
+            return partes[partes.index("via") + 1]
+    return None
+
+
+def subrede_local(ip, prefixo):
+    rede = ipaddress.ip_network(f"{ip}/{prefixo}", strict=False)
+    return str(rede)
+
+
+def ip_local_partilha(runner=None):
+    """IP privado para escutar: Ethernet com cabo primeiro, Wi-Fi depois."""
+    runner = runner or (lambda c: run(c, timeout=10))
+    candidatos = []
+    for iface in ethernet_interfaces():
+        if iface["cabo"]:
+            candidatos.append(iface["nome"])
+    raiz = sys_net()
+    try:
+        for iface in sorted(raiz.iterdir()):
+            if iface.name != "lo" and \
+                    _ler(iface / "operstate") == "up" and \
+                    iface.name not in candidatos:
+                candidatos.append(iface.name)
+    except OSError:
+        pass
+    for nome in candidatos:
+        for ip, prefixo in ipv4_da_interface(nome, runner=runner):
+            addr = ipaddress.ip_address(ip)
+            if addr.is_private and not addr.is_loopback:
+                return nome, ip, prefixo
+    return None, None, None
+
+
+def formatar_ethernet(ifaces, enderecos=None, gateway=None):
+    enderecos = enderecos or {}
+    if not ifaces:
+        return ("Ethernet: nenhuma placa Ethernet detetada.\n"
+                "Se o PC tem porta de cabo, pode faltar firmware/"
+                "driver para esse chip; Wi-Fi continua disponivel "
+                "(cao-wifi).")
+    linhas = ["Ethernet:"]
+    for iface in ifaces:
+        if iface["cabo"] is True:
+            cabo = "cabo ligado"
+            if iface["velocidade"]:
+                cabo += f" · {iface['velocidade']} Mb/s"
+                if iface["duplex"]:
+                    cabo += f" {iface['duplex']}"
+        elif iface["cabo"] is False:
+            cabo = "sem cabo (liga o cabo de rede)"
+        else:
+            cabo = "cabo: estado desconhecido"
+        linhas.append(f"  {iface['nome']}: {cabo} · "
+                      f"interface {iface['estado']}")
+        for ip, prefixo in enderecos.get(iface["nome"], []):
+            linhas.append(f"    IP {ip}/{prefixo}")
+        if iface["cabo"] and not enderecos.get(iface["nome"]):
+            linhas.append("    sem IP ainda - pede DHCP: "
+                          "cao-remoto ethernet ligar")
+    if gateway:
+        linhas.append(f"  Gateway: {gateway}")
+    return "\n".join(linhas)
+
+
+def cmd_ethernet(args):
+    ifaces = ethernet_interfaces()
+    if args and args[0] == "ligar":
+        com_cabo = [i for i in ifaces if i["cabo"]]
+        if not ifaces:
+            print(formatar_ethernet(ifaces))
+            return 1
+        if not com_cabo:
+            print(formatar_ethernet(ifaces))
+            print("Sem cabo ligado em nenhuma placa: nada a pedir "
+                  "ao DHCP. Liga o cabo e tenta outra vez.")
+            return 1
+        for iface in com_cabo:
+            nome = iface["nome"]
+            print(f"A levantar {nome} e a pedir IP por DHCP...")
+            run(sudo_cmd(["ip", "link", "set", nome, "up"]))
+            # systemd-networkd ja tem 20-dhcp.network (en*/eth*);
+            # reconfigure/restart faz o pedido DHCP ja.
+            if shutil.which("networkctl"):
+                run(sudo_cmd(["networkctl", "reconfigure", nome]),
+                    timeout=20)
+            else:
+                run(sudo_cmd(["systemctl", "restart",
+                              "systemd-networkd"]), timeout=30)
+            for _ in range(15):
+                enderecos = ipv4_da_interface(nome)
+                if enderecos:
+                    ip, prefixo = enderecos[0]
+                    print(f"Ethernet ligado: {nome} com IP "
+                          f"{ip}/{prefixo}.")
+                    return 0
+                time.sleep(1)
+            print(f"{nome} com cabo mas sem IP apos 15s. O router/"
+                  "switch responde a DHCP? Ve 'cao-remoto estado'.")
+        return 1
+    enderecos = {i["nome"]: ipv4_da_interface(i["nome"])
+                 for i in ifaces}
+    print(formatar_ethernet(ifaces, enderecos, gateway_padrao()))
+    return 0
+
+
+# ---------- partilha (anfitriao) ----------
+
+def estado_path():
+    return estado_dir() / "sessao.json"
+
+
+def ler_estado():
+    try:
+        return json.loads(estado_path().read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _pid_vivo(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def partilha_ativa():
+    estado = ler_estado()
+    if not estado:
+        return None
+    if estado.get("expira", 0) < time.time() or \
+            not _pid_vivo(estado.get("pid", 0)):
+        return None
+    return estado
+
+
+def comando_x11vnc(ip, passwd_file, display=None):
+    """x11vnc fechado: so IP local, PIN, aprovacao, uma ligacao."""
+    return ["x11vnc", "-norc",
+            "-display", display or os.environ.get("DISPLAY", ":0"),
+            "-listen", ip, "-rfbport", str(PORTA), "-noipv6",
+            "-rfbauth", str(passwd_file),
+            "-accept", "popup:60",
+            "-once", "-noshared",
+            "-timeout", str(SESSAO_SEGUNDOS),
+            "-wait", "50", "-defer", "50",
+            "-quiet"]
+
+
+def regras_firewall(subrede):
+    return [
+        ["allow", "from", subrede, "to", "any", "port",
+         str(PORTA), "proto", "tcp", "comment", "cao-remoto"],
+        ["allow", "from", subrede, "to", "any", "port", "5353",
+         "proto", "udp", "comment", "cao-remoto-mdns"],
+    ]
+
+
+def aplicar_firewall(subrede, apagar=False, runner=None):
+    """Abre/fecha so a sub-rede local; sem ufw diz honesto."""
+    if not shutil.which("ufw"):
+        return ["ufw nao instalado: a firewall nao foi aberta; "
+                "se outra firewall bloquear, a ligacao falha"]
+    runner = runner or (lambda c: run(c, timeout=30))
+    avisos = []
+    for regra in regras_firewall(subrede):
+        cmd = (["delete"] + regra) if apagar else regra
+        res = runner(sudo_cmd(["ufw"] + cmd))
+        if res.returncode != 0:
+            detalhe = (res.stdout + res.stderr).strip()
+            avisos.append("ufw " + " ".join(cmd) + " falhou" +
+                          (f": {detalhe.splitlines()[-1]}"
+                           if detalhe else ""))
+    return avisos
+
+
+def cmd_partilhar():
+    if partilha_ativa():
+        estado = partilha_ativa()
+        print(f"Ja estas a partilhar em {estado['ip']}:{PORTA} "
+              f"ate as {time.strftime('%H:%M', time.localtime(estado['expira']))}. "
+              "Para terminar: cao-remoto parar")
+        return 0
+    if not shutil.which("x11vnc"):
+        print("x11vnc nao esta instalado: nao partilho nada a "
+              "fingir. Instala com o update (cao-update aplicar) "
+              "ou: sudo apt install x11vnc")
+        return 1
+    if not os.environ.get("DISPLAY"):
+        print("Sem ambiente grafico (DISPLAY vazio): abre o "
+              "desktop primeiro, depois partilha.")
+        return 1
+    _nome, ip, prefixo = ip_local_partilha()
+    if not ip:
+        print("Sem IP de rede local (Ethernet com cabo ou Wi-Fi "
+              "ligado). Ve 'cao-remoto ethernet' / 'cao-wifi estado'.")
+        return 1
+    subrede = subrede_local(ip, prefixo)
+    pin = f"{secrets.randbelow(100_000_000):08d}"
+    pasta = estado_dir()
+    pasta.mkdir(parents=True, exist_ok=True)
+    try:
+        pasta.chmod(0o700)
+    except OSError:
+        pass
+    passwd_file = pasta / "sessao.passwd"
+    # PIN nunca em argv do servidor: ficheiro rfbauth 600.
+    # (storepasswd recebe-o em argv uma vez, processo instantaneo;
+    #  o estado guardado nao contem o PIN.)
+    res = run(["x11vnc", "-storepasswd", pin, str(passwd_file)])
+    if res.returncode != 0 or not passwd_file.exists():
+        print("Nao consegui criar o PIN da sessao (x11vnc "
+              "-storepasswd falhou). Nada foi partilhado.")
+        return 1
+    passwd_file.chmod(0o600)
+    for aviso in aplicar_firewall(subrede):
+        print("AVISO firewall: " + aviso)
+    estado = {"ip": ip, "porta": PORTA, "subrede": subrede,
+              "inicio": int(time.time()),
+              "expira": int(time.time()) + SESSAO_SEGUNDOS}
+    # Supervisor destacado: corre o x11vnc, anuncia mDNS e no fim
+    # (ligacao feita, timeout ou parar) fecha firewall e apaga PIN.
+    proc = subprocess.Popen(
+        [sys.executable, os.path.abspath(__file__), "_anfitriao",
+         json.dumps(estado)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True)
+    estado["pid"] = proc.pid
+    estado_path().write_text(json.dumps(estado))
+    estado_path().chmod(0o600)
+    print("A partilhar o ambiente de trabalho (30 min, 1 ligacao).")
+    print(f"  No outro PC: cao-remoto ligar {ip} {pin}")
+    print(f"  PIN da sessao: {pin}")
+    print("  Quando alguem ligar, tens de APROVAR no popup "
+          "neste ecra. Para terminar ja: cao-remoto parar")
+    return 0
+
+
+def cmd_anfitriao(estado_json):
+    estado = json.loads(estado_json)
+    pasta = estado_dir()
+    passwd_file = pasta / "sessao.passwd"
+    anuncio = None
+    if shutil.which("avahi-publish-service"):
+        nome = f"C_A OS {socket.gethostname()}"
+        anuncio = subprocess.Popen(
+            ["avahi-publish-service", nome, SERVICO_MDNS,
+             str(PORTA), f"ip={estado['ip']}"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    log = open(pasta / "x11vnc.log", "ab")
+    servidor = subprocess.Popen(
+        comando_x11vnc(estado["ip"], passwd_file),
+        stdout=log, stderr=log)
+    # Guardar o pid do servidor para o `parar` o alcancar.
+    estado["pid"] = os.getpid()
+    estado["servidor_pid"] = servidor.pid
+    try:
+        estado_path().write_text(json.dumps(estado))
+        estado_path().chmod(0o600)
+    except OSError:
+        pass
+
+    def terminar(_sig=None, _frame=None):
+        try:
+            servidor.terminate()
+        except OSError:
+            pass
+
+    signal.signal(signal.SIGTERM, terminar)
+    signal.signal(signal.SIGINT, terminar)
+    try:
+        servidor.wait(timeout=SESSAO_SEGUNDOS + 120)
+    except subprocess.TimeoutExpired:
+        terminar()
+        try:
+            servidor.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            servidor.kill()
+    finally:
+        if anuncio:
+            anuncio.terminate()
+        aplicar_firewall(estado["subrede"], apagar=True)
+        for ficheiro in (passwd_file, estado_path()):
+            try:
+                ficheiro.unlink()
+            except OSError:
+                pass
+    return 0
+
+
+def cmd_parar():
+    estado = ler_estado()
+    if not estado or not _pid_vivo(estado.get("pid", 0)):
+        # Limpar restos mesmo sem processo (firewall/PIN).
+        if estado and estado.get("subrede"):
+            aplicar_firewall(estado["subrede"], apagar=True)
+        for ficheiro in (estado_dir() / "sessao.passwd",
+                         estado_path()):
+            try:
+                ficheiro.unlink()
+            except OSError:
+                pass
+        print("Nao ha partilha ativa. (Restos limpos.)")
+        return 0
+    try:
+        os.kill(int(estado["pid"]), signal.SIGTERM)
+    except (OSError, ValueError):
+        pass
+    for _ in range(50):
+        if not _pid_vivo(estado["pid"]):
+            break
+        time.sleep(0.1)
+    print("Partilha terminada: porta fechada, regra de firewall "
+          "removida e PIN apagado.")
+    return 0
+
+
+# ---------- cliente / descoberta ----------
+
+def parse_avahi(texto):
+    """Saida `avahi-browse -rtp` -> [{nome, ip, porta}]."""
+    achados = []
+    for linha in texto.splitlines():
+        partes = linha.split(";")
+        # =;iface;proto;nome;tipo;dominio;host;ip;porta;txt
+        if len(partes) >= 9 and partes[0] == "=" and \
+                SERVICO_MDNS in partes[4]:
+            achados.append({"nome": partes[3].replace("\\032", " "),
+                            "ip": partes[7],
+                            "porta": partes[8]})
+    return achados
+
+
+def cmd_descobrir():
+    if not shutil.which("avahi-browse"):
+        print("avahi-browse nao instalado (pacote avahi-utils): "
+              "usa o IP direto - cao-remoto ligar IP PIN")
+        return 1
+    res = run(["avahi-browse", "-rtp", SERVICO_MDNS], timeout=15)
+    achados = parse_avahi(res.stdout or "")
+    if not achados:
+        print("Nenhum PC C_A OS a partilhar encontrado nesta rede. "
+              "No outro PC: cao-remoto partilhar (e confirma que "
+              "estao na mesma rede).")
+        return 0
+    print("PCs a partilhar nesta rede:")
+    for pc in achados:
+        print(f"  {pc['nome']} - {pc['ip']}:{pc['porta']}  "
+              f"(cao-remoto ligar {pc['ip']} PIN)")
+    return 0
+
+
+def validar_destino(destino):
+    """IP privado ou nome .local; nunca internet publica."""
+    destino = destino.strip()
+    try:
+        addr = ipaddress.ip_address(destino)
+        return destino if (addr.is_private or
+                           addr.is_loopback) else None
+    except ValueError:
+        if destino.endswith(".local") and \
+                all(c.isalnum() or c in "-." for c in destino):
+            return destino
+        return None
+
+
+def comando_viewer(destino, passwd_file=None):
+    viewer = shutil.which("vncviewer") or \
+        shutil.which("xtigervncviewer")
+    if not viewer:
+        return None
+    cmd = [viewer]
+    if passwd_file:
+        cmd += ["-passwd", str(passwd_file)]
+    cmd.append(f"{destino}::{PORTA}")
+    return cmd
+
+
+def cmd_ligar(args):
+    if not args:
+        print("Uso: cao-remoto ligar IP [PIN]")
+        return 2
+    destino = validar_destino(args[0])
+    if not destino:
+        print("Destino recusado: so IPs da rede local (privados) "
+              "ou nomes .local. Remoto e para a rede de casa, "
+              "nunca pela internet.")
+        return 1
+    pin = args[1] if len(args) > 1 else ""
+    if pin and not (pin.isdigit() and len(pin) == 8):
+        print("PIN invalido: sao os 8 digitos mostrados no PC "
+              "que partilha.")
+        return 1
+    passwd_file = None
+    if pin:
+        if not shutil.which("x11vnc"):
+            print("x11vnc nao instalado para preparar o PIN; "
+                  "o visualizador vai pedir-to na ligacao.")
+        else:
+            pasta = estado_dir()
+            pasta.mkdir(parents=True, exist_ok=True)
+            passwd_file = pasta / "cliente.passwd"
+            res = run(["x11vnc", "-storepasswd", pin,
+                       str(passwd_file)])
+            if res.returncode != 0:
+                passwd_file = None
+            else:
+                passwd_file.chmod(0o600)
+    cmd = comando_viewer(destino, passwd_file)
+    if not cmd:
+        print("Visualizador VNC nao instalado (pacote "
+              "tigervnc-viewer): corre o update ou "
+              "sudo apt install tigervnc-viewer")
+        return 1
+    print(f"A ligar a {destino}:{PORTA}... quem esta no outro "
+          "PC tem de aprovar no popup.")
+    try:
+        return subprocess.run(cmd).returncode
+    finally:
+        if passwd_file:
+            try:
+                passwd_file.unlink()
+            except OSError:
+                pass
+
+
+def cmd_estado():
+    codigo = cmd_ethernet([])
+    estado = partilha_ativa()
+    if estado:
+        print(f"Remoto: A PARTILHAR em {estado['ip']}:{PORTA} "
+              f"ate as {time.strftime('%H:%M', time.localtime(estado['expira']))} "
+              "(1 ligacao, aprovacao no ecra). "
+              "Terminar: cao-remoto parar")
+    else:
+        print("Remoto: nao esta a partilhar (porta fechada). "
+              "Partilhar: cao-remoto partilhar")
+    nome, ip, _prefixo = ip_local_partilha()
+    if ip:
+        print(f"IP local: {ip} ({nome})")
+    return codigo
+
+
+def cmd_nota():
+    print("Ambiente de trabalho remoto do C_A OS - limites:\n"
+          "- So rede local de confianca (casa). Nunca internet, "
+          "nunca port-forwarding no router.\n"
+          "- PIN novo de 8 digitos por sessao + aprovacao "
+          "obrigatoria num popup neste ecra + 1 ligacao + "
+          "30 minutos. Depois fecha porta, firewall e PIN.\n"
+          "- VNC nao e TLS: dentro da rede local o trafego do "
+          "ecra/teclado nao tem encriptacao forte. Nao uses em "
+          "Wi-Fi publico nem redes de outras pessoas.\n"
+          "- Quem aprovares ve o teu ecra e controla rato e "
+          "teclado como se estivesse sentado ao PC.\n"
+          "- Ethernet: cao-remoto ethernet deteta cabo/"
+          "velocidade/IP; ethernet ligar pede DHCP. Sem cabo, "
+          "Wi-Fi (cao-wifi) continua a funcionar.")
+    return 0
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "estado"
+    if cmd in ("estado", "status"):
+        return cmd_estado()
+    if cmd == "ethernet":
+        return cmd_ethernet(argv[2:])
+    if cmd in ("partilhar", "share"):
+        return cmd_partilhar()
+    if cmd in ("parar", "stop"):
+        return cmd_parar()
+    if cmd in ("descobrir", "procurar"):
+        return cmd_descobrir()
+    if cmd in ("ligar", "connect"):
+        return cmd_ligar(argv[2:])
+    if cmd == "_anfitriao" and len(argv) > 2:
+        return cmd_anfitriao(argv[2])
+    if cmd in ("nota", "ajuda", "--help", "-h"):
+        return cmd_nota()
+    print("Uso: cao-remoto [estado|ethernet [ligar]|partilhar|"
+          "parar|descobrir|ligar IP [PIN]|nota]", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

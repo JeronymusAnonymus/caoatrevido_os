@@ -1162,12 +1162,22 @@ class Shell:
         self._refresh_rec_indicator()
 
     def _net_text(self):
+        # Fase 44: Ethernet com cabo tem prioridade no indicador.
         try:
-            for iface in Path("/sys/class/net").iterdir():
-                if iface.name == "lo":
+            ifaces = [i for i in Path("/sys/class/net").iterdir()
+                      if i.name != "lo"]
+            for iface in ifaces:
+                if (iface / "wireless").exists():
                     continue
+                try:
+                    cabo = (iface / "carrier").read_text().strip()
+                except Exception:
+                    cabo = ""
+                if cabo == "1" and (iface / "operstate").read_text().strip() == "up":
+                    return "Ethernet ●"
+            for iface in ifaces:
                 if (iface / "operstate").read_text().strip() == "up":
-                    return "Wi-Fi/Rede ●" if (iface / "wireless").exists() else "Rede ●"
+                    return "Wi-Fi ●" if (iface / "wireless").exists() else "Rede ●"
         except Exception:
             pass
         return "Sem rede ○"
@@ -1483,6 +1493,7 @@ class Shell:
             ("agenda", "📅", "Agenda e meteo"),
             ("telefone", "📱", "Telefone USB"),
             ("seguranca", "🛡", "Segurança"),
+            ("remoto", "🖥", "Remoto e Ethernet"),
             ("definicoes", "⚙", "Definições"),
             ("funcionalidades", "✦", "Funcionalidades"),
             ("ajuda", "?", "Ajuda"),
@@ -2780,6 +2791,49 @@ class Shell:
             status = tk.Label(content, text=self._net_text(), bg="#1c1c20",
                               fg=TEXT, font=("DejaVu Sans", 12))
             status.pack(anchor="w", padx=18, pady=4)
+            eth = tk.Label(content, text="Ethernet: a detetar…",
+                           bg="#232329", fg=TEXT, justify="left",
+                           anchor="w", padx=12,
+                           font=("DejaVu Sans", 12))
+            eth.pack(fill="x", padx=18, pady=(8, 2), ipady=8)
+            def eth_refresh():
+                def worker():
+                    try:
+                        out = subprocess.run(
+                            ["cao-remoto", "ethernet"],
+                            capture_output=True, text=True,
+                            timeout=30).stdout.strip()
+                    except Exception as exc:
+                        out = f"Ethernet: erro ao detetar ({exc})"
+                    self.root.after(0, lambda: eth.winfo_exists()
+                                    and eth.config(text=out))
+                threading.Thread(target=worker, daemon=True).start()
+            def eth_ligar():
+                eth.config(text="Ethernet: a pedir IP por DHCP…")
+                def worker():
+                    try:
+                        proc = subprocess.run(
+                            ["cao-remoto", "ethernet", "ligar"],
+                            capture_output=True, text=True,
+                            timeout=60)
+                        out = (proc.stdout + proc.stderr).strip()
+                    except Exception as exc:
+                        out = f"Ethernet: {exc}"
+                    self.root.after(0, lambda: (
+                        eth.winfo_exists() and eth.config(text=out),
+                        status.winfo_exists() and status.config(
+                            text=self._net_text())))
+                threading.Thread(target=worker, daemon=True).start()
+            eth_row = tk.Frame(content, bg="#1c1c20")
+            eth_row.pack(anchor="w", padx=18, pady=4)
+            for label, cmd in [("Detetar Ethernet", eth_refresh),
+                               ("Ligar Ethernet (DHCP)", eth_ligar),
+                               ("Remoto entre PCs",
+                                lambda: self.open_app("remoto"))]:
+                tk.Button(eth_row, text=label, command=cmd,
+                          bg="#3a3a41", fg=TEXT, borderwidth=0,
+                          padx=14, pady=8).pack(side="left", padx=(0, 8))
+            eth_refresh()
             listing = tk.Listbox(content, bg="#232329", fg=TEXT,
                                  font=("DejaVu Sans", 12), height=10,
                                  selectbackground=self.accent, borderwidth=0,
@@ -2795,9 +2849,10 @@ class Shell:
                                              timeout=60).stdout
                     except Exception as exc:
                         out = ""
-                        self.root.after(0, lambda: status.winfo_exists()
-                                        and status.config(
-                            text=f"Erro ao procurar redes: {exc}"))
+                        self.root.after(
+                            0, lambda exc=exc: status.winfo_exists()
+                            and status.config(
+                                text=f"Erro ao procurar redes: {exc}"))
                     found = []
                     for line in out.splitlines():
                         if "dBm" not in line:
@@ -9044,6 +9099,57 @@ class Shell:
                 ("Limites", lambda: run(["cao-seguranca", "nota"]))):
             tk.Button(bar, text=rotulo, command=fn).pack(side="left", padx=4)
         run(["cao-seguranca", "estado"])
+
+    def app_remoto(self):
+        """Remoto entre PCs + Ethernet (fase 44).
+
+        Partilhar gera PIN de sessao e exige aprovacao no popup
+        deste ecra; ligar pede IP local + PIN. Nada fica aberto
+        por defeito: cao-remoto fecha porta/firewall/PIN no fim.
+        """
+        body = self.window("remoto", "Remoto e Ethernet", 900, 660)
+        if body is None: return
+        self._app_header(body, "remoto", "Remoto e Ethernet")
+        tk.Label(body, text="Controlo gráfico entre PCs na mesma "
+                 "rede de casa. Partilhar: PIN novo + aprovação "
+                 "neste ecrã, 1 ligação, 30 min. Nunca pela "
+                 "internet.", bg="#1c1c20", fg=MUTED,
+                 wraplength=840, justify="left").pack(
+                     anchor="w", padx=16, pady=(4, 8))
+        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT,
+                       justify="left", anchor="nw", wraplength=850,
+                       font=("DejaVu Sans Mono", 13))
+        out.pack(fill="both", expand=True, padx=16, pady=8)
+        form = tk.Frame(body, bg="#1c1c20"); form.pack(fill="x", padx=16)
+        campo_ip = self._campo24(form, "IP do outro PC", 22)
+        campo_pin = self._campo24(form, "PIN (8 dígitos)", 16)
+        def run(args):
+            def worker():
+                _rc, txt = self._cli25(args)
+                self.root.after(0, lambda: out.config(text=txt))
+            threading.Thread(target=worker, daemon=True).start()
+        def ligar():
+            ip = campo_ip.get().strip(); pin = campo_pin.get().strip()
+            if not ip:
+                self.notify("Remoto", "Escreve o IP do outro PC "
+                            "(ou usa Descobrir).")
+                return
+            run(["cao-remoto", "ligar", ip] + ([pin] if pin else []))
+        botoes = (
+                ("Partilhar este PC", lambda: run(["cao-remoto", "partilhar"])),
+                ("Parar partilha", lambda: run(["cao-remoto", "parar"])),
+                ("Descobrir PCs", lambda: run(["cao-remoto", "descobrir"])),
+                ("Ligar ao outro PC", ligar),
+                ("Ethernet", lambda: run(["cao-remoto", "ethernet"])),
+                ("Ethernet DHCP", lambda: run(["cao-remoto", "ethernet", "ligar"])),
+                ("Estado", lambda: run(["cao-remoto", "estado"])))
+        for inicio in (0, 4):
+            bar = tk.Frame(body, bg="#1c1c20")
+            bar.pack(fill="x", padx=16, pady=4)
+            for rotulo, fn in botoes[inicio:inicio + 4]:
+                tk.Button(bar, text=rotulo, command=fn).pack(
+                    side="left", padx=4)
+        run(["cao-remoto", "estado"])
 
     def app_captura(self):
         body = self.window("captura", "Captura — ecrã e gravação", 560, 420)

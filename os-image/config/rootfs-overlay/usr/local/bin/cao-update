@@ -225,6 +225,40 @@ def ensure_graphics_drivers(runner=None, installed=None):
     return []
 
 
+REMOTE_PACKAGES = ("x11vnc", "tigervnc-viewer", "avahi-utils",
+                   "iproute2")
+
+
+def ensure_remote_packages(runner=None, installed=None):
+    """Remoto/Ethernet em instalacoes antigas (fase 44).
+
+    ISO nova ja traz x11vnc/viewer/avahi-utils/iproute2; o
+    update instala o que faltar para cao-remoto funcionar sem
+    ISO nova. Falha = aviso honesto, nao desfaz o update.
+    """
+    runner = runner or (lambda cmd: subprocess.run(
+        cmd, capture_output=True, text=True))
+    if installed is None:
+        installed = set()
+        proc = runner(["dpkg-query", "-W", "-f=${Package}\n"] +
+                      list(REMOTE_PACKAGES))
+        if getattr(proc, "returncode", 1) == 0:
+            installed = set((proc.stdout or "").split())
+    missing = [p for p in REMOTE_PACKAGES if p not in installed]
+    if not missing:
+        return []
+    print("A instalar remoto/Ethernet em falta: " +
+          ", ".join(missing) + "...")
+    runner(["apt-get", "update"])
+    proc = runner(["apt-get", "install", "-y",
+                   "--no-install-recommends"] + missing)
+    if getattr(proc, "returncode", 1) != 0:
+        return ["remoto/Ethernet nao instalado (" +
+                ", ".join(missing) + "); tenta: sudo apt install " +
+                " ".join(missing)]
+    return []
+
+
 def ensure_boot_splash(dest_root=Path("/"), runner=None):
     """Bootlogo sempre: quiet splash no GRUB + tema Plymouth cao.
 
@@ -376,7 +410,7 @@ def apply(remote):
     copied = sync_overlay(overlay)
     print(f"Comandos sincronizados: {len(copied)} "
           f"({', '.join(copied[:6])}, ...)")
-    for required in ("cao-kapes", "cao-utilizadores", "cao-update"):
+    for required in ("cao-kapes", "cao-utilizadores", "cao-remoto", "cao-update"):
         if required not in copied:
             raise RuntimeError(
                 f"overlay sem {required} - update abortado")
@@ -402,6 +436,8 @@ def apply(remote):
                   "default-jdk-headless")
     for aviso in ensure_graphics_drivers():
         print("AVISO video: " + aviso)
+    for aviso in ensure_remote_packages():
+        print("AVISO remoto: " + aviso)
     for aviso in ensure_boot_splash():
         print("AVISO boot: " + aviso)
     RELEASE_FILE.write_text(

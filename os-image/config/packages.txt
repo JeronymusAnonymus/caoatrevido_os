@@ -163,3 +163,10 @@ plymouth-themes
 # Fase 42: fallback janelas externas (dock/Alt+Tab EWMH)
 wmctrl
 xdotool
+# Fase 44: remoto entre PCs (x11vnc anfitriao com PIN+aprovacao,
+# tigervnc-viewer cliente, avahi-utils descoberta mDNS) +
+# Ethernet (iproute2: ip link/addr/route; DHCP ja e networkd).
+x11vnc
+tigervnc-viewer
+avahi-utils
+iproute2
