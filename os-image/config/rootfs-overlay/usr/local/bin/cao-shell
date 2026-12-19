@@ -1494,6 +1494,7 @@ class Shell:
             ("telefone", "📱", "Telefone USB"),
             ("seguranca", "🛡", "Segurança"),
             ("remoto", "🖥", "Remoto e Ethernet"),
+            ("hardware", "🔧", "Hardware e Drivers"),
             ("definicoes", "⚙", "Definições"),
             ("funcionalidades", "✦", "Funcionalidades"),
             ("ajuda", "?", "Ajuda"),
@@ -9150,6 +9151,38 @@ class Shell:
                 tk.Button(bar, text=rotulo, command=fn).pack(
                     side="left", padx=4)
         run(["cao-remoto", "estado"])
+
+    def app_hardware(self):
+        """Centro de Hardware e Drivers (fase 45)."""
+        body = self.window("hardware", "Hardware e Drivers", 900, 660)
+        if body is None: return
+        self._app_header(body, "hardware", "Hardware e Drivers")
+        tk.Label(body, text="GPU, áudio, Wi-Fi, Ethernet, impressora, "
+                 "Bluetooth e câmara detetados; drivers em falta "
+                 "instalam-se num clique. Limpeza só com prévia.",
+                 bg="#1c1c20", fg=MUTED, wraplength=840,
+                 justify="left").pack(anchor="w", padx=16, pady=(4, 8))
+        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT,
+                       justify="left", anchor="nw", wraplength=850,
+                       font=("DejaVu Sans Mono", 13))
+        out.pack(fill="both", expand=True, padx=16, pady=8)
+        def run(args):
+            def worker():
+                _rc, txt = self._cli25(args)
+                self.root.after(0, lambda: out.config(text=txt))
+            threading.Thread(target=worker, daemon=True).start()
+        botoes = (("Detetar hardware", lambda: run(["cao-hardware", "estado"])),
+                ("Instalar em falta", lambda: run(["pkexec", "cao-hardware", "instalar"])),
+                ("Exportar relatório", lambda: run(["cao-hardware", "relatorio"])),
+                ("Apps de arranque", lambda: run(["cao-hardware", "arranque"])),
+                ("Prévia de limpeza", lambda: run(["cao-hardware", "limpeza"])),
+                ("Limpar cache/lixo", lambda: run(["cao-hardware", "limpeza", "--sim"])))
+        for inicio in (0, 3):
+            bar = tk.Frame(body, bg="#1c1c20"); bar.pack(fill="x", padx=16, pady=4)
+            for rotulo, fn in botoes[inicio:inicio + 3]:
+                tk.Button(bar, text=rotulo, command=fn).pack(side="left", padx=4)
+        run(["cao-hardware", "estado"])
+
 
     def app_captura(self):
         body = self.window("captura", "Captura — ecrã e gravação", 560, 420)

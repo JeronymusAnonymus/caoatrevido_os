@@ -170,3 +170,10 @@ x11vnc
 tigervnc-viewer
 avahi-utils
 iproute2
+
+# Fase 45: Centro de Hardware e Drivers
+pciutils
+usbutils
+v4l-utils
+wpasupplicant
+iw

@@ -226,7 +226,8 @@ def ensure_graphics_drivers(runner=None, installed=None):
 
 
 REMOTE_PACKAGES = ("x11vnc", "tigervnc-viewer", "avahi-utils",
-                   "iproute2")
+                   "iproute2", "pciutils", "usbutils",
+                   "v4l-utils", "wpasupplicant", "iw")
 
 
 def ensure_remote_packages(runner=None, installed=None):

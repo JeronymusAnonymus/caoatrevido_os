@@ -112,7 +112,7 @@ class Fase44RemotoEthernet(unittest.TestCase):
 
     def test_versao_42_44(self):
         v = json.loads((ROOT / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("4.2", 44))
+        self.assertEqual((v["version"], v["build"]), ("4.3", 45))
         self.assertIn("Fase 44", v["description"])
 
 if __name__ == "__main__":
