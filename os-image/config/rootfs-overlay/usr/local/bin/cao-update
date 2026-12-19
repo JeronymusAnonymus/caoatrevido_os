@@ -3,9 +3,17 @@
 
 Fonte: repositório público JeronymusAnonymus/caoatrevido_os (GitHub).
 Verifica os-image/VERSION.json no main; aplica descarregando o tarball
-do repo, com backup e troca atómica de /opt/cao-os (+ shell/loja/
-lunar/tlauncher, ícones e wallpaper; Java built-in instalado via
-apt se ainda faltar). Falha = rollback. Sem token, só HTTPS público.
+do repo, com backup e troca atómica de /opt/cao-os (+ TODOS os
+comandos cao* do overlay, ícones e wallpaper; Java built-in
+instalado via apt se ainda faltar). Falha = rollback. Sem token,
+só HTTPS público.
+
+Uso claro:
+  cao-update            só VERIFICA (não instala nada)
+  cao-update verificar  só verifica
+  cao-update aplicar    instala E re-sincroniza todos os cao*
+                        mesmo já estando na versão mais recente
+                        (comandos novos em falta chegam assim)
 """
 import json
 import os
@@ -99,7 +107,43 @@ def check():
         print(f"Descrição: {remote.get('description', '')}")
         return 1, local, remote
     print("Já tens a versão mais recente.")
+    print("Isto só verificou. Para instalar/re-sincronizar "
+          "comandos em falta: cao-update aplicar")
     return 0, local, remote
+
+
+def overlay_commands(overlay):
+    """Todos os comandos cao* do overlay (nunca lista fixa).
+
+    Lista fixa foi o bug da fase 39: comandos novos (cao-kapes)
+    nunca chegavam porque apply() só copiava 6 nomes escritos
+    à mão. Deriva do overlay: cao e cao-* executáveis.
+    """
+    bin_dir = Path(overlay) / "usr/local/bin"
+    if not bin_dir.is_dir():
+        return []
+    return sorted(p for p in bin_dir.iterdir()
+                  if p.is_file() and (p.name == "cao"
+                                      or p.name.startswith("cao-")))
+
+
+def sync_overlay(overlay, dest_root=Path("/")):
+    """Copia TODOS os cao* + wallpaper; devolve nomes copiados."""
+    overlay = Path(overlay)
+    dest_root = Path(dest_root)
+    copied = []
+    for src in overlay_commands(overlay):
+        dst = dest_root / "usr/local/bin" / src.name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        dst.chmod(0o755)
+        copied.append(src.name)
+    wallpaper = overlay / "usr/share/cao/wallpaper.png"
+    if wallpaper.exists():
+        dst = dest_root / "usr/share/cao/wallpaper.png"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(wallpaper, dst)
+    return copied
 
 
 def apply(remote):
@@ -148,21 +192,16 @@ def apply(remote):
         if backup.exists() and not target.exists():
             backup.rename(target)
         raise
-    # Shell/loja/lunar/tlauncher/wallpaper da imagem
+    # TODOS os comandos cao* do overlay (fase 40: sem lista
+    # fixa, para comandos novos chegarem sempre) + wallpaper.
     overlay = repo / "os-image/config/rootfs-overlay"
-    for rel in ["usr/local/bin/cao-shell", "usr/local/bin/cao-loja",
-                "usr/local/bin/cao-lunar",
-                "usr/local/bin/cao-tlauncher",
-                "usr/local/bin/cao-desktop",
-                "usr/local/bin/cao-update",
-                "usr/share/cao/wallpaper.png"]:
-        src = overlay / rel
-        if src.exists():
-            dst = Path("/") / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
-            if rel.startswith("usr/local/bin"):
-                dst.chmod(0o755)
+    copied = sync_overlay(overlay)
+    print(f"Comandos sincronizados: {len(copied)} "
+          f"({', '.join(copied[:6])}, ...)")
+    for required in ("cao-kapes", "cao-utilizadores", "cao-update"):
+        if required not in copied:
+            raise RuntimeError(
+                f"overlay sem {required} - update abortado")
     # Ícones exclusivos regenerados (novos ícones nos updates)
     make_icons = repo / "os-image/config/make-icons.py"
     if make_icons.exists():
@@ -296,20 +335,31 @@ def patches_apply():
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "verificar"
     if cmd in ("verificar", "check"):
+        # Sem argumentos = verificar: diz claramente que nao
+        # instalou nada e qual e o comando de instalar.
         code, _l, _r = check()
+        if len(argv) <= 1:
+            print("cao-update sozinho só verifica. "
+                  "Para instalar: cao-update aplicar")
         return 0 if code in (0, 1) else 2
     if cmd in ("aplicar", "update"):
         # Update completo: C_A OS (repo) + patches do sistema (Debian).
         code, _local, remote = check()
-        if code == 1:
+        if code in (0, 1):
+            # code 0 = ja na ultima versao: re-sincroniza na
+            # mesma, para comandos cao* em falta chegarem
+            # (ex.: cao-kapes numa instalacao que ja subiu
+            # de versao com o updater antigo).
+            if code == 0:
+                print("Já na versão mais recente - a "
+                      "re-sincronizar todos os comandos cao* "
+                      "mesmo assim...")
             try:
                 apply(remote)
             except Exception as exc:
                 print(f"Update C_A falhou (sistema anterior mantido): {exc}",
                       file=sys.stderr)
                 return 1
-        elif code == 0:
-            print("C_A OS já está na versão mais recente.")
         else:
             print("C_A OS: sem ligação ao GitHub; a verificar patches "
                   "do sistema na mesma.")

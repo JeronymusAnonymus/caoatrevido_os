@@ -21,6 +21,6 @@ class Fase32Test(unittest.TestCase):
         self.assertIn("Disco:", run("cao-saude", ["estado"], {}).stdout)
     def test_version(self):
         v = json.loads((BIN.parents[4] / "VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("3.0", 32))
+        self.assertEqual((v["version"], v["build"]), ("3.8", 40))
 if __name__ == "__main__":
     unittest.main()

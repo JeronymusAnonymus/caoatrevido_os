@@ -164,4 +164,8 @@ update-initramfs -u
 rm -f /var/lib/dbus/machine-id
 rm -rf /tmp/packages.txt /root/.cache
 
-chmod +x /usr/local/bin/cao-telefone 2>/dev/null || true
+# Fase 40: TODOS os comandos cao* executaveis (sem lista fixa,
+# comandos novos como cao-kapes/cao-utilizadores incluidos).
+chmod +x /usr/local/bin/cao /usr/local/bin/cao-* 2>/dev/null || true
+# Home principal privada (700): Kapês isolado dos outros users.
+chmod 700 /home/cao 2>/dev/null || true

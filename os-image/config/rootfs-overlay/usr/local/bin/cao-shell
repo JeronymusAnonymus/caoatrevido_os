@@ -350,6 +350,19 @@ def keyboard_layout(cfg=None):
     return layout if layout in KEYBOARD_LAYOUTS else "pt"
 
 
+def human_users():
+    """Utilizadores Linux reais (UID>=1000) p/ Contas/login."""
+    try:
+        import pwd as _pwd
+        users = [e.pw_name for e in _pwd.getpwall()
+                 if e.pw_uid >= 1000
+                 and "nologin" not in (e.pw_shell or "")
+                 and "false" not in (e.pw_shell or "")]
+        return sorted(users) or [os.environ.get("USER") or "cao"]
+    except Exception:
+        return [os.environ.get("USER") or "cao"]
+
+
 def local_profile_name(cfg=None):
     """Nome do perfil local: o guardado, Cao_Atrevido só para o
     Miguel (identidade admin), senão genérico Utilizador."""
@@ -460,6 +473,11 @@ class Shell:
         self.windows = {}
         self._focus_order = []
         self._alt_tab_open = False
+        self._win_titles = {}
+        self._win_bars = {}
+        self._win_geom = {}
+        self._overview = None
+        self._overview_sel = 0
         self._wallpaper()
         self._menubar()
         self._desktop_icons()
@@ -472,9 +490,24 @@ class Shell:
                        lambda e: self._toggle_lupa())
         self.root.bind("<Control-Alt-v>",
                        lambda e: self._toggle_leitor())
-        self.root.bind("<Alt-Tab>", lambda e: self.alt_tab())
-        self.root.bind("<Mod4-Left>", lambda e: self.snap_focused("left"))
-        self.root.bind("<Mod4-Right>", lambda e: self.snap_focused("right"))
+        # Fase 40 multitasking: Alt+Tab com overview (Tab muda,
+        # largar Alt/Enter/clicar ativa, Esc cancela), snap
+        # metades/quartos/maximizar/restaurar, minimizar a serio.
+        self.root.bind_all("<Alt-Tab>", lambda e: self.alt_tab())
+        self.root.bind_all("<Control-Alt-Tab>",
+                           lambda e: self.window_overview())
+        for seq, side in [("<Mod4-Left>", "left"),
+                          ("<Mod4-Right>", "right"),
+                          ("<Mod4-Up>", "max"),
+                          ("<Mod4-Down>", "restore"),
+                          ("<Mod4-1>", "top-left"),
+                          ("<Mod4-2>", "top-right"),
+                          ("<Mod4-3>", "bottom-left"),
+                          ("<Mod4-4>", "bottom-right")]:
+            self.root.bind_all(seq, lambda e, sd=side:
+                               self.snap_focused(sd))
+        self.root.bind_all("<Mod4-m>",
+                           lambda e: self.minimize_focused())
         # Fase 11: cada area do OS abre o seu menu de funcionalidades
         for seq, area in [("<Control-Alt-d>", "Definicoes"),
                           ("<Control-Alt-e>", "Explorer"),
@@ -1269,9 +1302,10 @@ class Shell:
             b.bind("<Button-3>", lambda e, a=app_id, n=name:
                    self._dock_menu(e, a, n))
             self.dock_buttons[app_id] = b
-            dot = tk.Label(dock, text="·", bg=GLASS, fg=self.accent,
-                           font=("DejaVu Sans", 16, "bold"))
-            dot.place_forget()
+            # Indicador dock: ● focada / · aberta / ○ minimizada
+            dot = tk.Label(cell, text=" ", bg=GLASS, fg=MUTED,
+                           font=("DejaVu Sans", 9, "bold"))
+            dot.pack(pady=(0, 1))
             b._dot = dot
         sep = tk.Label(dock, text="│", bg=GLASS, fg=MUTED)
         sep.pack(side="left", padx=2)
@@ -1286,8 +1320,7 @@ class Shell:
     # ---------- janelas ----------
     def window(self, key, title, w=720, h=480):
         if key in self.windows and self.windows[key].winfo_exists():
-            self.windows[key].lift()
-            self.windows[key].focus_force()
+            self.restore_window(key)
             return None
         win = tk.Toplevel(self.root)
         win.title(title)
@@ -1331,7 +1364,11 @@ class Shell:
         bar.bind("<B1-Motion>", move)
         bar.bind("<ButtonRelease-1>", release)
         win.bind("<FocusIn>", lambda e, k=key: self._note_focus(k))
+        win.bind("<ButtonPress-1>", lambda e, k=key:
+                 self._note_focus(k), add="+")
         self.windows[key] = win
+        self._win_titles[key] = title
+        self._win_bars[key] = bar
         self._note_focus(key)
         self._refresh_dock_dots()
         win.lift()
@@ -1341,13 +1378,52 @@ class Shell:
         if action == "close":
             win.destroy()
             self.windows.pop(key, None)
+            self._win_titles.pop(key, None)
+            self._win_bars.pop(key, None)
+            self._win_geom.pop(key, None)
             self._focus_order = [k for k in self._focus_order if k != key]
             self._refresh_dock_dots()
+            self._focus_next()
         elif action == "min":
+            # Minimizar a serio: fica escondida ate restaurar
+            # pela dock, Alt+Tab/overview ou abrir a app outra vez.
+            self._win_geom.setdefault(key, win.geometry())
             win.withdraw()
-            self.root.after(10, lambda: self._dock_restore(key, win))
+            self._refresh_dock_dots()
+            self._focus_next(exclude=key)
         elif action == "max":
-            win.geometry(f"{self.W - 24}x{self.H - 130}+12+42")
+            self._snap(win, "max", key)
+
+    def restore_window(self, key):
+        win = self.windows.get(key)
+        if win is None or not win.winfo_exists():
+            return False
+        win.deiconify()
+        win.lift()
+        win.focus_force()
+        self._note_focus(key)
+        self._refresh_dock_dots()
+        return True
+
+    def minimize_focused(self):
+        for key in reversed(self._focus_order):
+            win = self.windows.get(key)
+            if win is not None and win.winfo_exists() \
+                    and win.state() != "withdrawn":
+                self._win_action("min", win, key)
+                return
+
+    def _focus_next(self, exclude=None):
+        for key in reversed(self._focus_order):
+            if key == exclude:
+                continue
+            win = self.windows.get(key)
+            if win is not None and win.winfo_exists() \
+                    and win.state() != "withdrawn":
+                win.lift()
+                win.focus_force()
+                self._note_focus(key)
+                return
 
     def _dock_restore(self, key, win):
         # Clicar no ícone da dock restaura (open_app levanta a janela).
@@ -2499,6 +2575,7 @@ class Shell:
             card_button(name_frame, "Guardar nome", save_profile_name,
                         accent=True)
             lock_password_card()
+            self._contas_multiuser(content, card, card_button)
             self._contas_extra(content, card, card_button, save_cfg)
 
         # ----- Hora e idioma -----
@@ -9295,46 +9372,183 @@ class Shell:
         self.notify("Captura de ecrã", "Não consegui capturar (scrot).")
 
     # ---------- janelas: snap / alt-tab / dock ----------
-    def _snap(self, win, side):
-        w = self.W // 2
-        x = 0 if side == "left" else self.W - w
-        win.geometry(f"{w}x{self.H - 120}+{x}+42")
+    def _snap(self, win, side, key=None):
+        """Snap tiling: metades, quartos, maximizar, restaurar."""
+        if key and side != "restore":
+            self._win_geom.setdefault(key, win.geometry())
+        top, bottom = 42, self.H - 120
+        height = bottom - top
+        half_w, half_h = self.W // 2, height // 2
+        geoms = {
+            "left": (half_w, height, 0, top),
+            "right": (half_w, height, self.W - half_w, top),
+            "top-left": (half_w, half_h, 0, top),
+            "top-right": (half_w, half_h, self.W - half_w, top),
+            "bottom-left": (half_w, half_h, 0, top + half_h),
+            "bottom-right": (half_w, half_h, self.W - half_w,
+                             top + half_h),
+            "max": (self.W - 24, self.H - 130, 12, top),
+        }
+        if side == "restore":
+            saved = self._win_geom.pop(key, None) if key else None
+            if saved:
+                win.geometry(saved)
+            else:
+                self._win_action("min", win, key)
+            return
+        w, h, x, y = geoms.get(side, geoms["left"])
+        win.geometry(f"{w}x{h}+{x}+{y}")
+        win.deiconify()
+        win.lift()
+        win.focus_force()
+        if key:
+            self._note_focus(key)
 
     def snap_focused(self, side):
         for key in reversed(self._focus_order):
             win = self.windows.get(key)
             if win is not None and win.winfo_exists():
-                self._snap(win, side)
+                self._snap(win, side, key)
                 return
 
     def _note_focus(self, key):
         self._focus_order = [k for k in self._focus_order if k != key]
         self._focus_order.append(key)
+        # Foco visivel: barra da janela focada em destaque.
+        for k, bar in list(self._win_bars.items()):
+            try:
+                if bar.winfo_exists():
+                    bar.configure(bg=GLASS_LIGHT if k == key else GLASS)
+            except Exception:
+                pass
+        self._refresh_dock_dots()
 
-    def alt_tab(self):
-        keys = [k for k in reversed(self._focus_order)
+    def _open_window_keys(self):
+        return [k for k in reversed(self._focus_order)
                 if k in self.windows and self.windows[k].winfo_exists()
                 and k not in ("launchpad",)]
-        if len(keys) < 2:
+
+    def alt_tab(self):
+        """Alt+Tab: overview; Tab seguinte muda a selecao."""
+        keys = self._open_window_keys()
+        if not keys:
             return
-        target = keys[1]
-        win = self.windows[target]
-        win.deiconify()
-        win.lift()
+        if self._overview is not None and \
+                self._overview.winfo_exists():
+            self._overview_sel = (self._overview_sel + 1) % len(keys)
+            self._draw_overview(keys)
+            return
+        # Comeca na janela anterior (troca rapida largando Alt).
+        self._overview_sel = 1 if len(keys) > 1 else 0
+        self.window_overview()
+
+    def window_overview(self):
+        keys = self._open_window_keys()
+        if not keys:
+            self.notify("Janelas", "Sem janelas abertas.")
+            return
+        if self._overview is not None and \
+                self._overview.winfo_exists():
+            self._close_overview()
+            return
+        win = tk.Toplevel(self.root)
+        win.attributes("-fullscreen", True)
+        win.configure(bg=self.bg_dark)
+        win.grab_set()
+        self._overview = win
+        self._overview_sel = min(self._overview_sel, len(keys) - 1)
+        self._draw_overview(keys)
+        win.bind("<Tab>", lambda e: self.alt_tab())
+        win.bind("<Alt-Tab>", lambda e: self.alt_tab())
+        win.bind("<Left>", lambda e: self._overview_move(-1))
+        win.bind("<Right>", lambda e: self._overview_move(1))
+        win.bind("<Return>", lambda e: self._overview_activate())
+        win.bind("<Escape>", lambda e: self._close_overview())
+        win.bind("<KeyRelease-Alt_L>",
+                 lambda e: self._overview_activate())
+        win.bind("<KeyRelease-Alt_R>",
+                 lambda e: self._overview_activate())
         win.focus_force()
-        self._note_focus(target)
+
+    def _overview_move(self, delta):
+        keys = self._open_window_keys()
+        if keys:
+            self._overview_sel = (self._overview_sel + delta) % len(keys)
+            self._draw_overview(keys)
+
+    def _draw_overview(self, keys):
+        win = self._overview
+        if win is None or not win.winfo_exists():
+            return
+        for child in win.winfo_children():
+            child.destroy()
+        tk.Label(win, text="Janelas abertas", bg=self.bg_dark,
+                 fg="white", font=("DejaVu Sans", 30, "bold")
+                 ).pack(pady=(60, 6))
+        tk.Label(win, text="Alt+Tab / setas muda · Enter ou largar "
+                           "Alt abre · Esc cancela · Super+setas "
+                           "snap · Super+1-4 quartos · Super+M "
+                           "minimiza",
+                 bg=self.bg_dark, fg=MUTED,
+                 font=("DejaVu Sans", 12)).pack(pady=(0, 24))
+        row = tk.Frame(win, bg=self.bg_dark)
+        row.pack()
+        for i, key in enumerate(keys):
+            w = self.windows[key]
+            minimized = w.state() == "withdrawn"
+            sel = i == self._overview_sel
+            card = tk.Frame(row, bg=self.accent if sel else GLASS,
+                            padx=4, pady=4)
+            card.pack(side="left", padx=10)
+            inner = tk.Frame(card, bg="#1c1c20", width=200, height=140)
+            inner.pack()
+            inner.pack_propagate(False)
+            title = self._win_titles.get(key, key)
+            for widget in (card, inner):
+                widget.bind("<Button-1>",
+                            lambda e, k=key: self._overview_activate(k))
+            tk.Label(inner, text=title, bg="#1c1c20", fg="white",
+                     font=("DejaVu Sans", 15, "bold"),
+                     wraplength=180).pack(pady=(34, 4))
+            tk.Label(inner,
+                     text="minimizada" if minimized else
+                     ("focada" if i == 0 else "aberta"),
+                     bg="#1c1c20", fg=self.accent if sel else MUTED,
+                     font=("DejaVu Sans", 11)).pack()
+
+    def _overview_activate(self, key=None):
+        keys = self._open_window_keys()
+        if key is None and keys:
+            key = keys[min(self._overview_sel, len(keys) - 1)]
+        self._close_overview()
+        if key:
+            self.restore_window(key)
+
+    def _close_overview(self):
+        if self._overview is not None and \
+                self._overview.winfo_exists():
+            try:
+                self._overview.grab_release()
+            except Exception:
+                pass
+            self._overview.destroy()
+        self._overview = None
 
     def _refresh_dock_dots(self):
+        focused = self._focus_order[-1] if self._focus_order else None
         for app_id, btn in getattr(self, "dock_buttons", {}).items():
             dot = getattr(btn, "_dot", None)
             if dot is None:
                 continue
-            running = app_id in self.windows and \
-                self.windows[app_id].winfo_exists()
-            if running:
-                dot.place(in_=btn, relx=0.5, rely=1.0, anchor="n")
+            win = self.windows.get(app_id)
+            if win is None or not win.winfo_exists():
+                dot.config(text=" ", fg=MUTED)
+            elif win.state() == "withdrawn":
+                dot.config(text="○", fg=MUTED)
+            elif app_id == focused:
+                dot.config(text="●", fg=self.accent)
             else:
-                dot.place_forget()
+                dot.config(text="·", fg="#e8e8ee")
 
     def _dock_menu(self, event, app_id, name):
         menu = tk.Menu(self.root, tearoff=0, bg=GLASS, fg=TEXT,
@@ -9343,9 +9557,26 @@ class Shell:
                          command=lambda: self.open_app(app_id))
         if app_id in self.windows:
             menu.add_command(
+                label="Restaurar / focar",
+                command=lambda: self.restore_window(app_id))
+            menu.add_command(
+                label="Minimizar",
+                command=lambda: self._win_action(
+                    "min", self.windows[app_id], app_id))
+            menu.add_command(
+                label="Snap esquerda",
+                command=lambda: self._snap(
+                    self.windows[app_id], "left", app_id))
+            menu.add_command(
+                label="Snap direita",
+                command=lambda: self._snap(
+                    self.windows[app_id], "right", app_id))
+            menu.add_command(
                 label="Fechar janela",
                 command=lambda: self._win_action(
                     "close", self.windows[app_id], app_id))
+        menu.add_command(label="Ver todas as janelas",
+                         command=self.window_overview)
         menu.tk_popup(event.x_root, event.y_root - 60)
 
 
@@ -10030,6 +10261,23 @@ def login_screen_fase7(self, login=False):
         tk.Label(name_row, text=" Tag: ADMIN ", bg=self.accent,
                  fg="white", font=("DejaVu Sans", 11, "bold")).pack(
                      side="left")
+    # Fase 40: seletor de utilizador (contas reais deste PC).
+    # A sessao grafica e da conta que fez login na consola;
+    # escolher outra conta explica a troca (logout + login).
+    _users = human_users()
+    _current = os.environ.get("USER") or ""
+    if len(_users) > 1:
+        chooser = tk.Frame(win, bg=self.bg_dark)
+        chooser.pack(pady=(2, 4))
+        tk.Label(chooser, text="Utilizador:", bg=self.bg_dark,
+                 fg=MUTED, font=("DejaVu Sans", 11)).pack(side="left",
+                                                           padx=4)
+        for _u in _users:
+            _sel = (_u == _current)
+            tk.Label(chooser, text=("● " if _sel else "○ ") + _u,
+                     bg=self.accent if _sel else GLASS_LIGHT,
+                     fg="white", font=("DejaVu Sans", 12, "bold"),
+                     padx=12, pady=5).pack(side="left", padx=3)
     mode = {"pin": bool(self.cfg.get("pin_hash"))}
     entry = tk.Entry(win, show="●", font=("DejaVu Sans", 18),
                      justify="center", bg=GLASS_LIGHT, fg=TEXT,
@@ -10233,6 +10481,79 @@ def lock_screen_fase7(self, login=False):
 
     poll_usb()
 
+
+def _contas_multiuser(self, content, card, card_button):
+    """Fase 40: multi-user real em Definições > Contas.
+
+    Criar utilizador Linux sem sudo por defeito (pasta pessoal
+    700, perfil/PIN/Kapês isolados na home dele). So quem ja
+    tem sudo cria contas; a password vai por stdin ao
+    cao-utilizadores, nunca fica guardada no shell.
+    """
+    users = human_users()
+    frame = card("Utilizadores deste PC (multi-user)",
+                 "Contas: " + ", ".join(users) + ". Novo utilizador "
+                 "nasce SEM sudo, com pasta privada (700) e Kapês "
+                 "isolado - nao le as tuas pastas nem o teu Kapês.")
+    form = tk.Frame(frame, bg="#232329")
+    form.pack(side="right", padx=12, pady=10)
+    tk.Label(form, text="Nome novo", bg="#232329", fg=MUTED,
+             font=("DejaVu Sans", 10)).pack(anchor="w")
+    name_entry = tk.Entry(form, font=("DejaVu Sans", 12),
+                          bg="#1c1c20", fg=TEXT,
+                          insertbackground=TEXT, borderwidth=0,
+                          width=16)
+    name_entry.pack(ipady=5, pady=(0, 6))
+    tk.Label(form, text="Password dele", bg="#232329", fg=MUTED,
+             font=("DejaVu Sans", 10)).pack(anchor="w")
+    pass_entry = tk.Entry(form, show="\u25cf",
+                          font=("DejaVu Sans", 12),
+                          bg="#1c1c20", fg=TEXT,
+                          insertbackground=TEXT, borderwidth=0,
+                          width=16)
+    pass_entry.pack(ipady=5)
+
+    def criar():
+        nome = name_entry.get().strip().lower()
+        password = pass_entry.get()
+        if not nome or len(password) < 4:
+            self.notify("Contas", "Nome (minusculas, sem espacos) "
+                                  "e password (min. 4).")
+            return
+        try:
+            proc = subprocess.run(
+                ["sudo", "-n", "cao-utilizadores", "criar", nome],
+                input=password + "\n", capture_output=True,
+                text=True, timeout=60)
+            out = (proc.stdout or proc.stderr or "").strip()
+        except Exception as exc:
+            out = f"Falhou: {exc}"
+        pass_entry.delete(0, "end")
+        self.notify("Contas", out or "Sem resposta do sistema. "
+                    "No terminal: sudo cao-utilizadores criar "
+                    + nome)
+
+    def listar():
+        try:
+            proc = subprocess.run(["cao-utilizadores", "listar"],
+                                  capture_output=True, text=True,
+                                  timeout=20)
+            out = (proc.stdout or "").strip()
+        except Exception as exc:
+            out = str(exc)
+        self.notify("Utilizadores", out or ", ".join(users))
+
+    actions = card("Criar / listar utilizadores",
+                   "Criar pede sudo da tua conta; o novo fica sem "
+                   "sudo. Listar mostra contas e quem tem sudo.")
+    card_button(actions, "Criar utilizador (sem sudo)", criar,
+                accent=True)
+    card_button(actions, "Listar", listar)
+    note = card("Trocar de utilizador",
+                "Sai da sessao, entra na consola com a outra "
+                "conta e escreve startx. O seletor no login "
+                "mostra as contas deste PC.")
+    card_button(note, "Sair da sessão", self.root.destroy)
 
 def _contas_extra(self, content, card, card_button, save_cfg):
     # PIN de início de sessão (desenho: iniciar sessão c/ PIN)
@@ -11941,6 +12262,7 @@ Shell.hacked_warning = hacked_warning
 Shell.lock_screen = lock_screen_fase7
 Shell.login_screen = login_screen_fase7
 Shell._contas_extra = _contas_extra
+Shell._contas_multiuser = _contas_multiuser
 Shell.app_assistente = app_assistente
 Shell.app_config_inicial = app_config_inicial
 Shell.app_atalhos = app_atalhos

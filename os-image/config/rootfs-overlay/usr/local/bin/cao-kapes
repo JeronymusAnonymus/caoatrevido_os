@@ -19,10 +19,17 @@ So funciona com a identidade local do dono
 (~/.config/cao/identity.json com o nick do Cao_Atrevido); para
 qualquer outra identidade recusa sem mostrar nada.
 
+Multi-user (fase 40): o dicionario vive na home de CADA conta
+(~/.config/cao/kapes.json, ficheiro 600, pastas 700, home 700),
+por isso outro utilizador normal nao le o Kapês do Miguel -
+nem com identidade falsificada na conta dele, porque o
+dicionario do Miguel nao esta la. So o Cao_Atrevido usa o dele.
+
 Limites honestos: a identidade local e um ficheiro na maquina -
-quem tiver acesso total ao disco pode falsifica-la. A protecao
-real e o dicionario nunca sair da maquina (permissoes 600, nunca
-publicado, nunca sincronizado) e os avisos guardarem so o codigo.
+quem tiver sudo/root ou acesso total ao disco pode falsifica-la
+e ler tudo. A protecao real e o dicionario nunca sair da
+maquina (600/700, nunca publicado/sincronizado) e os avisos
+guardarem so o codigo.
 """
 import json
 import os
@@ -68,6 +75,13 @@ def load_dict():
 
 def save_private(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Pastas 700 ate a home: outro utilizador nem entra.
+    for parent in (path.parent, path.parent.parent):
+        try:
+            if str(parent).startswith(str(HOME)):
+                os.chmod(parent, 0o700)
+        except OSError:
+            pass
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1))
     try:
         os.chmod(path, 0o600)

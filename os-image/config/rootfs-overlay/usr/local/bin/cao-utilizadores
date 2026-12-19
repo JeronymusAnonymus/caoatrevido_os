@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""cao-utilizadores - multi-user real do C_A OS (fase 40).
+
+Utilizadores Linux a serio, cada um com a sua pasta pessoal
+(permissoes 700), o seu perfil/PIN/chave USB (ficheiros na sua
+home) e o seu Kapês local isolado (~/.config/cao/kapes.json,
+600 - so o dono le; o dicionario nunca vai no codigo publico).
+
+  cao-utilizadores listar
+  cao-utilizadores estado
+  sudo cao-utilizadores criar <nome>     password lida de stdin
+                                         (1a linha) ou pedida
+  sudo cao-utilizadores criar <nome> --admin   (da sudo; excecao)
+  sudo cao-utilizadores apagar <nome>    (remove conta, mantem home)
+  sudo cao-utilizadores preparar <nome>  (.xinitrc/perfil/Kapês dir)
+
+Por defeito um utilizador novo NAO tem sudo: nao pode ler as
+pastas dos outros nem o Kapês do Miguel. So com --admin
+(explicito, por quem ja e admin) entra no grupo sudo.
+
+Limites honestos: quem tiver sudo/root ou acesso fisico ao
+disco sem encriptacao pode ler tudo - multi-user separa
+utilizadores normais, nao e uma muralha contra root. O login
+grafico continua a arrancar na conta principal (autologin
+tty1); o seletor no ecrã de login mostra as contas e trocar
+de utilizador faz-se saindo para a consola (logout) e entrando
+com a outra conta - ver Definições > Contas.
+"""
+import grp
+import os
+import pwd
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{1,30}$")
+DESKTOP_GROUPS = ("video", "input", "render", "audio")
+# Contas de sistema nunca listadas/apagadas por aqui.
+RESERVED = {"root", "nobody", "systemd-network", "systemd-resolve"}
+
+
+def valid_name(name):
+    return bool(NAME_RE.match(name or "")) and name not in RESERVED
+
+
+def human_users():
+    users = []
+    for entry in pwd.getpwall():
+        if entry.pw_uid >= 1000 and entry.pw_name not in RESERVED \
+                and "nologin" not in (entry.pw_shell or "") \
+                and "false" not in (entry.pw_shell or ""):
+            users.append(entry)
+    return sorted(users, key=lambda e: e.pw_uid)
+
+
+def user_groups(name):
+    groups = []
+    for group in grp.getgrall():
+        if name in group.gr_mem:
+            groups.append(group.gr_name)
+    try:
+        primary = grp.getgrgid(pwd.getpwnam(name).pw_gid).gr_name
+        if primary not in groups:
+            groups.append(primary)
+    except Exception:
+        pass
+    return sorted(groups)
+
+
+def is_admin_user(name):
+    return "sudo" in user_groups(name)
+
+
+def xinitrc_text():
+    return (
+        "#!/bin/sh\n"
+        "# Sessao grafica C_A OS (multi-user fase 40): cada\n"
+        "# utilizador tem o seu perfil/PIN/Kapês na sua home.\n"
+        "export LANG=pt_PT.UTF-8\n"
+        "xsetroot -solid \"#1a0f08\" 2>/dev/null || true\n"
+        "export XDG_RUNTIME_DIR=\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"\n"
+        "if [ ! -d \"$XDG_RUNTIME_DIR\" ]; then\n"
+        "  XDG_RUNTIME_DIR=\"/tmp/cao-runtime-$(id -u)\"\n"
+        "  export XDG_RUNTIME_DIR\n"
+        "  mkdir -p \"$XDG_RUNTIME_DIR\" && chmod 700 \"$XDG_RUNTIME_DIR\"\n"
+        "fi\n"
+        "if command -v dbus-launch >/dev/null 2>&1; then\n"
+        "  eval \"$(dbus-launch --sh-syntax)\"\n"
+        "fi\n"
+        "setxkbmap pt 2>/dev/null || true\n"
+        "openbox &\n"
+        "exec cao-shell\n")
+
+
+def prepare_home(home, uid=None, gid=None):
+    """Perfil grafico + Kapês isolado na home do utilizador."""
+    home = Path(home)
+    (home / ".config" / "cao").mkdir(parents=True, exist_ok=True)
+    (home / ".local" / "share" / "cao").mkdir(parents=True,
+                                              exist_ok=True)
+    xinitrc = home / ".xinitrc"
+    if not xinitrc.exists():
+        xinitrc.write_text(xinitrc_text())
+    # Kapês: so a pasta (700). O dicionario e importado pelo
+    # dono com cao-kapes importar; nunca criado daqui.
+    for path, mode in ((home, 0o700),
+                       (home / ".config", 0o700),
+                       (home / ".config" / "cao", 0o700),
+                       (home / ".local" / "share" / "cao", 0o700)):
+        try:
+            path.chmod(mode)
+        except OSError:
+            pass
+    if uid is not None:
+        for path in [home, home / ".xinitrc", home / ".config",
+                     home / ".config" / "cao", home / ".local",
+                     home / ".local" / "share",
+                     home / ".local" / "share" / "cao"]:
+            try:
+                os.chown(path, uid, gid if gid is not None else uid)
+            except OSError:
+                pass
+    return home
+
+
+def create_user(name, password, admin=False, runner=subprocess.run):
+    """Cria utilizador Linux sem sudo por defeito. Testavel."""
+    if not valid_name(name):
+        return 2, ("Nome invalido: minusculas, sem espacos, "
+                   "comeca por letra (ex.: ana, joao2).")
+    try:
+        pwd.getpwnam(name)
+        return 1, f"O utilizador {name} ja existe."
+    except KeyError:
+        pass
+    if not password or len(password) < 4:
+        return 2, "Password demasiado curta (minimo 4)."
+    groups = [g for g in DESKTOP_GROUPS
+              if _group_exists(g)]
+    if admin:
+        groups.append("sudo")
+    cmd = ["useradd", "-m", "-s", "/bin/bash"]
+    if groups:
+        cmd += ["-G", ",".join(groups)]
+    cmd.append(name)
+    proc = runner(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        return 1, ("useradd falhou: " +
+                   (proc.stderr or proc.stdout or "").strip())
+    proc = runner(["chpasswd"], input=f"{name}:{password}\n",
+                  capture_output=True, text=True)
+    if proc.returncode != 0:
+        return 1, "Conta criada mas password nao definida (chpasswd)."
+    try:
+        entry = pwd.getpwnam(name)
+        prepare_home(entry.pw_dir, entry.pw_uid, entry.pw_gid)
+    except Exception:
+        pass
+    kind = "admin (com sudo)" if admin else "normal (sem sudo)"
+    return 0, (f"Utilizador {name} criado ({kind}), pasta "
+               f"pessoal privada (700), Kapês isolado na sua "
+               f"conta. Entra saindo para a consola e fazendo "
+               f"login como {name}, depois: startx")
+
+
+def _group_exists(name):
+    try:
+        grp.getgrnam(name)
+        return True
+    except KeyError:
+        return False
+
+
+def delete_user(name, runner=subprocess.run):
+    if not valid_name(name) or name == "cao":
+        return 2, "Recusado: conta principal/sistema nao se apaga aqui."
+    try:
+        pwd.getpwnam(name)
+    except KeyError:
+        return 1, f"O utilizador {name} nao existe."
+    # Sem -r: a home fica (dados preservados); apagar a pasta
+    # e decisao manual separada.
+    proc = runner(["userdel", name], capture_output=True, text=True)
+    if proc.returncode != 0:
+        return 1, ("userdel falhou: " +
+                   (proc.stderr or proc.stdout or "").strip())
+    return 0, (f"Utilizador {name} removido. A pasta pessoal "
+               f"foi mantida (apaga-a a mao se quiseres).")
+
+
+def main(argv):
+    cmd = argv[0] if argv else "listar"
+    if cmd in ("ajuda", "--help", "-h"):
+        print(__doc__)
+        return 0
+    if cmd in ("listar", "estado"):
+        current = os.environ.get("USER") or ""
+        for entry in human_users():
+            admin = " · admin (sudo)" if is_admin_user(
+                entry.pw_name) else " · sem sudo"
+            here = " (tu)" if entry.pw_name == current else ""
+            print(f"{entry.pw_name}{here} · {entry.pw_dir}{admin}")
+        print("Kapês: cada conta tem o seu, local e isolado "
+              "(~/.config/cao/kapes.json, 600).")
+        return 0
+    if cmd in ("criar", "apagar", "preparar"):
+        if os.geteuid() != 0:
+            print("Precisa de sudo: sudo cao-utilizadores " + cmd +
+                  " <nome>")
+            return 1
+        if len(argv) < 2:
+            print(f"Uso: sudo cao-utilizadores {cmd} <nome>")
+            return 2
+        name = argv[1]
+        if cmd == "criar":
+            admin = "--admin" in argv[2:]
+            if sys.stdin.isatty():
+                import getpass
+                password = getpass.getpass(
+                    f"Password para {name}: ")
+                again = getpass.getpass("Repete a password: ")
+                if password != again:
+                    print("Passwords diferentes - nada criado.")
+                    return 2
+            else:
+                password = sys.stdin.readline().rstrip("\n")
+            code, msg = create_user(name, password, admin=admin)
+            print(msg)
+            return code
+        if cmd == "apagar":
+            code, msg = delete_user(name)
+            print(msg)
+            return code
+        # preparar
+        try:
+            entry = pwd.getpwnam(name)
+        except KeyError:
+            print(f"O utilizador {name} nao existe.")
+            return 1
+        prepare_home(entry.pw_dir, entry.pw_uid, entry.pw_gid)
+        print(f"Conta {name} preparada: sessao grafica + "
+              f"Kapês isolado (pasta 700).")
+        return 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

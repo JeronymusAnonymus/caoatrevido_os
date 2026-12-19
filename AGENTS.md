@@ -2391,3 +2391,25 @@ Explorer (pesquisa, .caonote/.caosys/.caourl, C-A:\), Review your memories por s
   de tlauncher.org no 1.º clique p/ ~/.local/share/tlauncher
   (CAO_TLAUNCHER_DIR), jar direto ou zip, lixo recusado.
   Nunca dizer que é oficial nem contornar autenticação.
+
+## Fase 40 (3.8 build 40) — updater, multi-user, multitasking
+- Updater: `cao-update` sozinho so verifica (diz o comando);
+  `cao-update aplicar` copia TODOS os `cao*` do overlay
+  (`sync_overlay`/`overlay_commands`, sem lista fixa) e
+  re-sincroniza mesmo ja na ultima versao. Instalacao com
+  updater antigo: correr aplicar 2x (1a traz updater novo,
+  2a re-sincroniza e traz cao-kapes/cao-utilizadores).
+- Multi-user: `cao-utilizadores listar/criar/apagar/preparar`,
+  novo user SEM sudo por defeito (--admin explicito), home
+  700, .xinitrc proprio, Kapês isolado por conta (600/700,
+  dicionario nunca no codigo). Definições > Contas cria/lista;
+  seletor de utilizador no login; trocar = logout+login+startx.
+  Root/sudo/disco sem encriptacao le tudo - dizer sempre.
+- Multitasking: Alt+Tab overview (Tab/setas, largar Alt/Enter/
+  clique ativa, Esc cancela), Ctrl+Alt+Tab overview, snap
+  Super+setas metades/max/restaurar, Super+1-4 quartos,
+  Super+M minimizar a serio, restaurar dock/overview/abrir app,
+  foco na barra + indicadores dock (focada/aberta/minimizada).
+- Testes fase40 (9) + fotos/video Xvfb. Pins de versao antigos
+  atualizados p/ 3.8/40; restam falhas pre-existentes de
+  icones/emoji (agenda) na suite completa.
