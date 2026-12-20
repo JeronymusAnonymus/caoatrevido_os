@@ -1000,7 +1000,7 @@ class Shell:
                         cursor=cursor)
 
     def _app_header(self, parent, app_id, text, bg="#1c1c20",
-                    padx=16, pady=(14, 6)):
+                    padx=24, pady=(20, 10)):
         """Cabecalho de app com o icone exclusivo + titulo."""
         row = tk.Frame(parent, bg=bg)
         row.pack(anchor="w", fill="x", padx=padx, pady=pady)
@@ -1516,6 +1516,7 @@ class Shell:
             ("seguranca", "🛡", "Segurança"),
             ("remoto", "🖥", "Remoto e Ethernet"),
             ("hardware", "🔧", "Hardware e Drivers"),
+            ("centro", "✦", "Centro Fase 47"),
             ("definicoes", "⚙", "Definições"),
             ("funcionalidades", "✦", "Funcionalidades"),
             ("ajuda", "?", "Ajuda"),
@@ -1819,7 +1820,7 @@ class Shell:
         tk.Label(bar, text=title, bg=GLASS, fg=TEXT,
                  font=("DejaVu Sans", 11, "bold")).pack(side="left", padx=8)
         body_holder = tk.Frame(shell_in, bg="#1c1c20")
-        body_holder.pack(fill="both", expand=True, padx=4, pady=(0, 4))
+        body_holder.pack(fill="both", expand=True, padx=14, pady=(2, 14))
         # Fase 41: TODAS as apps rolam com a roda quando o conteúdo
         # não cabe (antes ficava cortado sem forma de chegar lá).
         body = self._scrollable(body_holder, "#1c1c20")
@@ -9273,6 +9274,82 @@ class Shell:
             for rotulo, fn in botoes[inicio:inicio + 3]:
                 tk.Button(bar, text=rotulo, command=fn).pack(side="left", padx=4)
         run(["cao-hardware", "estado"])
+
+
+    def _card47(self, parent, titulo, texto, comando):
+        """Cartao arredondado Fase 47: espacamento fixo, texto
+        com wraplength (nada cortado/recortado nas curvas)."""
+        cv, inner = self._rounded(parent, 252, 118, 24, "#26262d")
+        tk.Label(inner, text=titulo, bg="#26262d", fg=TEXT,
+                 font=("DejaVu Sans", 12, "bold"), wraplength=205,
+                 justify="left").pack(anchor="w", padx=6, pady=(4, 2))
+        tk.Label(inner, text=texto, bg="#26262d", fg=MUTED,
+                 font=("DejaVu Sans", 10), wraplength=205,
+                 justify="left").pack(anchor="w", padx=6)
+        tk.Button(inner, text="Abrir", command=comando, bg="#3a3a44",
+                  fg=TEXT, borderwidth=0, padx=14, pady=5).pack(
+                      anchor="w", padx=6, pady=(6, 4))
+        return cv
+
+    def app_centro(self):
+        """Fase 47: 20 coisas + modo programador/canal dev."""
+        body = self.window("centro", "Centro Fase 47", 960, 700)
+        if body is None: return
+        self._app_header(body, "centro", "Centro Fase 47")
+        tk.Label(body, text="20 coisas num sitio + modo programador. "
+                 "Cartoes arredondados, espacamento consistente, "
+                 "nada cortado: a janela rola com a roda.",
+                 bg="#1c1c20", fg=MUTED, wraplength=880,
+                 justify="left").pack(anchor="w", padx=24, pady=(0, 12))
+        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT,
+                       justify="left", anchor="nw", wraplength=880,
+                       font=("DejaVu Sans Mono", 12))
+        def run(args):
+            def worker():
+                _rc, txt = self._cli25(args)
+                self.root.after(0, lambda: out.config(text=txt))
+            threading.Thread(target=worker, daemon=True).start()
+        itens = [
+            ("Recuperacao", "Modo seguro sem terminal preso", ["cao-centro","recuperacao"]),
+            ("Snapshots", "Criar e listar copias", ["cao-centro","snapshot"]),
+            ("Loja visual", "Destaques da loja", ["cao-centro","loja"]),
+            ("Widgets", "Relogio/tempo/agenda", ["cao-centro","widgets"]),
+            ("Clipboard", "Historico de copias", ["cao-centro","clipboard"]),
+            ("Captura", "Ecra e gravacao", ["cao-centro","captura"]),
+            ("Ficheiros LAN", "Partilha local manual", ["cao-centro","lan"]),
+            ("Backup", "Backup local", ["cao-centro","backup"]),
+            ("Voz", "Acessibilidade e voz", ["cao-centro","voz"]),
+            ("Gestos", "Trackpad", ["cao-centro","gestos"]),
+            ("Areas", "Areas de trabalho", ["cao-centro","areas"]),
+            ("Calendario", "Calendario local .ics", ["cao-centro","calendario"]),
+            ("Mail", "Rascunhos e cliente", ["cao-centro","mail"]),
+            ("Browser", "Favoritos e Chromium", ["cao-centro","browser"]),
+            ("FPS", "Overlay MangoHud", ["cao-centro","fps"]),
+            ("Minecraft", "Lunar/TLauncher/Java", ["cao-centro","minecraft"]),
+            ("Temas", "Temas da comunidade", ["cao-centro","temas"]),
+            ("Delta", "So o que mudou", ["cao-centro","delta"]),
+            ("Diagnostico", "Relatorio 1-clique", ["cao-centro","diagnostico"]),
+            ("Escola/Familia", "Allowlist com PIN", ["cao-centro","escola"]),
+            ("Programador", "Dev mode + canal dev", ["cao-centro","dev","estado"]),
+        ]
+        grid = tk.Frame(body, bg="#1c1c20"); grid.pack(padx=18, pady=4)
+        for i, (titulo, texto, args) in enumerate(itens):
+            card = self._card47(grid, titulo, texto,
+                                lambda a=args: run(a))
+            card.grid(row=i // 3, column=i % 3, padx=8, pady=8, sticky="nsew")
+        bar = tk.Frame(body, bg="#1c1c20"); bar.pack(fill="x", padx=24, pady=10)
+        for rotulo, args in (
+                ("Ligar dev (confirmar)", ["cao-centro","dev","ligar","--confirmar"]),
+                ("Canal dev", ["cao-centro","dev","canal","dev"]),
+                ("Canal stable", ["cao-centro","dev","canal","stable"]),
+                ("Desligar dev", ["cao-centro","dev","desligar"]),
+                ("Rollback dev", ["cao-centro","dev","rollback"]),
+                ("Conta developer.test", ["cao-centro","dev","conta-test"])):
+            tk.Button(bar, text=rotulo, bg="#3a3a44", fg=TEXT,
+                      borderwidth=0, padx=12, pady=7,
+                      command=lambda a=args: run(a)).pack(side="left", padx=5)
+        out.pack(fill="both", expand=True, padx=24, pady=10)
+        run(["cao-centro", "lista"])
 
 
     def app_captura(self):

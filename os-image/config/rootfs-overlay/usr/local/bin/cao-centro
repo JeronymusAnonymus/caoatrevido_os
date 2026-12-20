@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""cao-centro - Fase 47: 20 coisas + modo programador/canal dev.
+
+Centro unico, honesto: delega nos comandos cao* existentes quando
+ja fazem o trabalho e guarda estado local em ~/.config/cao/.
+Nada aqui abre portas por defeito; partilha LAN e manual e para
+com 'lan parar'. Modo programador/canal dev sao opt-in explicito.
+"""
+import hashlib, json, os, platform, shutil, socket, subprocess, sys, tarfile, time
+from pathlib import Path
+
+HOME = Path(os.environ.get("CAO_CENTRO_HOME") or Path.home())
+CFG = HOME / ".config/cao"
+STATE = CFG / "centro47.json"
+SNAPS = HOME / ".local/share/cao/snapshots"
+
+FEATURES = [
+ ("recuperacao", "Recuperacao facil (modo seguro/reparar/rollback)"),
+ ("snapshots", "Snapshots criar/listar/restaurar"),
+ ("loja", "Loja visual (destaques + abrir Loja)"),
+ ("widgets", "Widgets do desktop ligar/desligar"),
+ ("clipboard", "Historico da area de transferencia"),
+ ("captura", "Captura de ecra e gravacao"),
+ ("lan", "Ficheiros na rede local (manual, com paragem)"),
+ ("backup", "Backup local"),
+ ("voz", "Acessibilidade e voz"),
+ ("gestos", "Gestos do trackpad"),
+ ("areas", "Areas de trabalho"),
+ ("calendario", "Calendario local (.ics)"),
+ ("mail", "Mail (rascunhos .eml + abrir cliente/webmail)"),
+ ("browser", "Browser integrado + favoritos"),
+ ("fps", "Overlay FPS (MangoHud se existir)"),
+ ("minecraft", "Launcher Minecraft (Lunar/TLauncher/Java)"),
+ ("temas", "Temas da comunidade (ficheiros locais)"),
+ ("delta", "Updates delta (so ficheiros alterados)"),
+ ("diagnostico", "Diagnostico 1-clique (sem serie/MAC)"),
+ ("escola", "Modo escola/familia (allowlist + PIN hash)"),
+ ("dev", "Modo programador + canal developer updates"),
+]
+
+def load():
+    try: return json.loads(STATE.read_text())
+    except Exception: return {}
+def save(d):
+    CFG.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(d, indent=1, ensure_ascii=False))
+    try: STATE.chmod(0o600)
+    except Exception: pass
+def run(cmd):
+    if not shutil.which(cmd[0]):
+        print(f"{cmd[0]} nao esta instalado nesta maquina."); return 1
+    return subprocess.run(cmd).returncode
+def out(cmd):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        print((r.stdout or r.stderr).strip() or f"(sem saida, codigo {r.returncode})")
+        return r.returncode
+    except Exception as e:
+        print(f"Falhou: {e}"); return 1
+
+def snapshot(criar=True, nome=None):
+    SNAPS.mkdir(parents=True, exist_ok=True)
+    if not criar:
+        for p in sorted(SNAPS.glob("*.tar.gz")): print(p.name)
+        return 0
+    nome = nome or time.strftime("snap-%Y%m%d-%H%M%S")
+    dest = SNAPS / f"{nome}.tar.gz"
+    with tarfile.open(dest, "w:gz") as tar:
+        for src in (CFG, HOME/"Documentos"):
+            if src.exists(): tar.add(src, arcname=src.name)
+    print(f"Snapshot criado: {dest}"); return 0
+
+def restore(nome):
+    src = SNAPS / (nome if nome.endswith(".tar.gz") else nome + ".tar.gz")
+    if not src.exists(): print("Snapshot nao encontrado. Lista: cao-centro snapshots"); return 1
+    dest = HOME / ".local/share/cao/restaurado" / src.stem
+    dest.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(src) as tar:
+        for m in tar.getmembers():
+            if m.name.startswith("/") or ".." in Path(m.name).parts: continue
+            tar.extract(m, dest)
+    print(f"Restaurado para {dest} (nao sobrescreve a casa atual)"); return 0
+
+def diagnostico():
+    linhas = [f"C_A OS diagnostico {time.strftime('%Y-%m-%d %H:%M')}",
+              f"Sistema: {platform.system()} {platform.release()} {platform.machine()}",
+              f"Python: {platform.python_version()}"]
+    for rot, cmd in (("Disco", ["df","-h","/"]), ("Memoria", ["free","-h"]),
+                     ("Rede", ["ip","-brief","address"]),
+                     ("Hardware", ["cao-hardware","estado"])):
+        linhas.append(f"\n[{rot}]")
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+            txt = (r.stdout or r.stderr).strip()
+        except Exception as e: txt = str(e)
+        # sem MAC/serie no relatorio partilhavel
+        linhas.append("\n".join(l for l in txt.splitlines()
+                                if "link/ether" not in l and "serial" not in l.lower()))
+    p = HOME/"Documentos/relatorio-diagnostico.txt"; p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("\n".join(linhas)); print("\n".join(linhas)); print(f"\nGuardado: {p}"); return 0
+
+def delta():
+    """Delta: hashes dos cao* instalados vs manifesto guardado."""
+    man = CFG/"delta-manifesto.json"
+    atual = {}
+    for p in sorted(Path("/usr/local/bin").glob("cao*")):
+        try: atual[p.name] = hashlib.sha256(p.read_bytes()).hexdigest()[:16]
+        except Exception: pass
+    try: antes = json.loads(man.read_text())
+    except Exception: antes = {}
+    mudados = [k for k in atual if antes.get(k) != atual[k]]
+    removidos = [k for k in antes if k not in atual]
+    print(f"Delta: {len(mudados)} alterados/novos, {len(removidos)} removidos, "
+          f"{len(atual)-len(mudados)} iguais (nao precisam de download).")
+    for k in mudados: print("  ~", k)
+    CFG.mkdir(parents=True, exist_ok=True); man.write_text(json.dumps(atual))
+    print("Manifesto guardado; o proximo delta compara com este."); return 0
+
+def dev(args):
+    d = load(); sub = args[0] if args else "estado"
+    if sub == "estado":
+        print(f"Modo programador: {'LIGADO' if d.get('dev_mode') else 'desligado'}")
+        print(f"Canal de updates: {d.get('update_channel','stable')}")
+        print("Aviso: canal dev pode partir coisas; snapshot antes e rollback disponivel.")
+        return 0
+    if sub == "ligar":
+        if "--confirmar" not in args:
+            print("Modo programador da acesso a ferramentas avancadas.")
+            print("Confirmar: cao-centro dev ligar --confirmar"); return 2
+        snapshot(True, "antes-dev-" + time.strftime("%Y%m%d-%H%M%S"))
+        d["dev_mode"] = True; save(d); print("Modo programador LIGADO (snapshot guardado)."); return 0
+    if sub == "desligar":
+        d["dev_mode"] = False; d["update_channel"] = "stable"; save(d)
+        print("Modo programador desligado; canal voltou a stable."); return 0
+    if sub == "canal":
+        canal = args[1] if len(args) > 1 else ""
+        if canal not in ("stable", "dev"): print("Uso: cao-centro dev canal stable|dev"); return 2
+        if canal == "dev" and not d.get("dev_mode"):
+            print("Liga primeiro o modo programador: cao-centro dev ligar --confirmar"); return 2
+        if canal == "dev": snapshot(True, "antes-canal-dev-" + time.strftime("%Y%m%d-%H%M%S"))
+        d["update_channel"] = canal; save(d)
+        (CFG/"update-channel").write_text(canal + "\n")
+        print(f"Canal de updates: {canal}" + (" (avisos: pode ser instavel)" if canal=="dev" else "")); return 0
+    if sub in ("conta-test", "test-account"):
+        # Conceito developer.test: conta de teste criada pelo
+        # Miguel, login SEMPRE pelo Firebase normal (site/app/OS).
+        # NENHUMA password/credencial vive neste codigo ou no disco.
+        print("Conta de teste developer.test: entra pelo login Firebase normal")
+        print("(site/app/OS) com a conta que criaste. Sem password guardada,")
+        print("sem bypass: 2FA/revogacao/Shield aplicam-se igual.")
+        print("Ativar modo programador local: cao-centro dev ligar --confirmar")
+        return 0
+    if sub == "rollback":
+        snaps = sorted(SNAPS.glob("antes-*.tar.gz"))
+        if not snaps: print("Sem snapshot pre-dev para rollback."); return 1
+        return restore(snaps[-1].name)
+    print("Uso: cao-centro dev estado|ligar --confirmar|desligar|canal stable|dev|rollback|conta-test"); return 2
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "lista"
+    args = argv[2:]; d = load()
+    if cmd in ("lista", "estado", "--help", "-h"):
+        print("Fase 47 - 20 coisas + programador:")
+        for i, (k, nome) in enumerate(FEATURES, 1): print(f"{i:2}. {nome}  [cao-centro {k}]")
+        return 0
+    if cmd == "recuperacao":
+        print("Recuperacao sem terminal preso:")
+        print("1. GRUB > E > apaga 'quiet splash', junta 'nomodeset systemd.unit=multi-user.target' > Ctrl+X")
+        print("2. Login texto > cao-update aplicar && cao-update aplicar")
+        print("3. Snapshot/rollback: cao-centro snapshots | cao-centro restaurar NOME")
+        print("4. Reparar drivers: sudo cao-hardware instalar")
+        return 0
+    if cmd == "snapshots": return snapshot(False)
+    if cmd == "snapshot": return snapshot(True, args[0] if args else None)
+    if cmd == "restaurar": return restore(args[0]) if args else (print("Uso: cao-centro restaurar NOME"), 2)[1]
+    if cmd == "loja":
+        print("Destaques: Hardware e Drivers, Remoto, Jogos, Agenda, Seguranca, 89 apps na loja web.")
+        return out(["cao-loja", "lista"]) if shutil.which("cao-loja") else 0
+    if cmd == "widgets":
+        if args and args[0] in ("ligar","desligar"): d["widgets"] = args[0]=="ligar"; save(d)
+        print(f"Widgets: {'ligados' if d.get('widgets', True) else 'desligados'} (relogio/tempo/agenda)"); return 0
+    if cmd == "clipboard": return out(["cao-clipboard", "lista"])
+    if cmd == "captura": return out(["cao-captura", args[0] if args else "estado"])
+    if cmd == "lan":
+        if args and args[0] == "parar":
+            pidf = CFG/"lan.pid"
+            try: os.kill(int(pidf.read_text()), 15); pidf.unlink(); print("Partilha LAN parada.")
+            except Exception: print("Partilha LAN nao estava a correr.")
+            return 0
+        pasta = HOME/"Partilha"; pasta.mkdir(exist_ok=True)
+        ip = socket.gethostbyname(socket.gethostname())
+        proc = subprocess.Popen([sys.executable,"-m","http.server","8765","--bind",ip],
+                                cwd=pasta, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        CFG.mkdir(parents=True, exist_ok=True); (CFG/"lan.pid").write_text(str(proc.pid))
+        print(f"A partilhar {pasta} em http://{ip}:8765/ (so rede local). Parar: cao-centro lan parar"); return 0
+    if cmd == "backup": return out(["cao-backup", args[0] if args else "estado"])
+    if cmd == "voz":
+        if args and args[0] in ("ligar","desligar"): d["voz"] = args[0]=="ligar"; save(d)
+        print(f"Voz/acessibilidade: {'ligada' if d.get('voz') else 'desligada'}"); return out(["cao-voz","estado"])
+    if cmd == "gestos":
+        if args and args[0] in ("ligar","desligar"): d["gestos"] = args[0]=="ligar"; save(d)
+        print(f"Gestos trackpad: {'ligados' if d.get('gestos', True) else 'desligados'}"); return out(["cao-touchpad","estado"])
+    if cmd == "areas":
+        n = d.get("areas", 4)
+        if args and args[0].isdigit(): n = max(1, min(9, int(args[0]))); d["areas"]=n; save(d)
+        print(f"Areas de trabalho: {n} (Super+1..{n} / overview)"); return 0
+    if cmd == "calendario":
+        pasta = HOME/"Calendarios"; pasta.mkdir(exist_ok=True)
+        ics = list(pasta.glob("*.ics")); print(f"Calendarios locais em {pasta}: {len(ics)}")
+        for p in ics: print(" ", p.name)
+        return out(["cao-calendario","estado"])
+    if cmd == "mail":
+        if args and args[0] == "rascunho":
+            p = HOME/"Documentos/rascunho.eml"; p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("Subject: \n\n" + " ".join(args[1:]) + "\n"); print(f"Rascunho: {p}"); return 0
+        print("Mail: cao-centro mail rascunho TEXTO | abre Thunderbird/webmail se existir.")
+        return run(["thunderbird"]) if shutil.which("thunderbird") else 0
+    if cmd == "browser":
+        fav = CFG/"favoritos.txt"; CFG.mkdir(parents=True, exist_ok=True)
+        if args and args[0] == "favorito":
+            with fav.open("a") as f: f.write(" ".join(args[1:])+"\n")
+            print("Favorito guardado."); return 0
+        print(f"Favoritos: {fav.read_text() if fav.exists() else '(nenhum)'}")
+        return run(["chromium","--no-first-run"]) if shutil.which("chromium") else 0
+    if cmd == "fps":
+        if args and args[0] in ("ligar","desligar"): d["fps"] = args[0]=="ligar"; save(d)
+        print(f"Overlay FPS: {'ligado' if d.get('fps') else 'desligado'}; MangoHud: "
+              f"{'sim' if shutil.which('mangohud') else 'nao instalado'}"); return 0
+    if cmd == "minecraft":
+        print(f"Lunar: {'sim' if shutil.which('cao-lunar') else 'nao'} | "
+              f"TLauncher: {'sim' if shutil.which('cao-tlauncher') else 'nao'} | "
+              f"Java: {shutil.which('java') or 'nao'}")
+        if args and args[0] == "lunar": return run(["cao-lunar"])
+        if args and args[0] == "tlauncher": return run(["cao-tlauncher"])
+        return 0
+    if cmd == "temas":
+        pasta = CFG/"temas"; pasta.mkdir(parents=True, exist_ok=True)
+        temas = sorted(p.stem for p in pasta.glob("*.json"))
+        print("Temas da comunidade locais:", ", ".join(temas) or "(nenhum; poe .json em ~/.config/cao/temas)")
+        if args:
+            d["tema"] = args[0]; save(d); print(f"Tema escolhido: {args[0]}")
+        return 0
+    if cmd == "delta": return delta()
+    if cmd == "diagnostico": return diagnostico()
+    if cmd == "escola":
+        if args and args[0] == "ligar":
+            pin = args[1] if len(args) > 1 else ""
+            if len(pin) < 4: print("Uso: cao-centro escola ligar PIN(4+)"); return 2
+            d["escola"] = True; d["escola_pin_hash"] = hashlib.sha256(pin.encode()).hexdigest()
+            d["escola_apps"] = ["tarefas","calendario","codigo","ajuda"]; save(d)
+            print("Modo escola/familia LIGADO (allowlist tarefas/calendario/codigo/ajuda)."); return 0
+        if args and args[0] == "desligar":
+            pin = args[1] if len(args) > 1 else ""
+            if hashlib.sha256(pin.encode()).hexdigest() != d.get("escola_pin_hash"):
+                print("PIN errado."); return 1
+            d["escola"] = False; save(d); print("Modo escola desligado."); return 0
+        print(f"Modo escola/familia: {'LIGADO' if d.get('escola') else 'desligado'}"); return 0
+    if cmd == "dev": return dev(args)
+    print(f"Desconhecido: {cmd}. Lista: cao-centro lista"); return 2
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

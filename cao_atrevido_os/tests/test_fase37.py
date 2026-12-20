@@ -19,5 +19,5 @@ class Fase37(unittest.TestCase):
     def test_redondo_e_versao(self):
         self.assertIn("_rounded",SHELL); self.assertIn("create_polygon",SHELL)
         v=json.loads((ROOT/"os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"],v["build"]),("4.4",46))
+        self.assertEqual((v["version"],v["build"]),("4.5",47))
 if __name__=="__main__": unittest.main()

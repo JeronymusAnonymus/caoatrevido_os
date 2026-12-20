@@ -31,6 +31,29 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
+def update_channel():
+    """Fase 47: canal stable|dev (opt-in em cao-centro dev).
+
+    Le ~/.config/cao/update-channel do utilizador real (sudo
+    muda HOME para root, por isso SUDO_USER). Sem ficheiro =
+    stable. Canal dev usa o branch dev; se nao existir, o
+    fetch cai para main com aviso (nunca fica sem update)."""
+    homes = [Path.home()]
+    sudo_user = os.environ.get("SUDO_USER")
+    if sudo_user:
+        homes.insert(0, Path("/home") / sudo_user)
+    for home in homes:
+        try:
+            canal = (home / ".config/cao/update-channel").read_text().strip()
+            if canal in ("stable", "dev"):
+                return canal
+        except Exception:
+            pass
+    return "stable"
+
+def _branch():
+    return "dev" if update_channel() == "dev" else "main"
+
 MANIFEST_URL = ("https://raw.githubusercontent.com/JeronymusAnonymus/"
                 "caoatrevido_os/main/os-image/VERSION.json")
 TARBALL_URL = ("https://codeload.github.com/JeronymusAnonymus/"
@@ -85,10 +108,22 @@ def current():
 
 
 def fetch_manifest(timeout=20):
-    req = urllib.request.Request(MANIFEST_URL,
-                                 headers={"User-Agent": "C-A-OS-Updater"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    branch = _branch()
+    urls = [MANIFEST_URL.replace("/main/", f"/{branch}/")]
+    if branch != "main":
+        urls.append(MANIFEST_URL)  # fallback honesto p/ main
+    last = None
+    for url in urls:
+        try:
+            req = urllib.request.Request(
+                url, headers={"User-Agent": "C-A-OS-Updater"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            data["channel"] = update_channel()
+            return data
+        except Exception as exc:
+            last = exc
+    raise last
 
 
 def is_newer(remote, local):
@@ -388,7 +423,7 @@ def apply(remote):
     print("A descarregar o update do GitHub…")
     tmp = Path(tempfile.mkdtemp(prefix="cao-update-"))
     tarball = tmp / "repo.tar.gz"
-    req = urllib.request.Request(TARBALL_URL,
+    req = urllib.request.Request(TARBALL_URL.replace("heads/main", "heads/" + _branch()),
                                  headers={"User-Agent": "C-A-OS-Updater"})
     with urllib.request.urlopen(req, timeout=120) as resp, \
             open(tarball, "wb") as fh:

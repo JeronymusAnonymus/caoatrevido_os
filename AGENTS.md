@@ -2470,3 +2470,8 @@ Explorer (pesquisa, .caonote/.caosys/.caourl, C-A:\), Review your memories por s
 - Honesto: VNC nao e TLS (trafego sem encriptacao forte na LAN);
   so rede de casa de confianca, nunca internet/port-forwarding.
   Hardware real (OptiPlex + outro PC) por confirmar apos update.
+
+## Fase 47 — 20 coisas + programador + layouts (2026-12-20)
+- `cao-centro` + app Centro Fase 47 (4.5 build 47): recuperacao, snapshots, loja visual, widgets, clipboard, captura, LAN manual, backup, voz, gestos, areas, calendario .ics, mail .eml, browser favoritos, FPS, Minecraft, temas locais, delta por hashes, diagnostico sem serie/MAC, escola/familia PIN hash.
+- Modo programador opt-in `--confirmar` com snapshot antes; canal dev opt-in (branch dev, fallback main), rollback por snapshot, desligar volta a stable. Conta developer.test e so conceito: login Firebase normal, nenhuma credencial no codigo/disco, sem bypass.
+- Layouts: cartoes arredondados, espacamento consistente, conteudo afastado das curvas/recortes, wraplength; fotos em ~/workspace/fase47-photos/.
