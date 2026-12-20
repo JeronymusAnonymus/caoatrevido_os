@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Fase 52 Energia e performance: bateria, temperatura, perfis, processos."""
+import os,pathlib,sys
+SYS=pathlib.Path(os.environ.get("CAO_SYS","/sys"))
+PERFIS={"poupanca":"powersave","equilibrado":"schedutil","desempenho":"performance"}
+def bateria():
+    out=[]
+    for b in sorted((SYS/"class/power_supply").glob("BAT*")):
+        def r(n):
+            try: return (b/n).read_text().strip()
+            except OSError: return "?"
+        out.append({"nome":b.name,"percentagem":r("capacity"),"estado":r("status")})
+    return out
+def temperaturas():
+    out=[]
+    for t in sorted((SYS/"class/thermal").glob("thermal_zone*")):
+        try: out.append((t.name,int((t/"temp").read_text())/1000))
+        except Exception: pass
+    return out
+def governor():
+    p=SYS/"devices/system/cpu/cpu0/cpufreq/scaling_governor"
+    try: return p.read_text().strip()
+    except OSError: return "desconhecido"
+def perfil(nome,aplicar=False):
+    if nome not in PERFIS: raise KeyError(nome)
+    alvo=PERFIS[nome]; feitos=[]
+    if aplicar:
+        for p in (SYS/"devices/system/cpu").glob("cpu*/cpufreq/scaling_governor"):
+            try: p.write_text(alvo); feitos.append(str(p))
+            except OSError: pass
+    return alvo,feitos
+def processos(n=8):
+    out=[]
+    for p in pathlib.Path("/proc").glob("[0-9]*"):
+        try:
+            nome=(p/"comm").read_text().strip()
+            stat=(p/"stat").read_text().split(); ticks=int(stat[13])+int(stat[14])
+            out.append((ticks,p.name,nome))
+        except Exception: pass
+    return sorted(out,reverse=True)[:n]
+def estado():
+    return {"bateria":bateria(),"temperaturas":temperaturas(),"governor":governor()}
+def main(argv=None):
+    a=list(sys.argv[1:] if argv is None else argv); cmd=a[0] if a else "estado"
+    if cmd=="estado":
+        e=estado()
+        print("Bateria:",e["bateria"] or "sem bateria detetada (PC fixo?)")
+        print("Temperaturas:",", ".join(f"{n} {t:.0f}C" for n,t in e["temperaturas"]) or "sem sensores")
+        print("Perfil CPU atual:",e["governor"])
+        print("Processos (tempo CPU):",", ".join(f"{n}({pid})" for _,pid,n in processos()))
+    elif cmd=="perfil" and len(a)>1:
+        try: alvo,feitos=perfil(a[1],"--aplicar" in a)
+        except KeyError: print("Perfis:",", ".join(PERFIS)); return 2
+        print(a[1],"->",alvo,"aplicado em",len(feitos),"CPU" if feitos else "(previa; --aplicar com sudo)")
+    else: print("cao-energia estado | perfil poupanca|equilibrado|desempenho [--aplicar]")
+    return 0
+if __name__=="__main__": raise SystemExit(main())

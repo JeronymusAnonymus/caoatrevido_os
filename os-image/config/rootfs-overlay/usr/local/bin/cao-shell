@@ -1517,6 +1517,7 @@ class Shell:
             ("remoto", "🖥", "Remoto e Ethernet"),
             ("hardware", "🔧", "Hardware e Drivers"),
             ("centro", "✦", "Centro Fase 47"),
+            ("energia", "⚡", "Energia e Performance"),
             ("lojareal", "🛒", "Loja Real"),
             ("ficheirospro", "🗂", "Ficheiros Pro"),
             ("definicoes", "⚙", "Definições"),
@@ -9394,6 +9395,29 @@ class Shell:
         itens = [('Catalogo','Apps reais apt + estado',['cao-loja-real', 'listar']),
             ('Instalar VLC','Previa do comando',['cao-loja-real', 'instalar', 'vlc']),
             ('Atualizar lista','apt update (previa)',['cao-loja-real', 'atualizar-lista'])]
+        grid = tk.Frame(body, bg="#1c1c20"); grid.pack(padx=18, pady=8)
+        for i, (titulo, texto, args) in enumerate(itens):
+            card = self._card47(grid, titulo, texto, lambda a=args: run(a))
+            card.grid(row=i // 3, column=i % 3, padx=8, pady=8, sticky="nsew")
+        out.pack(fill="both", expand=True, padx=24, pady=10)
+        run(itens[0][2])
+
+
+    def app_energia(self):
+        """Fase 52: Energia e Performance."""
+        body = self.window("energia", "Energia e Performance", 960, 640)
+        if body is None: return
+        self._app_header(body, "energia", "Energia e Performance")
+        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT, justify="left",
+                       anchor="nw", wraplength=880, font=("DejaVu Sans Mono", 12))
+        def run(args):
+            def worker():
+                _rc, txt = self._cli25(args)
+                self.root.after(0, lambda: out.config(text=txt))
+            threading.Thread(target=worker, daemon=True).start()
+        itens = [('Estado','Bateria/temp/processos',['cao-energia','estado']),
+            ('Poupanca','Perfil poupanca (previa)',['cao-energia','perfil','poupanca']),
+            ('Desempenho','Perfil desempenho (previa)',['cao-energia','perfil','desempenho'])]
         grid = tk.Frame(body, bg="#1c1c20"); grid.pack(padx=18, pady=8)
         for i, (titulo, texto, args) in enumerate(itens):
             card = self._card47(grid, titulo, texto, lambda a=args: run(a))

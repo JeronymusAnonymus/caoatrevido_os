@@ -45,7 +45,7 @@ class Fase47(unittest.TestCase):
         self.assertNotIn("password=", src); self.assertNotIn("passwd", src)
     def test_shell_layout_e_versao(self):
         v = json.loads((ROOT/"os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("4.9", 51))
+        self.assertEqual((v["version"], v["build"]), ("5.0", 52))
         shell = (BIN/"cao-shell").read_text()
         self.assertIn("app_centro", shell); self.assertIn("_card47", shell)
         self.assertIn("wraplength=205", shell)
