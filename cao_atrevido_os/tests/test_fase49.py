@@ -22,5 +22,5 @@ class Fase49(unittest.TestCase):
         s=(BIN/"cao-shell").read_text()
         self.assertIn("ficheirospro",s); self.assertIn("cao-ficheiros-pro",s)
         v=json.loads((ROOT/"os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"],v["build"]),("4.7",49))
+        self.assertEqual((v["version"],v["build"]),("4.8",50))
 if __name__=="__main__": unittest.main()
