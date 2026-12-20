@@ -4,7 +4,7 @@ SHELL = (ROOT/"os-image/config/rootfs-overlay/usr/local/bin/cao-shell").read_tex
 class Fase37(unittest.TestCase):
     def test_boot_sem_escolha_logo_ultima_linha(self):
         grub=(ROOT/"os-image/config/grub.cfg").read_text()
-        self.assertEqual(grub.count("menuentry"),1)
+        self.assertEqual(grub.count("menuentry"),2)
         self.assertIn("quiet splash",grub); self.assertNotIn("terminal",grub.split("menuentry")[1])
         theme=ROOT/"os-image/config/rootfs-overlay/usr/share/plymouth/themes/cao/cao.script"
         t=theme.read_text(); self.assertIn("C_A OS",t); self.assertIn("SetMessageFunction",t)
@@ -19,5 +19,5 @@ class Fase37(unittest.TestCase):
     def test_redondo_e_versao(self):
         self.assertIn("_rounded",SHELL); self.assertIn("create_polygon",SHELL)
         v=json.loads((ROOT/"os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"],v["build"]),("27.3", 56))
+        self.assertEqual((v["version"],v["build"]),("27.4", 57))
 if __name__=="__main__": unittest.main()

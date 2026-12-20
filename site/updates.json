@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.2",
-  "build": 55
+  "versao": "27.4",
+  "build": 57
  },
  "atualizacoes": [
+  {
+   "versao": "27.4",
+   "build": 57,
+   "titulo": "Versão 27.4",
+   "texto": "Arranque só bootlogo, sem terminal: GRUB escondido timeout 0, kernel/systemd silenciosos, Plymouth até ao desktop. Shift/Esc mostra recuperação."
+  },
   {
    "versao": "27.3",
    "build": 56,

@@ -28,6 +28,7 @@ Comandos:
   arranque guardar       guarda hashes de /boot (manifesto)
   arranque verificar     compara /boot com o manifesto
   nota                   limites honestos
+  barreiras [--json]     50 barreiras verificadas no sistema real
 
 CAO_SEGURANCA_ESTADO muda a pasta de estado (testes).
 CAO_SEGURANCA_BOOT muda a pasta verificada (testes).
@@ -348,6 +349,156 @@ def cmd_nota():
     return 0
 
 
+# --- 27.4: 50 barreiras verificaveis ---------------------------------
+# Cada barreira le o sistema real (sysctl/permissoes/servicos/
+# ficheiros) e diz PASSA / FALHA / ? (nao da para saber sem root
+# ou neste hardware). Nada disto torna o sistema inviolavel:
+# sao 50 portas fechadas a serio, contadas honestamente.
+def _sysctl(nome):
+    try:
+        return Path("/proc/sys/" + nome.replace(".", "/")).read_text().strip()
+    except OSError:
+        return None
+
+def _sysctl_eq(nome, valores):
+    v = _sysctl(nome)
+    return None if v is None else v in valores
+
+def _modo(caminho, maximo):
+    try:
+        return (Path(caminho).stat().st_mode & 0o777) <= maximo
+    except OSError:
+        return None
+
+def _existe(caminho):
+    return Path(caminho).exists()
+
+def _grep(caminho, texto):
+    try:
+        return texto in Path(caminho).read_text(errors="ignore")
+    except OSError:
+        return None
+
+def barreiras():
+    home = Path.home()
+    def uid0():
+        try:
+            linhas = Path("/etc/passwd").read_text().splitlines()
+        except OSError:
+            return None
+        return [l.split(":")[0] for l in linhas
+                if len(l.split(":")) > 2 and l.split(":")[2] == "0"] == ["root"]
+    def sem_senha_vazia():
+        try:
+            linhas = Path("/etc/shadow").read_text().splitlines()
+        except OSError:
+            return None
+        return all(len(l.split(":")) < 2 or l.split(":")[1] not in ("",)
+                   for l in linhas if l)
+    def firewall():
+        e = firewall_estado()
+        if "entrada negada" in e: return True
+        if "INATIVA" in e or "NAO negada" in e: return False
+        return None
+    def lockdown():
+        try:
+            v = Path("/sys/kernel/security/lockdown").read_text()
+        except OSError:
+            return None
+        return "[integrity]" in v or "[confidentiality]" in v
+    def suid_home():
+        for base in ("/home",):
+            for f in list(Path(base).glob("*")) + list(Path(base).glob("*/*")):
+                try:
+                    if f.is_file() and f.stat().st_mode & 0o4000:
+                        return False
+                except OSError:
+                    pass
+        return True
+    B = [
+     ("ASLR total (randomize_va_space=2)", lambda: _sysctl_eq("kernel.randomize_va_space", {"2"})),
+     ("Enderecos kernel escondidos (kptr_restrict)", lambda: _sysctl_eq("kernel.kptr_restrict", {"1","2"})),
+     ("dmesg so root (dmesg_restrict)", lambda: _sysctl_eq("kernel.dmesg_restrict", {"1"})),
+     ("perf_event restrito", lambda: (_sysctl("kernel.perf_event_paranoid") or "0") >= "2" if _sysctl("kernel.perf_event_paranoid") else None),
+     ("ptrace restrito (yama scope)", lambda: _sysctl_eq("kernel.yama.ptrace_scope", {"1","2","3"})),
+     ("Hardlinks protegidos", lambda: _sysctl_eq("fs.protected_hardlinks", {"1"})),
+     ("Symlinks protegidos", lambda: _sysctl_eq("fs.protected_symlinks", {"1"})),
+     ("FIFOs protegidos", lambda: _sysctl_eq("fs.protected_fifos", {"1","2"})),
+     ("Ficheiros regulares protegidos", lambda: _sysctl_eq("fs.protected_regular", {"1","2"})),
+     ("BPF sem privilegios desligado", lambda: _sysctl_eq("kernel.unprivileged_bpf_disabled", {"1","2"})),
+     ("Core dump SUID desligado", lambda: _sysctl_eq("fs.suid_dumpable", {"0"})),
+     ("Sem encaminhamento IP (ip_forward=0)", lambda: _sysctl_eq("net.ipv4.ip_forward", {"0"})),
+     ("Sem redirects ICMP aceites", lambda: _sysctl_eq("net.ipv4.conf.all.accept_redirects", {"0"})),
+     ("Sem redirects ICMP enviados", lambda: _sysctl_eq("net.ipv4.conf.all.send_redirects", {"0"})),
+     ("Sem source routing", lambda: _sysctl_eq("net.ipv4.conf.all.accept_source_route", {"0"})),
+     ("Reverse path filter", lambda: _sysctl_eq("net.ipv4.conf.all.rp_filter", {"1","2"})),
+     ("SYN cookies", lambda: _sysctl_eq("net.ipv4.tcp_syncookies", {"1"})),
+     ("Broadcast ICMP ignorado", lambda: _sysctl_eq("net.ipv4.icmp_echo_ignore_broadcasts", {"1"})),
+     ("Martians registados", lambda: _sysctl_eq("net.ipv4.conf.all.log_martians", {"1"})),
+     ("Firewall ativa, entrada negada", firewall),
+     ("/etc/shadow fechado (<=640)", lambda: _modo("/etc/shadow", 0o640)),
+     ("/etc/passwd nao escrevivel por outros", lambda: _modo("/etc/passwd", 0o644)),
+     ("Pasta pessoal fechada (<=700)", lambda: _modo(home, 0o700)),
+     ("Casa do root fechada (<=700)", lambda: _modo("/root", 0o700)),
+     ("So root tem UID 0", uid0),
+     ("Sem contas sem palavra-passe", sem_senha_vazia),
+     ("Kapês local 600 (se existir)", lambda: _modo(home/".config/cao/kapes.json", 0o600) if (home/".config/cao/kapes.json").exists() else None),
+     ("Config cao fechada (<=700)", lambda: _modo(home/".config/cao", 0o700) if (home/".config/cao").exists() else None),
+     (".ssh fechada (<=700, se existir)", lambda: _modo(home/".ssh", 0o700) if (home/".ssh").exists() else True),
+     ("authorized_keys 600 (se existir)", lambda: _modo(home/".ssh/authorized_keys", 0o600) if (home/".ssh/authorized_keys").exists() else True),
+     ("Sem SUID na pasta /home", suid_home),
+     ("Secure Boot ligado", lambda: True if "enabled" in secure_boot_estado().lower() or "ligado" in secure_boot_estado().lower() else (False if "disabled" in secure_boot_estado().lower() or "desligado" in secure_boot_estado().lower() else None)),
+     ("TPM presente", lambda: True if "presente" in tpm_estado().lower() else (False if "ausente" in tpm_estado().lower() else None)),
+     ("Disco encriptado LUKS", lambda: True if "LUKS" in luks_estado() and "sem" not in luks_estado().lower() else (False if "sem" in luks_estado().lower() else None)),
+     ("Manifesto hashes /boot presente", lambda: manifesto_path().exists()),
+     ("GRUB escondido timeout 0", lambda: _grep("/etc/default/grub", "GRUB_TIMEOUT=0")),
+     ("Bootlogo Plymouth presente", lambda: _existe("/usr/share/plymouth/themes/cao/bootlogo.png")),
+     ("Watchdog de arranque presente", lambda: _existe("/etc/systemd/system/cao-boot-watchdog.service")),
+     ("Servico seguranca presente", lambda: _existe("/etc/systemd/system/cao-seguranca.service")),
+     ("Kernel lockdown ativo", lockdown),
+     ("Sandbox bubblewrap instalada", lambda: bool(shutil.which("bwrap"))),
+     ("Antivirus ClamAV instalado", lambda: bool(shutil.which("clamscan"))),
+     ("Updater presente e executavel", lambda: os.access("/usr/local/bin/cao-update", os.X_OK)),
+     ("Recuperacao presente e executavel", lambda: os.access("/usr/local/bin/cao-recuperar", os.X_OK)),
+     ("Regra udev telefone/USB presente", lambda: any(Path("/etc/udev/rules.d").glob("*cao*")) if Path("/etc/udev/rules.d").exists() else None),
+     ("Sysctl endurecido C_A presente", lambda: _existe("/etc/sysctl.d/99-cao-seguranca.conf")),
+     ("SSH root login proibido (ou sem sshd)", lambda: True if not Path("/etc/ssh/sshd_config").exists() else _grep("/etc/ssh/sshd_config", "PermitRootLogin no") or _grep("/etc/ssh/sshd_config", "PermitRootLogin prohibit-password")),
+     ("fail2ban instalado", lambda: bool(shutil.which("fail2ban-client"))),
+     ("AppArmor presente", lambda: bool(shutil.which("aa-status")) or _existe("/sys/kernel/security/apparmor")),
+     ("Atualizacoes automaticas configuradas", lambda: _existe("/etc/apt/apt.conf.d/20auto-upgrades")),
+    ]
+    assert len(B) == 50, len(B)
+    resultado = []
+    for nome, fn in B:
+        try:
+            estado = fn()
+        except Exception:
+            estado = None
+        resultado.append({"barreira": nome,
+                          "estado": ("passa" if estado is True else
+                                     "falha" if estado is False else "?")})
+    return resultado
+
+def cmd_barreiras(json_saida=False):
+    r = barreiras()
+    passa = sum(1 for x in r if x["estado"] == "passa")
+    falha = sum(1 for x in r if x["estado"] == "falha")
+    desc = sum(1 for x in r if x["estado"] == "?")
+    if json_saida:
+        print(json.dumps({"total": 50, "passa": passa, "falha": falha,
+                          "desconhecido": desc, "barreiras": r},
+                         ensure_ascii=False))
+        return 0
+    print("50 barreiras de seguranca do C_A OS (verificadas no sistema real):")
+    for i, x in enumerate(r, 1):
+        marca = {"passa": "OK ", "falha": "FALHA", "?": "?  "}[x["estado"]]
+        print(f"  {i:2d}. [{marca}] {x['barreira']}")
+    print(f"Total: {passa}/50 passam, {falha} falham, {desc} nao deu para saber aqui.")
+    print("Honesto: 50 barreiras fecham portas a serio, mas nenhum "
+          "sistema e inviolavel - root/disco sem encriptacao le tudo.")
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="cao-seguranca")
     sub = p.add_subparsers(dest="cmd")
@@ -365,6 +516,8 @@ def main(argv=None):
     arranque.add_argument("acao", nargs="?",
                           choices=("guardar", "verificar"))
     sub.add_parser("nota")
+    bar = sub.add_parser("barreiras")
+    bar.add_argument("--json", action="store_true")
     args = p.parse_args(argv)
     if args.cmd == "fechar":
         return cmd_fechar(confirmar=args.confirmar)
@@ -374,6 +527,8 @@ def main(argv=None):
         return cmd_sandbox(args)
     if args.cmd == "arranque":
         return cmd_arranque(args.acao)
+    if args.cmd == "barreiras":
+        return cmd_barreiras(args.json)
     if args.cmd == "nota":
         return cmd_nota()
     return cmd_estado()

@@ -4,7 +4,7 @@ R=Path(__file__).resolve().parents[2]
 class T(unittest.TestCase):
  def test_versao(self):
   v=json.loads((R/"os-image/VERSION.json").read_text())
-  self.assertEqual((v["version"],v["build"]),("27.3",56))
+  self.assertEqual((v["version"],v["build"]),("27.4",57))
  def test_jogos_offline_novos(self):
   j=(R/"site/app/jogos.js").read_text()
   for t in ("simonGame","reflexoGame","Simon","Reflexo"): self.assertIn(t,j)
@@ -25,5 +25,5 @@ class T(unittest.TestCase):
  def test_documentacao(self):
   self.assertIn("Versão 27.3",(R/"site/atualizacoes.html").read_text())
   d=json.loads((R/"site/updates.json").read_text())
-  self.assertEqual(d["atualizacoes"][0]["versao"],"27.3")
+  self.assertEqual(d["atualizacoes"][1]["versao"],"27.3")
 if __name__=="__main__":unittest.main()

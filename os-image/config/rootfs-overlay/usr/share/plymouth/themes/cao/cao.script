@@ -1,28 +1,20 @@
-# C_A OS fase 41: bootlogo sempre no meio, UMA linha no canto
-# inferior direito (ultima mensagem do arranque ou o pedido de
-# palavra-passe da particao encriptada, com bolinhas). Nada de
-# terminal a encher o ecra: quiet splash no GRUB + este tema.
-Window.SetBackgroundTopColor(0.10, 0.06, 0.03);
-Window.SetBackgroundBottomColor(0.05, 0.03, 0.02);
+# C_A OS 27.4: ecra PRETO, cabeca Minecraft do Cao_Atrevido
+# (bootlogo.png) centrada, e SO a ultima linha do arranque
+# pequena no canto inferior direito (ou o pedido de palavra-
+# passe LUKS com bolinhas). Sem titulo, sem terminal.
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
 logo = Image("bootlogo.png");
-logo = logo.Scale(220, 220);
+logo = logo.Scale(256, 256);
 logo_sprite = Sprite(logo);
 logo_sprite.SetX(Window.GetWidth() / 2 - logo.GetWidth() / 2);
-logo_sprite.SetY(Window.GetHeight() / 2 - logo.GetHeight() - 30);
-title = Image.Text("C_A OS", 1, 1, 1, "Sans Bold 44");
-title_sprite = Sprite(title);
-title_sprite.SetX(Window.GetWidth() / 2 - title.GetWidth() / 2);
-title_sprite.SetY(Window.GetHeight() / 2 + 10);
-hey = Image.Text("Hey!", 1, 0.55, 0.25, "Sans Bold 26");
-hey_sprite = Sprite(hey);
-hey_sprite.SetX(Window.GetWidth() / 2 - hey.GetWidth() / 2);
-hey_sprite.SetY(Window.GetHeight() / 2 + 70);
+logo_sprite.SetY(Window.GetHeight() / 2 - logo.GetHeight() / 2);
 msg_sprite = Sprite();
 fun show_line(text) {
-    img = Image.Text(text, 0.82, 0.82, 0.86, "Sans 12");
+    img = Image.Text(text, 0.65, 0.65, 0.68, "Sans 11");
     msg_sprite.SetImage(img);
-    msg_sprite.SetX(Window.GetWidth() - img.GetWidth() - 18);
-    msg_sprite.SetY(Window.GetHeight() - img.GetHeight() - 14);
+    msg_sprite.SetX(Window.GetWidth() - img.GetWidth() - 16);
+    msg_sprite.SetY(Window.GetHeight() - img.GetHeight() - 12);
 }
 show_line("A arrancar...");
 fun message_callback(text) { show_line(text); }

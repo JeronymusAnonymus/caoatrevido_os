@@ -223,7 +223,8 @@ def sync_overlay(overlay, dest_root=Path("/")):
                 "etc/systemd/system/getty@tty1.service.d/autologin.conf",
                 "etc/systemd/system/cao-boot-watchdog.service",
                 "etc/initramfs-tools/hooks/zz-cao-crypt-pt",
-                "usr/share/cao/atualizacoes.html"):
+                "usr/share/cao/atualizacoes.html",
+                "etc/sysctl.d/99-cao-seguranca.conf"):
         src = overlay / rel
         if src.exists():
             dst = dest_root / rel
@@ -340,32 +341,40 @@ def ensure_boot_splash(dest_root=Path("/"), runner=None):
         cmd, capture_output=True, text=True))
     warnings = []
     grub = dest_root / "etc/default/grub"
+    # 27.4: terminal desaparece de vez - GRUB escondido timeout 0
+    # (Shift/Esc mostra menu/recuperacao; arranque falhado mostra
+    # menu 5s via RECORDFAIL), kernel/systemd/udev silenciosos,
+    # bootlogo Plymouth mal o disco arranca e fica ate ao desktop.
+    silent = ("quiet splash loglevel=0 systemd.show_status=false rd.systemd.show_status=false udev.log_level=0 rd.udev.log_level=0 vt.global_cursor_default=0 logo.nologo plymouth.ignore-serial-consoles").split()
+    settings = {"GRUB_TIMEOUT": "0",
+                 "GRUB_TIMEOUT_STYLE": "hidden",
+                 "GRUB_RECORDFAIL_TIMEOUT": "5"}
+    lines = []
     if grub.exists():
-        text = grub.read_text()
-        lines = []
-        for line in text.splitlines():
-            if line.startswith("GRUB_CMDLINE_LINUX_DEFAULT="):
+        for line in grub.read_text().splitlines():
+            key = line.split("=", 1)[0].strip() if "=" in line else ""
+            if key in settings:
+                line = f"{key}={settings.pop(key)}"
+            elif key == "GRUB_CMDLINE_LINUX_DEFAULT":
                 value = line.split("=", 1)[1].strip().strip('"')
-                # Fase 43: console=ttyS0 depois de tty0 fazia o
-                # Plymouth nao mostrar splash (provado em QEMU).
-                # tty0 tem de ser o ultimo console.
+                drop = ("console=", "loglevel=", "systemd.show_status=",
+                        "rd.systemd.show_status=", "udev.log_level=",
+                        "rd.udev.log_level=", "vt.global_cursor_default=")
                 parts = [x for x in value.split()
-                         if not x.startswith("console=")]
-                value = " ".join(parts + ["console=tty0"])
-                for flag in ("quiet", "splash", "loglevel=3",
-                             "vt.global_cursor_default=0"):
-                    key = flag.split("=")[0]
-                    if key not in value.split() and \
-                            not any(p.startswith(key + "=")
-                                    for p in value.split()):
-                        value = (value + " " + flag).strip()
+                         if x not in ("quiet", "splash", "logo.nologo",
+                                      "plymouth.ignore-serial-consoles")
+                         and not x.startswith(drop)]
+                value = " ".join(parts + silent + ["console=tty0"])
                 line = f'GRUB_CMDLINE_LINUX_DEFAULT="{value}"'
             lines.append(line)
-        if not any(l.startswith("GRUB_CMDLINE_LINUX_DEFAULT=")
-                   for l in lines):
-            lines.append('GRUB_CMDLINE_LINUX_DEFAULT="quiet splash '
-                         'loglevel=3 vt.global_cursor_default=0"')
-        grub.write_text("\n".join(lines) + "\n")
+    for key, val in settings.items():
+        lines.append(f"{key}={val}")
+    if not any(l.startswith("GRUB_CMDLINE_LINUX_DEFAULT=")
+               for l in lines):
+        lines.append('GRUB_CMDLINE_LINUX_DEFAULT="cao.mode=graphical '
+                     + " ".join(silent) + ' console=tty0"')
+    grub.parent.mkdir(parents=True, exist_ok=True)
+    grub.write_text("\n".join(lines) + "\n")
     conf_dir = dest_root / "etc/plymouth"
     conf_dir.mkdir(parents=True, exist_ok=True)
     (conf_dir / "plymouthd.conf").write_text(

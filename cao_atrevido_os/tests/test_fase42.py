@@ -50,7 +50,7 @@ class Fase42DockExternas(unittest.TestCase):
         self.assertIn("\nwmctrl\n", pkgs)
         self.assertIn("\nxdotool\n", pkgs)
         v = json.loads((ROOT / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.3", 56))
+        self.assertEqual((v["version"], v["build"]), ("27.4", 57))
 
 
 if __name__ == "__main__":

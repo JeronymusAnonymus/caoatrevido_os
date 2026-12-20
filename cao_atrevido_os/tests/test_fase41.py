@@ -71,13 +71,13 @@ class Fase41Boot(unittest.TestCase):
                        "SetDisplayPasswordFunction",
                        "SetDisplayQuestionFunction",
                        "SetMessageFunction",
-                       "Window.GetWidth() - img.GetWidth() - 18",
-                       "Window.GetHeight() - img.GetHeight() - 14"):
+                       "Window.GetWidth() - img.GetWidth() - 16",
+                       "Window.GetHeight() - img.GetHeight() - 12"):
             self.assertIn(marker, script)
 
     def test_grub_quiet_splash_instalado_e_iso(self):
         installer = (BIN / "cao-instalar").read_text()
-        self.assertIn("quiet splash loglevel=3", installer)
+        self.assertIn("quiet splash loglevel=0", installer)
         self.assertIn("plymouth-set-default-theme cao", installer)
         grub = (ROOT / "os-image/config/grub.cfg").read_text()
         self.assertIn("quiet splash", grub)
@@ -112,14 +112,14 @@ class Fase41Boot(unittest.TestCase):
             warnings = upd.ensure_boot_splash(dest)
             self.assertEqual(warnings, [])
             text = grub.read_text()
-            for flag in ("quiet", "splash", "loglevel=3"):
+            for flag in ("quiet", "splash", "loglevel=0"):
                 self.assertIn(flag, text)
             conf = (dest / "etc/plymouth/plymouthd.conf").read_text()
             self.assertIn("Theme=cao", conf)
 
     def test_versao_39_41(self):
         v = json.loads((ROOT / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.3", 56))
+        self.assertEqual((v["version"], v["build"]), ("27.4", 57))
 
 
 if __name__ == "__main__":
