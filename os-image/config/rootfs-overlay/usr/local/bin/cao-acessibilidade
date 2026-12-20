@@ -40,7 +40,9 @@ HOME = Path.home()
 CONFIG = Path(os.environ.get(
     "CAO_ACESSIBILIDADE_CONFIG",
     HOME / ".config" / "cao" / "acessibilidade.json"))
-DEFAULT = {"lupa": {"ligada": False, "zoom": 2.0},
+DEFAULT = {"texto": 1.0, "contraste": False, "cursor": 24,
+           "reduzir_movimento": False,
+           "lupa": {"ligada": False, "zoom": 2.0},
            "leitor": {"ligado": False, "voz": "pt",
                       "velocidade": 160}}
 
@@ -53,6 +55,8 @@ def load():
             for key in cfg:
                 if isinstance(data.get(key), dict):
                     cfg[key].update(data[key])
+                elif key in data:
+                    cfg[key] = data[key]
     except Exception:
         pass
     try:
@@ -118,6 +122,10 @@ def estado(cfg=None):
         f"{Path(engine).name} instalado ({engine})" if engine else
         "espeak-ng NAO instalado (opcional) - o leitor fica mudo "
         "ate o instalares"))
+    print(f"Texto x{cfg.get('texto',1.0)} · contraste alto: "
+          f"{'sim' if cfg.get('contraste') else 'nao'} · cursor "
+          f"{cfg.get('cursor',24)}px · movimento: "
+          f"{'reduzido' if cfg.get('reduzir_movimento') else 'normal'}")
     print("Le notificacoes e apps do shell C_A; nao le janelas de "
           "terceiros (nao e o Orca).")
     return 0
@@ -141,12 +149,43 @@ def main(argv=None):
     sp.add_argument("--dry-run", action="store_true")
     sub.add_parser("testar-voz")
     sub.add_parser("nota")
+    for nome in ("texto", "contraste", "cursor", "movimento"):
+        sp = sub.add_parser(nome); sp.add_argument("valor", nargs="?")
     args = p.parse_args(argv)
     cmd = args.cmd or "estado"
     cfg = load()
 
     if cmd == "estado":
         return estado(cfg)
+    if cmd in ("texto", "contraste", "cursor", "movimento"):
+        v = str(getattr(args, "valor", "") or "")
+        if cmd == "texto":
+            try: f = float(v.replace(",", "."))
+            except ValueError: print("Texto: 0.8 a 2.0, ex. 1.25"); return 2
+            if not 0.8 <= f <= 2.0: print("Texto fora de 0.8-2.0"); return 2
+            cfg["texto"] = f
+        elif cmd == "contraste": cfg["contraste"] = v in ("ligar","sim","on")
+        elif cmd == "cursor":
+            if v not in ("24","32","48","64"): print("Cursor: 24, 32, 48 ou 64"); return 2
+            cfg["cursor"] = int(v)
+        else: cfg["reduzir_movimento"] = v in ("reduzir","sim","on")
+        save(cfg)
+        # aplica sem root onde der: GTK + Xresources
+        if shutil.which("gsettings"):
+            for k, val in (("text-scaling-factor", str(cfg["texto"])),
+                           ("cursor-size", str(cfg["cursor"])),
+                           ("enable-animations", "false" if cfg["reduzir_movimento"] else "true")):
+                subprocess.run(["gsettings","set","org.gnome.desktop.interface",k,val], capture_output=True)
+        xr = HOME / ".Xresources"
+        linhas = [l for l in (xr.read_text().splitlines() if xr.exists() else [])
+                  if not l.startswith(("Xcursor.size:", "Xft.dpi:"))]
+        linhas += [f"Xcursor.size: {cfg['cursor']}", f"Xft.dpi: {int(96*cfg['texto'])}"]
+        xr.write_text("\n".join(linhas) + "\n")
+        print(f"Guardado: texto x{cfg['texto']} · contraste "
+              f"{'sim' if cfg['contraste'] else 'nao'} · cursor {cfg['cursor']}px · "
+              f"movimento {'reduzido' if cfg['reduzir_movimento'] else 'normal'}. "
+              "Algumas apps so mudam ao reabrir.")
+        return 0
     if cmd == "lupa":
         if args.acao == "zoom":
             try:

@@ -5,6 +5,12 @@
  },
  "atualizacoes": [
   {
+   "versao": "27.3",
+   "build": 56,
+   "titulo": "Versão 27.3",
+   "texto": "Backlog: Simon e Reflexo offline na app (cache v32) + acessibilidade no OS (texto, contraste, cursor, reduzir movimento)."
+  },
+  {
    "titulo": "Versão 27.2",
    "texto": "C_A Update gráfico estilo macOS, sem terminal: ícone, versão, build, descrição, documentação de todas as atualizações, barra de progresso com etapas, patches Debian no mesmo update e reinício no fim. Página de atualizações no site com o histórico completo, incluindo as antigas. O aviso de update no arranque abre este updater gráfico."
   },
@@ -224,5 +230,7 @@
    "titulo": "Fase 1",
    "texto": "Primeira ISO arrancável com terminal C_A OS (base Debian 13)."
   }
- ]
+ ],
+ "versao": "27.3",
+ "build": 56
 }

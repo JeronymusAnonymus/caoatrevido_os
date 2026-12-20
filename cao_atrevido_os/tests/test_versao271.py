@@ -11,7 +11,7 @@ def load(name):
 class Versao271(unittest.TestCase):
     def test_versao(self):
         v = json.loads((ROOT / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.2", 55))
+        self.assertEqual((v["version"], v["build"]), ("27.3", 56))
 
     def test_shell_launchpad_desktop(self):
         s = (BIN / "cao-shell").read_text()
@@ -51,7 +51,7 @@ class Versao271(unittest.TestCase):
         sw = (app / "sw.js").read_text()
         self.assertIn('"./jogos.js"', sw)
         self.assertIn('"./jogos.css"', sw)
-        self.assertIn("cao-app-v31", sw)
+        self.assertIn("cao-app-v32", sw)
         html = (app / "index.html").read_text()
         self.assertIn('id="jogos-offline"', html)
         self.assertIn('src="jogos.js"', html)

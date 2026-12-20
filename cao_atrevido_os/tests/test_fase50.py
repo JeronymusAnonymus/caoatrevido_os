@@ -17,5 +17,5 @@ class Fase50(unittest.TestCase):
         s=(BIN/"cao-shell").read_text()
         self.assertIn("lojareal",s); self.assertIn("cao-loja-real",s)
         v=json.loads((ROOT/"os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"],v["build"]),("27.2", 55))
+        self.assertEqual((v["version"],v["build"]),("27.3", 56))
 if __name__=="__main__": unittest.main()

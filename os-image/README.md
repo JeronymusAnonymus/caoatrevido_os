@@ -1236,7 +1236,7 @@ tema hicolor, `TryExec`, `Hidden`/`NoDisplay`/`OnlyShowIn`, `Terminal=true`
 abre no xterm, Exec por argv sem shell): instalar na loja = aparecer no
 Launchpad/Spotlight com o ícone da app, remover = sair. App C_A: jogos
 offline (Snake, 2048, Memória, Galo vs PC) em `site/app/jogos.js`, precache
-no service worker `cao-app-v31` — jogam sem rede e sem conta, recordes só no
+no service worker `cao-app-v32` — jogam sem rede e sem conta, recordes só no
 aparelho.
 
 ## Versão 27.0 (build 53) — novo esquema 27.x

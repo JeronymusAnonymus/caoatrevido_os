@@ -19,3 +19,10 @@
 .jogos-casa{height:76px;border-radius:14px;border:0;background:#232329;color:#fff;font-size:34px;font-weight:800;cursor:pointer}
 .jogos-casa:disabled{opacity:1}
 @media (max-width:380px){.jogos-2048,.jogos-memoria{grid-template-columns:repeat(4,58px)}}
+
+.jogos-simon{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:300px;margin:12px auto}
+.jogos-simon-btn{height:110px;border-radius:18px;border:0;opacity:.55;cursor:pointer}
+.jogos-simon-btn.aceso{opacity:1;transform:scale(1.04)}
+.jogos-reflexo{width:100%;min-height:180px;border-radius:18px;border:0;font-size:20px;font-weight:700;background:rgba(127,127,127,.25);color:inherit;cursor:pointer}
+.jogos-reflexo.espera{background:#c0392b;color:#fff}
+.jogos-reflexo.ja{background:#27ae60;color:#fff}

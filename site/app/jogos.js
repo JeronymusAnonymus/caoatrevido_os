@@ -151,11 +151,61 @@ function galoGame(box) {
   btn.onclick(); box.append(info, grid, btn);
 }
 
+// ---------- Simon (sequencia de cores) ----------
+function simonGame(box) {
+  box.replaceChildren();
+  const info = el("p", "muted small", "Memoriza a sequencia e repete-a.");
+  const grid = el("div", "jogos-simon");
+  const btn = el("button", "button button-primary", "Comecar"); btn.type = "button";
+  const CORES = ["#37d67a", "#ff5252", "#ffd23f", "#4da3ff"];
+  let seq = [], pos = 0, aMostrar = false;
+  const botoes = CORES.map((c, i) => { const b = el("button", "jogos-simon-btn"); b.type = "button";
+    b.style.background = c; b.setAttribute("aria-label", "Cor " + (i + 1));
+    b.onclick = () => { if (aMostrar || !seq.length) return; flash(i);
+      if (i === seq[pos]) { pos++;
+        if (pos === seq.length) { info.textContent = "Boa! Nivel " + seq.length + " feito.";
+          if (seq.length > store.get("simon-best", 0)) store.set("simon-best", seq.length);
+          setTimeout(proximo, 700); }
+      } else { info.textContent = "Falhaste no nivel " + seq.length + ". Recorde: " + store.get("simon-best", 0);
+        seq = []; btn.textContent = "Jogar outra vez"; } };
+    grid.append(b); return b; });
+  function flash(i) { botoes[i].classList.add("aceso"); setTimeout(() => botoes[i].classList.remove("aceso"), 320); }
+  function mostrar() { aMostrar = true; info.textContent = "Observa... nivel " + seq.length;
+    seq.forEach((c, i) => setTimeout(() => flash(c), 450 * (i + 1)));
+    setTimeout(() => { aMostrar = false; pos = 0; info.textContent = "A tua vez! Repete " + seq.length + "."; }, 450 * seq.length + 500); }
+  function proximo() { seq.push(Math.floor(Math.random() * 4)); mostrar(); }
+  btn.onclick = () => { seq = []; btn.textContent = "Recomecar"; proximo(); };
+  box.append(info, grid, btn);
+}
+
+// ---------- Reflexo ----------
+function reflexoGame(box) {
+  box.replaceChildren();
+  const info = el("p", "muted small", "Espera pelo verde e toca o mais rapido que conseguires.");
+  const alvo = el("button", "jogos-reflexo", "Toca para comecar"); alvo.type = "button";
+  let estado = "parado", timer = null, inicio = 0;
+  alvo.onclick = () => {
+    if (estado === "parado" || estado === "feito") { estado = "espera";
+      alvo.textContent = "Espera pelo verde..."; alvo.className = "jogos-reflexo espera";
+      timer = setTimeout(() => { estado = "ja"; inicio = performance.now();
+        alvo.textContent = "TOCA!"; alvo.className = "jogos-reflexo ja"; }, 900 + Math.random() * 2600);
+    } else if (estado === "espera") { clearTimeout(timer); estado = "parado";
+      alvo.textContent = "Cedo demais! Toca para tentar outra vez."; alvo.className = "jogos-reflexo";
+    } else if (estado === "ja") { const ms = Math.round(performance.now() - inicio); estado = "feito";
+      const best = store.get("reflexo-best", 0);
+      if (!best || ms < best) store.set("reflexo-best", ms);
+      alvo.textContent = ms + " ms! Recorde: " + store.get("reflexo-best", ms) + " ms. Toca outra vez.";
+      alvo.className = "jogos-reflexo"; } };
+  box.append(info, alvo);
+}
+
 const GAMES = [
   ["🐍 Snake", "Come e cresce, sem bater.", snakeGame],
   ["🔢 2048", "Junta números até ao 2048.", game2048],
   ["🃏 Memória", "Encontra os pares de cartas.", memoryGame],
   ["⭕ Galo vs PC", "Jogo do galo contra o computador.", galoGame],
+  ["🎨 Simon", "Memoriza a sequencia de cores.", simonGame],
+  ["⚡ Reflexo", "Toca quando ficar verde.", reflexoGame],
 ];
 function init() {
   const host = $("#jogos-offline"); if (!host) return;
