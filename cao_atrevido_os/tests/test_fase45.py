@@ -74,7 +74,7 @@ class Fase45Hardware(unittest.TestCase):
 
     def test_versao_e_app_no_shell(self):
         v = json.loads((ROOT / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("4.6", 48))
+        self.assertEqual((v["version"], v["build"]), ("4.7", 49))
         shell = (BIN / "cao-shell").read_text()
         self.assertIn('"Hardware e Drivers"', shell)
         self.assertIn("def app_hardware", shell)

@@ -1517,6 +1517,7 @@ class Shell:
             ("remoto", "🖥", "Remoto e Ethernet"),
             ("hardware", "🔧", "Hardware e Drivers"),
             ("centro", "✦", "Centro Fase 47"),
+            ("ficheirospro", "🗂", "Ficheiros Pro"),
             ("definicoes", "⚙", "Definições"),
             ("funcionalidades", "✦", "Funcionalidades"),
             ("ajuda", "?", "Ajuda"),
@@ -9351,6 +9352,30 @@ class Shell:
                       command=lambda a=args: run(a)).pack(side="left", padx=5)
         out.pack(fill="both", expand=True, padx=24, pady=10)
         run(["cao-centro", "lista"])
+
+
+    def app_ficheirospro(self):
+        """Fase 49: Ficheiros Pro."""
+        body = self.window("ficheirospro", "Ficheiros Pro", 960, 640)
+        if body is None: return
+        self._app_header(body, "ficheirospro", "Ficheiros Pro")
+        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT, justify="left",
+                       anchor="nw", wraplength=880, font=("DejaVu Sans Mono", 12))
+        def run(args):
+            def worker():
+                _rc, txt = self._cli25(args)
+                self.root.after(0, lambda: out.config(text=txt))
+            threading.Thread(target=worker, daemon=True).start()
+        itens = [('Recentes','Ficheiros recentes',['cao-ficheiros-pro', 'recentes']),
+            ('Grandes','Maiores ficheiros',['cao-ficheiros-pro', 'grandes']),
+            ('Duplicados','Encontrar copias (nao apaga)',['cao-ficheiros-pro', 'duplicados']),
+            ('Favoritos','Favoritos guardados',['cao-ficheiros-pro', 'favorito'])]
+        grid = tk.Frame(body, bg="#1c1c20"); grid.pack(padx=18, pady=8)
+        for i, (titulo, texto, args) in enumerate(itens):
+            card = self._card47(grid, titulo, texto, lambda a=args: run(a))
+            card.grid(row=i // 3, column=i % 3, padx=8, pady=8, sticky="nsew")
+        out.pack(fill="both", expand=True, padx=24, pady=10)
+        run(itens[0][2])
 
 
     def app_captura(self):

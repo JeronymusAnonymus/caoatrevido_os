@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Fase 49 Ficheiros Pro: recentes, favoritos, duplicados, grandes, renomear lote."""
+import hashlib,json,os,pathlib,sys,time
+def home(): return pathlib.Path(os.environ.get("CAO_HOME",pathlib.Path.home()))
+def state():
+    p=home()/".config/cao/ficheiros.json"; p.parent.mkdir(parents=True,exist_ok=True)
+    try: return p,json.loads(p.read_text())
+    except Exception: return p,{"favoritos":[]}
+def save(p,d): p.write_text(json.dumps(d,ensure_ascii=False,indent=1))
+def walk(root):
+    root=pathlib.Path(root).expanduser()
+    for dp,dn,fn in os.walk(root):
+        dn[:]=[d for d in dn if not d.startswith(".")]
+        for f in fn:
+            p=pathlib.Path(dp)/f
+            try: yield p,p.stat()
+            except OSError: pass
+def recentes(root,n=20):
+    return sorted(walk(root),key=lambda x:-x[1].st_mtime)[:n]
+def grandes(root,n=20):
+    return sorted(walk(root),key=lambda x:-x[1].st_size)[:n]
+def duplicados(root):
+    by={}
+    for p,s in walk(root):
+        if s.st_size==0: continue
+        h=hashlib.sha256()
+        try:
+            with open(p,"rb") as fh:
+                for c in iter(lambda:fh.read(65536),b""): h.update(c)
+        except OSError: continue
+        by.setdefault((s.st_size,h.hexdigest()),[]).append(str(p))
+    return [v for v in by.values() if len(v)>1]
+def renomear(root,prefixo,aplicar=False):
+    root=pathlib.Path(root).expanduser(); plano=[]
+    for i,p in enumerate(sorted([x for x in root.iterdir() if x.is_file()]),1):
+        novo=root/f"{prefixo}-{i:03d}{p.suffix}"
+        if novo!=p: plano.append((str(p),str(novo)))
+    if aplicar:
+        for a,b in plano:
+            if not pathlib.Path(b).exists(): pathlib.Path(a).rename(b)
+    return plano
+def main(argv=None):
+    a=list(sys.argv[1:] if argv is None else argv); cmd=a[0] if a else "ajuda"
+    root=a[1] if len(a)>1 else str(home())
+    if cmd=="recentes":
+        for p,s in recentes(root): print(time.strftime("%Y-%m-%d %H:%M",time.localtime(s.st_mtime)),p)
+    elif cmd=="grandes":
+        for p,s in grandes(root): print(f"{s.st_size/1048576:.1f} MB",p)
+    elif cmd=="duplicados":
+        d=duplicados(root)
+        for g in d: print(" = ".join(g))
+        print(f"{len(d)} grupo(s) duplicado(s) (nada apagado)")
+    elif cmd=="favorito":
+        p,d=state()
+        if len(a)>1 and a[1] not in d["favoritos"]: d["favoritos"].append(a[1]); save(p,d)
+        print("\n".join(d["favoritos"]) or "Sem favoritos")
+    elif cmd=="renomear":
+        aplicar="--aplicar" in a; prefixo=a[2] if len(a)>2 else "ficheiro"
+        for x,y in renomear(root,prefixo,aplicar): print(x,"->",y)
+        print("Aplicado" if aplicar else "Previa apenas; junta --aplicar")
+    else:
+        print("cao-ficheiros-pro recentes|grandes|duplicados [pasta] | favorito [caminho] | renomear pasta prefixo [--aplicar]")
+    return 0
+if __name__=="__main__": raise SystemExit(main())
