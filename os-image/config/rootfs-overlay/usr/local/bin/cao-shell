@@ -2192,8 +2192,7 @@ class Shell:
         row.pack(pady=24)
         def sim():
             win.destroy()
-            self._run_term(["sudo", "cao-update", "aplicar"],
-                           title="C_A Update")
+            self.app_definicoes("update")  # 27.2: GUI, sem terminal
         def nao():
             # Nao: arranca normal; so volta a perguntar amanha
             # (ou ja, se sair um build ainda mais novo).
@@ -4059,130 +4058,130 @@ class Shell:
                         lambda: self.open_app("jogos"),
                         accent=True)
 
-        # ----- C_A Update (antes: Updater) + patches Debian -----
+        # ----- C_A Update grafico estilo macOS (27.2) -----
         def show_update():
+            # Sem terminal: icone, versao/build, descricao,
+            # documentacao, barra de progresso e reinicio.
             self._settings_title(content, "C_A Update")
             ver = self._release_info()
-            description = (ver.get("description") or
-                           ver.get("descricao") or ver.get("desc") or
-                           "Sem descrição registada nesta build.")
-            card("Versão atual",
-                 f"C_A OS {ver.get('version')} · Build {ver.get('build')}\n"
-                 f"{description}")
-            output = tk.Text(content, bg="black", fg="#d6ffd6", height=13,
-                             font=("DejaVu Sans Mono", 10), borderwidth=0,
-                             wrap="word")
-            output.pack(fill="x", padx=18, pady=8)
-            reboot = tk.Label(content, text="", bg="#1c1c20", fg="#febc2e",
-                              wraplength=640, justify="left",
-                              font=("DejaVu Sans", 11, "bold"))
-            reboot.pack(anchor="w", padx=18, pady=2)
-            buttons = []
-            running = {"on": False}
-
-            def append(text):
-                if not output.winfo_exists():
-                    return
-                output.insert("end", text)
-                output.see("end")
-
-            def run_seq(steps):
-                """Corre os comandos em sequência numa thread, a mostrar
-                a saída tal como sai. steps: [(título, [args])]."""
-                if running["on"]:
-                    return
-                running["on"] = True
-                for btn in buttons:
-                    btn.config(state="disabled")
-                reboot.config(text="")
-                append("\n")
-                collected = []
-                def worker():
-                    for title, args in steps:
-                        self.root.after(0, lambda t=title: append(
-                            f"== {t} ==\n"))
-                        try:
-                            proc = subprocess.Popen(
-                                args, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True)
-                            for line in proc.stdout:
-                                collected.append(line)
-                                self.root.after(
-                                    0, lambda l=line: append(l))
-                            proc.wait()
-                            code = proc.returncode
-                        except Exception as exc:
-                            code = -1
-                            collected.append(str(exc))
-                            self.root.after(0, lambda e=exc: append(
-                                f"Erro: {e}\n"))
-                        self.root.after(0, lambda c=code: append(
-                            f"(terminou com código {c})\n"))
-                    text = "".join(collected).lower()
-                    needs_reboot = any(word in text for word in
-                                       ("reinici", "reiní", "reboot",
-                                        "restart"))
-                    def finish():
-                        running["on"] = False
-                        for btn in buttons:
-                            if btn.winfo_exists():
-                                btn.config(state="normal")
-                        if reboot.winfo_exists():
-                            reboot.config(text=(
-                                "É preciso reiniciar para concluir as "
-                                "atualizações (indicado na saída acima)."
-                                if needs_reboot else ""))
-                    self.root.after(0, finish)
-                threading.Thread(target=worker, daemon=True).start()
-
-            row = tk.Frame(content, bg="#1c1c20")
-            row.pack(anchor="w", padx=18, pady=4)
-            for label, steps, accent in [
-                    ("Verificar updates",
-                     [("Verificar updates C_A",
-                       ["cao-update", "verificar"])], False),
-                    ("Atualizar",
-                     [("Atualização C_A OS",
-                       ["sudo", "cao-update", "aplicar"]),
-                      ("Patches do sistema (Debian)",
-                       ["sudo", "cao-update", "patches", "aplicar"])],
-                     True)]:
-                btn = tk.Button(row, text=label, borderwidth=0, padx=14,
-                                pady=8, font=("DejaVu Sans", 11),
-                                bg=self.accent if accent else "#3a3a41",
-                                fg="white" if accent else TEXT,
-                                command=lambda s=steps: run_seq(s))
-                btn.pack(side="left", padx=(0, 8))
-                buttons.append(btn)
-            note("«Atualizar» faz as duas coisas em sequência: primeiro a "
-                 "atualização do C_A OS, depois os patches do Debian.")
-
-            tk.Label(content, text="Patches do sistema (Debian)",
-                     bg="#1c1c20", fg=TEXT,
-                     font=("DejaVu Sans", 15, "bold")).pack(
-                         anchor="w", padx=18, pady=(16, 6))
-            note("Correções de segurança e de erros dos pacotes Debian "
-                 "por baixo do C_A OS. Verificar não muda nada; aplicar "
-                 "instala os patches (pode demorar e pode pedir "
-                 "reinício no fim). Sem rede, a verificação diz isso "
-                 "mesmo na saída.")
-            row = tk.Frame(content, bg="#1c1c20")
-            row.pack(anchor="w", padx=18, pady=4)
-            for label, steps, accent in [
-                    ("Verificar patches",
-                     [("Verificar patches (Debian)",
-                       ["cao-update", "patches", "verificar"])], False),
-                    ("Aplicar patches",
-                     [("Aplicar patches (Debian)",
-                       ["sudo", "cao-update", "patches", "aplicar"])],
-                     True)]:
-                btn = tk.Button(row, text=label, borderwidth=0, padx=14,
-                                pady=8, font=("DejaVu Sans", 11),
-                                bg=self.accent if accent else "#3a3a41",
-                                fg="white" if accent else TEXT,
-                                command=lambda s=steps: run_seq(s))
-                btn.pack(side="left", padx=(0, 8))
-                buttons.append(btn)
+            hero = tk.Frame(content, bg="#24242a")
+            hero.pack(fill="x", padx=18, pady=(4, 10))
+            tk.Label(hero, text="⬇", bg=self.accent, fg="white",
+                     font=("DejaVu Sans", 30, "bold"),
+                     width=3, height=2).pack(side="left", padx=16, pady=14)
+            col = tk.Frame(hero, bg="#24242a"); col.pack(side="left", pady=10)
+            titulo = tk.Label(col, text="C_A OS", bg="#24242a", fg=TEXT,
+                              font=("DejaVu Sans", 20, "bold"))
+            titulo.pack(anchor="w")
+            estado = tk.Label(col, bg="#24242a", fg="#b9b9c4",
+                text=f"Versão {ver.get('version')} · Build {ver.get('build')}",
+                font=("DejaVu Sans", 12), wraplength=560, justify="left")
+            estado.pack(anchor="w")
+            desc = tk.Label(content, bg="#1c1c20", fg=TEXT, justify="left",
+                wraplength=680, font=("DejaVu Sans", 11),
+                text=(ver.get("description") or "A verificar…"))
+            desc.pack(anchor="w", padx=18, pady=4)
+            barra_fundo = tk.Frame(content, bg="#3a3a41", height=10)
+            barra_fundo.pack(fill="x", padx=18, pady=(12, 4))
+            barra = tk.Frame(barra_fundo, bg=self.accent, height=10, width=1)
+            barra.place(x=0, y=0, relheight=1)
+            etapa = tk.Label(content, text="", bg="#1c1c20", fg="#b9b9c4",
+                             font=("DejaVu Sans", 11))
+            etapa.pack(anchor="w", padx=18)
+            detalhes = tk.Text(content, bg="#141418", fg="#9a9aa5", height=6,
+                font=("DejaVu Sans Mono", 9), borderwidth=0, wrap="word")
+            botoes = tk.Frame(content, bg="#1c1c20")
+            botoes.pack(anchor="w", padx=18, pady=12)
+            info = {"remoto": None}
+            def por_barra(pct):
+                barra_fundo.update_idletasks()
+                barra.config(width=max(1, int(barra_fundo.winfo_width()*pct/100)))
+            def verificar():
+                etapa.config(text="A verificar atualizações…")
+                def work():
+                    try:
+                        out = subprocess.run(["cao-update", "info"],
+                            capture_output=True, text=True, timeout=30).stdout
+                        data = json.loads(out)
+                    except Exception as exc:
+                        data = {"erro": str(exc)}
+                    def show():
+                        if not estado.winfo_exists(): return
+                        if data.get("erro"):
+                            estado.config(text="Sem ligação para verificar.")
+                            etapa.config(text=""); return
+                        rem = data.get("remoto") or {}
+                        info["remoto"] = rem
+                        if data.get("update"):
+                            titulo.config(text=f"C_A OS {rem.get('version')} disponível")
+                            estado.config(text=f"Versão {rem.get('version')} · Build {rem.get('build')} — tens a {ver.get('version')} (build {ver.get('build')})")
+                            desc.config(text=str(rem.get("description") or "")[:900])
+                            atualizar.config(state="normal",
+                                text="Atualizar agora (reinicia no fim)")
+                        else:
+                            titulo.config(text="O teu C_A OS está atualizado")
+                            estado.config(text=f"Versão {ver.get('version')} · Build {ver.get('build')} · canal {ver.get('channel','stable')}")
+                            atualizar.config(state="normal",
+                                text="Reinstalar / reparar comandos")
+                        etapa.config(text="")
+                    self.root.after(0, show)
+                threading.Thread(target=work, daemon=True).start()
+            def aplicar():
+                atualizar.config(state="disabled"); verificar_btn.config(state="disabled")
+                etapa.config(text="A preparar… guarda o teu trabalho.")
+                def work():
+                    proc = subprocess.Popen(
+                        ["sudo", "cao-update", "aplicar", "--progresso"],
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                    for line in proc.stdout:
+                        line = line.rstrip()
+                        if line.startswith("PROGRESSO "):
+                            parts = line.split(" ", 2)
+                            pct = int(parts[1]); nome = parts[2] if len(parts) > 2 else ""
+                            self.root.after(0, lambda p=pct, n=nome:
+                                (por_barra(p), etapa.config(text=f"{n}… {p}%")))
+                        else:
+                            self.root.after(0, lambda l=line:
+                                (detalhes.insert("end", l+"\n"), detalhes.see("end")))
+                    proc.wait()
+                    def done():
+                        if proc.returncode == 0:
+                            por_barra(100); etapa.config(text="Atualizado — a reiniciar…")
+                        else:
+                            etapa.config(text="O update falhou; o sistema anterior foi mantido. Vê os detalhes.")
+                            atualizar.config(state="normal")
+                        verificar_btn.config(state="normal")
+                    self.root.after(0, done)
+                threading.Thread(target=work, daemon=True).start()
+            verificar_btn = tk.Button(botoes, text="Verificar atualizações",
+                borderwidth=0, padx=14, pady=8, bg="#3a3a41", fg=TEXT,
+                font=("DejaVu Sans", 11), command=verificar)
+            verificar_btn.pack(side="left", padx=(0, 8))
+            atualizar = tk.Button(botoes, text="Atualizar agora",
+                borderwidth=0, padx=14, pady=8, bg=self.accent, fg="white",
+                font=("DejaVu Sans", 11, "bold"), state="disabled", command=aplicar)
+            atualizar.pack(side="left", padx=(0, 8))
+            tk.Button(botoes, text="Documentação de todas as atualizações",
+                borderwidth=0, padx=14, pady=8, bg="#3a3a41", fg=TEXT,
+                font=("DejaVu Sans", 11),
+                command=lambda: subprocess.Popen(["xdg-open",
+                    "/usr/share/cao/atualizacoes.html"
+                    if Path("/usr/share/cao/atualizacoes.html").exists()
+                    else "https://jeronymusanonymus.github.io/caoatrevido_os/atualizacoes.html"])
+                ).pack(side="left", padx=(0, 8))
+            mostrar = {"on": False}
+            def alternar():
+                mostrar["on"] = not mostrar["on"]
+                if mostrar["on"]: detalhes.pack(fill="x", padx=18, pady=6)
+                else: detalhes.pack_forget()
+            tk.Button(content, text="Detalhes técnicos", borderwidth=0,
+                bg="#1c1c20", fg="#9a9aa5", font=("DejaVu Sans", 10),
+                command=alternar).pack(anchor="w", padx=18)
+            note("Tal como no macOS: verificar, ler o que muda na "
+                 "documentação, atualizar com barra de progresso e "
+                 "reiniciar no fim. Patches de segurança Debian "
+                 "entram no mesmo update.")
+            verificar()
 
 
         def show_jogos():

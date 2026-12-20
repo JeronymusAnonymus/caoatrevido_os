@@ -59,6 +59,14 @@ MANIFEST_URL = ("https://raw.githubusercontent.com/JeronymusAnonymus/"
 TARBALL_URL = ("https://codeload.github.com/JeronymusAnonymus/"
                "caoatrevido_os/tar.gz/refs/heads/main")
 RELEASE_FILE = Path("/etc/cao-os-release")
+CHANGELOG_URL = ("https://jeronymusanonymus.github.io/"
+                 "caoatrevido_os/atualizacoes.html")
+PROGRESS = False
+
+def progress(pct, stage):
+    """27.2: progresso p/ o C_A Update grafico (sem terminal)."""
+    if PROGRESS:
+        print(f"PROGRESSO {int(pct)} {stage}", flush=True)
 REBOOT_AFTER = True  # fase 41: aplicar reinicia no fim
 
 # Opções apt/dpkg: nunca bloquear à espera de resposta (conffile,
@@ -214,7 +222,8 @@ def sync_overlay(overlay, dest_root=Path("/")):
                 "etc/systemd/system/plymouth-quit.service.d/cao.conf",
                 "etc/systemd/system/getty@tty1.service.d/autologin.conf",
                 "etc/systemd/system/cao-boot-watchdog.service",
-                "etc/initramfs-tools/hooks/zz-cao-crypt-pt"):
+                "etc/initramfs-tools/hooks/zz-cao-crypt-pt",
+                "usr/share/cao/atualizacoes.html"):
         src = overlay / rel
         if src.exists():
             dst = dest_root / rel
@@ -452,6 +461,7 @@ def apply(remote):
         if not REBOOT_AFTER:
             args.append("--sem-reiniciar")
         os.execvp("sudo", args)
+    progress(5, "A descarregar o update")
     print("A descarregar o update do GitHub…")
     tmp = Path(tempfile.mkdtemp(prefix="cao-update-"))
     tarball = tmp / "repo.tar.gz"
@@ -462,6 +472,7 @@ def apply(remote):
         shutil.copyfileobj(resp, fh)
     if tarball.stat().st_size < 100_000:
         raise RuntimeError("download demasiado pequeno — abortado")
+    progress(35, "A preparar os ficheiros")
     with tarfile.open(tarball) as tar:
         tar.extractall(tmp, filter="data")
     roots = [p for p in tmp.iterdir() if p.is_dir()]
@@ -497,6 +508,7 @@ def apply(remote):
         raise
     # TODOS os comandos cao* do overlay (fase 40: sem lista
     # fixa, para comandos novos chegarem sempre) + wallpaper.
+    progress(55, "A instalar o C_A OS")
     overlay = repo / "os-image/config/rootfs-overlay"
     backup_commands()
     copied = sync_overlay(overlay)
@@ -507,6 +519,7 @@ def apply(remote):
             raise RuntimeError(
                 f"overlay sem {required} - update abortado")
     # Ícones exclusivos regenerados (novos ícones nos updates)
+    progress(70, "A atualizar comandos e icones")
     make_icons = repo / "os-image/config/make-icons.py"
     if make_icons.exists():
         subprocess.run([sys.executable, str(make_icons),
@@ -526,6 +539,7 @@ def apply(remote):
             print("AVISO: Java nao instalado (sem rede?). "
                   "Tenta: sudo apt install default-jre "
                   "default-jdk-headless")
+    progress(82, "A verificar drivers e arranque")
     for aviso in ensure_graphics_drivers():
         print("AVISO video: " + aviso)
     for aviso in ensure_remote_packages():
@@ -537,6 +551,7 @@ def apply(remote):
         f"VERSION={remote.get('version')}\nBUILD={remote.get('build')}\n"
         f"CHANNEL={remote.get('channel', 'stable')}\n")
     subprocess.run(["chown", "-R", "cao:cao", "/opt/cao-os"], check=False)
+    progress(92, "Quase pronto")
     print(f"Atualizado para {remote.get('version')} "
           f"(build {remote.get('build')}). Backup em /opt/cao-os.backup.")
 
@@ -620,6 +635,7 @@ def patches_apply():
             subprocess.run(["flatpak", "update", "-y"])
         return 0
     env = apt_env()
+    progress(94, "Patches de seguranca Debian")
     print(f"A aplicar {len(pkgs)} patches do sistema…")
     rc, tail = apt_upgrade(env)
     if rc != 0:
@@ -652,11 +668,25 @@ def main(argv):
             print("cao-update sozinho só verifica. "
                   "Para instalar: cao-update aplicar")
         return 0 if code in (0, 1) else 2
+    if cmd in ("info", "documentacao"):
+        # 27.2: JSON p/ o C_A Update grafico (versao/build/
+        # descricao/documentacao) - sem terminal.
+        local = current(); info = {"atual": local, "update": False,
+            "remoto": None, "documentacao": CHANGELOG_URL,
+            "erro": None}
+        try:
+            remote = fetch_manifest()
+            info["remoto"] = remote
+            info["update"] = bool(is_newer(remote, local))
+        except Exception as exc:
+            info["erro"] = str(exc)
+        print(json.dumps(info, ensure_ascii=False)); return 0
     if cmd in ("arranque", "boot-check"):
         print(json.dumps(boot_check()))
         return 0
     if cmd in ("aplicar", "update"):
-        global REBOOT_AFTER
+        global REBOOT_AFTER, PROGRESS
+        PROGRESS = "--progresso" in argv
         if "--sem-reiniciar" in argv or "--no-reboot" in argv or \
                 os.environ.get("CAO_UPDATE_NO_REBOOT") == "1":
             REBOOT_AFTER = False
@@ -688,6 +718,7 @@ def main(argv):
             return rc
         # Fase 41: reinicia logo após aplicar com sucesso.
         if REBOOT_AFTER:
+            progress(100, "A reiniciar")
             reboot_after_update()
         else:
             print("Sem reinício automático (--sem-reiniciar). "
