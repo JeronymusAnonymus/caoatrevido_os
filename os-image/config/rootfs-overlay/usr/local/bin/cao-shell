@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import threading
@@ -1541,32 +1542,165 @@ class Shell:
                     or a[0] in PARENTAL_ALWAYS]
         return todas
 
+    # ---------- apps Debian/Flatpak instaladas -> Launchpad ----------
+    # Versao 27.1: tudo o que a Loja (apt/Flatpak) instala com um
+    # ficheiro .desktop aparece sozinho no Launchpad/Spotlight/dock,
+    # com o icone real da app, e abre pelo Exec (sem shell).
+    def _applications_dirs(self):
+        env = os.environ.get("CAO_APPLICATIONS_DIRS")
+        if env:
+            return [Path(d) for d in env.split(":") if d]
+        return [HOME / ".local/share/applications",
+                HOME / ".local/share/flatpak/exports/share/applications",
+                Path("/var/lib/flatpak/exports/share/applications"),
+                Path("/usr/local/share/applications"),
+                Path("/usr/share/applications")]
+
+    @staticmethod
+    def _parse_desktop(path):
+        """Le a seccao [Desktop Entry] de um .desktop (dict ou None)."""
+        try:
+            lines = path.read_text(errors="ignore").splitlines()
+        except Exception:
+            return None
+        entry, in_main = {}, False
+        for line in lines:
+            line = line.strip()
+            if line.startswith("["):
+                in_main = line == "[Desktop Entry]"
+                continue
+            if in_main and "=" in line:
+                key, value = line.split("=", 1)
+                entry.setdefault(key.strip(), value.strip())
+        return entry or None
+
+    def _resolve_app_icon(self, icon):
+        """Icon= do .desktop -> caminho PNG real (ou None)."""
+        if not icon:
+            return None
+        if icon.startswith("/") and Path(icon).is_file():
+            return icon
+        name = icon[:-4] if icon.endswith((".png", ".svg", ".xpm")) else icon
+        env = os.environ.get("CAO_ICON_SEARCH_DIRS")
+        roots = ([Path(d) for d in env.split(":") if d] if env else
+                 [HOME / ".local/share/icons",
+                  HOME / ".local/share/flatpak/exports/share/icons",
+                  Path("/var/lib/flatpak/exports/share/icons"),
+                  Path("/usr/share/icons"), Path("/usr/share/pixmaps")])
+        for root in roots:
+            for size in ("128x128", "96x96", "64x64", "48x48",
+                         "scalable", "256x256", "32x32"):
+                for cand in (root / "hicolor" / size / "apps" / (name + ".png"),
+                             root / size / "apps" / (name + ".png")):
+                    if cand.is_file():
+                        return str(cand)
+            cand = root / (name + ".png")
+            if cand.is_file():
+                return str(cand)
+        return None
+
     def _third_party_apps(self):
-        found = []
-        seen = set()
-        for folder in ("/usr/share/applications",
-                       str(HOME / ".local/share/applications")):
+        dirs = self._applications_dirs()
+        try:
+            sig = tuple((str(d), d.stat().st_mtime_ns if d.is_dir() else 0)
+                        for d in dirs)
+        except Exception:
+            sig = None
+        cache = getattr(self, "_ext_cache", None)
+        if cache and sig and cache[0] == sig:
+            return cache[1]
+        found, seen_ids, self._ext_apps = [], set(), {}
+        for folder in dirs:  # utilizador primeiro: sobrepoe o sistema
             try:
-                files = sorted(Path(folder).glob("*.desktop"))
+                files = sorted(folder.glob("*.desktop"))
             except Exception:
                 continue
             for f in files:
-                try:
-                    name = exec_cmd = None
-                    nodisplay = False
-                    for line in f.read_text(errors="ignore").splitlines():
-                        if line.startswith("Name=") and name is None:
-                            name = line[5:]
-                        elif line.startswith("Exec=") and exec_cmd is None:
-                            exec_cmd = line[5:]
-                        elif line.startswith("NoDisplay=true"):
-                            nodisplay = True
-                    if name and exec_cmd and not nodisplay and name not in seen and "chrome" not in name.lower():
-                        seen.add(name)
-                        found.append((f"ext:{exec_cmd}", "◆", name))
-                except Exception:
+                desktop_id = f.name
+                if desktop_id in seen_ids:
                     continue
+                seen_ids.add(desktop_id)
+                entry = self._parse_desktop(f)
+                if not entry:
+                    continue
+                if entry.get("Hidden", "").lower() == "true":
+                    continue  # escondida de proposito (tambem apaga a do sistema)
+                if entry.get("Type", "Application") != "Application":
+                    continue
+                if entry.get("NoDisplay", "").lower() == "true":
+                    continue
+                only = entry.get("OnlyShowIn", "")
+                if only and not any(x in only for x in ("C_A", "X-CAO")):
+                    continue
+                name = (entry.get("Name[pt_PT]") or entry.get("Name[pt]")
+                        or entry.get("Name"))
+                exec_cmd = entry.get("Exec")
+                if not name or not exec_cmd:
+                    continue
+                try_exec = entry.get("TryExec")
+                if try_exec and not (shutil.which(try_exec)
+                                     or Path(try_exec).exists()):
+                    continue  # binario nao instalado: nao mostrar
+                if "chrome" in name.lower():
+                    continue  # Chromium ja tem app propria na dock
+                app_id = "ext:" + desktop_id
+                self._ext_apps[app_id] = {
+                    "name": name, "exec": exec_cmd,
+                    "icon": self._resolve_app_icon(entry.get("Icon")),
+                    "terminal": entry.get("Terminal", "").lower() == "true",
+                    "path": entry.get("Path") or None,
+                    "comment": entry.get("Comment[pt]") or entry.get("Comment", ""),
+                }
+                found.append((app_id, "◆", name))
+        found.sort(key=lambda a: a[2].lower())
+        self._ext_cache = (sig, found)
         return found
+
+    def _ext_icon_image(self, app_id, size):
+        """Icone real da app instalada (PNG do tema), com cache."""
+        cache = getattr(self, "_ext_icon_cache", None)
+        if cache is None:
+            cache = self._ext_icon_cache = {}
+        key = (app_id, size)
+        if key in cache:
+            return cache[key]
+        img = None
+        info = getattr(self, "_ext_apps", {}).get(app_id) or {}
+        if info.get("icon"):
+            try:
+                from PIL import Image, ImageTk
+                pil = Image.open(info["icon"]).convert("RGBA")
+                pil.thumbnail((size, size), Image.LANCZOS)
+                img = ImageTk.PhotoImage(pil)
+            except Exception:
+                img = None
+        cache[key] = img
+        return img
+
+    def _launch_ext_app(self, app_id):
+        info = getattr(self, "_ext_apps", {}).get(app_id)
+        if info is None:  # cache fria: reler os .desktop
+            self._third_party_apps()
+            info = getattr(self, "_ext_apps", {}).get(app_id)
+        if not info:
+            self.notify("Launchpad", "Esta app ja nao esta instalada.",
+                        "loja", force=True)
+            return
+        try:
+            argv = [a.replace("%%", "%") for a in shlex.split(info["exec"])
+                    if a not in ("%f", "%F", "%u", "%U", "%i", "%c", "%k")]
+        except Exception:
+            argv = []
+        if not argv:
+            return
+        if info.get("terminal"):
+            argv = ["xterm", "-e"] + argv
+        try:
+            subprocess.Popen(argv, cwd=info.get("path") or None,
+                             start_new_session=True)
+        except Exception as exc:
+            self.notify("Launchpad", f"Nao consegui abrir {info['name']}: {exc}",
+                        "loja", force=True)
 
     def _desktop_icons(self):
         # cabem acima da dock + Ask PAixel, nunca sobrepostos;
@@ -1938,9 +2072,7 @@ class Shell:
         if app_id == "launchpad":
             return self.launchpad()
         if app_id.startswith("ext:"):
-            cmd = app_id[4:].split("%")[0].strip()
-            subprocess.Popen(cmd, shell=True)
-            return
+            return self._launch_ext_app(app_id)
         handler = getattr(self, f"app_{app_id}", None)
         if handler:
             handler()
@@ -2347,7 +2479,7 @@ class Shell:
         output = tk.Text(body, bg="black", fg="#d6ffd6", height=9,
                          font=("DejaVu Sans Mono", 10),
                          borderwidth=0)
-        def run_cmd(cmd, titulo):
+        def run_cmd(cmd, titulo, ao_terminar=None):
             output.delete("1.0", "end")
             output.insert("end", titulo + "\n")
             def worker():
@@ -2365,12 +2497,27 @@ class Shell:
                     rc = 1
                     self.root.after(0, lambda: output.insert(
                         "end", f"Erro: {exc}\n"))
-                self.root.after(0, lambda: output.insert(
-                    "end", f"\nTerminou (código {rc}).\n"))
+                def fim(rc=rc):
+                    output.insert("end", f"\nTerminou (código {rc}).\n")
+                    if ao_terminar:
+                        ao_terminar(rc)
+                self.root.after(0, fim)
             threading.Thread(target=worker, daemon=True).start()
         def install(pkg):
+            def depois(rc):
+                # 27.1: a app instalada entra sozinha no Launchpad
+                # (o shell relê os .desktop); avisar e refrescar.
+                self._ext_cache = None
+                if rc == 0:
+                    self.notify("Loja", f"{pkg} instalado — já está "
+                                "no Launchpad ★", "launchpad",
+                                force=True)
+                    output.insert("end", "Abre o Launchpad: a app "
+                                         "nova está lá com o ícone "
+                                         "dela.\n")
             run_cmd(["sudo", "cao-loja", "instalar", pkg],
-                    f"A instalar {pkg}… (aparece no Launchpad)")
+                    f"A instalar {pkg}… (aparece no Launchpad)",
+                    ao_terminar=depois)
         def procurar():
             termo = search.get().strip()
             if termo:
@@ -10555,8 +10702,14 @@ class Shell:
                 cell = tk.Frame(grid, bg=self.bg_dark, cursor="hand2",
                                 width=130, height=120)
                 cell.grid(row=i // 6, column=i % 6, padx=14, pady=14)
-                self._icon_label(cell, self._app_icon_id(app_id), icon,
-                                 76, self.bg_dark, 30).pack()
+                ext_img = (self._ext_icon_image(app_id, 76)
+                           if app_id.startswith("ext:") else None)
+                if ext_img is not None:
+                    tk.Label(cell, image=ext_img, bg=self.bg_dark,
+                             cursor="hand2", borderwidth=0).pack()
+                else:
+                    self._icon_label(cell, self._app_icon_id(app_id), icon,
+                                     76, self.bg_dark, 30).pack()
                 tk.Label(cell, text=name, bg=self.bg_dark, fg=TEXT,
                          font=("DejaVu Sans", 10), wraplength=120).pack(pady=4)
                 def launch(_e, a=app_id):

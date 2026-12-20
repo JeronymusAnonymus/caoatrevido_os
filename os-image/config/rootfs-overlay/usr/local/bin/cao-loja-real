@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fase 50 Loja real: catalogo fechado apt, estado real, instalar/remover com confirmacao."""
-import shutil,subprocess,sys
+import os,pathlib,shutil,subprocess,sys
 CATALOGO={
  "chromium":("Chromium","chromium"),"firefox":("Firefox","firefox-esr"),
  "vlc":("VLC","vlc"),"gimp":("GIMP","gimp"),"libreoffice":("LibreOffice","libreoffice"),
@@ -19,6 +19,26 @@ def comando(acao,chave):
     if chave not in CATALOGO: raise KeyError(chave)
     pkg=CATALOGO[chave][1]
     return ["sudo","apt-get","install","-y",pkg] if acao=="instalar" else ["sudo","apt-get","remove","-y",pkg]
+DIRS=[pathlib.Path.home()/".local/share/applications",
+ pathlib.Path.home()/".local/share/flatpak/exports/share/applications",
+ pathlib.Path("/var/lib/flatpak/exports/share/applications"),
+ pathlib.Path("/usr/local/share/applications"),
+ pathlib.Path("/usr/share/applications")]
+def launchpad_apps(dirs=None):
+    """Nomes das apps .desktop visiveis = o que o Launchpad mostra."""
+    nomes=[]
+    for d in (dirs or DIRS):
+        try: files=sorted(d.glob("*.desktop"))
+        except Exception: continue
+        for f in files:
+            try: txt=f.read_text(errors="ignore")
+            except Exception: continue
+            if "NoDisplay=true" in txt or "Hidden=true" in txt: continue
+            for line in txt.splitlines():
+                if line.startswith("Name="):
+                    if line[5:] not in nomes: nomes.append(line[5:])
+                    break
+    return sorted(nomes)
 def main(argv=None):
     a=list(sys.argv[1:] if argv is None else argv); cmd=a[0] if a else "listar"
     if cmd=="listar":
@@ -27,12 +47,23 @@ def main(argv=None):
         try: c=comando(cmd,a[1])
         except KeyError: print("App fora do catalogo fechado:",a[1]); return 2
         print(" ".join(c))
-        if "--confirmar" in a: return subprocess.run(c).returncode
+        if "--confirmar" in a:
+            antes=set(launchpad_apps()); rc=subprocess.run(c).returncode
+            if rc==0 and cmd=="instalar":
+                novas=[n for n in launchpad_apps() if n not in antes]
+                print("Adicionada ao Launchpad: "+", ".join(novas) if novas
+                      else "Instalada (sem icone .desktop novo).")
+            if rc==0 and cmd=="remover":
+                print("Removida do Launchpad automaticamente.")
+            return rc
         print("Previa apenas; junta --confirmar para executar")
+    elif cmd in ("launchpad","instaladas"):
+        print("Apps no Launchpad (Debian/Flatpak):")
+        for n in launchpad_apps(): print("  ★",n)
     elif cmd=="atualizar-lista":
         c=["sudo","apt-get","update"]; print(" ".join(c))
         if "--confirmar" in a: return subprocess.run(c).returncode
         print("Previa apenas; junta --confirmar")
-    else: print("cao-loja-real listar | instalar|remover app [--confirmar] | atualizar-lista [--confirmar]")
+    else: print("cao-loja-real listar | instalar|remover app [--confirmar] | launchpad | atualizar-lista [--confirmar]")
     return 0
 if __name__=="__main__": raise SystemExit(main())

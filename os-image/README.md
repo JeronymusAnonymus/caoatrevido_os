@@ -1226,3 +1226,19 @@ botões para detetar/ligar, e o indicador da barra mostra
 "Ethernet ●" quando há cabo. Pacotes novos: `x11vnc`,
 `tigervnc-viewer`, `avahi-utils`, `iproute2` (o updater
 instala-os em instalações antigas).
+
+## Versão 27.1 (build 54) — loja Debian + Launchpad automático, jogos offline na app
+
+Loja: `cao-loja instalar|remover|info|instaladas` (valida o nome do pacote e
+diz que app entrou no Launchpad) e `cao-loja-real launchpad`. O shell lê os
+`.desktop` a sério (utilizador > Flatpak > sistema; `Name[pt]`, ícone real do
+tema hicolor, `TryExec`, `Hidden`/`NoDisplay`/`OnlyShowIn`, `Terminal=true`
+abre no xterm, Exec por argv sem shell): instalar na loja = aparecer no
+Launchpad/Spotlight com o ícone da app, remover = sair. App C_A: jogos
+offline (Snake, 2048, Memória, Galo vs PC) em `site/app/jogos.js`, precache
+no service worker `cao-app-v31` — jogam sem rede e sem conta, recordes só no
+aparelho.
+
+## Versão 27.0 (build 53) — novo esquema 27.x
+
+Deixamos as fases: a partir de agora o C_A OS usa versões **27.x** (27.0, 27.1, 27.2…). O número de build continua sem saltos (52 → 53) e o updater compara versões numericamente, por isso 27.0 é mais novo que 5.0 e o aviso de update no arranque funciona igual. Esta publicação é só a renumeração (VERSION, site, docs), sem mudanças de funcionalidade.

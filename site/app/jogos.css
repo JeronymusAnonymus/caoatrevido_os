@@ -1,0 +1,21 @@
+/* Jogos offline (jogos.js) — em cache com a shell da app. */
+.jogos-menu{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.jogos-opcao{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:14px;border-radius:16px}
+.jogos-opcao.ativa{outline:2px solid var(--accent,#ff7a1a)}
+.jogos-palco{display:flex;flex-direction:column;align-items:center;gap:12px;padding:6px 0 2px}
+.jogos-canvas{width:min(300px,86vw);height:auto;border-radius:16px;touch-action:none}
+.jogos-pad{display:flex;gap:8px}
+.jogos-pad-btn{min-width:56px;min-height:48px;font-size:20px;border-radius:14px}
+.jogos-2048{display:grid;grid-template-columns:repeat(4,64px);gap:8px;touch-action:none}
+.jogos-cell{height:64px;display:grid;place-items:center;border-radius:12px;background:#232329;color:#fff;font-weight:800;font-size:20px}
+.jogos-cell.v2{background:#3a3a44}.jogos-cell.v4{background:#4a4232}.jogos-cell.v8{background:#b45f16}
+.jogos-cell.v16{background:#c7510f}.jogos-cell.v32{background:#d13c1e}.jogos-cell.v64{background:#e0281e}
+.jogos-cell.v128{background:#c9a227}.jogos-cell.v256{background:#d4af1e}.jogos-cell.v512{background:#e0bc14}
+.jogos-cell.v1024{background:#eac80a}.jogos-cell.v2048{background:#ffd700;color:#201a00}
+.jogos-memoria{display:grid;grid-template-columns:repeat(4,64px);gap:8px}
+.jogos-carta{height:64px;border-radius:12px;border:0;background:#232329;color:#fff;font-size:26px;cursor:pointer}
+.jogos-carta.aberta{background:#3a2c1c}.jogos-carta.par{background:#1d3a28;opacity:.85}
+.jogos-galo{display:grid;grid-template-columns:repeat(3,76px);gap:8px}
+.jogos-casa{height:76px;border-radius:14px;border:0;background:#232329;color:#fff;font-size:34px;font-weight:800;cursor:pointer}
+.jogos-casa:disabled{opacity:1}
+@media (max-width:380px){.jogos-2048,.jogos-memoria{grid-template-columns:repeat(4,58px)}}

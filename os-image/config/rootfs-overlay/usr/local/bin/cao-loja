@@ -4,6 +4,8 @@
 #   cao-loja                  lista apps recomendadas
 #   cao-loja instalar <pkg>   instala (pede sudo se preciso)
 #   cao-loja procurar <txt>   procura nos repositórios
+#   cao-loja remover|info <pkg>
+#   cao-loja instaladas       apps no Launchpad
 #   cao-loja flatpak          prepara Flatpak + Flathub (opcional)
 #   cao-loja atualizacoes [--atualizar-listas]
 #                             VERIFICA atualizacoes (apt/flatpak/
@@ -11,6 +13,26 @@
 #                             --atualizar-listas usa as listas
 #                             apt da ultima atualizacao
 set -eu
+# Apps instaladas que vao aparecer no Launchpad (nomes .desktop).
+launchpad_apps() {
+  for d in "$HOME/.local/share/applications" \
+           "$HOME/.local/share/flatpak/exports/share/applications" \
+           /var/lib/flatpak/exports/share/applications \
+           /usr/local/share/applications /usr/share/applications; do
+    [ -d "$d" ] || continue
+    for f in "$d"/*.desktop; do
+      [ -e "$f" ] || continue
+      grep -qi '^NoDisplay=true' "$f" && continue
+      grep -qi '^Hidden=true' "$f" && continue
+      sed -n 's/^Name=//p' "$f" | head -1
+    done
+  done | sort -u
+}
+validar_pkg() {
+  case "$1" in
+    ''|*[!a-z0-9+.:-]*) echo "Nome de pacote invalido: $1" >&2; exit 2 ;;
+  esac
+}
 cmd="${1:-lista}"
 case "$cmd" in
   lista)
@@ -30,11 +52,43 @@ case "$cmd" in
     ;;
   instalar)
     pkg="${2:?Uso: cao-loja instalar <pacote>}"
+    validar_pkg "$pkg"
     if [ "$(id -u)" -ne 0 ]; then exec sudo cao-loja instalar "$pkg"; fi
     export DEBIAN_FRONTEND=noninteractive
+    antes=$(launchpad_apps)
     apt-get update
     apt-get install -y "$pkg"
-    echo "Instalado: $pkg (aparece no Launchpad se tiver ícone .desktop)"
+    depois=$(launchpad_apps)
+    novas=$(printf '%s\n' "$depois" | grep -vxF "$antes" || true)
+    echo "Instalado: $pkg"
+    if [ -n "$novas" ]; then
+      echo "Adicionada ao Launchpad:"
+      printf '%s\n' "$novas" | sed 's/^/  ★ /'
+    else
+      echo "Sem icone .desktop novo (ferramenta de terminal?): usa-a no Terminal C_A."
+    fi
+    ;;
+  remover)
+    pkg="${2:?Uso: cao-loja remover <pacote>}"
+    validar_pkg "$pkg"
+    if [ "$(id -u)" -ne 0 ]; then exec sudo cao-loja remover "$pkg"; fi
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get remove -y "$pkg"
+    echo "Removido: $pkg (sai do Launchpad automaticamente)"
+    ;;
+  info)
+    pkg="${2:?Uso: cao-loja info <pacote>}"
+    validar_pkg "$pkg"
+    apt-cache show "$pkg" | sed -n '1,12p'
+    if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed'; then
+      echo "Estado: instalado"
+    else
+      echo "Estado: nao instalado"
+    fi
+    ;;
+  instaladas|launchpad)
+    echo "Apps no Launchpad (Debian/Flatpak instaladas):"
+    launchpad_apps | sed 's/^/  ★ /'
     ;;
   procurar)
     apt-cache search "${2:?Uso: cao-loja procurar <texto>}" | head -40
@@ -90,7 +144,7 @@ case "$cmd" in
     echo "So verificacao: nada foi instalado. Instalar: Definições > C_A Update, ou sudo apt upgrade."
     ;;
   *)
-    echo "Uso: cao-loja [lista|instalar <pkg>|procurar <txt>|flatpak|atualizacoes [--atualizar-listas]]" >&2
+    echo "Uso: cao-loja [lista|instalar|remover|info <pkg>|procurar <txt>|instaladas|flatpak|atualizacoes [--atualizar-listas]]" >&2
     exit 2
     ;;
 esac

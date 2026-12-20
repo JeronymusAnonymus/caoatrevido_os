@@ -34,6 +34,7 @@
   </script>
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="fake-os.css">
+  <link rel="stylesheet" href="jogos.css">
   <meta name="robots" content="noindex, nofollow" />
 </head>
 <body>
@@ -350,6 +351,11 @@
           Escolhe uma aplicação da Loja e ela é instalada no teu
           C_A OS quando o sistema arrancar ou sincronizar.
         </p>
+        <article class="card">
+          <h3>Jogos offline 📴</h3>
+          <p class="muted small" id="jogos-offline-status">Jogos guardados na cache da app — funcionam sem rede, sem conta.</p>
+          <div id="jogos-offline"></div>
+        </article>
         <article class="card game-entry-card">
           <h3>Jogo do galo</h3>
           <p class="muted small">Multijogador com amigos — ou com quem estiver no terminal do C_A OS.</p>
@@ -707,6 +713,7 @@
   <div id="fake-os" hidden aria-label="C_A OS — ecrã principal"></div>
 
   <script type="module" src="app.js"></script>
+  <script src="jogos.js" defer></script>
   <script>
     // Submit guard: if app.js module fails to load, never reload
     // silently — show the error instead (2026-12-18 login bug).
