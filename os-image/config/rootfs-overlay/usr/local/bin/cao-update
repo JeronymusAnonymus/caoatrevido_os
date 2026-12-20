@@ -213,6 +213,7 @@ def sync_overlay(overlay, dest_root=Path("/")):
                 "usr/share/plymouth/themes/cao/cao.script",
                 "etc/systemd/system/plymouth-quit.service.d/cao.conf",
                 "etc/systemd/system/getty@tty1.service.d/autologin.conf",
+                "etc/systemd/system/cao-boot-watchdog.service",
                 "etc/initramfs-tools/hooks/zz-cao-crypt-pt"):
         src = overlay / rel
         if src.exists():
@@ -414,6 +415,37 @@ def reboot_after_update(countdown=None, runner=None, sleep=None):
     return False
 
 
+def backup_commands(dest_root=Path("/")):
+    """Copia cao* atuais p/ rollback se o update partir (fase 48)."""
+    src_dir = Path(dest_root)/"usr/local/bin"
+    bak = Path(dest_root)/"var/lib/cao/backup-comandos"
+    bak.mkdir(parents=True, exist_ok=True)
+    n=0
+    for src in src_dir.glob("cao*"):
+        if src.is_file(): shutil.copy2(src, bak/src.name); n+=1
+    return n
+
+def rollback_update(dest_root=Path("/")):
+    """Desfaz update falhado: /opt anterior + comandos anteriores."""
+    dest_root=Path(dest_root)
+    target, backup = dest_root/"opt/cao-os", dest_root/"opt/cao-os.backup"
+    if backup.exists():
+        data = target/"data"; saved=None
+        if data.exists():
+            saved=dest_root/"opt/.cao-data-rollback"
+            shutil.rmtree(saved, ignore_errors=True); shutil.copytree(data, saved)
+        shutil.rmtree(target, ignore_errors=True); backup.rename(target)
+        if saved and saved.exists():
+            shutil.rmtree(target/"data", ignore_errors=True)
+            shutil.copytree(saved, target/"data"); shutil.rmtree(saved)
+    bak = dest_root/"var/lib/cao/backup-comandos"
+    if bak.is_dir():
+        for src in bak.glob("cao*"):
+            dst=dest_root/"usr/local/bin"/src.name
+            shutil.copy2(src,dst); dst.chmod(0o755)
+    print("Rollback do update feito (versao anterior restaurada).")
+
+
 def apply(remote):
     if os.geteuid() != 0:
         args = ["sudo", "cao-update", "aplicar"]
@@ -466,10 +498,11 @@ def apply(remote):
     # TODOS os comandos cao* do overlay (fase 40: sem lista
     # fixa, para comandos novos chegarem sempre) + wallpaper.
     overlay = repo / "os-image/config/rootfs-overlay"
+    backup_commands()
     copied = sync_overlay(overlay)
     print(f"Comandos sincronizados: {len(copied)} "
           f"({', '.join(copied[:6])}, ...)")
-    for required in ("cao-kapes", "cao-utilizadores", "cao-remoto", "cao-update"):
+    for required in ("cao-kapes", "cao-utilizadores", "cao-remoto", "cao-update", "cao-recuperar", "cao-desktop"):
         if required not in copied:
             raise RuntimeError(
                 f"overlay sem {required} - update abortado")
@@ -499,6 +532,7 @@ def apply(remote):
         print("AVISO remoto: " + aviso)
     for aviso in ensure_boot_splash():
         print("AVISO boot: " + aviso)
+    subprocess.run(["systemctl","enable","cao-boot-watchdog.service"], check=False)
     RELEASE_FILE.write_text(
         f"VERSION={remote.get('version')}\nBUILD={remote.get('build')}\n"
         f"CHANNEL={remote.get('channel', 'stable')}\n")

@@ -38,6 +38,6 @@ class Fase43Boot(unittest.TestCase):
         self.assertIn("sem ele o Plymouth nao mostra splash", inst)
     def test_versao_41_43(self):
         v = json.loads((ROOT / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("4.5", 47))
+        self.assertEqual((v["version"], v["build"]), ("4.6", 48))
 if __name__ == "__main__":
     unittest.main()

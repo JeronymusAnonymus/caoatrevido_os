@@ -1,35 +1,71 @@
 #!/bin/sh
-# Arranca a sessão gráfica do C_A OS (Xorg + Openbox + desktop Tkinter).
-# Se o X falhar, devolve código de erro e quem chamou cai para o
-# terminal do C_A — nunca fica um ecrã preto sem saída.
+# Sessao grafica com autocura (fase 48, watchdog fase 43 mantido): normal -> seguro
+# (driver generico) -> erro para o menu de recuperacao.
+# Plymouth tem timeout: nunca segura o ecra para sempre.
 set -u
-cd /opt/cao-os || exit 1
-if [ -n "${DISPLAY:-}" ]; then
-    exec python3 main.py "$@"
-fi
-# Fase 43 (bug OptiPlex: bootlogo nao apareceu, terminal preso):
-# fechar o Plymouth ANTES do startx, retendo a imagem. Antes o
-# quit so acontecia dentro do .xinitrc, ja com o X a arrancar:
-# o plymouthd segurava o DRM master/VT e o Xorg (modesetting)
-# ficava preso a espera, sem desktop e sem terminal util.
-# --retain-splash mantem o bootlogo no ecra ate o X desenhar.
-if command -v plymouth >/dev/null 2>&1 && plymouth --ping 2>/dev/null; then
-    plymouth quit --retain-splash 2>/dev/null || true
-fi
-# Watchdog anti-preso: se o X nao estiver de pe em 60s, mata o
-# startx para o .bash_profile cair no terminal do C_A com o log,
-# em vez de ficar preso para sempre. Sessao normal nao e afetada:
-# o watchdog so atua se nao houver lock do X ao fim do prazo.
-(
-    sleep 60
-    if [ ! -e /tmp/.X0-lock ]; then
-        echo "cao-desktop: X nao arrancou em 60s (watchdog fase 43)" >&2
-        pkill -f "startx /home/cao/.xinitrc" 2>/dev/null || true
-        pkill Xorg 2>/dev/null || true
+cd /opt/cao-os 2>/dev/null || cd "$HOME" || exit 1
+LOG="${CAO_BOOT_LOG:-/tmp/cao-desktop.log}"
+log() { echo "$(date '+%F %T') cao-desktop: $*" >>"$LOG" 2>/dev/null; echo "cao-desktop: $*" >&2; }
+if [ -n "${DISPLAY:-}" ]; then exec python3 main.py "$@"; fi
+
+plymouth_fora() {
+    if command -v plymouth >/dev/null 2>&1 && plymouth --ping 2>/dev/null; then
+        plymouth quit --retain-splash 2>/dev/null || plymouth quit 2>/dev/null || true
     fi
-) &
-CAO_WATCHDOG=$!
-startx /home/cao/.xinitrc -- :0 vt1 -nolisten tcp
-rc=$?
-kill "$CAO_WATCHDOG" 2>/dev/null || true
-exit $rc
+}
+# Timeout do Plymouth: se em 45s o X nao subiu, fecha o splash
+# a serio para o terminal/menu aparecer (nunca ecra preso).
+( sleep 45; if [ ! -e /tmp/.X0-lock ]; then
+    log "plymouth timeout 45s sem X - a fechar splash"
+    plymouth quit 2>/dev/null || true
+    command -v cao-recuperar >/dev/null 2>&1 && cao-recuperar falha plymouth-timeout >/dev/null 2>&1 || true
+  fi ) &
+PLY_WD=$!
+
+tentar() {
+    # $1 = normal|seguro ; watchdog X 60s por tentativa
+    rm -f /tmp/cao-grafico-ok
+    ( sleep 60; if [ ! -e /tmp/.X0-lock ]; then
+        log "X nao arrancou em 60s ($1) - watchdog mata startx"
+        pkill -f "startx" 2>/dev/null || true; pkill Xorg 2>/dev/null || true
+      fi ) &
+    WD=$!
+    INICIO=$(date +%s)
+    if [ "$1" = "seguro" ]; then
+        CONF=/tmp/cao-xorg-seguro.conf
+        cat >"$CONF" <<'EOF'
+Section "Device"
+    Identifier "CaoSeguro"
+    Driver "modesetting"
+    Option "AccelMethod" "none"
+EndSection
+Section "Screen"
+    Identifier "CaoEcra"
+    Device "CaoSeguro"
+    DefaultDepth 24
+EndSection
+EOF
+        CAO_SAFE_DESKTOP=1 startx /home/cao/.xinitrc -- :0 vt1 -nolisten tcp -config "$CONF"
+    else
+        startx /home/cao/.xinitrc -- :0 vt1 -nolisten tcp
+    fi
+    rc=$?; kill "$WD" 2>/dev/null || true
+    DUR=$(( $(date +%s) - INICIO ))
+    log "tentativa $1 rc=$rc duracao=${DUR}s grafico_ok=$([ -e /tmp/cao-grafico-ok ] && echo sim || echo nao)"
+    # Sessao que viveu >20s ou marcou grafico OK = sucesso,
+    # mesmo que o utilizador saia com erro depois.
+    if [ -e /tmp/cao-grafico-ok ] || [ "$DUR" -gt 20 ]; then return 0; fi
+    return 1
+}
+
+plymouth_fora
+if [ "${CAO_SAFE_DESKTOP:-}" = "1" ]; then ORDEM="seguro"; else ORDEM="normal seguro"; fi
+for MODO in $ORDEM; do
+    if tentar "$MODO"; then kill "$PLY_WD" 2>/dev/null || true; exit 0; fi
+    log "grafico falhou ($MODO)"
+    command -v cao-recuperar >/dev/null 2>&1 && cao-recuperar falha "grafico-$MODO" >/dev/null 2>&1 || true
+    plymouth quit 2>/dev/null || true
+done
+kill "$PLY_WD" 2>/dev/null || true
+log "grafico falhou normal+seguro - menu de recuperacao"
+exit 1

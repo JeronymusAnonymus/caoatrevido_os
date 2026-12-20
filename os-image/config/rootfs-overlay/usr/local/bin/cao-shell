@@ -9331,6 +9331,7 @@ class Shell:
             ("Diagnostico", "Relatorio 1-clique", ["cao-centro","diagnostico"]),
             ("Escola/Familia", "Allowlist com PIN", ["cao-centro","escola"]),
             ("Programador", "Dev mode + canal dev", ["cao-centro","dev","estado"]),
+            ("Autocura", "Boot watchdog/recuperacao/rollback", ["cao-recuperar","estado"]),
         ]
         grid = tk.Frame(body, bg="#1c1c20"); grid.pack(padx=18, pady=4)
         for i, (titulo, texto, args) in enumerate(itens):

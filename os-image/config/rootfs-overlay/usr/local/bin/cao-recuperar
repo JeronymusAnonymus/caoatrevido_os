@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""cao-recuperar — autocura do arranque do C_A OS (fase 48).
+
+Se o grafico/plymouth/update falhar, o OS nao fica preso:
+contador de falhas -> desktop seguro -> menu de recuperacao
+automatico, com logs e rollback. Estado em /var/lib/cao
+(ou $CAO_STATE_DIR, para testes/sem root).
+"""
+import json, os, shutil, subprocess, sys, time
+from pathlib import Path
+
+def state_dir():
+    d = os.environ.get("CAO_STATE_DIR")
+    if d: return Path(d)
+    p = Path("/var/lib/cao")
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+        t = p/".w"; t.write_text("x"); t.unlink(); return p
+    except OSError:
+        return Path.home()/".local/state/cao"
+
+def log_file():
+    d = os.environ.get("CAO_STATE_DIR")
+    if d: return Path(d)/"cao-boot.log"
+    p = Path("/var/log/cao-boot.log")
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a"): pass
+        return p
+    except OSError:
+        return state_dir()/"cao-boot.log"
+
+def log(msg):
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}"
+    try:
+        f = log_file(); f.parent.mkdir(parents=True, exist_ok=True)
+        with f.open("a") as fh: fh.write(line+"\n")
+    except OSError: pass
+    return line
+
+def load():
+    f = state_dir()/"boot-state.json"
+    try: return json.loads(f.read_text())
+    except Exception: return {"falhas":0,"tentativas":0,"ultimo":""}
+
+def save(d):
+    f = state_dir()/"boot-state.json"; f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".tmp"); tmp.write_text(json.dumps(d)); tmp.replace(f)
+
+def modo(d=None):
+    d = d or load(); n = int(d.get("falhas",0))
+    return "normal" if n==0 else ("seguro" if n==1 else "recuperacao")
+
+def inicio():
+    d=load(); d["tentativas"]=int(d.get("tentativas",0))+1; save(d)
+    m=modo(d); log(f"arranque tentativa={d['tentativas']} falhas={d.get('falhas',0)} modo={m}")
+    print(m); return 0
+
+def sucesso():
+    d=load(); d.update(falhas=0,ultimo="sucesso",quando=time.time()); save(d)
+    log("grafico OK - contador de falhas limpo"); print("OK"); return 0
+
+def falha(motivo="grafico"):
+    d=load(); d["falhas"]=int(d.get("falhas",0))+1; d["ultimo"]=motivo; save(d)
+    m=modo(d); log(f"FALHA {motivo} falhas={d['falhas']} proximo_modo={m}")
+    print(m); return 0
+
+def estado():
+    d=load(); print(f"Modo: {modo(d)} | falhas seguidas: {d.get('falhas',0)} | tentativas: {d.get('tentativas',0)} | ultimo: {d.get('ultimo') or '-'}")
+    print(f"Log: {log_file()}"); return 0
+
+def logs(n=40):
+    f=log_file()
+    if not f.exists(): print("Sem log ainda."); return 0
+    print("\n".join(f.read_text(errors="replace").splitlines()[-n:])); return 0
+
+def rollback(target=Path("/opt/cao-os"), backup=Path("/opt/cao-os.backup")):
+    target,backup=Path(target),Path(backup)
+    if not backup.exists():
+        print("Sem backup de update para rollback."); log("rollback: sem backup"); return 1
+    data = target/"data"; saved=None
+    if data.exists():
+        saved = target.parent/".cao-data-rollback"
+        shutil.rmtree(saved, ignore_errors=True); shutil.copytree(data, saved)
+    broken = target.parent/"cao-os.partido"
+    shutil.rmtree(broken, ignore_errors=True)
+    if target.exists(): target.rename(broken)
+    backup.rename(target)
+    if saved and saved.exists():
+        shutil.rmtree(target/"data", ignore_errors=True); shutil.copytree(saved, target/"data"); shutil.rmtree(saved)
+    log("rollback de update feito (versao anterior restaurada, data preservada)")
+    print("Rollback feito: versao anterior restaurada, os teus dados ficaram.")
+    return 0
+
+def reparar(runner=None):
+    runner = runner or (lambda c: subprocess.run(c))
+    log("reparar: inicio")
+    cmds=[["dpkg","--configure","-a"],["apt-get","install","-f","-y"]]
+    if shutil.which("plymouth-set-default-theme"): cmds.append(["plymouth-set-default-theme","cao"])
+    # drivers graficos em falta (a causa do OptiPlex)
+    try:
+        out=subprocess.run(["dpkg-query","-W","-f=${Package}\n","xserver-xorg-video-all","firmware-linux"],capture_output=True,text=True)
+        have=set(out.stdout.split())
+    except Exception: have=set()
+    missing=[p for p in ("xserver-xorg-video-all","firmware-linux") if p not in have]
+    if missing:
+        cmds += [["apt-get","update"],["apt-get","install","-y","--no-install-recommends"]+missing]
+    cmds += [["update-initramfs","-u"],["update-grub"]]
+    ok=True
+    for c in cmds:
+        if not shutil.which(c[0]): log(f"reparar: sem {c[0]}, salto"); continue
+        print(">", " ".join(c)); rc=getattr(runner(c),"returncode",1)
+        log(f"reparar: {' '.join(c)} -> {rc}")
+        if rc!=0: ok=False
+    print("Reparacao terminada." if ok else "Reparacao com avisos (ver log).")
+    return 0 if ok else 1
+
+MENU = """=== C_A OS - Recuperacao automatica ===
+O grafico falhou mais do que uma vez, por isso nao ficas preso.
+1) Desktop seguro (driver generico)
+2) Terminal do C_A OS
+3) Reparar drivers/sistema (precisa rede para drivers)
+4) Rollback do ultimo update
+5) Ver logs do arranque
+6) Reiniciar
+0) Continuar para a shell
+Escolhe: """
+
+def menu(input_fn=input, runner=None):
+    runner = runner or (lambda c: subprocess.run(c))
+    while True:
+        try: escolha = input_fn(MENU).strip()
+        except (EOFError, KeyboardInterrupt): return 0
+        log(f"menu recuperacao: escolha={escolha}")
+        if escolha=="1":
+            env=dict(os.environ, CAO_SAFE_DESKTOP="1")
+            return subprocess.run(["cao-desktop"], env=env).returncode
+        if escolha=="2":
+            r=runner(["cao"]); return getattr(r,"returncode",0)
+        if escolha=="3": reparar()
+        elif escolha=="4": rollback()
+        elif escolha=="5": logs()
+        elif escolha=="6": return runner(["systemctl","reboot"]).returncode
+        elif escolha=="0": return 0
+        else: print("Escolha invalida.")
+
+def main(argv):
+    cmd = argv[1] if len(argv)>1 else "estado"
+    if cmd=="inicio": return inicio()
+    if cmd=="sucesso": return sucesso()
+    if cmd=="falha": return falha(argv[2] if len(argv)>2 else "grafico")
+    if cmd=="estado": return estado()
+    if cmd=="logs": return logs()
+    if cmd=="menu": return menu()
+    if cmd=="reparar":
+        if os.geteuid()!=0 and not os.environ.get("CAO_STATE_DIR"):
+            os.execvp("sudo",["sudo","cao-recuperar","reparar"])
+        return reparar()
+    if cmd=="rollback":
+        if os.geteuid()!=0 and not os.environ.get("CAO_STATE_DIR"):
+            os.execvp("sudo",["sudo","cao-recuperar","rollback"])
+        return rollback()
+    if cmd=="limpar":
+        d=load(); d["falhas"]=0; save(d); log("contador limpo manualmente"); print("Contador limpo."); return 0
+    print("Uso: cao-recuperar inicio|sucesso|falha [motivo]|estado|menu|reparar|rollback|logs|limpar", file=sys.stderr); return 2
+
+if __name__=="__main__":
+    sys.exit(main(sys.argv))

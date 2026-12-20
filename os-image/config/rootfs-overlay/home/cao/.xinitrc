@@ -36,4 +36,6 @@ plymouth quit --retain-splash 2>/dev/null || true
 # por sessao (cao-arranque executar; marcador no runtime dir).
 # Em segundo plano para atrasos nao bloquearem o shell.
 cao-arranque executar >/tmp/cao-arranque.log 2>&1 &
+touch /tmp/cao-grafico-ok
+cao-recuperar sucesso >/dev/null 2>&1 || true
 exec cao-shell
