@@ -119,7 +119,7 @@ class Fase41Boot(unittest.TestCase):
 
     def test_versao_39_41(self):
         v = json.loads((ROOT / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("4.8", 50))
+        self.assertEqual((v["version"], v["build"]), ("4.9", 51))
 
 
 if __name__ == "__main__":
