@@ -4,7 +4,7 @@ R=Path(__file__).resolve().parents[2]
 class T(unittest.TestCase):
  def test_versao(self):
   v=json.loads((R/"os-image/VERSION.json").read_text())
-  self.assertEqual((v["version"],v["build"]),("27.8",61))
+  self.assertEqual((v["version"],v["build"]),("27.9",62))
  def test_jogos_offline_novos(self):
   j=(R/"site/app/jogos.js").read_text()
   for t in ("simonGame","reflexoGame","Simon","Reflexo"): self.assertIn(t,j)

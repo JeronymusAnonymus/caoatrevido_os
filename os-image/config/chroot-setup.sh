@@ -27,6 +27,9 @@ chmod 644 /usr/share/cao/wallpaper.png
 # JPEG em base64 em config/make-lock-wallpaper.py, gerado aqui.
 python3 /tmp/make-lock-wallpaper.py /usr/share/cao/lock-wallpaper.png
 chmod 644 /usr/share/cao/lock-wallpaper.png
+# 27.9: wallpaper alternativo The inspiration (cao do Miguel)
+python3 /tmp/make-inspiration-wallpaper.py /usr/share/cao/inspiration-wallpaper.png
+chmod 644 /usr/share/cao/inspiration-wallpaper.png
 # Fase 17: icones exclusivos C_A OS (PNG gerados, nao commitados):
 # um por app/categoria/tipo de ficheiro + manifest.json. Tambem no
 # tema hicolor (cao-<id>) para apps de terceiros os poderem usar.

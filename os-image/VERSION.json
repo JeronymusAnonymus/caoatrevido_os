@@ -1,7 +1,7 @@
 {
-  "build": 61,
+  "build": 62,
   "channel": "stable",
-  "description": "AutoBuild em papel só para o Miguel (@cao_atrevido): imprimir/pedir a folha e aplicar a decisão só na conta dele, invisível e recusado para outros (sem bypass por config). Qualquer computador com C_A OS pode digitalizar/ler a folha, mas a decisão só é válida com código emitido para o Miguel, uso único, 24h. Uma folha por proposta em todos os PCs do Miguel: registo de impressão sincronizado (pasta sync/Firestore), outro PC vê já impressa e não imprime outra.",
+  "description": "Linha de updates separada para o admin, só para o Miguel: canal admin (branch própria) só visível e ativável na conta dele (@cao_atrevido) no C_A Update — é por esta linha que chegam updates só dele, como o AutoBuild em papel. Updates marcados admin_only nunca são mostrados nem instalados noutras contas, que ficam no stable. Qualquer computador com C_A OS pode digitalizar a folha, mas a linha admin não. Opt-in e reversível (cao-update canal admin|stable). Limite honesto: o repo é público, por isso o código da linha admin não é secreto — a separação é quem vê/recebe pelo updater, não esconder código. Novo wallpaper alternativo «The inspiration» (foto do cão do Miguel), selecionável em Personalização.",
   "min_version": "0.1",
-  "version": "27.8"
+  "version": "27.9"
 }

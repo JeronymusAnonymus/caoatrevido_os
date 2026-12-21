@@ -1045,7 +1045,7 @@ class Shell:
         # (/usr/share/cao/lock-wallpaper.png, gerado no build).
         # Segunda opcao: skin a dizer "Olá!" (wallpaper.png).
         choice = self.cfg.get("wallpaper", "torre")
-        if choice not in ("torre", "ola"):
+        if choice not in ("torre", "ola", "inspiracao"):
             self._wallpaper_fallback(c)
             return
         try:
@@ -1055,6 +1055,8 @@ class Shell:
                     and override.exists() else
                     "/usr/share/cao/lock-wallpaper.png"
                     if choice == "torre"
+                    else "/usr/share/cao/inspiration-wallpaper.png"
+                    if choice == "inspiracao"
                     else "/usr/share/cao/wallpaper.png")
             img = Image.open(path).convert("RGB")
             # Cobrir sem deformar (crop ao centro).
@@ -3209,9 +3211,10 @@ class Shell:
                             lambda v=value: self._set_cfg("icon_theme", v))
             frame = card("Papel de parede",
                          "Torre C_A Studios (predefinido), Cao_Atrevido "
-                         "«Olá!» ou gradiente de cor.")
+                         "«Olá!», The inspiration (o cão) ou gradiente.")
             for label, value in [("Torre C_A Studios", "torre"),
                                  ("Cao_Atrevido «Olá!»", "ola"),
+                                 ("The inspiration", "inspiracao"),
                                  ("Gradiente", "gradiente")]:
                 card_button(frame, label,
                             lambda v=value: self._set_cfg("wallpaper", v))
@@ -4175,6 +4178,20 @@ class Shell:
             tk.Button(content, text="Detalhes técnicos", borderwidth=0,
                 bg="#1c1c20", fg="#9a9aa5", font=("DejaVu Sans", 10),
                 command=alternar).pack(anchor="w", padx=18)
+            if is_admin():
+                # 27.9: linha de updates separada do admin, so
+                # visivel/ativavel na conta do Miguel.
+                frame = card("Linha de updates admin",
+                             "Updates so para ti (@cao_atrevido), "
+                             "separados do stable dos outros")
+                def canal_admin(canal):
+                    subprocess.run(["cao-update", "canal", canal],
+                                   capture_output=True, text=True)
+                    verificar()
+                card_button(frame, "Ativar linha admin",
+                            lambda: canal_admin("admin"), accent=True)
+                card_button(frame, "Voltar a stable",
+                            lambda: canal_admin("stable"))
             note("Tal como no macOS: verificar, ler o que muda na "
                  "documentação, atualizar com barra de progresso e "
                  "reiniciar no fim. Patches de segurança Debian "

@@ -31,28 +31,63 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-def update_channel():
-    """Fase 47: canal stable|dev (opt-in em cao-centro dev).
+ADMIN_UID = "MMfPDwIF21Y7ikGsvHZ43meDVOI2"  # Miguel; nunca imprimir
 
-    Le ~/.config/cao/update-channel do utilizador real (sudo
-    muda HOME para root, por isso SUDO_USER). Sem ficheiro =
-    stable. Canal dev usa o branch dev; se nao existir, o
-    fetch cai para main com aviso (nunca fica sem update)."""
+def _homes():
     homes = [Path.home()]
     sudo_user = os.environ.get("SUDO_USER")
     if sudo_user:
         homes.insert(0, Path("/home") / sudo_user)
-    for home in homes:
+    return homes
+
+def is_miguel():
+    """27.9: True so p/ a conta do Miguel (@cao_atrevido/UID admin)."""
+    for home in _homes():
+        try:
+            ident = json.loads((home/".config/cao/identity.json").read_text())
+        except Exception:
+            continue
+        if isinstance(ident, dict):
+            nick = str(ident.get("nick") or "").strip().lstrip("@").lower()
+            if ident.get("uid") == ADMIN_UID or nick == "cao_atrevido":
+                return True
+    return False
+
+def update_channel():
+    """Canais: stable (todos) | dev (opt-in) | admin (27.9, so Miguel).
+
+    Linha de updates separada do admin: branch `admin`, updates
+    so p/ a conta do Miguel (ex.: AutoBuild em papel). Sem a
+    identidade dele o canal admin e RECUSADO mesmo que o ficheiro
+    diga admin (volta a stable) - outros nunca veem nem recebem.
+    Sem ficheiro = stable. dev/admin sem branch caem p/ main."""
+    for home in _homes():
         try:
             canal = (home / ".config/cao/update-channel").read_text().strip()
-            if canal in ("stable", "dev"):
-                return canal
         except Exception:
-            pass
+            continue
+        if canal == "admin":
+            return "admin" if is_miguel() else "stable"
+        if canal in ("stable", "dev"):
+            return canal
     return "stable"
 
+def set_channel(canal):
+    """Opt-in do canal (GUI/CLI). admin: so Miguel, senao recusa."""
+    if canal not in ("stable", "dev", "admin"):
+        raise ValueError("canal invalido: stable|dev|admin")
+    if canal == "admin" and not is_miguel():
+        raise PermissionError(
+            "Linha de updates admin e so do Miguel (@cao_atrevido). "
+            "Este computador fica no canal stable.")
+    home = _homes()[0]
+    path = home / ".config/cao/update-channel"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(canal + "\n")
+    return canal
+
 def _branch():
-    return "dev" if update_channel() == "dev" else "main"
+    return {"dev": "dev", "admin": "admin"}.get(update_channel(), "main")
 
 MANIFEST_URL = ("https://raw.githubusercontent.com/JeronymusAnonymus/"
                 "caoatrevido_os/main/os-image/VERSION.json")
@@ -127,7 +162,15 @@ def fetch_manifest(timeout=20):
                 url, headers={"User-Agent": "C-A-OS-Updater"})
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
+            if (data.get("channel") == "admin" or data.get("admin_only")) \
+                    and not is_miguel():
+                # Update da linha admin nunca chega a outros:
+                # trata como sem update (stable continua normal).
+                data = dict(data, version=current().get("version"),
+                            build=current().get("build"),
+                            description="", admin_hidden=True)
             data["channel"] = update_channel()
+            data["admin_channel_available"] = is_miguel()
             return data
         except Exception as exc:
             last = exc
@@ -529,6 +572,11 @@ def apply(remote):
                 f"overlay sem {required} - update abortado")
     # Ícones exclusivos regenerados (novos ícones nos updates)
     progress(70, "A atualizar comandos e icones")
+    make_insp = repo / "os-image/config/make-inspiration-wallpaper.py"
+    if make_insp.exists():
+        subprocess.run([sys.executable, str(make_insp),
+                        "/usr/share/cao/inspiration-wallpaper.png"],
+                       check=False)
     make_icons = repo / "os-image/config/make-icons.py"
     if make_icons.exists():
         subprocess.run([sys.executable, str(make_icons),
@@ -733,6 +781,17 @@ def main(argv):
             print("Sem reinício automático (--sem-reiniciar). "
                   "Reinicia quando puderes: sudo reboot")
         return 0
+    if cmd == "canal":
+        sub = argv[2] if len(argv) > 2 else "estado"
+        if sub == "estado":
+            print(json.dumps({"canal": update_channel(),
+                              "admin_disponivel": is_miguel()}))
+            return 0
+        try:
+            print("Canal de updates: " + set_channel(sub))
+            return 0
+        except Exception as exc:
+            print(str(exc), file=sys.stderr); return 2
     if cmd == "patches":
         sub = argv[2] if len(argv) > 2 else "verificar"
         if sub in ("verificar", "check"):
@@ -754,7 +813,7 @@ def main(argv):
             for line in tail:
                 print("  " + line, file=sys.stderr)
         return rc
-    print("Uso: cao-update [verificar|arranque|aplicar [--sem-reiniciar]|sistema|patches verificar|patches aplicar]", file=sys.stderr)
+    print("Uso: cao-update [verificar|arranque|canal estado|stable|dev|admin|aplicar [--sem-reiniciar]|sistema|patches verificar|patches aplicar]", file=sys.stderr)
     return 2
 
 

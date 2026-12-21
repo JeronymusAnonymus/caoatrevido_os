@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.8",
-  "build": 61
+  "versao": "27.9",
+  "build": 62
  },
  "atualizacoes": [
+  {
+   "versao": "27.9",
+   "build": 62,
+   "titulo": "Versão 27.9",
+   "descricao": "Linha de updates separada para o admin, só para o Miguel: canal admin (branch própria) só visível e ativável na conta dele (@cao_atrevido) no C_A Update — é por esta linha que chegam updates só dele, como o AutoBuild em papel. Updates marcados admin_only nunca são mostrados nem instalados noutras contas, que ficam no stable. Qualquer computador com C_A OS pode digitalizar a folha, mas a linha admin não. Opt-in e reversível (cao-update canal admin|stable). Limite honesto: o repo é público, por isso o código da linha admin não é secreto — a separação é quem vê/recebe pelo updater, não esconder código. Novo wallpaper alternativo «The inspiration» (foto do cão do Miguel), selecionável em Personalização.",
+   "canal": "stable"
+  },
   {
    "versao": "27.8",
    "build": 61,
@@ -261,6 +268,6 @@
    "texto": "Primeira ISO arrancável com terminal C_A OS (base Debian 13)."
   }
  ],
- "versao": "27.7",
- "build": 60
+ "versao": "27.9",
+ "build": 62
 }
