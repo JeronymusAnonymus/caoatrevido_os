@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""cao-autobuild-papel — autorização do AutoBuild em papel (27.7).
+
+O AutoBuild imprime uma folha (CUPS; sem impressora, PDF/PNG), o
+Miguel marca APROVAR ou REJEITAR à mão, digitaliza na app do OS e
+a decisão volta ao AutoBuild. Código único por pedido, expira em
+24h, uso único, só admin (@cao_atrevido). Sem bypass: a folha só
+vale para o pedido pendente com aquele código, uma caixa marcada.
+Limite honesto: quem tiver a folha física pode marcá-la — guarda-a
+como guardarias um código de aprovação.
+"""
+import argparse, datetime, hashlib, json, os, secrets, shutil, subprocess, sys
+from pathlib import Path
+
+HOME = Path.home()
+STATE = Path(os.environ.get("CAO_PAPEL_STATE",
+             HOME / ".local/share/cao/autobuild-papel"))
+IDENTITY = Path(os.environ.get("CAO_IDENTITY_FILE",
+                HOME / ".config/cao/identity.json"))
+ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 32, sem ambiguos
+W, H = 1240, 1754  # A4 150dpi
+# geometria normalizada (0..1) — a mesma a imprimir e a ler
+FID = 0.035
+BOX_OK = (0.10, 0.66, 0.19, 0.725)
+BOX_NO = (0.55, 0.66, 0.64, 0.725)
+BAR = (0.10, 0.83, 0.90, 0.885)
+NBITS = 48  # 8 chars x5 bits + 8 checksum
+
+
+def admin_only():
+    try:
+        ident = json.loads(IDENTITY.read_text())
+    except Exception:
+        ident = {}
+    if ident.get("nick") not in ("cao_atrevido", "@cao_atrevido"):
+        raise SystemExit("AutoBuild em papel é só do admin "
+                         "(@cao_atrevido).")
+
+
+def new_code():
+    return "".join(secrets.choice(ALPHABET) for _ in range(8))
+
+
+def code_bits(code):
+    bits = []
+    for ch in code:
+        v = ALPHABET.index(ch)
+        bits += [(v >> s) & 1 for s in (4, 3, 2, 1, 0)]
+    chk = hashlib.sha256(code.encode()).digest()[0]
+    bits += [(chk >> s) & 1 for s in range(7, -1, -1)]
+    return bits
+
+
+def bits_code(bits):
+    if len(bits) != NBITS:
+        return None
+    code = ""
+    for i in range(8):
+        v = 0
+        for b in bits[i * 5:(i + 1) * 5]:
+            v = v * 2 + b
+        code += ALPHABET[v]
+    return code if code_bits(code) == bits else None
+
+
+def pending_path(code):
+    return STATE / f"{code}.json"
+
+
+def load_pending(code):
+    p = pending_path(code)
+    if not p.exists():
+        raise SystemExit("Código desconhecido ou já usado.")
+    req = json.loads(p.read_text())
+    if datetime.datetime.now().timestamp() > req["expira"]:
+        p.unlink(missing_ok=True)
+        raise SystemExit("Folha expirada (24h). Pede outra.")
+    return req
+
+
+def font(size, bold=False):
+    from PIL import ImageFont
+    names = (["DejaVuSans-Bold.ttf"] if bold else ["DejaVuSans.ttf"])
+    for base in ("/usr/share/fonts/truetype/dejavu/", ""):
+        for n in names:
+            try:
+                return ImageFont.truetype(base + n, size)
+            except Exception:
+                pass
+    return ImageFont.load_default()
+
+
+def wrap(draw, text, fnt, width):
+    lines, cur = [], ""
+    for word in text.split():
+        t = (cur + " " + word).strip()
+        if draw.textlength(t, font=fnt) > width and cur:
+            lines.append(cur); cur = word
+        else:
+            cur = t
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def render(req, png_path):
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    s = int(FID * W)
+    for x, y in ((40, 40), (W - 40 - s, 40), (40, H - 40 - s),
+                 (W - 40 - s, H - 40 - s)):
+        d.rectangle([x, y, x + s, y + s], fill="black")
+    d.text((110, 90), "C_A AutoBuild — autorização em papel",
+           font=font(44, True), fill="black")
+    d.text((110, 160), f"Código: {req['code'][:4]}-{req['code'][4:]}"
+           f"   ·   válido 24h, uso único",
+           font=font(32), fill=(60, 60, 60))
+    y = 260
+    for line in wrap(d, req["titulo"], font(40, True), W - 220):
+        d.text((110, y), line, font=font(40, True), fill="black"); y += 54
+    y += 20
+    for line in wrap(d, req["descricao"], font(32), W - 220)[:12]:
+        d.text((110, y), line, font=font(32), fill=(40, 40, 40)); y += 44
+    if req.get("proposta"):
+        d.text((110, y + 16), f"Proposta AutoBuild: {req['proposta']}",
+               font=font(30), fill=(60, 60, 60))
+    for box, label, col in ((BOX_OK, "APROVAR", (0, 130, 0)),
+                            (BOX_NO, "REJEITAR", (180, 0, 0))):
+        x0, y0, x1, y1 = (box[0] * W, box[1] * H, box[2] * W, box[3] * H)
+        d.rectangle([x0, y0, x1, y1], outline="black", width=6)
+        d.text((x1 + 28, y0 + 18), label, font=font(44, True), fill=col)
+    d.text((110, int(0.755 * H)),
+           "Marca UM X grande dentro de uma caixa, digitaliza a folha",
+           font=font(30), fill="black")
+    d.text((110, int(0.785 * H)),
+           "na app AutoBuild do C_A OS e a decisão é enviada sozinha.",
+           font=font(30), fill="black")
+    x0, y0, x1, y1 = (BAR[0] * W, BAR[1] * H, BAR[2] * W, BAR[3] * H)
+    bw = (x1 - x0) / NBITS
+    for i, b in enumerate(code_bits(req["code"])):
+        if b:
+            d.rectangle([x0 + i * bw, y0, x0 + (i + 1) * bw - 2, y1],
+                        fill="black")
+    d.text((110, int(0.905 * H)),
+           "Não marques as duas caixas. Folha perdida = pede outra.",
+           font=font(26), fill=(90, 90, 90))
+    img.save(png_path)
+    return img
+
+
+def pedir(args):
+    admin_only()
+    STATE.mkdir(parents=True, exist_ok=True)
+    code = new_code()
+    req = {"code": code, "titulo": args.titulo,
+           "descricao": args.descricao, "proposta": args.proposta,
+           "criado": datetime.datetime.now().isoformat(timespec="seconds"),
+           "expira": datetime.datetime.now().timestamp() + 24 * 3600}
+    pending_path(code).write_text(json.dumps(req, ensure_ascii=False))
+    os.chmod(pending_path(code), 0o600)
+    png = STATE / f"folha-{code}.png"
+    img = render(req, png)
+    pdf = STATE / f"folha-{code}.pdf"
+    img.save(pdf, resolution=150.0)
+    print(f"Folha pronta: {pdf}")
+    print(f"Código {code[:4]}-{code[4:]} (24h, uso único)")
+    if args.imprimir:
+        lp = shutil.which("lp")
+        if lp:
+            r = subprocess.run([lp, str(pdf)], capture_output=True,
+                               text=True)
+            print("Impressora (CUPS): " +
+                  ("enviado." if r.returncode == 0 else
+                   f"falhou ({r.stderr.strip()}); usa o PDF."))
+        else:
+            print("Sem CUPS/impressora: imprime o PDF à mão.")
+    return req
+
+
+def _dark_ratio(img, box):
+    x0, y0, x1, y1 = box
+    crop = img.crop((int(x0), int(y0), int(x1), int(y1))).convert("L")
+    px = list(crop.getdata())
+    return sum(1 for p in px if p < 128) / max(len(px), 1)
+
+
+def _find_page(img):
+    """Caixa dos 4 fiduciais -> (x0,y0,x1,y1) da página na imagem."""
+    g = img.convert("L").point(lambda p: 255 if p < 128 else 0)
+    bbox = g.getbbox()
+    if not bbox:
+        raise SystemExit("Digitalização vazia.")
+    # fiduciais estão a 40px da margem em 1240x1754
+    mx, my = 40 / W, 40 / H
+    fw, fh = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    x0 = bbox[0] - fw * mx / (1 - 2 * mx - FID)
+    y0 = bbox[1] - fh * my / (1 - 2 * my - FID * W / H)
+    x1 = bbox[2] + fw * mx / (1 - 2 * mx - FID)
+    y1 = bbox[3] + fh * my / (1 - 2 * my - FID * W / H)
+    return x0, y0, x1, y1
+
+
+def detectar(path):
+    """Lê a folha digitalizada -> (code, decisao)."""
+    from PIL import Image
+    img = Image.open(path).convert("RGB")
+    px0, py0, px1, py1 = _find_page(img)
+    pw, ph = px1 - px0, py1 - py0
+
+    def box_px(b, shrink=0.18):
+        x0, y0, x1, y1 = (px0 + b[0] * pw, py0 + b[1] * ph,
+                          px0 + b[2] * pw, py0 + b[3] * ph)
+        dx, dy = (x1 - x0) * shrink, (y1 - y0) * shrink
+        return x0 + dx, y0 + dy, x1 - dx, y1 - dy
+
+    ok = _dark_ratio(img, box_px(BOX_OK))
+    no = _dark_ratio(img, box_px(BOX_NO))
+    bits = []
+    for i in range(NBITS):
+        cx = BAR[0] + (BAR[2] - BAR[0]) * (i + 0.5) / NBITS
+        cy = (BAR[1] + BAR[3]) / 2
+        bits.append(1 if _dark_ratio(
+            img, box_px((cx - 0.004, cy - 0.01, cx + 0.004, cy + 0.01),
+                        shrink=0)) > 0.5 else 0)
+    code = bits_code(bits)
+    if not code:
+        raise SystemExit("Não consegui ler o código da folha. "
+                         "Digitaliza direita, página inteira.")
+    marked = [n for n, v in (("aprovar", ok), ("rejeitar", no))
+              if v > 0.08]
+    if len(marked) != 1:
+        raise SystemExit("Marca exatamente UMA caixa com um X grande "
+                         f"(aprovar={ok:.0%}, rejeitar={no:.0%}).")
+    return code, marked[0]
+
+
+def digitalizar(args):
+    admin_only()
+    path = args.ficheiro
+    if not path:
+        STATE.mkdir(parents=True, exist_ok=True)
+        path = str(STATE / "scan.png")
+        if not shutil.which("scanimage"):
+            raise SystemExit("Sem scanner (scanimage). Digitaliza com "
+                             "outra app e passa o ficheiro.")
+        r = subprocess.run(["scanimage", "--format=png",
+                            "--resolution", "200"],
+                           capture_output=True)
+        if r.returncode != 0 or not r.stdout:
+            raise SystemExit("Scanner não respondeu. Liga-o e tenta "
+                             "outra vez, ou passa um ficheiro.")
+        Path(path).write_bytes(r.stdout)
+    code, decisao = detectar(path)
+    req = load_pending(code)
+    pending_path(code).unlink()  # uso único, antes de aplicar
+    result = {"code": code, "decisao": decisao,
+              "titulo": req["titulo"], "proposta": req.get("proposta"),
+              "quando": datetime.datetime.now().isoformat(
+                  timespec="seconds")}
+    (STATE / "ultima-decisao.json").write_text(
+        json.dumps(result, ensure_ascii=False))
+    if req.get("proposta"):
+        verb = "approve" if decisao == "aprovar" else "reject"
+        r = subprocess.run(["cao-autobuild", verb, req["proposta"]],
+                           capture_output=True, text=True)
+        print((r.stdout + r.stderr).strip())
+        if r.returncode != 0:
+            raise SystemExit("Decisão lida, mas o AutoBuild recusou "
+                             "(proposta já decidida?).")
+    print(f"Decisão registada: {decisao.upper()} — {req['titulo']}")
+    return result
+
+
+def estado(_args):
+    admin_only()
+    STATE.mkdir(parents=True, exist_ok=True)
+    pend = sorted(STATE.glob("????????.json"))
+    print(f"Pedidos em papel pendentes: {len(pend)}")
+    for p in pend:
+        r = json.loads(p.read_text())
+        print(f"- {r['code'][:4]}-{r['code'][4:]} {r['titulo']}")
+    last = STATE / "ultima-decisao.json"
+    if last.exists():
+        print("Última decisão:", last.read_text())
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="cao-autobuild-papel")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("pedir")
+    p.add_argument("--titulo", required=True)
+    p.add_argument("--descricao", default="")
+    p.add_argument("--proposta")
+    p.add_argument("--imprimir", action="store_true")
+    p = sub.add_parser("digitalizar")
+    p.add_argument("ficheiro", nargs="?")
+    sub.add_parser("estado")
+    args = ap.parse_args(argv)
+    {"pedir": pedir, "digitalizar": digitalizar,
+     "estado": estado}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()

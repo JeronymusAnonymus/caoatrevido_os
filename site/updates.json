@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.6",
-  "build": 59
+  "versao": "27.7",
+  "build": 60
  },
  "atualizacoes": [
+  {
+   "versao": "27.7",
+   "build": 60,
+   "titulo": "Versão 27.7",
+   "texto": "AutoBuild em papel: imprime a folha de autorização (CUPS ou PDF), marcas APROVAR/REJEITAR à mão, digitalizas na app AutoBuild e a decisão volta sozinha e a app fecha. Código único, 24h, uso único, só admin."
+  },
   {
    "versao": "27.6",
    "build": 59,
@@ -249,6 +255,6 @@
    "texto": "Primeira ISO arrancável com terminal C_A OS (base Debian 13)."
   }
  ],
- "versao": "27.3",
- "build": 56
+ "versao": "27.7",
+ "build": 60
 }

@@ -12330,6 +12330,47 @@ def app_autobuild(self):
                        cursor="hand2", font=("DejaVu Sans", 12))
         btn.pack(side="left", padx=4, ipadx=10, ipady=8)
         btn.bind("<Button-1>", lambda e, a=action: a())
+    # 27.7: autorização em papel — imprime a folha, marca à mão,
+    # digitaliza aqui e a app fecha sozinha após enviar a decisão.
+    def papel_pedir():
+        pid = selected()
+        if not pid:
+            status.config(text="Seleciona uma proposta primeiro.")
+            return
+        out = subprocess.run(
+            ["cao-autobuild-papel", "pedir", "--titulo",
+             f"Proposta {pid}", "--descricao",
+             "Aprovar ou rejeitar esta proposta do AutoBuild.",
+             "--proposta", pid, "--imprimir"],
+            capture_output=True, text=True)
+        status.config(text=(out.stdout + out.stderr).strip()
+                      .replace("\n", " · "))
+    def papel_digitalizar():
+        from tkinter import filedialog
+        path = filedialog.askopenfilename(
+            title="Folha digitalizada",
+            filetypes=[("Imagem", "*.png *.jpg *.jpeg")])
+        args = ["cao-autobuild-papel", "digitalizar"]
+        if path:
+            args.append(path)
+        out = subprocess.run(args, capture_output=True, text=True)
+        if out.returncode == 0:
+            self.notify("AutoBuild em papel",
+                        out.stdout.strip().splitlines()[-1])
+            self.windows.pop("autobuild", None)
+            body.winfo_toplevel().destroy()  # fecha a app, como pedido
+        else:
+            status.config(text=(out.stdout + out.stderr).strip())
+    row3 = tk.Frame(body, bg="#1c1c20")
+    row3.pack(fill="x", padx=16, pady=(0, 10))
+    for label, action in (("🖨 Imprimir folha de autorização",
+                           papel_pedir),
+                          ("📄 Digitalizar folha marcada",
+                           papel_digitalizar)):
+        btn = tk.Label(row3, text=label, bg=GLASS_LIGHT, fg=TEXT,
+                       cursor="hand2", font=("DejaVu Sans", 12))
+        btn.pack(side="left", padx=4, ipadx=10, ipady=8)
+        btn.bind("<Button-1>", lambda e, a=action: a())
     refresh()
 
 
