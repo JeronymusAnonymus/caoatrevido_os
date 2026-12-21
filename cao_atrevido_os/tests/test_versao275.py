@@ -3,7 +3,7 @@ R=pathlib.Path(__file__).resolve().parents[2]
 class V275(unittest.TestCase):
  def test_versao(self):
   v=json.loads((R/"os-image/VERSION.json").read_text())
-  self.assertEqual((v["version"],v["build"]),("27.10",63))
+  self.assertEqual((v["version"],v["build"]),("27.11",64))
   self.assertIn("27.7",v["description"]+" 27.7")
  def test_cao_rapido_corre(self):
   cmd=R/"os-image/config/rootfs-overlay/usr/local/bin/cao-rapido"
@@ -39,6 +39,6 @@ class V275(unittest.TestCase):
   self.assertIn("Versão 27.5",(R/"site/atualizacoes.html").read_text())
   self.assertIn("Versão 27.5",(R/"os-image/config/rootfs-overlay/usr/share/cao/atualizacoes.html").read_text())
   d=json.loads((R/"site/updates.json").read_text())
-  self.assertEqual(d["atualizacoes"][5]["versao"],"27.5")
-  self.assertEqual(d["atualizacoes"][5]["build"],58)
+  self.assertEqual(d["atualizacoes"][6]["versao"],"27.5")
+  self.assertEqual(d["atualizacoes"][6]["build"],58)
 if __name__=="__main__": unittest.main()

@@ -305,6 +305,91 @@ def save_config(cfg):
     CONFIG.write_text(json.dumps(cfg))
 
 
+# ---------- ficheiros no desktop (27.11) ----------
+DESKTOP_DIR = Path(os.environ.get("CAO_DESKTOP_DIR", HOME / "Desktop"))
+DESKTOP_POSITIONS = Path(os.environ.get(
+    "CAO_DESKTOP_POSITIONS",
+    HOME / ".config" / "cao" / "desktop-positions.json"))
+
+def desktop_dir():
+    try:
+        DESKTOP_DIR.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
+    return DESKTOP_DIR
+
+def desktop_entries(folder=None):
+    folder = Path(folder or desktop_dir())
+    try:
+        items = [e for e in folder.iterdir() if not e.name.startswith(".")]
+    except Exception:
+        return []
+    return sorted(items, key=lambda e: (not e.is_dir(), e.name.lower()))
+
+def desktop_positions_load(path=None):
+    try:
+        data = json.loads(Path(path or DESKTOP_POSITIONS).read_text())
+        if isinstance(data, dict):
+            return {str(k): [int(v[0]), int(v[1])]
+                    for k, v in data.items()
+                    if isinstance(v, (list, tuple)) and len(v) == 2}
+    except Exception:
+        pass
+    return {}
+
+def desktop_positions_save(positions, path=None):
+    target = Path(path or DESKTOP_POSITIONS)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".tmp")
+    tmp.write_text(json.dumps(positions, ensure_ascii=False, indent=1))
+    tmp.replace(target)
+
+def desktop_valid_name(name):
+    name = str(name or "").strip()
+    if not name or "/" in name or "\\" in name or name in (".", ".."):
+        raise ValueError("Nome inválido.")
+    return name
+
+def desktop_create(folder, name, is_dir=False):
+    target = Path(folder) / desktop_valid_name(name)
+    if target.exists():
+        raise FileExistsError("Já existe um item com esse nome.")
+    if is_dir:
+        target.mkdir(parents=True)
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.touch()
+    return target
+
+def desktop_rename(entry, name):
+    entry = Path(entry)
+    target = entry.parent / desktop_valid_name(name)
+    if target != entry and target.exists():
+        raise FileExistsError("Já existe um item com esse nome.")
+    entry.rename(target)
+    return target
+
+def desktop_trash(entry, trash_dir=None):
+    entry = Path(entry)
+    trash = Path(trash_dir or HOME / ".local" / "share" / "Trash")
+    files, info = trash / "files", trash / "info"
+    files.mkdir(parents=True, exist_ok=True)
+    info.mkdir(parents=True, exist_ok=True)
+    target = files / entry.name
+    n = 1
+    while target.exists():
+        target = files / f"{entry.stem}-{n}{entry.suffix}"
+        n += 1
+    shutil.move(str(entry), str(target))
+    try:
+        (info / (target.name + ".trashinfo")).write_text(
+            "[Trash Info]\nPath=" + str(entry.resolve()) +
+            "\nDeletionDate=" + time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
+    except Exception:
+        pass
+    return target
+
+
 # Fase 37: configuracao de primeiro arranque + jogo predefinido.
 DEFAULT_GAMES = {
     "minecraft": ("Minecraft", "desempenho"),
@@ -850,6 +935,7 @@ class Shell:
         self._wallpaper()
         self._menubar()
         self._desktop_icons()
+        self._desktop_files()
         self._dock()
         self.root.after(600, self._poll_external)
         self.root.bind("<Control-space>", lambda e: self.spotlight())
@@ -1718,6 +1804,170 @@ class Shell:
             cell.bind("<Button-1>", lambda e, a=app_id: self.open_app(a))
             for child in cell.winfo_children():
                 child.bind("<Button-1>", lambda e, a=app_id: self.open_app(a))
+
+    # ---------- ficheiros/pastas no desktop (27.11) ----------
+    def _desktop_files(self):
+        """Icones reais de ~/Desktop: arrastar para qualquer sitio
+        (posicao guardada), duplo clique abre, clique direito menu.
+        Clique direito no fundo: criar pasta/ficheiro, atualizar."""
+        for w in getattr(self, "_desktop_file_widgets", []):
+            try:
+                w.destroy()
+            except Exception:
+                pass
+        self._desktop_file_widgets = []
+        positions = desktop_positions_load()
+        entries = desktop_entries()
+        # grelha inicial a esquerda, sem tapar apps (direita) nem dock
+        rows = max(1, (self.H - 64 - 150) // 96)
+        for i, entry in enumerate(entries[:rows * 6]):
+            default = [16 + (i // rows) * 100, 64 + (i % rows) * 96]
+            x, y = positions.get(entry.name, default)
+            x = max(0, min(int(x), max(0, self.W - 96)))
+            y = max(54, min(int(y), max(54, self.H - 190)))
+            cell_cv, cell = self._rounded(self.root, 92, 88, 20, GLASS)
+            cell_cv.place(x=x, y=y)
+            glyph = "📁" if entry.is_dir() else {
+                ".png": "🖼", ".jpg": "🖼", ".jpeg": "🖼",
+                ".mp3": "🎵", ".mp4": "🎬", ".pdf": "📕",
+                ".zip": "🗜", ".txt": "📄", ".md": "📝",
+            }.get(entry.suffix.lower(), "📄")
+            self._icon_label(cell, self._file_icon_id(entry), glyph,
+                             38, GLASS).pack()
+            tk.Label(cell, text=entry.name, bg=GLASS, fg=TEXT,
+                     wraplength=72, justify="center",
+                     font=("DejaVu Sans", 8, "bold")).pack()
+            drag = {"x": 0, "y": 0, "ox": x, "oy": y, "moved": False}
+            def press(e, cv=cell_cv, d=drag):
+                d.update(x=e.x_root, y=e.y_root,
+                         ox=cv.winfo_x(), oy=cv.winfo_y(), moved=False)
+                cv.lift()
+            def motion(e, cv=cell_cv, d=drag):
+                nx = max(0, min(d["ox"] + e.x_root - d["x"],
+                                max(0, self.W - 92)))
+                ny = max(54, min(d["oy"] + e.y_root - d["y"],
+                                 max(54, self.H - 190)))
+                if abs(nx - d["ox"]) + abs(ny - d["oy"]) > 4:
+                    d["moved"] = True
+                cv.place(x=nx, y=ny)
+            def release(e, cv=cell_cv, d=drag, ent=entry):
+                if d["moved"]:
+                    pos = desktop_positions_load()
+                    pos[ent.name] = [cv.winfo_x(), cv.winfo_y()]
+                    try:
+                        desktop_positions_save(pos)
+                    except Exception:
+                        pass
+                    cv._corner_box = None
+                    self._rounded_corners(cv)
+            for w in [cell_cv, cell] + list(cell.winfo_children()):
+                w.bind("<ButtonPress-1>", press)
+                w.bind("<B1-Motion>", motion)
+                w.bind("<ButtonRelease-1>", release)
+                w.bind("<Double-Button-1>",
+                       lambda e, ent=entry: self._desktop_open(ent))
+                w.bind("<Button-3>",
+                       lambda e, ent=entry: self._desktop_menu(e, ent))
+            self._desktop_file_widgets.append(cell_cv)
+        # fundo do desktop: criar/atualizar (so uma vez)
+        if not getattr(self, "_desktop_bg_bound", False):
+            self._desktop_bg_bound = True
+            self.canvas.bind("<Button-3>",
+                             lambda e: self._desktop_menu(e, None))
+
+    def _desktop_open(self, entry):
+        entry = Path(entry)
+        if entry.is_dir():
+            self.app_ficheiros(str(entry))
+            return
+        suffix = entry.suffix.lower()
+        routes = [
+            ((".mp3", ".ogg", ".wav", ".flac", ".m4a", ".opus",
+              ".aac"), "_musica_pendente", "musica"),
+            ((".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif",
+              ".tiff"), "_imagem_pendente", "imagem"),
+            ((".pdf",), "_pdf_pendente", "pdf"),
+            ((".zip", ".tar", ".tgz", ".gz", ".xz", ".bz2"),
+             "_arquivos_pendente", "arquivos"),
+            ((".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"),
+             "_video_pendente", "video"),
+            ((".epub",), "_livro_pendente", "livros"),
+            ((".md",), "_markdown_pendente", "markdown"),
+            ((".py", ".js", ".json", ".html", ".css", ".sh", ".c",
+              ".txt"), "_codigo_pendente", "codigo"),
+        ]
+        for exts, attr, app in routes:
+            if suffix in exts:
+                setattr(self, attr, str(entry))
+                self.open_app(app)
+                return
+        try:
+            subprocess.Popen(["xdg-open", str(entry)])
+        except Exception as exc:
+            self.notify("Desktop", f"Não consegui abrir: {exc}")
+
+    def _desktop_menu(self, event, entry):
+        menu = tk.Menu(self.root, tearoff=0, bg=GLASS, fg=TEXT,
+                       activebackground=self.accent,
+                       font=("DejaVu Sans", 11))
+        if entry is not None:
+            menu.add_command(label="Abrir",
+                             command=lambda: self._desktop_open(entry))
+            menu.add_command(label="Renomear",
+                             command=lambda: self._desktop_rename(entry))
+            menu.add_command(label="Mover para o lixo",
+                             command=lambda: self._desktop_delete(entry))
+            menu.add_separator()
+        menu.add_command(label="Nova pasta",
+                         command=lambda: self._desktop_create(True))
+        menu.add_command(label="Novo ficheiro",
+                         command=lambda: self._desktop_create(False))
+        menu.add_command(label="Atualizar desktop",
+                         command=self._desktop_files)
+        menu.add_command(label="Abrir pasta Desktop",
+                         command=lambda: self.app_ficheiros(
+                             str(desktop_dir())))
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def _desktop_create(self, is_dir):
+        title = "Nova pasta" if is_dir else "Novo ficheiro"
+        def done(name):
+            try:
+                created = desktop_create(desktop_dir(), name, is_dir)
+                self.notify("Desktop", f"Criado: {created.name}")
+            except Exception as exc:
+                self.notify("Desktop", str(exc))
+            self._desktop_files()
+        self._prompt_dialog(title, "Nome:", "", False, done)
+
+    def _desktop_rename(self, entry):
+        def done(name):
+            try:
+                target = desktop_rename(entry, name)
+                pos = desktop_positions_load()
+                if entry.name in pos:
+                    pos[target.name] = pos.pop(entry.name)
+                    desktop_positions_save(pos)
+            except Exception as exc:
+                self.notify("Desktop", str(exc))
+            self._desktop_files()
+        self._prompt_dialog("Renomear", "Novo nome:", entry.name,
+                            False, done)
+
+    def _desktop_delete(self, entry):
+        try:
+            desktop_trash(entry)
+            pos = desktop_positions_load()
+            pos.pop(entry.name, None)
+            desktop_positions_save(pos)
+            self.notify("Movido para o lixo", entry.name, "ficheiros")
+        except Exception as exc:
+            self.notify("Desktop", f"Não consegui apagar: {exc}")
+        self._desktop_files()
+
 
     def _rounded(self, parent, w, h, radius=34, fill=None):
         """Canvas verdadeiramente redondo: arcos reais, interior

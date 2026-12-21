@@ -1,7 +1,7 @@
 {
-  "build": 63,
+  "build": 64,
   "channel": "stable",
-  "description": "Tradução para 200+ línguas e vantagens Premium no OS: catálogo com 208 línguas (código, nome, RTL), 45 com textos principais traduzidos (core) e o resto parcial com fallback honesto para inglês — sem afirmar tradução completa de todas as apps. Seletor com procura em Definições → Hora e idioma (cao-idiomas lista/procurar/definir/traduzir). Premium dentro do OS (cao-premium): Starter perfil+selo+tema extra; Premium cor, nome colorido + selo ★, temas/wallpapers exclusivos, jogo ppt e widgets Premium; Plus tudo + linha admin/AutoBuild (só Miguel). Grátis nunca bloqueado do essencial: apps, loja, updates stable, idiomas e segurança para todos.",
+  "description": "Ficheiros e pastas no desktop: os itens de ~/Desktop aparecem como ícones no ambiente de trabalho, podes arrastá-los para qualquer sítio e a posição fica guardada entre sessões (~/.config/cao/desktop-positions.json). Duplo clique abre (pasta no Ficheiros, ficheiro na app certa/xdg-open); clique direito num ícone: Abrir, Renomear, Mover para o lixo (recuperável, com .trashinfo); clique direito no fundo: Nova pasta, Novo ficheiro, Atualizar desktop, Abrir pasta Desktop. Ícones por tipo, grelha inicial à esquerda sem tapar as apps nem a dock.",
   "min_version": "0.1",
-  "version": "27.10"
+  "version": "27.11"
 }

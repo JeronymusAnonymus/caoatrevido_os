@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.10",
-  "build": 63
+  "versao": "27.11",
+  "build": 64
  },
  "atualizacoes": [
+  {
+   "versao": "27.11",
+   "build": 64,
+   "titulo": "Versão 27.11",
+   "descricao": "Ficheiros e pastas no desktop: os itens de ~/Desktop aparecem como ícones no ambiente de trabalho, podes arrastá-los para qualquer sítio e a posição fica guardada entre sessões (~/.config/cao/desktop-positions.json). Duplo clique abre (pasta no Ficheiros, ficheiro na app certa/xdg-open); clique direito num ícone: Abrir, Renomear, Mover para o lixo (recuperável, com .trashinfo); clique direito no fundo: Nova pasta, Novo ficheiro, Atualizar desktop, Abrir pasta Desktop. Ícones por tipo, grelha inicial à esquerda sem tapar as apps nem a dock."
+  },
   {
    "versao": "27.10",
    "build": 63,
@@ -275,6 +281,6 @@
    "texto": "Primeira ISO arrancável com terminal C_A OS (base Debian 13)."
   }
  ],
- "versao": "27.10",
- "build": 63
+ "versao": "27.11",
+ "build": 64
 }
