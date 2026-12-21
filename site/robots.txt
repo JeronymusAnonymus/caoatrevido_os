@@ -1,7 +1,8 @@
 User-agent: *
-Allow: /
-Disallow: /admin.html
-Disallow: /conta.html
-Disallow: /app/
+Allow: /caoatrevido_os/
+Disallow: /caoatrevido_os/admin.html
+Disallow: /caoatrevido_os/conta.html
+Disallow: /caoatrevido_os/app/
+Disallow: /caoatrevido_os/videos.html
 
 Sitemap: https://jeronymusanonymus.github.io/caoatrevido_os/sitemap.xml

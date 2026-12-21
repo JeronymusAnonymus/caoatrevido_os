@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""cao-rapido - o que esta a atrasar o arranque? (versao 27.5)
+
+So leitura: nunca desativa, apaga ou repara nada sozinho.
+Comandos: estado [--json] | relatorio [FICHEIRO] | nota
+Mostra: tempo de arranque (systemd-analyze, se existir), servicos
+mais lentos, unidades falhadas, apps de arranque XDG ativas,
+disco/memoria e sugestoes honestas do que rever primeiro.
+Relatorio exportavel sem numero de serie nem MAC.
+CAO_RAPIDO_AUTOSTART muda a pasta de autostart (testes).
+"""
+import json, os, shutil, subprocess, sys
+from pathlib import Path
+
+def corre(cmd, timeout=8):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except Exception:
+        return ""
+
+def autostart():
+    base = Path(os.environ.get("CAO_RAPIDO_AUTOSTART",
+                Path.home() / ".config" / "autostart"))
+    ativos, ocultos = [], []
+    if base.is_dir():
+        for f in sorted(base.glob("*.desktop")):
+            t = f.read_text(errors="ignore")
+            nome = f.stem
+            for linha in t.splitlines():
+                if linha.startswith("Name="):
+                    nome = linha[5:].strip(); break
+            (ocultos if "Hidden=true" in t else ativos).append(nome)
+    return ativos, ocultos
+
+def dados():
+    d = {"arranque": corre(["systemd-analyze"]) or None,
+         "lentos": [], "falhadas": [], "sugestoes": []}
+    blame = corre(["systemd-analyze", "blame"])
+    for linha in blame.splitlines()[:5]:
+        partes = linha.strip().split(None, 1)
+        if len(partes) == 2:
+            d["lentos"].append({"tempo": partes[0], "servico": partes[1]})
+    falh = corre(["systemctl", "--failed", "--no-legend", "--plain"])
+    d["falhadas"] = [l.split()[0] for l in falh.splitlines() if l.strip()]
+    ativos, ocultos = autostart()
+    d["autostart_ativos"] = ativos; d["autostart_ocultos"] = ocultos
+    total, used, free = shutil.disk_usage(Path.home())
+    d["disco_pct"] = used * 100 // total if total else 0
+    d["disco_livre_gib"] = free // 2**30
+    if d["falhadas"]:
+        d["sugestoes"].append("Reve as unidades falhadas: cao-recuperar estado")
+    if len(ativos) >= 8:
+        d["sugestoes"].append(f"{len(ativos)} apps de arranque ativas - desativa as que nao usas em cao-arranque listar")
+    if d["disco_pct"] >= 90:
+        d["sugestoes"].append("Disco quase cheio abranda tudo - cao-ficheiros-pro grandes")
+    if not d["sugestoes"]:
+        d["sugestoes"].append("Nada obvio a atrasar; arranque dentro do normal.")
+    return d
+
+def texto(d):
+    l = ["Arranque: " + (d["arranque"].splitlines()[0] if d["arranque"]
+         else "sem systemd-analyze (nao medido)")]
+    if d["lentos"]:
+        l.append("Servicos mais lentos:")
+        l += [f"  {s['tempo']}  {s['servico']}" for s in d["lentos"]]
+    l.append("Unidades falhadas: " + (", ".join(d["falhadas"]) or "nenhuma"))
+    l.append(f"Apps de arranque ativas: {len(d['autostart_ativos'])}"
+             + (f" ({', '.join(d['autostart_ativos'])})" if d["autostart_ativos"] else ""))
+    l.append(f"Disco: {d['disco_pct']}% usado ({d['disco_livre_gib']} GiB livres)")
+    l.append("Sugestoes:")
+    l += [f"  - {s}" for s in d["sugestoes"]]
+    l.append("So leitura: nada foi desativado ou apagado.")
+    return "\n".join(l)
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "estado"
+    if cmd == "nota":
+        print("Diagnostico de leitura do arranque; nao desativa nem apaga nada.")
+        return 0
+    if cmd not in ("estado", "relatorio"):
+        print("Uso: cao-rapido [estado [--json]|relatorio [FICHEIRO]|nota]")
+        return 2
+    d = dados()
+    if cmd == "estado" and "--json" in sys.argv:
+        print(json.dumps(d, ensure_ascii=False)); return 0
+    if cmd == "relatorio":
+        destino = Path(sys.argv[2]) if len(sys.argv) > 2 else \
+            Path.home() / "Documentos" / "relatorio-arranque.txt"
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text("C_A OS - relatorio de arranque\n" + texto(d) + "\n")
+        print(f"Relatorio guardado em {destino} (sem serie/MAC)")
+        return 0
+    print(texto(d)); return 0
+
+if __name__ == "__main__":
+    sys.exit(main())

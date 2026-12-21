@@ -42,7 +42,7 @@ class Fase46UpdateArranque(unittest.TestCase):
 
     def test_shell_liga_arranque_e_versao(self):
         v = json.loads((ROOT / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.4", 57))
+        self.assertEqual((v["version"], v["build"]), ("27.5", 58))
         shell = (BIN / "cao-shell").read_text()
         self.assertIn("_update_boot_check", shell)
         self.assertIn("Sim, atualizar", shell)

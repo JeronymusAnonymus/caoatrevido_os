@@ -22,5 +22,5 @@ class Fase52(unittest.TestCase):
         s=(BIN/"cao-shell").read_text()
         self.assertIn("energia",s); self.assertIn("cao-energia",s)
         v=json.loads((ROOT/"os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"],v["build"]),("27.4", 57))
+        self.assertEqual((v["version"],v["build"]),("27.5", 58))
 if __name__=="__main__": unittest.main()

@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.4",
-  "build": 57
+  "versao": "27.5",
+  "build": 58
  },
  "atualizacoes": [
+  {
+   "versao": "27.5",
+   "build": 58,
+   "titulo": "Versão 27.5",
+   "texto": "cao-rapido: diagnostico de arranque so de leitura (servicos lentos, unidades falhadas, apps de arranque, disco) + sitemap/paginas indexaveis verificados e corrigidos no site."
+  },
   {
    "versao": "27.4",
    "build": 57,

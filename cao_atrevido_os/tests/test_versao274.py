@@ -3,7 +3,7 @@ R=pathlib.Path(__file__).resolve().parents[2]
 class V274(unittest.TestCase):
  def test_versao(self):
   v=json.loads((R/"os-image/VERSION.json").read_text())
-  self.assertEqual((v["version"],v["build"]),("27.4",57))
+  self.assertEqual((v["version"],v["build"]),("27.5",58))
  def test_grub_iso_so_bootlogo(self):
   t=(R/"os-image/config/grub.cfg").read_text()
   self.assertIn("keystatus --shift",t); self.assertIn("set timeout=0",t)
@@ -31,5 +31,5 @@ class V274(unittest.TestCase):
   self.assertIn("Versão 27.4",(R/"site/atualizacoes.html").read_text())
   self.assertIn("Versão 27.4",(R/"os-image/config/rootfs-overlay/usr/share/cao/atualizacoes.html").read_text())
   d=json.loads((R/"site/updates.json").read_text())
-  self.assertEqual(d["atualizacoes"][0]["versao"],"27.4")
+  self.assertEqual(d["atualizacoes"][0]["versao"],"27.5")
 if __name__=="__main__": unittest.main()
