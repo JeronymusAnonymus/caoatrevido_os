@@ -1,7 +1,7 @@
 {
-  "build": 60,
+  "build": 61,
   "channel": "stable",
-  "description": "AutoBuild em papel: o AutoBuild imprime uma folha de autorização (CUPS; sem impressora, PDF), marcas APROVAR ou REJEITAR à mão, digitalizas na app AutoBuild do OS e a decisão volta sozinha e a app fecha. Código único por pedido, expira em 24h, uso único, só admin. Quem tiver a folha física pode marcá-la — guarda-a como um código de aprovação.",
+  "description": "AutoBuild em papel só para o Miguel (@cao_atrevido): imprimir/pedir a folha e aplicar a decisão só na conta dele, invisível e recusado para outros (sem bypass por config). Qualquer computador com C_A OS pode digitalizar/ler a folha, mas a decisão só é válida com código emitido para o Miguel, uso único, 24h. Uma folha por proposta em todos os PCs do Miguel: registo de impressão sincronizado (pasta sync/Firestore), outro PC vê já impressa e não imprime outra.",
   "min_version": "0.1",
-  "version": "27.7"
+  "version": "27.8"
 }

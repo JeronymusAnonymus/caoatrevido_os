@@ -275,13 +275,11 @@ def _clipboard_add(text):
 
 
 def is_admin():
-    """True só para o Miguel (UID admin ou @cao_atrevido)."""
-    try:
-        cfg = json.loads(AUTOBUILD_CONFIG.read_text())
-        if isinstance(cfg, dict) and cfg.get("admin_only") is False:
-            return True
-    except Exception:
-        pass
+    """True só para o Miguel (UID admin ou @cao_atrevido).
+
+    27.8: sem bypass — nenhuma config (admin_only=false incluído)
+    torna outra pessoa admin. AutoBuild e papel são só dele.
+    """
     ident = {}
     try:
         data = json.loads(IDENTITY_FILE.read_text())
@@ -4273,7 +4271,10 @@ class Shell:
 
         def show_scanner():
             self._settings_title(content, "Scanner")
-            note("Scanners SANE (cao-scanner). Digitalizacoes ficam em "
+            note("Qualquer C_A OS pode digitalizar aqui. Uma folha "
+                 "de autorizacao so decide com codigo emitido para "
+                 "o Miguel (@cao_atrevido), uso unico. "
+                 "Scanners SANE (cao-scanner). Digitalizacoes ficam em "
                  "~/Imagens/digitalizacoes. Sem scanner ligado, o OS "
                  "diz isso - nao inventa digitalizacoes.")
             frame = card("Estado", "SANE, scanners detetados, pasta")
@@ -12802,12 +12803,13 @@ def _build_feature_catalog():
         ("explorer_hidden", "Explorer mostra ocultos"),
         ("explorer_preview", "Explorer pre-visualizacao"),
         ("memories_weekly_prompt", "Lembrete semanal de memorias"),
-        ("autobuild_journal", "Diario do AutoBuild"),
         ("feedback_reports", "Relatorios de feedback"),
         ("mail_notifications", "Notificacoes de mail"),
         ("messages_badges", "Badges de mensagens"),
         ("shield_alerts", "Alertas do Shield"),
     ]
+    if is_admin():
+        toggles.append(("autobuild_journal", "Diario do AutoBuild"))
     for key, label in toggles:
         add("Definicoes", f"Alternar: {label}", "toggle", key)
     shortcuts = [
@@ -12847,8 +12849,7 @@ def _build_feature_catalog():
             "notify_app", a)
     commands = ["cao-wifi", "cao-loja", "cao-update verificar",
                 "cao-update patches verificar", "cao-antivirus estado",
-                "cao-gravar", "cao-autobuild status",
-                "cao-autobuild prompt", "sudo cao-instalar",
+                "cao-gravar", "sudo cao-instalar",
                 "python main.py --admin", "chat geral", "perfil nick",
                 "appstore list", "lock timeout 15", "ppt pedra"]
     for cmd in commands:
@@ -12868,12 +12869,13 @@ def _build_feature_catalog():
              "utilizador", "data", "uptime", "kernel"]
     for info in infos:
         add("Sistema", f"Mostrar {info}", "info", info)
-    for label, kind in [("Pedir proposta a PAixel", "paixel_prompt"),
-                        ("Importar JSON da PAixel", "paixel_import"),
-                        ("Ideias offline do AutoBuild", "app"),
-                        ]:
-        add("AutoBuild", label, kind,
-            "autobuild" if kind == "app" else "")
+    if is_admin():
+        for label, kind in [("Pedir proposta a PAixel", "paixel_prompt"),
+                            ("Importar JSON da PAixel", "paixel_import"),
+                            ("Ideias offline do AutoBuild", "app"),
+                            ]:
+            add("AutoBuild", label, kind,
+                "autobuild" if kind == "app" else "")
     # Variantes reais de widgets/posicoes e tamanhos de janela
     for pos in ["canto superior esquerdo", "canto superior direito",
                 "centro", "canto inferior esquerdo"]:
@@ -12948,8 +12950,7 @@ def _build_feature_catalog():
       "cao-loja list","cao-loja search","cao-update aplicar",
       "cao-update sistema","cao-update patches aplicar",
       "cao-antivirus verificar","cao-antivirus quarentena","cao-gravar parar",
-      "cao-autobuild list","cao-autobuild journal","cao-autobuild ideas",
-      "cao-autobuild config","sudo cao-instalar","cao --help",
+      "sudo cao-instalar","cao --help",
       "chat @nick","perfil","amigos","jogo galo","wiki","shield estado",
       "lock timeout 30","tema escuro","idioma pt","idioma en"]:
         add("Terminal", f"Terminal: {cmd}", "clipboard", cmd, area="Terminal")

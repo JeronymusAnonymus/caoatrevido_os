@@ -1,14 +1,20 @@
 {
  "atual": {
-  "versao": "27.7",
-  "build": 60
+  "versao": "27.8",
+  "build": 61
  },
  "atualizacoes": [
+  {
+   "versao": "27.8",
+   "build": 61,
+   "titulo": "Versão 27.8",
+   "texto": "AutoBuild em papel só para o Miguel (@cao_atrevido): imprimir/pedir a folha e aplicar a decisão só na conta dele, invisível e recusado para outros (sem bypass por config). Qualquer computador com C_A OS pode digitalizar/ler a folha, mas a decisão só é válida com código emitido para o Miguel, uso único, 24h. Fechado bypass admin_only=false e entradas AutoBuild escondidas de não-admins. Uma folha por proposta em todos os PCs do Miguel: registo de impressão sincronizado (pasta sync/Firestore), outro PC vê já impressa e não imprime outra."
+  },
   {
    "versao": "27.7",
    "build": 60,
    "titulo": "Versão 27.7",
-   "texto": "AutoBuild em papel: imprime a folha de autorização (CUPS ou PDF), marcas APROVAR/REJEITAR à mão, digitalizas na app AutoBuild e a decisão volta sozinha e a app fecha. Código único, 24h, uso único, só admin."
+   "texto": "AutoBuild em papel só para o Miguel (@cao_atrevido): imprimir/pedir e aplicar só na conta dele. Qualquer C_A OS pode digitalizar/ler a folha, decisão só com código emitido para ele, 24h, uso único."
   },
   {
    "versao": "27.6",

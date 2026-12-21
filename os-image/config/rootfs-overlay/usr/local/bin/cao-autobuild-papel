@@ -4,12 +4,12 @@
 O AutoBuild imprime uma folha (CUPS; sem impressora, PDF/PNG), o
 Miguel marca APROVAR ou REJEITAR à mão, digitaliza na app do OS e
 a decisão volta ao AutoBuild. Código único por pedido, expira em
-24h, uso único, só admin (@cao_atrevido). Sem bypass: a folha só
+24h, uso único, só para o Miguel (@cao_atrevido): pedir/aplicar só ele; qualquer C_A OS pode digitalizar/ler, mas a decisão só vale com código emitido para ele. Sem bypass: a folha só
 vale para o pedido pendente com aquele código, uma caixa marcada.
 Limite honesto: quem tiver a folha física pode marcá-la — guarda-a
 como guardarias um código de aprovação.
 """
-import argparse, datetime, hashlib, json, os, secrets, shutil, subprocess, sys
+import argparse, datetime, hashlib, json, os, secrets, shutil, socket, subprocess, sys, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 HOME = Path.home()
@@ -27,14 +27,28 @@ BAR = (0.10, 0.83, 0.90, 0.885)
 NBITS = 48  # 8 chars x5 bits + 8 checksum
 
 
-def admin_only():
+ADMIN_UID = "MMfPDwIF21Y7ikGsvHZ43meDVOI2"  # Miguel; mesmo padrao do cao-shell
+
+
+def is_miguel():
     try:
         ident = json.loads(IDENTITY.read_text())
     except Exception:
         ident = {}
-    if ident.get("nick") not in ("cao_atrevido", "@cao_atrevido"):
-        raise SystemExit("AutoBuild em papel é só do admin "
-                         "(@cao_atrevido).")
+    if not isinstance(ident, dict):
+        return False
+    nick = str(ident.get("nick") or "").strip().lstrip("@").lower()
+    return ident.get("uid") == ADMIN_UID or nick == "cao_atrevido"
+
+
+def admin_only():
+    # Pedir/estado/aplicar: so o Miguel. Ler/digitalizar a folha:
+    # qualquer C_A OS pode (ver ler()), mas a decisao so vale com
+    # codigo emitido para o Miguel e so e aplicada na conta dele.
+    if not is_miguel():
+        raise SystemExit("AutoBuild em papel é só do Miguel "
+                         "(@cao_atrevido). Podes digitalizar/ler a "
+                         "folha com: cao-autobuild-papel ler <imagem>")
 
 
 def new_code():
@@ -149,9 +163,122 @@ def render(req, png_path):
     return img
 
 
+# --- Sync entre PCs do Miguel: uma folha por proposta -------------
+# Registo "ja impressa" partilhado: pasta sincronizada entre os PCs
+# dele (CAO_PAPEL_SYNC_DIR ou ~/.config/cao/papel-sync-dir.txt, ex.
+# Syncthing/Drive) e/ou Firestore users/{uid}/sync/ se houver sessao
+# em ~/.config/cao/firebase-session.json. Sem sync configurado, o
+# registo e local e o pedir avisa disso (honesto, nao inventa sync).
+def _sync_dir():
+    d = os.environ.get("CAO_PAPEL_SYNC_DIR")
+    if not d:
+        try:
+            d = (HOME / ".config/cao/papel-sync-dir.txt").read_text().strip()
+        except Exception:
+            d = ""
+    return Path(d) if d else None
+
+
+def _proposal_key(args):
+    base = (args.proposta or args.titulo or "").strip().lower()
+    return hashlib.sha256(base.encode()).hexdigest()[:24]
+
+
+def _registry_paths(key):
+    paths = [STATE / f"impressa-{key}.json"]
+    sd = _sync_dir()
+    if sd:
+        paths.append(sd / f"autobuild-papel-impressa-{key}.json")
+    return paths
+
+
+def _read_registry(key):
+    for p in _registry_paths(key):
+        try:
+            r = json.loads(p.read_text())
+        except Exception:
+            continue
+        if datetime.datetime.now().timestamp() < r.get("expira", 0):
+            return r
+    return _firestore_registry(key)
+
+
+def _firestore_session():
+    try:
+        s = json.loads((HOME / ".config/cao/firebase-session.json").read_text())
+        if s.get("uid") == ADMIN_UID and s.get("idToken"):
+            return s
+    except Exception:
+        pass
+    return None
+
+
+def _firestore_url(key, session):
+    return ("https://firestore.googleapis.com/v1/projects/"
+            "pixelcloudarchive/databases/(default)/documents/users/"
+            + urllib.parse.quote(session["uid"], safe="")
+            + "/sync/autobuild-papel-" + key)
+
+
+def _firestore_registry(key):
+    s = _firestore_session()
+    if not s:
+        return None
+    req = urllib.request.Request(
+        _firestore_url(key, s),
+        headers={"Authorization": "Bearer " + s["idToken"]})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            doc = json.loads(r.read())
+    except Exception:
+        return None
+    f = doc.get("fields", {})
+    try:
+        out = {"pc": f["pc"]["stringValue"],
+               "quando": f["quando"]["stringValue"],
+               "expira": float(f["expira"]["doubleValue"])}
+    except Exception:
+        return None
+    return out if datetime.datetime.now().timestamp() < out["expira"] else None
+
+
+def _write_registry(key, record):
+    for p in _registry_paths(key):
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps(record, ensure_ascii=False))
+            tmp.replace(p)
+        except Exception:
+            pass
+    s = _firestore_session()
+    if s:
+        body = {"fields": {
+            "pc": {"stringValue": record["pc"]},
+            "quando": {"stringValue": record["quando"]},
+            "expira": {"doubleValue": record["expira"]}}}
+        req = urllib.request.Request(
+            _firestore_url(key, s), method="PATCH",
+            data=json.dumps(body).encode(),
+            headers={"Authorization": "Bearer " + s["idToken"],
+                     "Content-Type": "application/json"})
+        try:
+            urllib.request.urlopen(req, timeout=10).read()
+        except Exception:
+            pass
+
+
 def pedir(args):
     admin_only()
     STATE.mkdir(parents=True, exist_ok=True)
+    key = _proposal_key(args)
+    ja = _read_registry(key)
+    if ja and not getattr(args, "reimprimir", False):
+        print(f"Já impressa: esta proposta já tem folha impressa "
+              f"em {ja.get('pc', '?')} ({ja.get('quando', '?')}). "
+              f"Não imprimo outra — uma folha por proposta em "
+              f"todos os teus PCs. Folha perdida: --reimprimir.")
+        return {"ja_impressa": True, **ja}
     code = new_code()
     req = {"code": code, "titulo": args.titulo,
            "descricao": args.descricao, "proposta": args.proposta,
@@ -159,6 +286,14 @@ def pedir(args):
            "expira": datetime.datetime.now().timestamp() + 24 * 3600}
     pending_path(code).write_text(json.dumps(req, ensure_ascii=False))
     os.chmod(pending_path(code), 0o600)
+    _write_registry(key, {
+        "pc": socket.gethostname(), "quando": req["criado"],
+        "expira": req["expira"], "proposta": args.proposta,
+        "codigo_hash": hashlib.sha256(code.encode()).hexdigest()[:16]})
+    if not _sync_dir() and not _firestore_session():
+        print("Aviso: sync entre PCs não configurado neste PC "
+              "(CAO_PAPEL_SYNC_DIR ou sessão Firebase) — registo "
+              "de impressão só local por agora.")
     png = STATE / f"folha-{code}.png"
     img = render(req, png)
     pdf = STATE / f"folha-{code}.pdf"
@@ -235,9 +370,8 @@ def detectar(path):
     return code, marked[0]
 
 
-def digitalizar(args):
-    admin_only()
-    path = args.ficheiro
+def _scan_path(args):
+    path = getattr(args, "ficheiro", None)
     if not path:
         STATE.mkdir(parents=True, exist_ok=True)
         path = str(STATE / "scan.png")
@@ -251,8 +385,30 @@ def digitalizar(args):
             raise SystemExit("Scanner não respondeu. Liga-o e tenta "
                              "outra vez, ou passa um ficheiro.")
         Path(path).write_bytes(r.stdout)
-    code, decisao = detectar(path)
-    req = load_pending(code)
+    return path
+
+
+def ler(args):
+    """Qualquer C_A OS pode digitalizar/ler a folha.
+
+    Leitura apenas: nao consome o codigo nem aplica decisao. A
+    decisao so e valida com codigo emitido para o Miguel
+    (@cao_atrevido) e so e aplicada por ele (digitalizar).
+    """
+    code, decisao = detectar(_scan_path(args))
+    print(f"Folha lida: {decisao.upper()} "
+          f"(codigo {code[:4]}-{code[4:]})")
+    print("Leitura apenas: nada foi aplicado. A decisão só vale "
+          "com código emitido para o Miguel (@cao_atrevido) e é "
+          "aplicada na conta dele.")
+    return {"code": code, "decisao": decisao, "aplicada": False}
+
+
+def digitalizar(args):
+    if not is_miguel():
+        return ler(args)
+    code, decisao = detectar(_scan_path(args))
+    req = load_pending(code)  # so codigo emitido para o Miguel
     pending_path(code).unlink()  # uso único, antes de aplicar
     result = {"code": code, "decisao": decisao,
               "titulo": req["titulo"], "proposta": req.get("proposta"),
@@ -270,7 +426,6 @@ def digitalizar(args):
                              "(proposta já decidida?).")
     print(f"Decisão registada: {decisao.upper()} — {req['titulo']}")
     return result
-
 
 def estado(_args):
     admin_only()
@@ -293,11 +448,15 @@ def main(argv=None):
     p.add_argument("--descricao", default="")
     p.add_argument("--proposta")
     p.add_argument("--imprimir", action="store_true")
+    p.add_argument("--reimprimir", action="store_true",
+                   help="folha perdida: imprime outra (só Miguel)")
     p = sub.add_parser("digitalizar")
+    p.add_argument("ficheiro", nargs="?")
+    p = sub.add_parser("ler")
     p.add_argument("ficheiro", nargs="?")
     sub.add_parser("estado")
     args = ap.parse_args(argv)
-    {"pedir": pedir, "digitalizar": digitalizar,
+    {"pedir": pedir, "digitalizar": digitalizar, "ler": ler,
      "estado": estado}[args.cmd](args)
 
 

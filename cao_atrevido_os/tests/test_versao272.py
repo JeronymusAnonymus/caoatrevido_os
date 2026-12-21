@@ -4,7 +4,7 @@ R=Path(__file__).resolve().parents[2]
 class T(unittest.TestCase):
  def test_versao(self):
   v=json.loads((R/"os-image/VERSION.json").read_text())
-  self.assertEqual((v["version"],v["build"]),("27.7",60))
+  self.assertEqual((v["version"],v["build"]),("27.8",61))
  def test_updater_gui_sem_terminal(self):
   sh=(R/"os-image/config/rootfs-overlay/usr/local/bin/cao-shell").read_text()
   self.assertIn("C_A Update grafico estilo macOS",sh)

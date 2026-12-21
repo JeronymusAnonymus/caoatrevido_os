@@ -62,8 +62,11 @@ class RiskClassifierTests(unittest.TestCase):
         self.assertFalse(autobuild.is_admin(
             cfg, {"uid": "uid-de-outra-pessoa"}))
 
-    def test_admin_only_off_lets_everyone(self):
-        self.assertTrue(autobuild.is_admin({"admin_only": False}, {}))
+    def test_admin_only_off_never_opens(self):
+        # 27.8: so para o Miguel, sem bypass por config.
+        self.assertFalse(autobuild.is_admin({"admin_only": False}, {}))
+        self.assertFalse(autobuild.is_admin(
+            {"admin_only": False}, {"nick": "outro"}))
 
     def test_cli_refuses_non_admin(self):
         import os
