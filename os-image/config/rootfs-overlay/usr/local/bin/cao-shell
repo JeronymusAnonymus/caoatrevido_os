@@ -2668,8 +2668,11 @@ class Shell:
         tk.Label(who, text=local_profile_name(self.cfg), bg=GLASS,
                  fg=TEXT, anchor="w",
                  font=("DejaVu Sans", 13, "bold")).pack(anchor="w")
-        tk.Label(who, text=("@cao_atrevido · ADMIN" if is_admin()
-                            else "Perfil local"), bg=GLASS, fg=MUTED,
+        _badge = str(self.cfg.get("premium_badge") or "")
+        tk.Label(who, text=("@cao_atrevido · ADMIN ★ Plus" if is_admin()
+                            else ("Perfil local"
+                                  + (f" · {_badge}" if _badge else ""))),
+                 bg=GLASS, fg=MUTED,
                  anchor="w", font=("DejaVu Sans", 10)).pack(anchor="w")
         search_row = tk.Frame(sidebar, bg=GLASS_LIGHT)
         search_row.pack(fill="x", padx=14, pady=(2, 12))
@@ -3376,8 +3379,59 @@ class Shell:
                 pass
             card("Idioma do sistema (locale)", locale_text)
             card("Idioma do C_A OS",
-                 "Português neste ambiente gráfico. O idioma da conta "
-                 "C_A (pt/en) muda-se no Terminal/Desktop e no site.")
+                 "200+ línguas (45 com textos principais traduzidos, "
+                 "resto parcial com fallback honesto). Escolhe abaixo; "
+                 "RTL indicado para árabe/hebraico/persa/urdu…")
+            # 27.10: seletor de idioma com procura (cao-idiomas)
+            lang_frame = card("Língua / Language", "A carregar catálogo…")
+            lang_search = tk.Entry(content, font=("DejaVu Sans", 12),
+                                   bg="#232329", fg=TEXT,
+                                   insertbackground=TEXT, borderwidth=0)
+            lang_search.pack(fill="x", padx=18, pady=4, ipady=6)
+            lang_list = tk.Listbox(content, height=7, bg="#232329",
+                                   fg=TEXT, borderwidth=0,
+                                   font=("DejaVu Sans", 12),
+                                   selectbackground=self.accent)
+            lang_list.pack(fill="x", padx=18, pady=4)
+            _langs = []
+            def _fill_langs(term=""):
+                lang_list.delete(0, "end")
+                for l in _langs:
+                    label = (f"{l['nome']} ({l['codigo']})"
+                             + (" · RTL" if l.get("rtl") else "")
+                             + (" · core" if l.get("cobertura") == "core"
+                                else " · parcial"))
+                    if term.lower() in label.lower():
+                        lang_list.insert("end", label)
+            def _load_langs():
+                try:
+                    out = subprocess.run(
+                        ["cao-idiomas", "lista", "--json"],
+                        capture_output=True, text=True, timeout=10).stdout
+                    _langs.extend(json.loads(out)["linguas"])
+                except Exception:
+                    pass
+                def fill():
+                    if lang_frame._subtitle is not None:
+                        lang_frame._subtitle.config(text=(
+                            f"{len(_langs)} línguas · procura e clica "
+                            "para escolher"))
+                    _fill_langs()
+                self.root.after(0, fill)
+            threading.Thread(target=_load_langs, daemon=True).start()
+            lang_search.bind("<KeyRelease>",
+                             lambda e: _fill_langs(lang_search.get()))
+            def _pick_lang(_event=None):
+                sel = lang_list.curselection()
+                if not sel:
+                    return
+                label = lang_list.get(sel[0])
+                code = label.rsplit("(", 1)[1].split(")")[0]
+                subprocess.run(["cao-idiomas", "definir", code],
+                               capture_output=True, text=True, timeout=10)
+                self.notify("Idioma", f"Língua escolhida: {label}")
+                show_hora()
+            lang_list.bind("<<ListboxSelect>>", _pick_lang)
             keyboard = None
             try:
                 out = subprocess.run(["setxkbmap", "-query"],
@@ -12737,6 +12791,20 @@ def app_personalizacao(self):
                   ).pack(side="left", padx=4)
     tk.Label(body, text="The BEST ⭐", bg="#1c1c20", fg=MUTED,
              font=("DejaVu Sans", 12)).pack(anchor="w", padx=14, pady=10)
+    # 27.10: vantagens Premium no OS (cao-premium)
+    try:
+        _prem = subprocess.run(["cao-premium", "vantagens"],
+                               capture_output=True, text=True,
+                               timeout=10).stdout.strip()
+    except Exception:
+        _prem = ""
+    if _prem:
+        tk.Label(body, text="Premium no C_A OS", bg="#1c1c20",
+                 fg=self.accent, font=("DejaVu Sans", 14, "bold")).pack(
+                     anchor="w", padx=14, pady=(12, 4))
+        tk.Label(body, text=_prem, bg="#1c1c20", fg=TEXT,
+                 justify="left", font=("DejaVu Sans", 11)).pack(
+                     anchor="w", padx=14)
     tk.Label(body, text="Nota honesta: o estado Premium mostrado é o "
                         "guardado localmente; a conta verdadeira vive "
                         "no site/app C_A.", bg="#1c1c20", fg=MUTED,

@@ -1,7 +1,7 @@
 {
-  "build": 62,
+  "build": 63,
   "channel": "stable",
-  "description": "Linha de updates separada para o admin, só para o Miguel: canal admin (branch própria) só visível e ativável na conta dele (@cao_atrevido) no C_A Update — é por esta linha que chegam updates só dele, como o AutoBuild em papel. Updates marcados admin_only nunca são mostrados nem instalados noutras contas, que ficam no stable. Qualquer computador com C_A OS pode digitalizar a folha, mas a linha admin não. Opt-in e reversível (cao-update canal admin|stable). Limite honesto: o repo é público, por isso o código da linha admin não é secreto — a separação é quem vê/recebe pelo updater, não esconder código. Novo wallpaper alternativo «The inspiration» (foto do cão do Miguel), selecionável em Personalização.",
+  "description": "Tradução para 200+ línguas e vantagens Premium no OS: catálogo com 208 línguas (código, nome, RTL), 45 com textos principais traduzidos (core) e o resto parcial com fallback honesto para inglês — sem afirmar tradução completa de todas as apps. Seletor com procura em Definições → Hora e idioma (cao-idiomas lista/procurar/definir/traduzir). Premium dentro do OS (cao-premium): Starter perfil+selo+tema extra; Premium cor, nome colorido + selo ★, temas/wallpapers exclusivos, jogo ppt e widgets Premium; Plus tudo + linha admin/AutoBuild (só Miguel). Grátis nunca bloqueado do essencial: apps, loja, updates stable, idiomas e segurança para todos.",
   "min_version": "0.1",
-  "version": "27.9"
+  "version": "27.10"
 }

@@ -1,0 +1,1254 @@
+{
+ "versao": 1,
+ "total": 208,
+ "linguas": [
+  {
+   "codigo": "ab",
+   "nome": "Abkhazian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "aa",
+   "nome": "Afar",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "af",
+   "nome": "Afrikaans",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "agr",
+   "nome": "Aguaruna",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ak",
+   "nome": "Akan",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "sq",
+   "nome": "Albanian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "am",
+   "nome": "Amharic",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "anp",
+   "nome": "Angika",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ar",
+   "nome": "Arabic",
+   "rtl": true,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "an",
+   "nome": "Aragonese",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "hy",
+   "nome": "Armenian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "as",
+   "nome": "Assamese",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ast",
+   "nome": "Asturian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "de",
+   "nome": "Austrian German",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "ayc",
+   "nome": "Aymara",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "az",
+   "nome": "Azerbaijani",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "bn",
+   "nome": "Bangla",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "eu",
+   "nome": "Basque",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "be",
+   "nome": "Belarusian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "bem",
+   "nome": "Bemba",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ber",
+   "nome": "Berber",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "bhb",
+   "nome": "Bhili",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "bho",
+   "nome": "Bhojpuri",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "bi",
+   "nome": "Bislama",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "byn",
+   "nome": "Blin",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "brx",
+   "nome": "Bodo",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "bs",
+   "nome": "Bosnian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "br",
+   "nome": "Breton",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "bg",
+   "nome": "Bulgarian",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "my",
+   "nome": "Burmese",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "yue",
+   "nome": "Cantonese",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ca",
+   "nome": "Catalan",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "ckb",
+   "nome": "Central Kurdish",
+   "rtl": true,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "nhn",
+   "nome": "Central Nahuatl",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ce",
+   "nome": "Chechen",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "chr",
+   "nome": "Cherokee",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "hne",
+   "nome": "Chhattisgarhi",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "zh",
+   "nome": "Chinese",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "the",
+   "nome": "Chitwania Tharu",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "cv",
+   "nome": "Chuvash",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "kw",
+   "nome": "Cornish",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "crh",
+   "nome": "Crimean Tatar",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "hr",
+   "nome": "Croatian",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "quz",
+   "nome": "Cusco Quechua",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "cs",
+   "nome": "Czech",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "da",
+   "nome": "Danish",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "prs",
+   "nome": "Dari",
+   "rtl": true,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "dv",
+   "nome": "Divehi",
+   "rtl": true,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "doi",
+   "nome": "Dogri",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "nl",
+   "nome": "Dutch",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "dz",
+   "nome": "Dzongkha",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "en",
+   "nome": "English",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "eo",
+   "nome": "Esperanto",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "et",
+   "nome": "Estonian",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "fo",
+   "nome": "Faroese",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "hif",
+   "nome": "Fiji Hindi",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "fil",
+   "nome": "Filipino",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "fi",
+   "nome": "Finnish",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "fr",
+   "nome": "French",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "fur",
+   "nome": "Friulian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ff",
+   "nome": "Fulah",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "gl",
+   "nome": "Galician",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "lg",
+   "nome": "Ganda",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "gbm",
+   "nome": "Garhwali",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "gez",
+   "nome": "Geez",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ka",
+   "nome": "Georgian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "el",
+   "nome": "Greek",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "gu",
+   "nome": "Gujarati",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ht",
+   "nome": "Haitian Creole",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "hak",
+   "nome": "Hakka Chinese",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ha",
+   "nome": "Hausa",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "he",
+   "nome": "Hebrew",
+   "rtl": true,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "hi",
+   "nome": "Hindi",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "hu",
+   "nome": "Hungarian",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "is",
+   "nome": "Icelandic",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ig",
+   "nome": "Igbo",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "id",
+   "nome": "Indonesian",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "ia",
+   "nome": "Interlingua",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "iu",
+   "nome": "Inuktitut",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ik",
+   "nome": "Inupiaq",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ga",
+   "nome": "Irish",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "it",
+   "nome": "Italian",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "ja",
+   "nome": "Japanese",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "kab",
+   "nome": "Kabyle",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "kl",
+   "nome": "Kalaallisut",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "kn",
+   "nome": "Kannada",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "mjw",
+   "nome": "Karbi",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ks",
+   "nome": "Kashmiri",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "csb",
+   "nome": "Kashubian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "kk",
+   "nome": "Kazakh",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "km",
+   "nome": "Khmer",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "rw",
+   "nome": "Kinyarwanda",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "kv",
+   "nome": "Komi",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "kok",
+   "nome": "Konkani",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ko",
+   "nome": "Korean",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "ku",
+   "nome": "Kurdish",
+   "rtl": true,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ky",
+   "nome": "Kyrgyz",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "lo",
+   "nome": "Lao",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "lv",
+   "nome": "Latvian",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "lij",
+   "nome": "Ligurian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "li",
+   "nome": "Limburgish",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ln",
+   "nome": "Lingala",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "lzh",
+   "nome": "Literary Chinese",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "lt",
+   "nome": "Lithuanian",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "nds",
+   "nome": "Low German",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "dsb",
+   "nome": "Lower Sorbian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "lb",
+   "nome": "Luxembourgish",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "mk",
+   "nome": "Macedonian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "mag",
+   "nome": "Magahi",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "mai",
+   "nome": "Maithili",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "mg",
+   "nome": "Malagasy",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ms",
+   "nome": "Malay",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "ml",
+   "nome": "Malayalam",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "mt",
+   "nome": "Maltese",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "cmn",
+   "nome": "Mandarin Chinese",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "mni",
+   "nome": "Manipuri",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "gv",
+   "nome": "Manx",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "mi",
+   "nome": "Maori",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "mr",
+   "nome": "Marathi",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "mhr",
+   "nome": "Meadow Mari",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "nan",
+   "nome": "Min Nan Chinese",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "miq",
+   "nome": "Miskito",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "mnw",
+   "nome": "Mon",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "mn",
+   "nome": "Mongolian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "mfe",
+   "nome": "Morisyen",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "zgh",
+   "nome": "Moroccan Tamazight",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ne",
+   "nome": "Nepali",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "niu",
+   "nome": "Niuean",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "se",
+   "nome": "Northern Sami",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "nso",
+   "nome": "Northern Sotho",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "nb",
+   "nome": "Norwegian Bokmål",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "nn",
+   "nome": "Norwegian Nynorsk",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "oc",
+   "nome": "Occitan",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "or",
+   "nome": "Odia",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "om",
+   "nome": "Oromo",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "os",
+   "nome": "Ossetic",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "pap",
+   "nome": "Papiamento",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ps",
+   "nome": "Pashto",
+   "rtl": true,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "fa",
+   "nome": "Persian",
+   "rtl": true,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "pl",
+   "nome": "Polish",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "pt",
+   "nome": "Portuguese (Português)",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "pa",
+   "nome": "Punjabi",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "raj",
+   "nome": "Rajasthani",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ro",
+   "nome": "Romanian",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "ru",
+   "nome": "Russian",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "ssy",
+   "nome": "Saho",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "sah",
+   "nome": "Sakha",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "sm",
+   "nome": "Samoan",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "sgs",
+   "nome": "Samogitian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "sa",
+   "nome": "Sanskrit",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "sat",
+   "nome": "Santali",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "sc",
+   "nome": "Sardinian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "gd",
+   "nome": "Scottish Gaelic",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "sr",
+   "nome": "Serbian",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "shn",
+   "nome": "Shan",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "shs",
+   "nome": "Shuswap",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "sid",
+   "nome": "Sidamo",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "szl",
+   "nome": "Silesian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "sd",
+   "nome": "Sindhi",
+   "rtl": true,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "si",
+   "nome": "Sinhala",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "sk",
+   "nome": "Slovak",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "sl",
+   "nome": "Slovenian",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "so",
+   "nome": "Somali",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "nr",
+   "nome": "South Ndebele",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "st",
+   "nome": "Southern Sotho",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "es",
+   "nome": "Spanish",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "su",
+   "nome": "Sundanese",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "sw",
+   "nome": "Swahili",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "ss",
+   "nome": "Swati",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "sv",
+   "nome": "Swedish",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "syr",
+   "nome": "Syriac",
+   "rtl": true,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "tl",
+   "nome": "Tagalog",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "tg",
+   "nome": "Tajik",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ta",
+   "nome": "Tamil",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "rif",
+   "nome": "Tarifit",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "tt",
+   "nome": "Tatar",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "te",
+   "nome": "Telugu",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "th",
+   "nome": "Thai",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "bo",
+   "nome": "Tibetan",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "tig",
+   "nome": "Tigre",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ti",
+   "nome": "Tigrinya",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "tpi",
+   "nome": "Tok Pisin",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "tok",
+   "nome": "Toki Pona",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "to",
+   "nome": "Tongan",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ts",
+   "nome": "Tsonga",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "tn",
+   "nome": "Tswana",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "tcy",
+   "nome": "Tulu",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "tr",
+   "nome": "Turkish",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "tk",
+   "nome": "Turkmen",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "uk",
+   "nome": "Ukrainian",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "unm",
+   "nome": "Unami Delaware",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "hsb",
+   "nome": "Upper Sorbian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ur",
+   "nome": "Urdu",
+   "rtl": true,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "ug",
+   "nome": "Uyghur",
+   "rtl": true,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "uz",
+   "nome": "Uzbek",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "ve",
+   "nome": "Venda",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "vi",
+   "nome": "Vietnamese",
+   "rtl": false,
+   "cobertura": "core"
+  },
+  {
+   "codigo": "wa",
+   "nome": "Walloon",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "wae",
+   "nome": "Walser",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "cy",
+   "nome": "Welsh",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "fy",
+   "nome": "Western Frisian",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "wal",
+   "nome": "Wolaytta",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "wo",
+   "nome": "Wolof",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "xh",
+   "nome": "Xhosa",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "yuw",
+   "nome": "Yau",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "yi",
+   "nome": "Yiddish",
+   "rtl": true,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "yo",
+   "nome": "Yoruba",
+   "rtl": false,
+   "cobertura": "parcial"
+  },
+  {
+   "codigo": "zu",
+   "nome": "Zulu",
+   "rtl": false,
+   "cobertura": "parcial"
+  }
+ ]
+}

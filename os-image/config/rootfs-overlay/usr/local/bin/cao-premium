@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""cao-premium - vantagens Premium dentro do C_A OS (27.10).
+
+Niveis iguais ao site/regras: plus (admin ou concessao plus),
+premium (concessao premium ou 2 contas ligadas verificadas),
+starter (concessao starter ou 1 ligada), free (resto).
+Estado local em ~/.config/cao/conta.json (cache da conta C_A:
+{"nick":..., "tier":..., "ligacoes":N}); identidade do Miguel em
+~/.config/cao/identity.json da plus. A autoridade final sao as
+regras do servidor (site/app); isto e a vista do OS.
+
+Vantagens no OS:
+  starter : perfil nome+bio, selo Starter, 1 tema extra
+  premium : + cor de destaque Premium, selo ★, temas/wallpapers
+            exclusivos, jogo exclusivo ppt, widgets Premium
+  plus    : + tudo, linha de updates admin, AutoBuild (so Miguel)
+Gratis NUNCA fica bloqueado do essencial: apps, loja, updates
+stable, idiomas e seguranca sao para todos.
+
+Comandos: estado | vantagens | pode <vantagem> | aplicar
+aplicar escreve accent/badge no config do shell conforme o nivel.
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+CONTA = Path(os.environ.get(
+    "CAO_CONTA_CONFIG", HOME / ".config" / "cao" / "conta.json"))
+IDENTITY = Path(os.environ.get(
+    "CAO_IDENTITY_FILE", HOME / ".config" / "cao" / "identity.json"))
+SHELL_CFG = Path(os.environ.get(
+    "CAO_SHELL_CONFIG", HOME / ".config" / "cao" / "shell.json"))
+ORDER = {"free": 0, "starter": 1, "premium": 2, "plus": 3}
+PERKS = {
+    "perfil": ("starter", "Perfil com nome e bio"),
+    "tema_extra": ("starter", "1 tema extra"),
+    "selo_starter": ("starter", "Selo Starter"),
+    "cor_premium": ("premium", "Cor de destaque Premium"),
+    "selo_estrela": ("premium", "Nome colorido + selo ★"),
+    "temas_exclusivos": ("premium", "Temas e wallpapers exclusivos"),
+    "jogo_ppt": ("premium", "Jogo exclusivo pedra-papel-tesoura"),
+    "widgets_premium": ("premium", "Widgets Premium no desktop"),
+    "linha_admin": ("plus", "Linha de updates admin (so Miguel)"),
+    "autobuild": ("plus", "AutoBuild (so Miguel)"),
+}
+ESSENCIAL = ("apps, loja, updates stable, 200+ idiomas, "
+             "seguranca e jogos offline")
+
+
+def _json(path):
+    try:
+        data = json.loads(Path(path).read_text())
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def tier():
+    ident = _json(IDENTITY)
+    if str(ident.get("nick", "")).lstrip("@") == "cao_atrevido":
+        return "plus"
+    conta = _json(CONTA)
+    grant = str(conta.get("tier", "")).lower()
+    if grant in ORDER and grant != "free":
+        return grant
+    try:
+        links = int(conta.get("ligacoes", 0))
+    except Exception:
+        links = 0
+    if links >= 2:
+        return "premium"
+    if links == 1:
+        return "starter"
+    return "free"
+
+
+def pode(perk, nivel=None):
+    if perk not in PERKS:
+        return False
+    return ORDER[nivel or tier()] >= ORDER[PERKS[perk][0]]
+
+
+def badge(nivel=None):
+    nivel = nivel or tier()
+    return {"plus": "★ Plus", "premium": "★ Premium",
+            "starter": "Starter", "free": ""}[nivel]
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "estado"
+    nivel = tier()
+    if cmd == "estado":
+        conta = _json(CONTA)
+        nick = conta.get("nick") or _json(IDENTITY).get("nick") or "local"
+        print(f"Conta: @{str(nick).lstrip('@')}  Nivel: {nivel} "
+              f"{badge(nivel)}")
+        print(f"Essencial gratis para todos: {ESSENCIAL}")
+        return 0
+    if cmd == "vantagens":
+        for perk, (minimo, desc) in PERKS.items():
+            mark = "✓" if pode(perk, nivel) else "·"
+            print(f"{mark} {desc} ({minimo}+)")
+        print(f"Gratis mantem: {ESSENCIAL}")
+        return 0
+    if cmd == "pode":
+        perk = argv[2] if len(argv) > 2 else ""
+        ok = pode(perk, nivel)
+        print(f"{perk}: {'SIM' if ok else 'NAO'} (nivel {nivel})")
+        return 0 if ok else 1
+    if cmd == "aplicar":
+        cfg = _json(SHELL_CFG)
+        cfg["premium_tier"] = nivel
+        cfg["premium_badge"] = badge(nivel)
+        if pode("cor_premium", nivel):
+            cfg.setdefault("accent", "roxo")
+        SHELL_CFG.parent.mkdir(parents=True, exist_ok=True)
+        SHELL_CFG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2))
+        print(f"Aplicado: nivel {nivel} {badge(nivel)} no shell.")
+        return 0
+    print(__doc__)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""cao-idiomas - traducao do C_A OS em 200+ linguas (27.10).
+
+Catalogo em /usr/share/cao/idiomas.json (208 linguas: codigo ISO,
+nome, RTL, cobertura). Cobertura honesta:
+  core    - textos principais do sistema traduzidos (45 linguas)
+  parcial - lingua escolhivel; textos principais caem para
+            ingles/portugues ate haver pacote completo
+Nao afirmamos traducao completa de todas as apps em 208 linguas.
+
+Comandos:
+  lista [--json]        todas as linguas
+  procurar TERMO        procura por codigo/nome
+  estado                lingua atual + direcao (LTR/RTL)
+  definir CODIGO        escolhe lingua (ex.: ar, ja, pt)
+  traduzir CHAVE [COD]  ola definicoes ficheiros apps procurar
+                        atualizar idioma premium conta notificacoes
+                        calendario musica loja ajuda guardar cancelar
+Escolha guardada em ~/.config/cao/idioma.json; o shell le-a em
+Definicoes > Hora e idioma (seletor com procura, RTL indicado).
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+CONFIG = Path(os.environ.get(
+    "CAO_IDIOMA_CONFIG", HOME / ".config" / "cao" / "idioma.json"))
+CATALOG_PATHS = [
+    Path(os.environ.get("CAO_IDIOMAS_CATALOGO", "/nonexistent")),
+    Path("/usr/share/cao/idiomas.json"),
+    Path(__file__).resolve().parents[2] / "share" / "cao" / "idiomas.json",
+]
+KEYS = ["ola", "definicoes", "ficheiros", "apps", "procurar",
+        "atualizar", "idioma", "premium", "conta", "notificacoes",
+        "calendario", "musica", "loja", "ajuda", "guardar", "cancelar"]
+# Traducoes core (45 linguas x 16 chaves, na ordem de KEYS).
+CORE = {
+ "pt": "Olá|Definições|Ficheiros|Apps|Procurar|Atualizar|Idioma|Premium|Conta|Notificações|Calendário|Música|Loja|Ajuda|Guardar|Cancelar",
+ "en": "Hello|Settings|Files|Apps|Search|Update|Language|Premium|Account|Notifications|Calendar|Music|Store|Help|Save|Cancel",
+ "es": "Hola|Ajustes|Archivos|Apps|Buscar|Actualizar|Idioma|Premium|Cuenta|Notificaciones|Calendario|Música|Tienda|Ayuda|Guardar|Cancelar",
+ "fr": "Bonjour|Réglages|Fichiers|Apps|Rechercher|Mettre à jour|Langue|Premium|Compte|Notifications|Calendrier|Musique|Boutique|Aide|Enregistrer|Annuler",
+ "de": "Hallo|Einstellungen|Dateien|Apps|Suchen|Aktualisieren|Sprache|Premium|Konto|Mitteilungen|Kalender|Musik|Store|Hilfe|Speichern|Abbrechen",
+ "it": "Ciao|Impostazioni|File|App|Cerca|Aggiorna|Lingua|Premium|Account|Notifiche|Calendario|Musica|Negozio|Aiuto|Salva|Annulla",
+ "nl": "Hallo|Instellingen|Bestanden|Apps|Zoeken|Bijwerken|Taal|Premium|Account|Meldingen|Agenda|Muziek|Winkel|Help|Opslaan|Annuleren",
+ "pl": "Cześć|Ustawienia|Pliki|Aplikacje|Szukaj|Aktualizuj|Język|Premium|Konto|Powiadomienia|Kalendarz|Muzyka|Sklep|Pomoc|Zapisz|Anuluj",
+ "ru": "Привет|Настройки|Файлы|Приложения|Поиск|Обновить|Язык|Premium|Аккаунт|Уведомления|Календарь|Музыка|Магазин|Помощь|Сохранить|Отмена",
+ "uk": "Привіт|Налаштування|Файли|Застосунки|Пошук|Оновити|Мова|Premium|Обліковий запис|Сповіщення|Календар|Музика|Магазин|Допомога|Зберегти|Скасувати",
+ "ar": "مرحبا|الإعدادات|الملفات|التطبيقات|بحث|تحديث|اللغة|Premium|الحساب|الإشعارات|التقويم|الموسيقى|المتجر|مساعدة|حفظ|إلغاء",
+ "he": "שלום|הגדרות|קבצים|אפליקציות|חיפוש|עדכון|שפה|Premium|חשבון|התראות|לוח שנה|מוזיקה|חנות|עזרה|שמירה|ביטול",
+ "fa": "سلام|تنظیمات|فایل‌ها|برنامه‌ها|جستجو|به‌روزرسانی|زبان|Premium|حساب|اعلان‌ها|تقویم|موسیقی|فروشگاه|راهنما|ذخیره|لغو",
+ "ur": "ہیلو|ترتیبات|فائلیں|ایپس|تلاش|اپ ڈیٹ|زبان|Premium|اکاؤنٹ|اطلاعات|کیلنڈر|موسیقی|اسٹور|مدد|محفوظ کریں|منسوخ کریں",
+ "hi": "नमस्ते|सेटिंग्स|फ़ाइलें|ऐप्स|खोजें|अपडेट|भाषा|Premium|खाता|सूचनाएँ|कैलेंडर|संगीत|स्टोर|मदद|सहेजें|रद्द करें",
+ "bn": "হ্যালো|সেটিংস|ফাইল|অ্যাপ|খুঁজুন|আপডেট|ভাষা|Premium|অ্যাকাউন্ট|বিজ্ঞপ্তি|ক্যালেন্ডার|সঙ্গীত|স্টোর|সাহায্য|সংরক্ষণ|বাতিল",
+ "ta": "வணக்கம்|அமைப்புகள்|கோப்புகள்|பயன்பாடுகள்|தேடு|புதுப்பி|மொழி|Premium|கணக்கு|அறிவிப்புகள்|நாட்காட்டி|இசை|கடை|உதவி|சேமி|ரத்து",
+ "te": "హలో|సెట్టింగ్‌లు|ఫైళ్లు|యాప్‌లు|వెతుకు|నవీకరించు|భాష|Premium|ఖాతా|నోటిఫికేషన్‌లు|క్యాలెండర్|సంగీతం|స్టోర్|సహాయం|సేవ్|రద్దు",
+ "zh": "你好|设置|文件|应用|搜索|更新|语言|Premium|账户|通知|日历|音乐|商店|帮助|保存|取消",
+ "ja": "こんにちは|設定|ファイル|アプリ|検索|アップデート|言語|Premium|アカウント|通知|カレンダー|音楽|ストア|ヘルプ|保存|キャンセル",
+ "ko": "안녕하세요|설정|파일|앱|검색|업데이트|언어|Premium|계정|알림|캘린더|음악|스토어|도움말|저장|취소",
+ "tr": "Merhaba|Ayarlar|Dosyalar|Uygulamalar|Ara|Güncelle|Dil|Premium|Hesap|Bildirimler|Takvim|Müzik|Mağaza|Yardım|Kaydet|İptal",
+ "id": "Halo|Pengaturan|Berkas|Aplikasi|Cari|Perbarui|Bahasa|Premium|Akun|Notifikasi|Kalender|Musik|Toko|Bantuan|Simpan|Batal",
+ "vi": "Xin chào|Cài đặt|Tệp|Ứng dụng|Tìm kiếm|Cập nhật|Ngôn ngữ|Premium|Tài khoản|Thông báo|Lịch|Nhạc|Cửa hàng|Trợ giúp|Lưu|Hủy",
+ "th": "สวัสดี|การตั้งค่า|ไฟล์|แอป|ค้นหา|อัปเดต|ภาษา|Premium|บัญชี|การแจ้งเตือน|ปฏิทิน|เพลง|ร้านค้า|ช่วยเหลือ|บันทึก|ยกเลิก",
+ "sv": "Hej|Inställningar|Filer|Appar|Sök|Uppdatera|Språk|Premium|Konto|Aviseringar|Kalender|Musik|Butik|Hjälp|Spara|Avbryt",
+ "da": "Hej|Indstillinger|Filer|Apps|Søg|Opdater|Sprog|Premium|Konto|Meddelelser|Kalender|Musik|Butik|Hjælp|Gem|Annuller",
+ "nb": "Hei|Innstillinger|Filer|Apper|Søk|Oppdater|Språk|Premium|Konto|Varsler|Kalender|Musikk|Butikk|Hjelp|Lagre|Avbryt",
+ "fi": "Hei|Asetukset|Tiedostot|Sovellukset|Hae|Päivitä|Kieli|Premium|Tili|Ilmoitukset|Kalenteri|Musiikki|Kauppa|Ohje|Tallenna|Peruuta",
+ "cs": "Ahoj|Nastavení|Soubory|Aplikace|Hledat|Aktualizovat|Jazyk|Premium|Účet|Oznámení|Kalendář|Hudba|Obchod|Nápověda|Uložit|Zrušit",
+ "el": "Γεια|Ρυθμίσεις|Αρχεία|Εφαρμογές|Αναζήτηση|Ενημέρωση|Γλώσσα|Premium|Λογαριασμός|Ειδοποιήσεις|Ημερολόγιο|Μουσική|Κατάστημα|Βοήθεια|Αποθήκευση|Ακύρωση",
+ "ro": "Salut|Setări|Fișiere|Aplicații|Căutare|Actualizare|Limbă|Premium|Cont|Notificări|Calendar|Muzică|Magazin|Ajutor|Salvare|Anulare",
+ "hu": "Szia|Beállítások|Fájlok|Alkalmazások|Keresés|Frissítés|Nyelv|Premium|Fiók|Értesítések|Naptár|Zene|Áruház|Súgó|Mentés|Mégse",
+ "bg": "Здравей|Настройки|Файлове|Приложения|Търсене|Актуализация|Език|Premium|Акаунт|Известия|Календар|Музика|Магазин|Помощ|Запази|Отказ",
+ "sr": "Здраво|Подешавања|Датотеке|Апликације|Претрага|Ажурирање|Језик|Premium|Налог|Обавештења|Календар|Музика|Продавница|Помоћ|Сачувај|Откажи",
+ "hr": "Bok|Postavke|Datoteke|Aplikacije|Traži|Ažuriraj|Jezik|Premium|Račun|Obavijesti|Kalendar|Glazba|Trgovina|Pomoć|Spremi|Odustani",
+ "sk": "Ahoj|Nastavenia|Súbory|Aplikácie|Hľadať|Aktualizovať|Jazyk|Premium|Účet|Upozornenia|Kalendár|Hudba|Obchod|Pomoc|Uložiť|Zrušiť",
+ "sl": "Živjo|Nastavitve|Datoteke|Aplikacije|Iskanje|Posodobi|Jezik|Premium|Račun|Obvestila|Koledar|Glasba|Trgovina|Pomoč|Shrani|Prekliči",
+ "lt": "Sveiki|Nustatymai|Failai|Programos|Paieška|Atnaujinti|Kalba|Premium|Paskyra|Pranešimai|Kalendorius|Muzika|Parduotuvė|Pagalba|Išsaugoti|Atšaukti",
+ "lv": "Sveiki|Iestatījumi|Faili|Lietotnes|Meklēt|Atjaunināt|Valoda|Premium|Konts|Paziņojumi|Kalendārs|Mūzika|Veikals|Palīdzība|Saglabāt|Atcelt",
+ "et": "Tere|Seaded|Failid|Rakendused|Otsi|Uuenda|Keel|Premium|Konto|Teavitused|Kalender|Muusika|Pood|Abi|Salvesta|Tühista",
+ "ca": "Hola|Configuració|Fitxers|Aplicacions|Cerca|Actualitza|Idioma|Premium|Compte|Notificacions|Calendari|Música|Botiga|Ajuda|Desa|Cancel·la",
+ "ms": "Halo|Tetapan|Fail|Aplikasi|Cari|Kemas kini|Bahasa|Premium|Akaun|Pemberitahuan|Kalendar|Muzik|Kedai|Bantuan|Simpan|Batal",
+ "sw": "Habari|Mipangilio|Faili|Programu|Tafuta|Sasisha|Lugha|Premium|Akaunti|Arifa|Kalenda|Muziki|Duka|Msaada|Hifadhi|Ghairi",
+ "af": "Hallo|Instellings|Lêers|Programme|Soek|Dateer op|Taal|Premium|Rekening|Kennisgewings|Kalender|Musiek|Winkel|Hulp|Stoor|Kanselleer",
+}
+
+
+def catalog():
+    for path in CATALOG_PATHS:
+        try:
+            data = json.loads(Path(path).read_text())
+            if data.get("linguas"):
+                return data["linguas"]
+        except Exception:
+            continue
+    return [{"codigo": c, "nome": c, "rtl": c in ("ar", "he", "fa", "ur"),
+             "cobertura": "core"} for c in CORE]
+
+
+def current():
+    try:
+        code = json.loads(CONFIG.read_text()).get("codigo", "pt")
+    except Exception:
+        code = "pt"
+    return code if any(l["codigo"] == code for l in catalog()) else "pt"
+
+
+def info(code):
+    for lang in catalog():
+        if lang["codigo"] == code:
+            return lang
+    return None
+
+
+def translate(key, code=None):
+    code = code or current()
+    if key not in KEYS:
+        raise KeyError(key)
+    table = CORE.get(code) or CORE["en"]
+    return table.split("|")[KEYS.index(key)]
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "estado"
+    langs = catalog()
+    if cmd == "lista":
+        if "--json" in argv:
+            print(json.dumps({"total": len(langs), "linguas": langs},
+                             ensure_ascii=False))
+        else:
+            for l in langs:
+                print(f"{l['codigo']:<4} {l['nome']:<28} "
+                      f"{'RTL' if l['rtl'] else 'LTR'}  {l['cobertura']}")
+            print(f"Total: {len(langs)} linguas "
+                  f"({sum(1 for l in langs if l['cobertura']=='core')} core, "
+                  f"{sum(1 for l in langs if l['rtl'])} RTL)")
+        return 0
+    if cmd == "procurar":
+        term = " ".join(argv[2:]).lower()
+        hits = [l for l in langs if term in l["codigo"]
+                or term in l["nome"].lower()]
+        for l in hits:
+            print(f"{l['codigo']}  {l['nome']}  {l['cobertura']}")
+        print(f"{len(hits)} resultado(s)")
+        return 0 if hits else 1
+    if cmd == "definir":
+        code = argv[2].lower() if len(argv) > 2 else ""
+        lang = info(code)
+        if not lang:
+            print(f"Lingua desconhecida: {code}. Usa: cao-idiomas lista")
+            return 1
+        CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        CONFIG.write_text(json.dumps(
+            {"codigo": code, "rtl": lang["rtl"]}, ensure_ascii=False))
+        print(f"Idioma: {lang['nome']} ({code}, "
+              f"{'RTL' if lang['rtl'] else 'LTR'}, {lang['cobertura']})"
+              f" — {translate('ola', code)}!")
+        if lang["cobertura"] != "core":
+            print("Nota honesta: pacote parcial; textos principais "
+                  "caem para ingles ate haver traducao core.")
+        return 0
+    if cmd == "traduzir":
+        if len(argv) < 3 or argv[2] not in KEYS:
+            print("Chaves: " + " ".join(KEYS))
+            return 1
+        print(translate(argv[2], argv[3] if len(argv) > 3 else None))
+        return 0
+    if cmd == "estado":
+        code = current()
+        lang = info(code) or {}
+        print(f"Idioma atual: {lang.get('nome', code)} ({code}, "
+              f"{'RTL' if lang.get('rtl') else 'LTR'}, "
+              f"{lang.get('cobertura', '?')}) de {len(langs)} linguas")
+        print(" · ".join(translate(k, code) for k in
+                          ("ola", "definicoes", "ficheiros", "apps",
+                           "procurar", "atualizar")))
+        return 0
+    print(__doc__)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

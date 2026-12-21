@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.9",
-  "build": 62
+  "versao": "27.10",
+  "build": 63
  },
  "atualizacoes": [
+  {
+   "versao": "27.10",
+   "build": 63,
+   "titulo": "Versão 27.10",
+   "descricao": "Tradução para 200+ línguas e vantagens Premium no OS: catálogo com 208 línguas (código, nome, RTL), 45 com textos principais traduzidos (core) e o resto parcial com fallback honesto para inglês — sem afirmar tradução completa de todas as apps. Seletor com procura em Definições → Hora e idioma (cao-idiomas lista/procurar/definir/traduzir). Premium dentro do OS (cao-premium): Starter perfil+selo+tema extra; Premium cor, nome colorido + selo ★, temas/wallpapers exclusivos, jogo ppt e widgets Premium; Plus tudo + linha admin/AutoBuild (só Miguel). Grátis nunca bloqueado do essencial: apps, loja, updates stable, idiomas e segurança para todos.",
+   "canal": "stable"
+  },
   {
    "versao": "27.9",
    "build": 62,
@@ -268,6 +275,6 @@
    "texto": "Primeira ISO arrancável com terminal C_A OS (base Debian 13)."
   }
  ],
- "versao": "27.9",
- "build": 62
+ "versao": "27.10",
+ "build": 63
 }

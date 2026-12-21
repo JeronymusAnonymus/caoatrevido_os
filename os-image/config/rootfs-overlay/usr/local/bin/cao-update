@@ -267,6 +267,7 @@ def sync_overlay(overlay, dest_root=Path("/")):
                 "etc/systemd/system/cao-boot-watchdog.service",
                 "etc/initramfs-tools/hooks/zz-cao-crypt-pt",
                 "usr/share/cao/atualizacoes.html",
+                "usr/share/cao/idiomas.json",
                 "etc/sysctl.d/99-cao-seguranca.conf"):
         src = overlay / rel
         if src.exists():
