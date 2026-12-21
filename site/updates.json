@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.11",
-  "build": 64
+  "versao": "27.11.1",
+  "build": 65
  },
  "atualizacoes": [
+  {
+   "versao": "27.11.1",
+   "build": 65,
+   "titulo": "Versão 27.11.1 — update de teste",
+   "descricao": "Update de teste 27.11.1 (build 65) para o Miguel confirmar no OptiPlex que o aviso/GUI do C_A Update funciona: selo TESTE na descrição. Correção permanente do arranque preso no Plymouth (evidência real no OptiPlex, 21 dez: plymouth-quit-wait a correr >4 min sem limite): novo drop-in plymouth-quit-wait.service.d/cao.conf torna a espera um no-op (/bin/true), sincronizado pelo updater e escrito por ensure_boot_splash, porque quem fecha o splash é o .xinitrc/cao-desktop — nunca mais espera para sempre. Comparação de versões com 3 partes verificada: 27.11.1 > 27.11.",
+   "canal": "stable"
+  },
   {
    "versao": "27.11",
    "build": 64,

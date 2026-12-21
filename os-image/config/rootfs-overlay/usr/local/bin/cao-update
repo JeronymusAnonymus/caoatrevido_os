@@ -263,6 +263,7 @@ def sync_overlay(overlay, dest_root=Path("/")):
     for rel in ("usr/share/plymouth/themes/cao/cao.plymouth",
                 "usr/share/plymouth/themes/cao/cao.script",
                 "etc/systemd/system/plymouth-quit.service.d/cao.conf",
+                "etc/systemd/system/plymouth-quit-wait.service.d/cao.conf",
                 "etc/systemd/system/getty@tty1.service.d/autologin.conf",
                 "etc/systemd/system/cao-boot-watchdog.service",
                 "etc/initramfs-tools/hooks/zz-cao-crypt-pt",
@@ -419,6 +420,13 @@ def ensure_boot_splash(dest_root=Path("/"), runner=None):
                      + " ".join(silent) + ' console=tty0"')
     grub.parent.mkdir(parents=True, exist_ok=True)
     grub.write_text("\n".join(lines) + "\n")
+    # 27.11.1: quit-wait nunca espera para sempre (OptiPlex real)
+    wait_dir = (dest_root / "etc/systemd/system/"
+                "plymouth-quit-wait.service.d")
+    wait_dir.mkdir(parents=True, exist_ok=True)
+    (wait_dir / "cao.conf").write_text(
+        "[Service]\nExecStart=\nExecStart=/bin/true\n"
+        "TimeoutStartSec=10\n")
     conf_dir = dest_root / "etc/plymouth"
     conf_dir.mkdir(parents=True, exist_ok=True)
     (conf_dir / "plymouthd.conf").write_text(

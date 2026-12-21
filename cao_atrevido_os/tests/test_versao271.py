@@ -11,7 +11,7 @@ def load(name):
 class Versao271(unittest.TestCase):
     def test_versao(self):
         v = json.loads((ROOT / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.11", 64))
+        self.assertEqual((v["version"], v["build"]), ("27.11.1", 65))
 
     def test_shell_launchpad_desktop(self):
         s = (BIN / "cao-shell").read_text()

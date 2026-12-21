@@ -1,7 +1,7 @@
 {
-  "build": 64,
+  "build": 65,
   "channel": "stable",
-  "description": "Ficheiros e pastas no desktop: os itens de ~/Desktop aparecem como ícones no ambiente de trabalho, podes arrastá-los para qualquer sítio e a posição fica guardada entre sessões (~/.config/cao/desktop-positions.json). Duplo clique abre (pasta no Ficheiros, ficheiro na app certa/xdg-open); clique direito num ícone: Abrir, Renomear, Mover para o lixo (recuperável, com .trashinfo); clique direito no fundo: Nova pasta, Novo ficheiro, Atualizar desktop, Abrir pasta Desktop. Ícones por tipo, grelha inicial à esquerda sem tapar as apps nem a dock.",
+  "description": "Update de teste 27.11.1 (build 65) para o Miguel confirmar no OptiPlex que o aviso/GUI do C_A Update funciona: selo TESTE na descrição. Correção permanente do arranque preso no Plymouth (evidência real no OptiPlex, 21 dez: plymouth-quit-wait a correr >4 min sem limite): novo drop-in plymouth-quit-wait.service.d/cao.conf torna a espera um no-op (/bin/true), sincronizado pelo updater e escrito por ensure_boot_splash, porque quem fecha o splash é o .xinitrc/cao-desktop — nunca mais espera para sempre. Comparação de versões com 3 partes verificada: 27.11.1 > 27.11.",
   "min_version": "0.1",
-  "version": "27.11"
+  "version": "27.11.1"
 }

@@ -3,7 +3,7 @@ R=pathlib.Path(__file__).resolve().parents[2]
 class V275(unittest.TestCase):
  def test_versao(self):
   v=json.loads((R/"os-image/VERSION.json").read_text())
-  self.assertEqual((v["version"],v["build"]),("27.11",64))
+  self.assertEqual((v["version"],v["build"]),("27.11.1",65))
   self.assertIn("27.7",v["description"]+" 27.7")
  def test_cao_rapido_corre(self):
   cmd=R/"os-image/config/rootfs-overlay/usr/local/bin/cao-rapido"

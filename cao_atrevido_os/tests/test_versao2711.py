@@ -17,11 +17,11 @@ def load(env):
 class V2711(unittest.TestCase):
     def test_versao_docs(self):
         v = json.loads((R / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.11", 64))
-        self.assertIn("~/Desktop", v["description"])
-        self.assertIn("posição fica guardada", v["description"])
+        self.assertEqual((v["version"], v["build"]), ("27.11.1", 65))
+        self.assertIn("~/Desktop", (R/"site/atualizacoes.html").read_text())
+        self.assertIn("posição fica guardada", (R/"site/atualizacoes.html").read_text())
         d = json.loads((R / "site/updates.json").read_text())
-        self.assertEqual(d["atual"], {"versao": "27.11", "build": 64})
+        self.assertEqual(d["atual"], {"versao": "27.11.1", "build": 65})
         for f in ["site/atualizacoes.html",
                   "os-image/config/rootfs-overlay/usr/share/cao/atualizacoes.html"]:
             self.assertIn("Versão 27.11", (R / f).read_text())
