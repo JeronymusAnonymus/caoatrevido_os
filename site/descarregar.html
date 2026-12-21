@@ -76,25 +76,73 @@
   </header>
 
   <main>
-    <section class="section" aria-label="Descarregar o C_A OS">
-      <h2>Descarregar o C_A OS</h2>
-      <h3>C_A OS Linux — ISO arrancável (versão 27.5 build 58)</h3>
-      <p>A ISO constrói-se no GitHub Actions: no repositório, separador
-      <strong>Actions</strong> → run «Build C_A OS ISO» → artifact
-      <code>cao-os-iso</code>. Grava numa pen USB, arranca por ela e
-      instala com <code>sudo cao-instalar</code> (dual-boot, partição
-      escolhida ou apagar tudo, encriptação LUKS opcional). Depois de
-      instalar, <strong>Definições → Updater</strong> mostra a nova
-      versão, build e descrição e atualiza com backup e rollback.
-      Nota honesta: baseado em Debian, sem assinatura Secure Boot;
-      testa primeiro numa máquina virtual.</p>
+    <style>
+      .dl-hero{background:linear-gradient(135deg,#1c1917,#431407);color:#fff;border-radius:24px;padding:2rem;margin:1rem auto;max-width:880px}
+      .dl-hero h2{font-size:2rem;margin:.2rem 0}.dl-badge{display:inline-block;background:#f97316;color:#fff;border-radius:999px;padding:.25rem .8rem;font-weight:700}
+      .dl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1rem;max-width:880px;margin:1rem auto}
+      .dl-card{border:1px solid var(--border,#e5e7eb);border-radius:18px;padding:1.1rem}
+      .dl-steps{max-width:880px;margin:1rem auto}.dl-steps li{margin:.55rem 0}
+      .dl-warn{background:#fff7ed;border:1px solid #fdba74;border-radius:14px;padding:1rem;max-width:880px;margin:1rem auto;color:#7c2d12}
+    </style>
+    <section class="dl-hero" aria-label="Descarregar o C_A OS">
+      <span class="dl-badge">Versão 27.6 · build 59</span>
+      <h2>C_A OS Linux — ISO arrancável grátis</h2>
+      <p>Testa em modo live ou instala no disco: dual-boot, partição à
+      escolha ou apagar tudo. <strong>Novo na 27.6: discos não-GPT
+      (MBR/BIOS antigo) também instalam</strong> — apagar mantendo MBR,
+      dual-boot no espaço livre ou numa partição escolhida.</p>
+      <p><a class="button button-primary" href="https://github.com/JeronymusAnonymus/caoatrevido_os/releases/download/iso-latest/cao-os-0.1-amd64.iso">⬇ Descarregar ISO (amd64)</a>
+      <a class="button" href="atualizacoes.html">O que mudou →</a>
+      <a class="button" href="vm.html">Testar no browser</a></p>
+      <p><small>ISO construída no GitHub Actions (release <code>iso-latest</code>).
+      Baseado em Debian, sem assinatura Secure Boot — desliga o Secure
+      Boot ou testa primeiro numa máquina virtual.</small></p>
+    </section>
+
+    <div class="dl-grid">
+      <article class="dl-card"><h3>Requisitos</h3><ul>
+        <li>PC 64-bit (amd64), UEFI <em>ou</em> BIOS antigo (Legacy/CSM)</li>
+        <li>4 GB de RAM recomendado (2 GB mínimo live)</li>
+        <li>16 GB livres no disco recomendado (8 GB mínimo)</li>
+        <li>Pen USB de 2 GB ou mais (vai ser apagada ao gravar)</li>
+        <li>Disco GPT ou <strong>MBR</strong> (MBR até 2 TiB)</li>
+      </ul></article>
+      <article class="dl-card"><h3>Modos de instalação</h3><ul>
+        <li><strong>Dual-boot</strong> — só no espaço livre, sem tocar no Windows/Linux</li>
+        <li><strong>Partição à escolha</strong> — formata só essa partição</li>
+        <li><strong>Apagar tudo</strong> — disco inteiro para o C_A OS</li>
+        <li>Encriptação LUKS2 opcional (palavra-passe no arranque)</li>
+      </ul></article>
+      <article class="dl-card"><h3>Depois de instalar</h3><ul>
+        <li><strong>Definições → C_A Update</strong>: versão, build, descrição e documentação de todas as atualizações</li>
+        <li>Arranque só com bootlogo, sem terminal</li>
+        <li>Loja Debian: apps instaladas entram no Launchpad</li>
+      </ul></article>
+    </div>
+
+    <section class="dl-steps">
+      <h3>Instalar em 5 passos</h3>
+      <ol>
+        <li><strong>Descarrega a ISO</strong> no botão acima.</li>
+        <li><strong>Grava numa pen</strong> com Rufus ou Ventoy (a pen é apagada).</li>
+        <li><strong>Arranca pela pen</strong> (menu de boot: F12/Esc/F8, conforme o PC; Secure Boot desligado).</li>
+        <li><strong>Testa em live</strong> e, quando estiveres pronto, corre <code>sudo cao-instalar</code> e segue as perguntas — ele mostra os discos, o sistema detetado e pede confirmação escrita antes de mexer.</li>
+        <li><strong>Reinicia sem a pen.</strong> Em dual-boot MBR, o menu GRUB deixa escolher o outro sistema; em GPT/UEFI, escolhe <em>C_A_OS</em> no firmware se preciso.</li>
+      </ol>
+    </section>
+
+    <p class="dl-warn">⚠️ <strong>Faz cópia de segurança antes de instalar.</strong>
+    Mexer em partições tem sempre algum risco. Em dual-boot MBR, o GRUB
+    substitui o código de arranque do MBR (as partições ficam intactas).
+    Discos MBR não arrancam em firmware só-UEFI sem modo Legacy/CSM, nem
+    passam de 2 TiB — nesses casos usa GPT. Se o Windows usa BitLocker,
+    suspende-o antes e guarda a chave de recuperação.</p>
+
+    <section class="dl-steps">
       <h3>OS Python — arquivado</h3>
-      <p>O antigo C_A OS em Python (simulação de desktop e
-      instalador Windows) foi <strong>arquivado</strong> e já não
-      está disponível para descarregar. O foco é agora o
-      <strong>C_A OS Linux</strong> acima: ISO arrancável,
-      instalador no disco e atualizações pelo Updater. A app web
-      e a conta C_A continuam a funcionar normalmente.</p>
+      <p>O antigo C_A OS em Python foi <strong>arquivado</strong> e já não
+      está disponível para descarregar. O foco é o <strong>C_A OS
+      Linux</strong> acima; a app web e a conta C_A continuam a funcionar.</p>
     </section>
   </main>
 

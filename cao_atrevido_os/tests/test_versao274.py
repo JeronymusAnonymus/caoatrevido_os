@@ -3,7 +3,7 @@ R=pathlib.Path(__file__).resolve().parents[2]
 class V274(unittest.TestCase):
  def test_versao(self):
   v=json.loads((R/"os-image/VERSION.json").read_text())
-  self.assertEqual((v["version"],v["build"]),("27.5",58))
+  self.assertEqual((v["version"],v["build"]),("27.6",59))
  def test_grub_iso_so_bootlogo(self):
   t=(R/"os-image/config/grub.cfg").read_text()
   self.assertIn("keystatus --shift",t); self.assertIn("set timeout=0",t)
@@ -12,7 +12,7 @@ class V274(unittest.TestCase):
   self.assertIn("cao.mode=recovery",t)  # recuperação continua
  def test_instalador_e_updater(self):
   i=(R/"os-image/config/rootfs-overlay/usr/local/bin/cao-instalar").read_text()
-  self.assertIn("GRUB_TIMEOUT=0",i); self.assertIn("GRUB_TIMEOUT_STYLE=hidden",i)
+  self.assertIn("GRUB_TIMEOUT_VAL=0",i); self.assertIn("GRUB_STYLE_VAL=hidden",i)
   self.assertIn("GRUB_RECORDFAIL_TIMEOUT=5",i); self.assertNotIn("console=ttyS0",i)
   u=(R/"os-image/config/rootfs-overlay/usr/local/bin/cao-update").read_text()
   self.assertIn('"GRUB_TIMEOUT": "0"',u); self.assertIn("hidden",u)
@@ -31,5 +31,5 @@ class V274(unittest.TestCase):
   self.assertIn("Versão 27.4",(R/"site/atualizacoes.html").read_text())
   self.assertIn("Versão 27.4",(R/"os-image/config/rootfs-overlay/usr/share/cao/atualizacoes.html").read_text())
   d=json.loads((R/"site/updates.json").read_text())
-  self.assertEqual(d["atualizacoes"][0]["versao"],"27.5")
+  self.assertEqual(d["atualizacoes"][2]["versao"],"27.4")
 if __name__=="__main__": unittest.main()

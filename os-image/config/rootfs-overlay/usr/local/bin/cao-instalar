@@ -22,7 +22,21 @@
 #   CAO_INSTALLER_CONFIRM=SIM \
 #   CAO_INSTALLER_MODE=lado|particao|apagar \
 #   [CAO_INSTALLER_PART=/dev/vda3] \
-#   [CAO_INSTALLER_ENCRYPT=1 CAO_INSTALLER_PASSPHRASE=...] cao-instalar
+#   [CAO_INSTALLER_ENCRYPT=1 CAO_INSTALLER_PASSPHRASE=...]
+#   [CAO_INSTALLER_TABLE=gpt|mbr] cao-instalar
+#
+# Discos não-GPT (MBR/dos, BIOS antigo) — versão 27.6:
+#   apagar   mantém MBR se o disco já era MBR (ou TABLE=mbr): raiz
+#            primária arrancável, GRUB i386-pc no MBR, sem ESP.
+#   lado     dual-boot no espaço livre de um disco MBR, se houver
+#            primária livre (máx. 4) e sem partição estendida.
+#            ⚠️ O GRUB passa a ser o bootloader do MBR (substitui o
+#            código de arranque do Windows; as partições ficam
+#            intactas e o menu GRUB lista o outro sistema).
+#   particao formata a partição escolhida (primária ou lógica),
+#            sem precisar de ESP; GRUB i386-pc no MBR.
+#   Limites honestos: MBR não arranca em firmware só-UEFI (sem CSM/
+#   Legacy) nem endereça discos >2 TiB — nesses casos usa GPT.
 set -euo pipefail
 
 MIN_BYTES=$((8 * 1024 * 1024 * 1024))
@@ -86,8 +100,8 @@ check_disk() {
 # Tabela de partições via sfdisk -J: LABEL/SECTORSIZE/DISKSECTORS/
 # PART num start size type nome / GAP start size (setores, só GPT)
 layout() {
-    sfdisk -J "$1" 2>/dev/null | python3 -c '
-import json, re, sys
+    DISK_BYTES=$(disk_size "$1") sfdisk -J "$1" 2>/dev/null | python3 -c '
+import json, os, re, sys
 try:
     pt = json.load(sys.stdin)["partitiontable"]
 except Exception:
@@ -96,14 +110,20 @@ print("LABEL", pt.get("label", "desconhecido"))
 print("SECTORSIZE", pt.get("sectorsize", 512))
 parts = sorted(pt.get("partitions", []), key=lambda p: p["start"])
 last = pt.get("lastlba")
-total = (last + 34) if last else max([p["start"] + p["size"] for p in parts] + [0])
+if pt.get("label") == "gpt" and last:
+    total = last + 34
+elif os.environ.get("DISK_BYTES", "").isdigit():
+    total = int(os.environ["DISK_BYTES"]) // pt.get("sectorsize", 512)
+else:
+    total = max([p["start"] + p["size"] for p in parts] + [0])
 print("DISKSECTORS", total)
 for p in parts:
     m = re.search(r"(\d+)$", p.get("node", ""))
     print("PART", m.group(1) if m else "?", p["start"], p["size"],
           p.get("type", "-"), (p.get("name") or "-").replace(" ", "_"))
-if pt.get("label") == "gpt":
-    cursor, end_limit = 2048, total - 33
+if pt.get("label") in ("gpt", "dos"):
+    cursor = 2048
+    end_limit = total - 33 if pt.get("label") == "gpt" else total
     for p in parts:
         if p["start"] > cursor:
             print("GAP", cursor, p["start"] - cursor)
@@ -190,9 +210,18 @@ align_up() { echo $(( ($1 + 2047) / 2048 * 2048 )); }
 add_partition() {  # disk start size guid nome -> imprime device novo
     local disk="$1" start="$2" size="$3" guid="$4" nome="$5" before after num dev n
     before=$(layout "$disk" | awk '$1=="PART"{print $2}' | sort -n | tr '\n' ' ')
-    printf 'start=%s, size=%s, type=%s, name="%s"\n' "$start" "$size" "$guid" "$nome" \
-        | sfdisk --append "$disk" >/dev/null \
-        || die "não consegui criar a partição '$nome' em $disk"
+    if [ "${TABLE_MODE:-gpt}" = "mbr" ]; then
+        # MBR: tipo 83 (Linux), sem nome; bootable na raiz//boot.
+        local boot=""
+        case "$nome" in cao-root*|cao-boot) boot=", bootable" ;; esac
+        printf 'start=%s, size=%s, type=83%s\n' "$start" "$size" "$boot" \
+            | sfdisk --append "$disk" >/dev/null \
+            || die "não consegui criar a partição '$nome' (MBR) em $disk"
+    else
+        printf 'start=%s, size=%s, type=%s, name="%s"\n' "$start" "$size" "$guid" "$nome" \
+            | sfdisk --append "$disk" >/dev/null \
+            || die "não consegui criar a partição '$nome' em $disk"
+    fi
     partprobe "$disk" 2>/dev/null || blockdev --rereadpt "$disk" 2>/dev/null || true
     after=$(layout "$disk" | awk '$1=="PART"{print $2}' | sort -n | tr '\n' ' ')
     num=""
@@ -246,6 +275,24 @@ if [ "$LABEL" = "gpt" ] && [ "$GAP_BYTES" -gt 0 ]; then
     echo "Maior espaço livre (não particionado): $(gib "$GAP_BYTES") GiB"
 fi
 echo
+
+# Tabela alvo: MBR mantém-se em discos dos (BIOS antigo); GPT nos
+# restantes. TABLE=mbr|gpt força (teste ou escolha consciente).
+TABLE_MODE=gpt
+case "${CAO_INSTALLER_TABLE:-}" in
+    mbr) TABLE_MODE=mbr ;;
+    gpt) TABLE_MODE=gpt ;;
+    "")  [ "$LABEL" = "dos" ] && TABLE_MODE=mbr ;;
+    *)   die "CAO_INSTALLER_TABLE inválido (gpt|mbr)" ;;
+esac
+if [ "$TABLE_MODE" = "mbr" ]; then
+    DISK_BYTES=$(disk_size "$DISK")
+    [ "$DISK_BYTES" -le $((2 * 1024 * 1024 * 1024 * 1024)) ] \
+        || die "MBR não endereça discos maiores que 2 TiB. Usa GPT (CAO_INSTALLER_TABLE=gpt no modo apagar)."
+    echo "Tabela MBR (não-GPT): arranque BIOS/Legacy, GRUB no MBR, sem ESP."
+    echo "⚠️  Não arranca em firmware só-UEFI sem modo Legacy/CSM."
+    echo
+fi
 
 MODE="${CAO_INSTALLER_MODE:-}"
 if [ -z "$TEST_MODE" ]; then
@@ -325,8 +372,30 @@ confirm_or_die() {
 }
 
 prepare_apagar() {
-    confirm_or_die "⚠️  TUDO o que está em $DISK vai ser apagado para sempre (todos os sistemas e dados)."
+    confirm_or_die "⚠️  TUDO o que está em $DISK vai ser apagado para sempre (todos os sistemas e dados).$([ "$TABLE_MODE" = mbr ] && echo ' A tabela fica MBR (BIOS/Legacy, sem ESP).')"
     unmount_disk_parts
+    if [ "$TABLE_MODE" = "mbr" ]; then
+        if [ "$ENCRYPT" = 1 ]; then
+            say "A particionar $DISK em MBR (/boot 1GiB arrancável + raiz LUKS2)"
+            sfdisk --wipe always "$DISK" >/dev/null <<EOF
+label: dos
+size=1GiB, type=83, bootable
+type=83
+EOF
+            BOOT_DEV=$(part_name "$DISK" 1); ROOT_DEV=$(part_name "$DISK" 2)
+        else
+            say "A particionar $DISK em MBR (raiz ext4 arrancável)"
+            sfdisk --wipe always "$DISK" >/dev/null <<EOF
+label: dos
+type=83, bootable
+EOF
+            ROOT_DEV=$(part_name "$DISK" 1)
+        fi
+        partprobe "$DISK" 2>/dev/null || blockdev --rereadpt "$DISK" 2>/dev/null || true
+        for _ in 1 2 3 4 5; do [ -b "$ROOT_DEV" ] && break; sleep 1; done
+        [ -b "$ROOT_DEV" ] || die "partição MBR não apareceu ($ROOT_DEV)"
+        return
+    fi
     if [ "$ENCRYPT" = 1 ]; then
         say "A particionar $DISK (EFI 512MiB + BIOS boot 1MiB + /boot 1GiB + raiz LUKS2)"
         sfdisk --wipe always "$DISK" >/dev/null <<EOF
@@ -369,7 +438,21 @@ ensure_esp_in_gap() {
 }
 
 prepare_lado() {
-    [ "$LABEL" = "gpt" ] || die "dual-boot precisa de tabela GPT (este disco: ${LABEL:-nenhuma}). Layout ambíguo/antigo (MBR): recuso mexer. Faz cópia de segurança e converte/usa outro disco."
+    case "$LABEL" in
+        gpt) ;;
+        dos)
+            # MBR: sem estendida e com primárias livres para nós.
+            if layout "$DISK" | awk '$1=="PART" && ($5=="5" || $5=="f" || $5=="85") {f=1} END{exit !f}'; then
+                die "disco MBR com partição estendida: dual-boot no espaço livre é ambíguo, recuso. Usa o modo partição (escolhe uma lógica) ou apagar tudo."
+            fi
+            local primarias precisa
+            primarias=$(layout "$DISK" | awk '$1=="PART" && $2<=4 {n++} END{print n+0}')
+            precisa=1; [ "$ENCRYPT" = 1 ] && precisa=2
+            [ $((primarias + precisa)) -le 4 ] \
+                || die "MBR só tem 4 partições primárias e já há $primarias (preciso de $precisa livre(s)). Recuso."
+            ;;
+        *) die "dual-boot precisa de tabela GPT ou MBR (este disco: ${LABEL:-nenhuma}). Recuso layouts desconhecidos." ;;
+    esac
     if [ "$GAP_BYTES" -lt "$MIN_BYTES" ]; then
         echo
         echo "Não há espaço livre suficiente em $DISK (maior bloco: $(gib "$GAP_BYTES") GiB; preciso de pelo menos 8 GiB)."
@@ -391,10 +474,10 @@ prepare_lado() {
         die "sem espaço livre — nada foi alterado"
     fi
     local alvo="${EXISTING_OS:-o sistema existente}"
-    confirm_or_die "Instalar ao lado de $alvo: uso só os $(gib "$GAP_BYTES") GiB livres de $DISK. As partições existentes NÃO são tocadas nem formatadas. ⚠️ Faz cópia de segurança antes — mexer em partições tem sempre algum risco. Se o Windows usa BitLocker, suspende-o primeiro."
+    confirm_or_die "Instalar ao lado de $alvo: uso só os $(gib "$GAP_BYTES") GiB livres de $DISK. As partições existentes NÃO são tocadas nem formatadas.$([ "$TABLE_MODE" = mbr ] && echo ' ⚠️ MBR: o GRUB substitui o código de arranque do MBR (o menu GRUB passa a listar o outro sistema; as partições ficam intactas).') ⚠️ Faz cópia de segurança antes — mexer em partições tem sempre algum risco. Se o Windows usa BitLocker, suspende-o primeiro."
     CURSOR=$(align_up "$GAP_START")
     REST=$((GAP_START + GAP_SIZE - CURSOR))
-    ensure_esp_in_gap
+    [ "$TABLE_MODE" = "mbr" ] || ensure_esp_in_gap
     if [ "$ENCRYPT" = 1 ]; then
         local boot_sectors=$((BOOT_BYTES / SECTORSIZE))
         BOOT_DEV=$(add_partition "$DISK" "$CURSOR" "$boot_sectors" "$LINUX_GUID" "cao-boot")
@@ -403,11 +486,11 @@ prepare_lado() {
     else
         ROOT_DEV=$(add_partition "$DISK" "$CURSOR" "$REST" "$LINUX_GUID" "cao-root")
     fi
-    say "Partições novas do C_A OS: raiz=$ROOT_DEV${BOOT_DEV:+ /boot=$BOOT_DEV} ESP=$ESP_DEV"
+    say "Partições novas do C_A OS: raiz=$ROOT_DEV${BOOT_DEV:+ /boot=$BOOT_DEV}${ESP_DEV:+ ESP=$ESP_DEV}"
 }
 
 prepare_particao() {
-    [ "$LABEL" = "gpt" ] || die "escolher partição precisa de tabela GPT (este disco: ${LABEL:-nenhuma}). Recuso layouts ambíguos."
+    case "$LABEL" in gpt|dos) ;; *) die "escolher partição precisa de tabela GPT ou MBR (este disco: ${LABEL:-nenhuma}). Recuso layouts desconhecidos." ;; esac
     show_partitions "$DISK"; echo
     local PART=""
     if [ -n "$TEST_MODE" ]; then
@@ -434,13 +517,19 @@ prepare_particao() {
         || die "$PART é a partição EFI (ESP) — nunca formato a ESP em dual-boot. Recuso."
     [ "$ptype" != "$(echo "$BIOS_GUID" | tr 'A-F' 'a-f')" ] \
         || die "$PART é a partição bios_grub. Recuso."
+    case "$ptype" in
+        ef|ee) die "$PART é uma partição EFI/protective (tipo $ptype). Recuso." ;;
+        5|f|85) die "$PART é a partição estendida (contentor), não uma partição de dados. Escolhe uma lógica dentro dela. Recuso." ;;
+    esac
     local psize; psize=$(disk_size "$PART")
     [ -n "$psize" ] && [ "$psize" -ge "$MIN_BYTES" ] \
         || die "$PART tem menos de 8 GB. Recuso."
     local pfstype plabel
     pfstype=$(lsblk -dno FSTYPE "$PART"); plabel=$(lsblk -dno LABEL "$PART")
     confirm_or_die "⚠️  Vou FORMATAR só $PART ($(gib "$psize") GiB, ${pfstype:-sem filesystem}${plabel:+, etiqueta $plabel}) em $DISK. Tudo o que está NESSA partição perde-se; as vizinhas ficam intactas. Faz cópia de segurança do que importa."
-    if [ -n "$EXISTING_ESP" ]; then
+    if [ "$TABLE_MODE" = "mbr" ]; then
+        say "MBR: sem ESP; o GRUB i386-pc vai para o MBR de $DISK (menu lista os outros sistemas)"
+    elif [ -n "$EXISTING_ESP" ]; then
         ESP_DEV="$EXISTING_ESP"; ESP_EXISTING=1
         say "A reutilizar a ESP existente $ESP_DEV (não é formatada)"
     else
@@ -453,6 +542,9 @@ prepare_particao() {
 $(layout "$DISK" | awk -v n="$num" '$1=="PART" && $2==n {print $3, $4}')
 EOF
         [ -n "${start:-}" ] || die "não li a extensão de $PART"
+        if [ "$TABLE_MODE" = "mbr" ] && [ "$num" -gt 4 ]; then
+            die "MBR + encriptação numa partição lógica não é suportado (dividir criaria primárias fora da estendida). Escolhe uma primária ou instala sem encriptação."
+        fi
         boot_sectors=$((BOOT_BYTES / SECTORSIZE))
         say "A dividir o espaço de $PART em /boot (1GiB) + raiz LUKS2 (resto); vizinhas intactas"
         sfdisk --delete "$DISK" "$num" >/dev/null || die "não consegui remover $PART da tabela"
@@ -463,7 +555,7 @@ EOF
     else
         ROOT_DEV="$PART"
     fi
-    say "Partição do C_A OS: raiz=$ROOT_DEV${BOOT_DEV:+ /boot=$BOOT_DEV} ESP=$ESP_DEV"
+    say "Partição do C_A OS: raiz=$ROOT_DEV${BOOT_DEV:+ /boot=$BOOT_DEV}${ESP_DEV:+ ESP=$ESP_DEV}"
 }
 
 case "$MODE" in
@@ -492,8 +584,10 @@ mkdir -p "$TARGET_MNT"
 mount "$ROOT_FS_DEV" "$TARGET_MNT"
 mkdir -p "$TARGET_MNT/boot"
 [ -n "$BOOT_DEV" ] && mount "$BOOT_DEV" "$TARGET_MNT/boot"
-mkdir -p "$TARGET_MNT/boot/efi"
-mount "$ESP_DEV" "$TARGET_MNT/boot/efi"
+if [ -n "$ESP_DEV" ]; then
+    mkdir -p "$TARGET_MNT/boot/efi"
+    mount "$ESP_DEV" "$TARGET_MNT/boot/efi"
+fi
 
 cleanup() {
     umount "$TARGET_MNT/sys/firmware/efi/efivars" 2>/dev/null || true
@@ -519,7 +613,7 @@ mkdir -p "$TARGET_MNT/var/tmp"
 chmod 1777 "$TARGET_MNT/tmp" "$TARGET_MNT/var/tmp"
 
 ROOT_UUID=$(blkid -s UUID -o value "$ROOT_FS_DEV")
-ESP_UUID=$(blkid -s UUID -o value "$ESP_DEV")
+ESP_UUID=""; [ -n "$ESP_DEV" ] && ESP_UUID=$(blkid -s UUID -o value "$ESP_DEV")
 say "A escrever /etc/fstab (raiz $ROOT_UUID)"
 {
     echo "# C_A OS instalado — gerado pelo cao-instalar"
@@ -527,7 +621,7 @@ say "A escrever /etc/fstab (raiz $ROOT_UUID)"
     if [ -n "$BOOT_DEV" ]; then
         echo "UUID=$(blkid -s UUID -o value "$BOOT_DEV") /boot ext4 defaults 0 2"
     fi
-    echo "UUID=$ESP_UUID /boot/efi vfat umask=0077 0 2"
+    [ -n "$ESP_DEV" ] && echo "UUID=$ESP_UUID /boot/efi vfat umask=0077 0 2"
 } > "$TARGET_MNT/etc/fstab"
 
 if [ "$ENCRYPT" = 1 ]; then
@@ -550,10 +644,15 @@ rm -f "$TARGET_MNT/var/lib/dbus/machine-id"
 mkdir -p "$TARGET_MNT/etc/default"
 CMDLINE_EXTRA=""
 [ "$ENCRYPT" = 1 ] && CMDLINE_EXTRA=" cryptdevice=UUID=$LUKS_UUID:cao-root"
+GRUB_TIMEOUT_VAL=0 GRUB_STYLE_VAL=hidden
+if [ "$TABLE_MODE" = "mbr" ] && [ "$MODE" != "apagar" ] && [ -n "$EXISTING_OS" ]; then
+    # MBR dual-boot: o GRUB é o bootloader; menu visível p/ escolher.
+    GRUB_TIMEOUT_VAL=5 GRUB_STYLE_VAL=menu
+fi
 cat > "$TARGET_MNT/etc/default/grub" <<EOF
 GRUB_DEFAULT=0
-GRUB_TIMEOUT=0
-GRUB_TIMEOUT_STYLE=hidden
+GRUB_TIMEOUT=$GRUB_TIMEOUT_VAL
+GRUB_TIMEOUT_STYLE=$GRUB_STYLE_VAL
 GRUB_RECORDFAIL_TIMEOUT=5
 GRUB_DISTRIBUTOR="C_A OS"
 GRUB_CMDLINE_LINUX_DEFAULT="cao.mode=graphical quiet splash loglevel=0 systemd.show_status=false rd.systemd.show_status=false udev.log_level=0 rd.udev.log_level=0 vt.global_cursor_default=0 logo.nologo plymouth.ignore-serial-consoles console=tty0$CMDLINE_EXTRA"
@@ -593,7 +692,14 @@ printf '[Daemon]\nTheme=cao\nShowDelay=0\n' > "$TARGET_MNT/etc/plymouth/plymouth
 chroot "$TARGET_MNT" plymouth-set-default-theme cao >/dev/null 2>&1 || true
 TMPDIR=/tmp chroot "$TARGET_MNT" update-initramfs -u >/dev/null 2>&1 \
     || die "update-initramfs falhou no sistema instalado"
-if [ "$ESP_EXISTING" = 1 ]; then
+if [ "$TABLE_MODE" = "mbr" ]; then
+    # BIOS/Legacy: GRUB no MBR + partição arrancável marcada.
+    chroot "$TARGET_MNT" grub-install --target=i386-pc "$DISK" >/dev/null \
+        || die "grub-install (BIOS/MBR) falhou"
+    BOOT_NUM=$(part_number "$DISK" "${BOOT_DEV:-$ROOT_DEV}")
+    sfdisk --activate "$DISK" "$BOOT_NUM" >/dev/null 2>&1 \
+        || say "aviso: não marquei a partição $BOOT_NUM como arrancável (o GRUB no MBR chega na maioria das BIOS)"
+elif [ "$ESP_EXISTING" = 1 ]; then
     if ! chroot "$TARGET_MNT" grub-install --target=x86_64-efi \
         --efi-directory=/boot/efi --bootloader-id=C_A_OS >/dev/null 2>&1; then
         # Pen arrancada em modo BIOS: sem variáveis EFI para criar a
@@ -643,7 +749,8 @@ cleanup
 trap - EXIT
 
 echo
-echo "✅ C_A OS instalado em $DISK (modo: $MODE$([ "$ENCRYPT" = 1 ] && echo ', raiz encriptada LUKS2'))."
+echo "✅ C_A OS instalado em $DISK (modo: $MODE, tabela: $TABLE_MODE$([ "$ENCRYPT" = 1 ] && echo ', raiz encriptada LUKS2'))."
+[ "$TABLE_MODE" = "mbr" ] && echo "   Arranca em modo BIOS/Legacy (CSM) a partir deste disco; firmware só-UEFI não o vê."
 case "$MODE" in
     lado)     echo "   Reinicia sem a pen: o menu GRUB deixa escolher entre o C_A OS e ${EXISTING_OS:-o outro sistema}." ;;
     particao) echo "   Reinicia sem a pen: o menu GRUB mostra o C_A OS e os outros sistemas detetados." ;;

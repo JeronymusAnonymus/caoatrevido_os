@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.5",
-  "build": 58
+  "versao": "27.6",
+  "build": 59
  },
  "atualizacoes": [
+  {
+   "versao": "27.6",
+   "build": 59,
+   "titulo": "Versão 27.6",
+   "texto": "Página de download redesenhada (ISO direta, requisitos, 5 passos) + instalar em discos não-GPT (MBR/BIOS antigo): apagar mantendo MBR, dual-boot no espaço livre e partição escolhida, GRUB no MBR. Limites: MBR não arranca em firmware só-UEFI nem passa de 2 TiB."
+  },
   {
    "versao": "27.5",
    "build": 58,
