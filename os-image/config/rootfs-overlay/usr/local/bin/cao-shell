@@ -31,10 +31,41 @@ ACCENTS = {
     "verde": ("#22c55e", "#06240f", "#8fe6ae"),
     "rosa": ("#ec4899", "#2e0719", "#ffa8cd"),
 }
-GLASS = "#2b2b30"
-GLASS_LIGHT = "#3a3a41"
-TEXT = "#ffffff"
-MUTED = "#c9c9d1"
+# Liquid Glass por defeito em todo o OS (27.11.2): vidro simulado no
+# Tkinter/X11 (sem blur real do compositor) — camadas translucidas,
+# aro especular claro em cima, refracao escura em baixo, pilulas.
+DEFAULT_THEME = "liquid-glass"
+LIQUID_GLASS = {
+    "glass": "#34343f", "glass_light": "#454552",
+    "glass_bg": "#26262f", "glass_card": "#30303a",
+    "rim": "#aeb6c9", "specular": "#f4f7ff", "refract": "#17171e",
+    "text": "#ffffff", "muted": "#d3d6e2",
+}
+GLASS = LIQUID_GLASS["glass"]
+GLASS_LIGHT = LIQUID_GLASS["glass_light"]
+GLASS_BG = LIQUID_GLASS["glass_bg"]
+GLASS_CARD = LIQUID_GLASS["glass_card"]
+GLASS_RIM = LIQUID_GLASS["rim"]
+GLASS_SPECULAR = LIQUID_GLASS["specular"]
+GLASS_REFRACT = LIQUID_GLASS["refract"]
+TEXT = LIQUID_GLASS["text"]
+MUTED = LIQUID_GLASS["muted"]
+
+
+def glass_colors(theme=None):
+    """Cores do tema; sem tema/explicito escuro -> Liquid Glass.
+    So "claro" explicito muda (vidro claro)."""
+    if theme == "claro":
+        return {"glass": "#e8e8ec", "glass_light": "#ffffff",
+                "glass_bg": "#f2f2f6", "glass_card": "#ffffff",
+                "rim": "#ffffff", "specular": "#ffffff",
+                "refract": "#c9c9d4", "text": "#1c1c20",
+                "muted": "#5a5a63"}
+    return dict(LIQUID_GLASS)
+
+
+def normalize_theme(theme):
+    return "claro" if theme == "claro" else DEFAULT_THEME
 NOTIF_FILE = HOME / ".local" / "share" / "cao" / "notifications.json"
 # Caixa C_A partilhada: o terminal/desktop C_A pode deixar aqui as
 # notificações da conta (amigos/mensagens) para o shell mostrar.
@@ -297,7 +328,7 @@ def load_config():
     try:
         return json.loads(CONFIG.read_text())
     except Exception:
-        return {"accent": "laranja", "theme": "escuro", "wallpaper": "torre"}
+        return {"accent": "laranja", "theme": DEFAULT_THEME, "wallpaper": "torre"}
 
 
 def save_config(cfg):
@@ -894,11 +925,19 @@ class Shell:
         # Definições > Hora e idioma); o .xinitrc faz o mesmo
         # antes do shell, isto cobre reinícios do shell.
         apply_keyboard_layout(keyboard_layout(self.cfg))
-        if self.cfg.get("theme") == "claro":
-            globals()["GLASS"] = "#e8e8ec"
-            globals()["GLASS_LIGHT"] = "#ffffff"
-            globals()["TEXT"] = "#1c1c20"
-            globals()["MUTED"] = "#5a5a63"
+        # Liquid Glass por defeito: configs antigas sem tema ou
+        # "escuro" migram; so "claro" explicito fica vidro claro.
+        self.cfg["theme"] = normalize_theme(self.cfg.get("theme"))
+        _g = glass_colors(self.cfg["theme"])
+        globals()["GLASS"] = _g["glass"]
+        globals()["GLASS_LIGHT"] = _g["glass_light"]
+        globals()["GLASS_BG"] = _g["glass_bg"]
+        globals()["GLASS_CARD"] = _g["glass_card"]
+        globals()["GLASS_RIM"] = _g["rim"]
+        globals()["GLASS_SPECULAR"] = _g["specular"]
+        globals()["GLASS_REFRACT"] = _g["refract"]
+        globals()["TEXT"] = _g["text"]
+        globals()["MUTED"] = _g["muted"]
         self.accent, self.bg_dark, self.accent_soft = ACCENTS.get(
             self.cfg.get("accent", "laranja"), ACCENTS["laranja"])
         self.root = tk.Tk()
@@ -916,6 +955,7 @@ class Shell:
                                   base_scaling * self.font_factor)
             except Exception:
                 pass
+        self._liquid_buttons()
         self.root.title("C_A OS")
         self.root.attributes("-fullscreen", True)
         self.root.configure(bg=self.bg_dark)
@@ -1084,9 +1124,10 @@ class Shell:
                         width=3, font=("DejaVu Sans", font_size),
                         cursor=cursor)
 
-    def _app_header(self, parent, app_id, text, bg="#1c1c20",
+    def _app_header(self, parent, app_id, text, bg=None,
                     padx=24, pady=(20, 10)):
         """Cabecalho de app com o icone exclusivo + titulo."""
+        bg = bg or GLASS_BG
         row = tk.Frame(parent, bg=bg)
         row.pack(anchor="w", fill="x", padx=padx, pady=pady)
         self._icon_label(row, self._app_icon_id(app_id), "◆", 38, bg,
@@ -1095,8 +1136,9 @@ class Shell:
                  font=("DejaVu Sans", 18, "bold")).pack(side="left")
         return row
 
-    def _file_tree(self, parent, bg="#1c1c20"):
+    def _file_tree(self, parent, bg=None):
         """Lista de ficheiros com icones (ttk.Treeview estilizado)."""
+        bg = bg or GLASS_BG
         style = ttk.Style()
         try:
             style.theme_use("clam")
@@ -1114,6 +1156,47 @@ class Shell:
         return tree
 
     # ---------- fundo / vidro ----------
+    def _liquid_buttons(self):
+        """Botoes Liquid Glass em todo o OS: hover clareia, press
+        afunda, cursor de mao — para todos os tk.Button/rotulos
+        clicaveis, sem tocar em cada app."""
+        def enter(e):
+            w = e.widget
+            try:
+                if str(w.cget("state")) == "disabled":
+                    return
+                w._glass_bg = w.cget("bg")
+                w.configure(bg=GLASS_LIGHT, cursor="hand2")
+            except Exception:
+                pass
+        def leave(e):
+            w = e.widget
+            try:
+                if hasattr(w, "_glass_bg"):
+                    w.configure(bg=w._glass_bg)
+            except Exception:
+                pass
+        def press(e):
+            try:
+                e.widget.configure(relief="sunken")
+            except Exception:
+                pass
+        def release(e):
+            try:
+                e.widget.configure(relief="flat")
+            except Exception:
+                pass
+        for cls in ("Button",):
+            self.root.bind_class(cls, "<Enter>", enter, add="+")
+            self.root.bind_class(cls, "<Leave>", leave, add="+")
+            self.root.bind_class(cls, "<ButtonPress-1>", press, add="+")
+            self.root.bind_class(cls, "<ButtonRelease-1>", release, add="+")
+        self.root.option_add("*Button.cursor", "hand2")
+        self.root.option_add("*Button.relief", "flat")
+        self.root.option_add("*Button.borderwidth", "0")
+        self.root.option_add("*Button.padX", "12")
+        self.root.option_add("*Button.padY", "6")
+
     def _wallpaper(self):
         c = tk.Canvas(self.root, width=self.W, height=self.H,
                       highlightthickness=0, bg=self.bg_dark)
@@ -1418,7 +1501,7 @@ class Shell:
         win.configure(bg=self.accent)
         zoom = self._acess["lupa"]["zoom"]
         self._lupa_label = tk.Label(
-            win, text=f"Lupa {zoom:g}×", bg="#1c1c20", fg=TEXT,
+            win, text=f"Lupa {zoom:g}×", bg=GLASS_BG, fg=TEXT,
             font=("DejaVu Sans", 11, "bold"))
         self._lupa_label.pack(fill="both", expand=True,
                               padx=3, pady=3)
@@ -1990,16 +2073,18 @@ class Shell:
                           extent=90, fill=fill, outline="")
         # aro de vidro a acompanhar a curva
         cv.create_arc(1, 1, 2 * r + 1, 2 * r + 1, start=90, extent=90,
-                      style="arc", outline="#6a6a76", width=2)
+                      style="arc", outline=GLASS_RIM, width=2)
         cv.create_arc(w - 2 * r - 1, 1, w - 1, 2 * r + 1, start=0,
-                      extent=90, style="arc", outline="#6a6a76", width=2)
+                      extent=90, style="arc", outline=GLASS_RIM, width=2)
         cv.create_arc(w - 2 * r - 1, h - 2 * r - 1, w - 1, h - 1,
                       start=270, extent=90, style="arc",
-                      outline="#4a4a52", width=2)
+                      outline=GLASS_REFRACT, width=2)
         cv.create_arc(1, h - 2 * r - 1, 2 * r + 1, h - 1, start=180,
-                      extent=90, style="arc", outline="#4a4a52", width=2)
-        cv.create_line(r, 1, w - r, 1, fill="#6a6a76", width=2)
-        cv.create_line(r, h - 1, w - r, h - 1, fill="#4a4a52", width=2)
+                      extent=90, style="arc", outline=GLASS_REFRACT, width=2)
+        cv.create_line(r, 1, w - r, 1, fill=GLASS_SPECULAR, width=2)
+        # brilho especular Liquid Glass logo abaixo do aro
+        cv.create_line(r + 6, 4, w - r - 6, 4, fill=GLASS_RIM, width=1)
+        cv.create_line(r, h - 1, w - r, h - 1, fill=GLASS_REFRACT, width=2)
         inner = tk.Frame(cv, bg=fill)
         inset = max(8, int(r * 0.42))
         cv.create_window(inset, inset, window=inner, anchor="nw",
@@ -2128,7 +2213,8 @@ class Shell:
         except Exception:
             pass
 
-    def _scrollable(self, parent, bg="#1c1c20"):
+    def _scrollable(self, parent, bg=None):
+        bg = bg or GLASS_BG
         """Área com scroll vertical (roda + barra quando transborda).
 
         Devolve o frame de conteúdo; a altura é pelo menos a da
@@ -2187,7 +2273,7 @@ class Shell:
         win = tk.Toplevel(self.root)
         win.title(title)
         win.geometry(f"{w}x{h}+{max(20, (self.W - w) // 2)}+{max(50, (self.H - h) // 2)}")
-        win.configure(bg="#1c1c20")
+        win.configure(bg=GLASS_BG)
         win.overrideredirect(True)
         shell_cv, shell_in = self._rounded(win, w, h, 34, "#1c1c20")
         shell_cv.pack(fill="both", expand=True)
@@ -2206,7 +2292,7 @@ class Shell:
                 side="left", padx=(6, 0), pady=4)
         tk.Label(bar, text=title, bg=GLASS, fg=TEXT,
                  font=("DejaVu Sans", 11, "bold")).pack(side="left", padx=8)
-        body_holder = tk.Frame(shell_in, bg="#1c1c20")
+        body_holder = tk.Frame(shell_in, bg=GLASS_BG)
         body_holder.pack(fill="both", expand=True, padx=14, pady=(2, 14))
         # Fase 41: TODAS as apps rolam com a roda quando o conteúdo
         # não cabe (antes ficava cortado sem forma de chegar lá).
@@ -2458,7 +2544,7 @@ class Shell:
                   font=("DejaVu Sans", 12, "bold"),
                   command=sim).pack(side="left", padx=8)
         tk.Button(row, text="Nao, arrancar", borderwidth=0,
-                  padx=18, pady=10, bg="#3a3a41", fg=TEXT,
+                  padx=18, pady=10, bg=GLASS_LIGHT, fg=TEXT,
                   font=("DejaVu Sans", 12),
                   command=nao).pack(side="left", padx=8)
         win.protocol("WM_DELETE_WINDOW", nao)
@@ -2475,21 +2561,21 @@ class Shell:
         if body is None:
             return
         current = {"path": Path(path or HOME), "entries": []}
-        path_label = tk.Label(body, text="", bg="#1c1c20", fg=TEXT, anchor="w",
+        path_label = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT, anchor="w",
                               font=("DejaVu Sans", 12, "bold"))
         path_label.pack(fill="x", padx=12, pady=(10, 4))
-        search_row = tk.Frame(body, bg="#1c1c20")
+        search_row = tk.Frame(body, bg=GLASS_BG)
         search_row.pack(fill="x", padx=12, pady=4)
-        tk.Label(search_row, text="⌕", bg="#1c1c20", fg=MUTED,
+        tk.Label(search_row, text="⌕", bg=GLASS_BG, fg=MUTED,
                  font=("DejaVu Sans", 14)).pack(side="left")
-        search = tk.Entry(search_row, font=("DejaVu Sans", 12), bg="#232329",
+        search = tk.Entry(search_row, font=("DejaVu Sans", 12), bg=GLASS_CARD,
                           fg=TEXT, insertbackground=TEXT, borderwidth=0)
         search.pack(side="left", fill="x", expand=True, ipady=6, padx=6)
-        toolbar = tk.Frame(body, bg="#1c1c20")
+        toolbar = tk.Frame(body, bg=GLASS_BG)
         toolbar.pack(fill="x", padx=12, pady=6)
         listing = self._file_tree(body)
         listing.pack(fill="both", expand=True, padx=12, pady=4)
-        status = tk.Label(body, text="", bg="#1c1c20", fg=MUTED, anchor="w")
+        status = tk.Label(body, text="", bg=GLASS_BG, fg=MUTED, anchor="w")
         status.pack(fill="x", padx=12, pady=(2, 8))
 
         def refresh():
@@ -2617,7 +2703,7 @@ class Shell:
                            ("Renomear", renomear),
                            ("Apagar", apagar),
                            ("Captura de ecrã", self.screenshot)]:
-            tk.Button(toolbar, text=label, command=cmd, bg="#3a3a41", fg=TEXT,
+            tk.Button(toolbar, text=label, command=cmd, bg=GLASS_LIGHT, fg=TEXT,
                       borderwidth=0, padx=12, pady=6,
                       font=("DejaVu Sans", 11)).pack(side="left", padx=(0, 8))
 
@@ -2686,7 +2772,7 @@ class Shell:
         folder = HOME / "Documentos"
         folder.mkdir(exist_ok=True)
         note = folder / "nota.txt"
-        text = tk.Text(body, bg="#1c1c20", fg=TEXT, font=("DejaVu Sans", 13),
+        text = tk.Text(body, bg=GLASS_BG, fg=TEXT, font=("DejaVu Sans", 13),
                        insertbackground=TEXT, borderwidth=0, padx=12, pady=12)
         text.pack(fill="both", expand=True)
         if note.exists():
@@ -2694,11 +2780,11 @@ class Shell:
         def save():
             note.write_text(text.get("1.0", "end"))
             status.config(text=f"Guardado em {note}")
-        bar = tk.Frame(body, bg="#1c1c20")
+        bar = tk.Frame(body, bg=GLASS_BG)
         bar.pack(fill="x")
         tk.Button(bar, text="Guardar", command=save, bg=self.accent, fg="white",
                   borderwidth=0, padx=14, pady=6).pack(side="left", padx=10, pady=8)
-        status = tk.Label(bar, text=str(note), bg="#1c1c20", fg=MUTED)
+        status = tk.Label(bar, text=str(note), bg=GLASS_BG, fg=MUTED)
         status.pack(side="left")
 
     def app_loja(self):
@@ -2716,12 +2802,12 @@ class Shell:
                             "Debian (apt) e verifica atualizações "
                             "sem as instalar. Também: cao-loja "
                             "no terminal.",
-                 bg="#1c1c20", fg=MUTED, wraplength=790,
+                 bg=GLASS_BG, fg=MUTED, wraplength=790,
                  justify="left").pack(anchor="w", padx=12, pady=8)
-        controls = tk.Frame(body, bg="#1c1c20")
+        controls = tk.Frame(body, bg=GLASS_BG)
         controls.pack(fill="x", padx=12, pady=(0, 6))
         search = tk.Entry(controls, font=("DejaVu Sans", 12),
-                          bg="#232329", fg=TEXT,
+                          bg=GLASS_CARD, fg=TEXT,
                           insertbackground=TEXT, borderwidth=0)
         search.pack(side="left", fill="x", expand=True, ipady=7)
         search.insert(0, "")
@@ -2802,9 +2888,9 @@ class Shell:
             ("flatpak", "Flatpak — base para apps Flathub"),
         ]
         for pkg, desc in curated:
-            row = tk.Frame(body, bg="#232329")
+            row = tk.Frame(body, bg=GLASS_CARD)
             row.pack(fill="x", padx=12, pady=2)
-            tk.Label(row, text=desc, bg="#232329", fg=TEXT,
+            tk.Label(row, text=desc, bg=GLASS_CARD, fg=TEXT,
                      font=("DejaVu Sans", 11)).pack(
                          side="left", padx=10, pady=5)
             tk.Button(row, text="Instalar", bg=self.accent,
@@ -2862,7 +2948,7 @@ class Shell:
         entry.focus_force()
 
     def _settings_title(self, parent, text):
-        tk.Label(parent, text=text, bg="#1c1c20", fg=TEXT,
+        tk.Label(parent, text=text, bg=GLASS_BG, fg=TEXT,
                  font=("DejaVu Sans", 18, "bold")).pack(
                      anchor="w", padx=18, pady=(16, 10))
 
@@ -2942,15 +3028,15 @@ class Shell:
         sair.bind("<Button-1>", lambda e: self.root.destroy())
 
         # ----- conteúdo com scroll -----
-        outer = tk.Frame(body, bg="#1c1c20")
+        outer = tk.Frame(body, bg=GLASS_BG)
         outer.pack(side="left", fill="both", expand=True)
-        canvas = tk.Canvas(outer, bg="#1c1c20", highlightthickness=0)
+        canvas = tk.Canvas(outer, bg=GLASS_BG, highlightthickness=0)
         scrollbar = tk.Scrollbar(outer, orient="vertical",
                                  command=canvas.yview)
         canvas.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side="right", fill="y")
         canvas.pack(side="left", fill="both", expand=True)
-        content = tk.Frame(canvas, bg="#1c1c20")
+        content = tk.Frame(canvas, bg=GLASS_BG)
         content_id = canvas.create_window((0, 0), window=content,
                                           anchor="nw")
         content.bind("<Configure>", lambda e: canvas.configure(
@@ -2967,21 +3053,21 @@ class Shell:
 
         # ----- ajudantes de cartões (estilo Win11) -----
         def note(text):
-            tk.Label(content, text=text, bg="#1c1c20", fg=MUTED,
+            tk.Label(content, text=text, bg=GLASS_BG, fg=MUTED,
                      wraplength=640, justify="left").pack(
                          anchor="w", padx=18, pady=6)
 
         def card(title, subtitle=None):
-            frame = tk.Frame(content, bg="#232329")
+            frame = tk.Frame(content, bg=GLASS_CARD)
             frame.pack(fill="x", padx=18, pady=4)
-            left = tk.Frame(frame, bg="#232329")
+            left = tk.Frame(frame, bg=GLASS_CARD)
             left.pack(side="left", fill="x", expand=True, padx=14, pady=10)
-            tk.Label(left, text=title, bg="#232329", fg=TEXT, anchor="w",
+            tk.Label(left, text=title, bg=GLASS_CARD, fg=TEXT, anchor="w",
                      font=("DejaVu Sans", 12, "bold"),
                      wraplength=440, justify="left").pack(anchor="w")
             sub = None
             if subtitle:
-                sub = tk.Label(left, text=subtitle, bg="#232329",
+                sub = tk.Label(left, text=subtitle, bg=GLASS_CARD,
                                fg=MUTED, anchor="w", wraplength=440,
                                justify="left",
                                font=("DejaVu Sans", 10))
@@ -3017,7 +3103,7 @@ class Shell:
                 if on_change:
                     on_change(var.get())
             tk.Checkbutton(frame, variable=var, command=changed,
-                           bg="#232329", fg=TEXT, selectcolor=self.accent,
+                           bg=GLASS_CARD, fg=TEXT, selectcolor=self.accent,
                            activebackground="#232329",
                            activeforeground=TEXT).pack(
                                side="right", padx=14, pady=10)
@@ -3028,7 +3114,7 @@ class Shell:
                          "Sem definir, a omissão é «cao». É só o bloqueio "
                          "deste ambiente gráfico; não encripta o disco.")
             entry = tk.Entry(frame, show="●", font=("DejaVu Sans", 12),
-                             bg="#1c1c20", fg=TEXT, insertbackground=TEXT,
+                             bg=GLASS_BG, fg=TEXT, insertbackground=TEXT,
                              borderwidth=0, width=16)
             entry.pack(side="right", padx=(0, 12), pady=12, ipady=6)
             def save_lock():
@@ -3101,11 +3187,11 @@ class Shell:
                  "áudio para ele virar a saída de som. Sem "
                  "adaptador, o OS diz isso — não inventa ligações.")
             status = tk.Label(content, text="A verificar…",
-                              bg="#1c1c20", fg=TEXT, wraplength=640,
+                              bg=GLASS_BG, fg=TEXT, wraplength=640,
                               justify="left",
                               font=("DejaVu Sans", 12))
             status.pack(anchor="w", padx=18, pady=6)
-            listing = tk.Listbox(content, bg="#232329", fg=TEXT,
+            listing = tk.Listbox(content, bg=GLASS_CARD, fg=TEXT,
                                  font=("DejaVu Sans", 12), height=7,
                                  selectbackground=self.accent,
                                  borderwidth=0, activestyle="none")
@@ -3245,7 +3331,7 @@ class Shell:
                                     "--confirmar"]), False)],
             ]
             for row_items in rows:
-                row = tk.Frame(content, bg="#1c1c20")
+                row = tk.Frame(content, bg=GLASS_BG)
                 row.pack(anchor="w", padx=18, pady=3)
                 for label, cmd, accent in row_items:
                     tk.Button(row, text=label, command=cmd,
@@ -3283,11 +3369,11 @@ class Shell:
         # ----- Rede e Internet -----
         def show_rede():
             self._settings_title(content, "Rede e Internet")
-            status = tk.Label(content, text=self._net_text(), bg="#1c1c20",
+            status = tk.Label(content, text=self._net_text(), bg=GLASS_BG,
                               fg=TEXT, font=("DejaVu Sans", 12))
             status.pack(anchor="w", padx=18, pady=4)
             eth = tk.Label(content, text="Ethernet: a detetar…",
-                           bg="#232329", fg=TEXT, justify="left",
+                           bg=GLASS_CARD, fg=TEXT, justify="left",
                            anchor="w", padx=12,
                            font=("DejaVu Sans", 12))
             eth.pack(fill="x", padx=18, pady=(8, 2), ipady=8)
@@ -3319,17 +3405,17 @@ class Shell:
                         status.winfo_exists() and status.config(
                             text=self._net_text())))
                 threading.Thread(target=worker, daemon=True).start()
-            eth_row = tk.Frame(content, bg="#1c1c20")
+            eth_row = tk.Frame(content, bg=GLASS_BG)
             eth_row.pack(anchor="w", padx=18, pady=4)
             for label, cmd in [("Detetar Ethernet", eth_refresh),
                                ("Ligar Ethernet (DHCP)", eth_ligar),
                                ("Remoto entre PCs",
                                 lambda: self.open_app("remoto"))]:
                 tk.Button(eth_row, text=label, command=cmd,
-                          bg="#3a3a41", fg=TEXT, borderwidth=0,
+                          bg=GLASS_LIGHT, fg=TEXT, borderwidth=0,
                           padx=14, pady=8).pack(side="left", padx=(0, 8))
             eth_refresh()
-            listing = tk.Listbox(content, bg="#232329", fg=TEXT,
+            listing = tk.Listbox(content, bg=GLASS_CARD, fg=TEXT,
                                  font=("DejaVu Sans", 12), height=10,
                                  selectbackground=self.accent, borderwidth=0,
                                  activestyle="none")
@@ -3421,7 +3507,7 @@ class Shell:
                         self.notify("Rede", "Wi-Fi desligado." if ok else
                                     "Não consegui desligar o Wi-Fi.")))
                 threading.Thread(target=worker, daemon=True).start()
-            row = tk.Frame(content, bg="#1c1c20")
+            row = tk.Frame(content, bg=GLASS_BG)
             row.pack(anchor="w", padx=18, pady=4)
             for label, cmd, accent in [("Procurar redes", scan, False),
                                        ("Ligar", connect, True),
@@ -3438,10 +3524,10 @@ class Shell:
             frame = card("Cor de destaque",
                          f"Atual: {self.cfg.get('accent', 'laranja')}. "
                          "Mudar reinicia o ambiente gráfico.")
-            dots = tk.Frame(frame, bg="#232329")
+            dots = tk.Frame(frame, bg=GLASS_CARD)
             dots.pack(side="right", padx=12, pady=8)
             for name, (accent, _dark, _soft) in ACCENTS.items():
-                dot = tk.Label(dots, text="●", fg=accent, bg="#232329",
+                dot = tk.Label(dots, text="●", fg=accent, bg=GLASS_CARD,
                                font=("DejaVu Sans", 30), cursor="hand2")
                 dot.pack(side="left", padx=4)
                 dot.bind("<Button-1>",
@@ -3449,7 +3535,7 @@ class Shell:
             frame = card("Tema",
                          f"Atual: {self.cfg.get('theme', 'escuro')}. "
                          "Mudar reinicia o ambiente gráfico.")
-            for label, value in [("Claro", "claro"), ("Escuro", "escuro")]:
+            for label, value in [("Liquid Glass", "liquid-glass"), ("Claro", "claro")]:
                 card_button(frame, label,
                             lambda v=value: self._set_cfg("theme", v))
             frame = card("Tema de ícones",
@@ -3510,7 +3596,7 @@ class Shell:
                  f"{len(third)} app(s) com ficheiro .desktop visível em "
                  "/usr/share/applications ou na tua pasta pessoal. As apps "
                  "do próprio C_A OS estão no Launchpad.")
-            listing = tk.Listbox(content, bg="#232329", fg=TEXT,
+            listing = tk.Listbox(content, bg=GLASS_CARD, fg=TEXT,
                                  font=("DejaVu Sans", 12), height=12,
                                  selectbackground=self.accent, borderwidth=0,
                                  activestyle="none")
@@ -3524,10 +3610,10 @@ class Shell:
                 if sel and sel[0] < len(third):
                     self.open_app(third[sel[0]][0])
             listing.bind("<Double-Button-1>", open_selected)
-            row = tk.Frame(content, bg="#1c1c20")
+            row = tk.Frame(content, bg=GLASS_BG)
             row.pack(anchor="w", padx=18, pady=4)
             tk.Button(row, text="Abrir selecionada", command=open_selected,
-                      bg="#3a3a41", fg=TEXT, borderwidth=0, padx=14,
+                      bg=GLASS_LIGHT, fg=TEXT, borderwidth=0, padx=14,
                       pady=8).pack(side="left", padx=(0, 8))
             tk.Button(row, text="Abrir a Loja", bg=self.accent, fg="white",
                       borderwidth=0, padx=14, pady=8,
@@ -3552,7 +3638,7 @@ class Shell:
                               "Aparece no login, bloqueio e Definições. "
                               "Sem nome definido: Utilizador.")
             name_entry = tk.Entry(name_frame, font=("DejaVu Sans", 12),
-                                  bg="#1c1c20", fg=TEXT,
+                                  bg=GLASS_BG, fg=TEXT,
                                   insertbackground=TEXT, borderwidth=0,
                                   width=22)
             name_entry.insert(0, str(self.cfg.get("profile_name") or ""))
@@ -3590,7 +3676,7 @@ class Shell:
                     pass
                 return time.tzname[0]
             tz_frame = card("Fuso horário", current_tz())
-            tz_status = tk.Label(content, text="", bg="#1c1c20", fg=MUTED,
+            tz_status = tk.Label(content, text="", bg=GLASS_BG, fg=MUTED,
                                  wraplength=640, justify="left")
             def set_tz(zone):
                 tz_status.pack(anchor="w", padx=18, pady=4)
@@ -3635,10 +3721,10 @@ class Shell:
             # 27.10: seletor de idioma com procura (cao-idiomas)
             lang_frame = card("Língua / Language", "A carregar catálogo…")
             lang_search = tk.Entry(content, font=("DejaVu Sans", 12),
-                                   bg="#232329", fg=TEXT,
+                                   bg=GLASS_CARD, fg=TEXT,
                                    insertbackground=TEXT, borderwidth=0)
             lang_search.pack(fill="x", padx=18, pady=4, ipady=6)
-            lang_list = tk.Listbox(content, height=7, bg="#232329",
+            lang_list = tk.Listbox(content, height=7, bg=GLASS_CARD,
                                    fg=TEXT, borderwidth=0,
                                    font=("DejaVu Sans", 12),
                                    selectbackground=self.accent)
@@ -3707,7 +3793,7 @@ class Shell:
                 "guardado: " + ("Português (PT)" if saved_layout == "pt"
                                 else "Inglês (US)") +
                 ". @ no PT: AltGr+2 · @ no US: Shift+2.")
-            kb_status = tk.Label(content, text="", bg="#1c1c20",
+            kb_status = tk.Label(content, text="", bg=GLASS_BG,
                                  fg=MUTED, wraplength=640, justify="left")
             def set_keyboard(layout):
                 kb_status.pack(anchor="w", padx=18, pady=4)
@@ -3738,7 +3824,7 @@ class Shell:
         def show_acessibilidade():
             self._settings_title(content, "Acessibilidade")
             acess = _acess_load()
-            status = tk.Label(content, text="", bg="#1c1c20",
+            status = tk.Label(content, text="", bg=GLASS_BG,
                               fg=MUTED, wraplength=640,
                               justify="left")
             status.pack(anchor="w", padx=18, pady=6)
@@ -3772,7 +3858,7 @@ class Shell:
                         "ligado" if var.get() else "desligado"))
                 tk.Checkbutton(
                     frame, variable=var, command=changed,
-                    bg="#232329", fg=TEXT, selectcolor=self.accent,
+                    bg=GLASS_CARD, fg=TEXT, selectcolor=self.accent,
                     activebackground="#232329",
                     activeforeground=TEXT).pack(
                         side="right", padx=14, pady=10)
@@ -3828,7 +3914,7 @@ class Shell:
                          "Escreve e prime Ler (voz "
                          + str(acess["leitor"]["voz"]) + ").")
             falar_entry = tk.Entry(
-                frame, font=("DejaVu Sans", 12), bg="#1c1c20",
+                frame, font=("DejaVu Sans", 12), bg=GLASS_BG,
                 fg=TEXT, insertbackground=TEXT, borderwidth=0,
                 width=26)
             falar_entry.pack(side="right", padx=(0, 8), pady=12,
@@ -3858,7 +3944,7 @@ class Shell:
                  "(cao-parental). Definições e Ajuda ficam sempre "
                  "acessíveis. Honesto: é um controlo do shell — "
                  "terminal/outro utilizador/sudo contornam.")
-            status = tk.Label(content, text="", bg="#1c1c20",
+            status = tk.Label(content, text="", bg=GLASS_BG,
                               fg=MUTED, wraplength=640,
                               justify="left")
             status.pack(anchor="w", padx=18, pady=6)
@@ -3877,7 +3963,7 @@ class Shell:
             def entry_row(title, subtitle, width=12):
                 frame = card(title, subtitle)
                 entry = tk.Entry(frame, font=("DejaVu Sans", 12),
-                                 bg="#1c1c20", fg=TEXT,
+                                 bg=GLASS_BG, fg=TEXT,
                                  insertbackground=TEXT,
                                  borderwidth=0, width=width)
                 entry.pack(side="right", padx=(0, 8), pady=12,
@@ -3956,7 +4042,7 @@ class Shell:
                  "Marca as apps permitidas e guarda (PIN). "
                  "Nenhuma marcada = todas as apps.")
             checks = {}
-            grid = tk.Frame(content, bg="#1c1c20")
+            grid = tk.Frame(content, bg=GLASS_BG)
             grid.pack(anchor="w", padx=18, pady=4)
             apps = [(i, n) for i, _g, n in
                     self.apps(unfiltered=True)
@@ -3966,7 +4052,7 @@ class Shell:
                 var = tk.BooleanVar(value=app_id in allowed)
                 checks[app_id] = var
                 tk.Checkbutton(
-                    grid, text=nome, variable=var, bg="#1c1c20",
+                    grid, text=nome, variable=var, bg=GLASS_BG,
                     fg=TEXT, selectcolor=self.accent,
                     activebackground="#1c1c20",
                     activeforeground=TEXT,
@@ -4005,7 +4091,7 @@ class Shell:
         def show_som():
             self._settings_title(content, "Som")
             vol, muted = self._volume()
-            label = tk.Label(content, bg="#1c1c20", fg=TEXT,
+            label = tk.Label(content, bg=GLASS_BG, fg=TEXT,
                              font=("DejaVu Sans", 13))
             label.pack(anchor="w", padx=18, pady=6)
             def describe(value, is_muted):
@@ -4014,7 +4100,7 @@ class Shell:
                 return f"Volume: {value}%" + ("  ·  mudo" if is_muted else "")
             label.config(text=describe(vol, muted))
             scale = tk.Scale(content, from_=0, to=100, orient="horizontal",
-                             length=420, bg="#1c1c20", fg=TEXT,
+                             length=420, bg=GLASS_BG, fg=TEXT,
                              troughcolor=GLASS_LIGHT, highlightthickness=0,
                              sliderrelief="flat", showvalue=False)
             scale.pack(anchor="w", padx=18, pady=6)
@@ -4041,16 +4127,16 @@ class Shell:
                  "(xrandr). Espelhar mostra o mesmo nos dois; "
                  "estender alarga a área de trabalho.")
             status = tk.Label(content, text="A ler monitores…",
-                              bg="#1c1c20", fg=TEXT, wraplength=640,
+                              bg=GLASS_BG, fg=TEXT, wraplength=640,
                               justify="left",
                               font=("DejaVu Sans", 12))
             status.pack(anchor="w", padx=18, pady=6)
-            listing = tk.Listbox(content, bg="#232329", fg=TEXT,
+            listing = tk.Listbox(content, bg=GLASS_CARD, fg=TEXT,
                                  font=("DejaVu Sans", 12), height=5,
                                  selectbackground=self.accent,
                                  borderwidth=0, activestyle="none")
             listing.pack(fill="x", padx=18, pady=6)
-            modes_box = tk.Listbox(content, bg="#232329", fg=TEXT,
+            modes_box = tk.Listbox(content, bg=GLASS_CARD, fg=TEXT,
                                    font=("DejaVu Sans", 12), height=6,
                                    selectbackground=self.accent,
                                    borderwidth=0, activestyle="none")
@@ -4171,7 +4257,7 @@ class Shell:
                  ("Atualizar monitores", lambda: refresh(), False)],
             ]
             for row_items in rows:
-                row = tk.Frame(content, bg="#1c1c20")
+                row = tk.Frame(content, bg=GLASS_BG)
                 row.pack(anchor="w", padx=18, pady=3)
                 for label, cmd, accent in row_items:
                     tk.Button(row, text=label, command=cmd,
@@ -4188,17 +4274,17 @@ class Shell:
                  "quente. O horário automático é reaplicado pelo "
                  "shell a cada minuto com a sessão aberta.")
             night_status = tk.Label(content, text="A ler…",
-                                    bg="#1c1c20", fg=TEXT,
+                                    bg=GLASS_BG, fg=TEXT,
                                     wraplength=640, justify="left",
                                     font=("DejaVu Sans", 12))
             night_status.pack(anchor="w", padx=18, pady=4)
             temp_label = tk.Label(content, text="Temperatura: 2700 K",
-                                  bg="#1c1c20", fg=MUTED,
+                                  bg=GLASS_BG, fg=MUTED,
                                   font=("DejaVu Sans", 11))
             temp_label.pack(anchor="w", padx=18, pady=(6, 0))
             temp = tk.Scale(content, from_=1800, to=6500,
                             orient="horizontal", length=420,
-                            resolution=100, bg="#1c1c20", fg=TEXT,
+                            resolution=100, bg=GLASS_BG, fg=TEXT,
                             troughcolor=GLASS_LIGHT,
                             highlightthickness=0, sliderrelief="flat",
                             showvalue=False)
@@ -4206,20 +4292,20 @@ class Shell:
             temp.set(2700)
             temp.config(command=lambda v: temp_label.config(
                 text=f"Temperatura: {int(float(v))} K"))
-            sched = tk.Frame(content, bg="#1c1c20")
+            sched = tk.Frame(content, bg=GLASS_BG)
             sched.pack(anchor="w", padx=18, pady=6)
-            tk.Label(sched, text="Horário:", bg="#1c1c20", fg=TEXT,
+            tk.Label(sched, text="Horário:", bg=GLASS_BG, fg=TEXT,
                      font=("DejaVu Sans", 11)).pack(side="left")
             inicio = tk.Entry(sched, width=6,
-                              font=("DejaVu Sans", 12), bg="#232329",
+                              font=("DejaVu Sans", 12), bg=GLASS_CARD,
                               fg=TEXT, insertbackground=TEXT,
                               borderwidth=0, justify="center")
             inicio.insert(0, "21:00")
             inicio.pack(side="left", padx=6, ipady=5)
-            tk.Label(sched, text="–", bg="#1c1c20", fg=MUTED).pack(
+            tk.Label(sched, text="–", bg=GLASS_BG, fg=MUTED).pack(
                 side="left")
             fim = tk.Entry(sched, width=6,
-                           font=("DejaVu Sans", 12), bg="#232329",
+                           font=("DejaVu Sans", 12), bg=GLASS_CARD,
                            fg=TEXT, insertbackground=TEXT,
                            borderwidth=0, justify="center")
             fim.insert(0, "07:00")
@@ -4261,7 +4347,7 @@ class Shell:
                     self.root.after(0, fill)
                 threading.Thread(target=worker, daemon=True).start()
 
-            row = tk.Frame(content, bg="#1c1c20")
+            row = tk.Frame(content, bg=GLASS_BG)
             row.pack(anchor="w", padx=18, pady=3)
             for label, cmd, accent in [
                     ("Ligar agora",
@@ -4369,33 +4455,33 @@ class Shell:
             # documentacao, barra de progresso e reinicio.
             self._settings_title(content, "C_A Update")
             ver = self._release_info()
-            hero = tk.Frame(content, bg="#24242a")
+            hero = tk.Frame(content, bg=GLASS_CARD)
             hero.pack(fill="x", padx=18, pady=(4, 10))
             tk.Label(hero, text="⬇", bg=self.accent, fg="white",
                      font=("DejaVu Sans", 30, "bold"),
                      width=3, height=2).pack(side="left", padx=16, pady=14)
-            col = tk.Frame(hero, bg="#24242a"); col.pack(side="left", pady=10)
-            titulo = tk.Label(col, text="C_A OS", bg="#24242a", fg=TEXT,
+            col = tk.Frame(hero, bg=GLASS_CARD); col.pack(side="left", pady=10)
+            titulo = tk.Label(col, text="C_A OS", bg=GLASS_CARD, fg=TEXT,
                               font=("DejaVu Sans", 20, "bold"))
             titulo.pack(anchor="w")
-            estado = tk.Label(col, bg="#24242a", fg="#b9b9c4",
+            estado = tk.Label(col, bg=GLASS_CARD, fg="#b9b9c4",
                 text=f"Versão {ver.get('version')} · Build {ver.get('build')}",
                 font=("DejaVu Sans", 12), wraplength=560, justify="left")
             estado.pack(anchor="w")
-            desc = tk.Label(content, bg="#1c1c20", fg=TEXT, justify="left",
+            desc = tk.Label(content, bg=GLASS_BG, fg=TEXT, justify="left",
                 wraplength=680, font=("DejaVu Sans", 11),
                 text=(ver.get("description") or "A verificar…"))
             desc.pack(anchor="w", padx=18, pady=4)
-            barra_fundo = tk.Frame(content, bg="#3a3a41", height=10)
+            barra_fundo = tk.Frame(content, bg=GLASS_LIGHT, height=10)
             barra_fundo.pack(fill="x", padx=18, pady=(12, 4))
             barra = tk.Frame(barra_fundo, bg=self.accent, height=10, width=1)
             barra.place(x=0, y=0, relheight=1)
-            etapa = tk.Label(content, text="", bg="#1c1c20", fg="#b9b9c4",
+            etapa = tk.Label(content, text="", bg=GLASS_BG, fg="#b9b9c4",
                              font=("DejaVu Sans", 11))
             etapa.pack(anchor="w", padx=18)
             detalhes = tk.Text(content, bg="#141418", fg="#9a9aa5", height=6,
                 font=("DejaVu Sans Mono", 9), borderwidth=0, wrap="word")
-            botoes = tk.Frame(content, bg="#1c1c20")
+            botoes = tk.Frame(content, bg=GLASS_BG)
             botoes.pack(anchor="w", padx=18, pady=12)
             info = {"remoto": None}
             def por_barra(pct):
@@ -4459,7 +4545,7 @@ class Shell:
                     self.root.after(0, done)
                 threading.Thread(target=work, daemon=True).start()
             verificar_btn = tk.Button(botoes, text="Verificar atualizações",
-                borderwidth=0, padx=14, pady=8, bg="#3a3a41", fg=TEXT,
+                borderwidth=0, padx=14, pady=8, bg=GLASS_LIGHT, fg=TEXT,
                 font=("DejaVu Sans", 11), command=verificar)
             verificar_btn.pack(side="left", padx=(0, 8))
             atualizar = tk.Button(botoes, text="Atualizar agora",
@@ -4467,7 +4553,7 @@ class Shell:
                 font=("DejaVu Sans", 11, "bold"), state="disabled", command=aplicar)
             atualizar.pack(side="left", padx=(0, 8))
             tk.Button(botoes, text="Documentação de todas as atualizações",
-                borderwidth=0, padx=14, pady=8, bg="#3a3a41", fg=TEXT,
+                borderwidth=0, padx=14, pady=8, bg=GLASS_LIGHT, fg=TEXT,
                 font=("DejaVu Sans", 11),
                 command=lambda: subprocess.Popen(["xdg-open",
                     "/usr/share/cao/atualizacoes.html"
@@ -4480,7 +4566,7 @@ class Shell:
                 if mostrar["on"]: detalhes.pack(fill="x", padx=18, pady=6)
                 else: detalhes.pack_forget()
             tk.Button(content, text="Detalhes técnicos", borderwidth=0,
-                bg="#1c1c20", fg="#9a9aa5", font=("DejaVu Sans", 10),
+                bg=GLASS_BG, fg="#9a9aa5", font=("DejaVu Sans", 10),
                 command=alternar).pack(anchor="w", padx=18)
             if is_admin():
                 # 27.9: linha de updates separada do admin, so
@@ -4691,21 +4777,21 @@ class Shell:
                  "um .conf do teu fornecedor/servidor — o C_A OS "
                  "não inclui servidor VPN nem kill switch.")
             fw_status = tk.Label(content, text="A verificar a "
-                                 "firewall…", bg="#1c1c20", fg=TEXT,
+                                 "firewall…", bg=GLASS_BG, fg=TEXT,
                                  wraplength=640, justify="left",
                                  font=("DejaVu Sans", 12))
             fw_status.pack(anchor="w", padx=18, pady=6)
-            rules = tk.Listbox(content, bg="#232329", fg=TEXT,
+            rules = tk.Listbox(content, bg=GLASS_CARD, fg=TEXT,
                                font=("DejaVu Sans", 12), height=6,
                                selectbackground=self.accent,
                                borderwidth=0, activestyle="none")
             rules.pack(fill="x", padx=18, pady=6)
             fw_state = {"rules": []}
             vpn_status = tk.Label(content, text="A verificar a "
-                                  "VPN…", bg="#1c1c20", fg=TEXT,
+                                  "VPN…", bg=GLASS_BG, fg=TEXT,
                                   wraplength=640, justify="left",
                                   font=("DejaVu Sans", 12))
-            vpn_list = tk.Listbox(content, bg="#232329", fg=TEXT,
+            vpn_list = tk.Listbox(content, bg=GLASS_CARD, fg=TEXT,
                                   font=("DejaVu Sans", 12), height=4,
                                   selectbackground=self.accent,
                                   borderwidth=0, activestyle="none")
@@ -4802,7 +4888,7 @@ class Shell:
                 threading.Thread(target=worker, daemon=True).start()
 
             def fw_row(items):
-                row = tk.Frame(content, bg="#1c1c20")
+                row = tk.Frame(content, bg=GLASS_BG)
                 row.pack(anchor="w", padx=18, pady=3)
                 for label, cmd, accent in items:
                     tk.Button(row, text=label, command=cmd,
@@ -4826,12 +4912,12 @@ class Shell:
                 ("Atualizar", refresh, False),
                 ("Apagar regra escolhida",
                  lambda: apagar_regra(), False)])
-            porta_row = tk.Frame(content, bg="#1c1c20")
+            porta_row = tk.Frame(content, bg=GLASS_BG)
             porta_row.pack(anchor="w", padx=18, pady=3)
             tk.Label(porta_row, text="Porta/serviço:",
-                     bg="#1c1c20", fg=MUTED).pack(side="left")
+                     bg=GLASS_BG, fg=MUTED).pack(side="left")
             porta = tk.Entry(porta_row, font=("DejaVu Sans", 12),
-                             bg="#232329", fg=TEXT,
+                             bg=GLASS_CARD, fg=TEXT,
                              insertbackground=TEXT, borderwidth=0,
                              width=14)
             porta.pack(side="left", padx=8, ipady=6)
@@ -4914,7 +5000,7 @@ class Shell:
                  "falta, diz isso. Em desktop/VM não há bateria "
                  "para medir.")
             status = tk.Label(content, text="A ler a bateria…",
-                              bg="#1c1c20", fg=TEXT, wraplength=640,
+                              bg=GLASS_BG, fg=TEXT, wraplength=640,
                               justify="left",
                               font=("DejaVu Sans", 13))
             status.pack(anchor="w", padx=18, pady=8)
@@ -4954,7 +5040,7 @@ class Shell:
                  "xinput; gestos de 3/4 dedos não são do "
                  "libinput — precisam de daemon extra, o OS diz "
                  "isso em vez de fingir.")
-            status = tk.Label(content, text="A ler…", bg="#1c1c20",
+            status = tk.Label(content, text="A ler…", bg=GLASS_BG,
                               fg=TEXT, wraplength=640,
                               justify="left",
                               font=("DejaVu Sans", 12))
@@ -4974,7 +5060,7 @@ class Shell:
                      ("uva", "Uva", "#1e1033", "#e9d5ff"),
                      ("oceano", "Oceano", "#04202b", "#c9f2ff"),
                      ("papel", "Papel", "#f7f0dd", "#33302a")]
-            tema_row = tk.Frame(content, bg="#1c1c20")
+            tema_row = tk.Frame(content, bg=GLASS_BG)
             tema_row.pack(anchor="w", padx=18, pady=4)
 
             def run_cli(args, titulo="Terminal e touchpad"):
@@ -5023,7 +5109,7 @@ class Shell:
                              "ligado" if var.get()
                              else "desligado"])
                 tk.Checkbutton(frame, variable=var,
-                               command=changed, bg="#232329",
+                               command=changed, bg=GLASS_CARD,
                                fg=TEXT, selectcolor=self.accent,
                                activebackground="#232329",
                                activeforeground=TEXT).pack(
@@ -5057,7 +5143,7 @@ class Shell:
                              "Aceleração libinput, de -1 (lento) "
                              "a 1 (rápido)")
             vel = tk.Scale(vel_frame, from_=-100, to=100,
-                           orient="horizontal", bg="#232329",
+                           orient="horizontal", bg=GLASS_CARD,
                            fg=TEXT, highlightthickness=0,
                            length=220)
             vel.pack(side="right", padx=12, pady=8)
@@ -5193,10 +5279,10 @@ class Shell:
         body = self.window("relogio", "Relógio", 420, 300)
         if body is None:
             return
-        label = tk.Label(body, text="", bg="#1c1c20", fg=TEXT,
+        label = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT,
                          font=("DejaVu Sans", 44, "bold"))
         label.pack(expand=True)
-        date = tk.Label(body, text="", bg="#1c1c20", fg=MUTED,
+        date = tk.Label(body, text="", bg=GLASS_BG, fg=MUTED,
                         font=("DejaVu Sans", 14))
         date.pack()
         def upd():
@@ -5235,9 +5321,9 @@ class Shell:
                             "últimos 50 textos neste computador - "
                             "não copies palavras-passe com o "
                             "histórico ligado.",
-                 bg="#1c1c20", fg=MUTED, wraplength=580,
+                 bg=GLASS_BG, fg=MUTED, wraplength=580,
                  justify="left").pack(anchor="w", padx=16, pady=(0, 8))
-        listing = tk.Listbox(body, bg="#232329", fg=TEXT,
+        listing = tk.Listbox(body, bg=GLASS_CARD, fg=TEXT,
                              font=("DejaVu Sans", 12),
                              selectbackground=self.accent,
                              borderwidth=0, activestyle="none")
@@ -5306,7 +5392,7 @@ class Shell:
             self.app_clipboard()
 
         listing.bind("<Double-Button-1>", copiar)
-        row = tk.Frame(body, bg="#1c1c20")
+        row = tk.Frame(body, bg=GLASS_BG)
         row.pack(fill="x", padx=16, pady=(6, 14))
         for label, cmd, accent in [
                 ("Copiar", copiar, True),
@@ -5330,9 +5416,9 @@ class Shell:
         tk.Label(body, text="Silencia as notificações emergentes "
                             "enquanto o temporizador corre. Ficam "
                             "guardadas no centro (⚑) para depois.",
-                 bg="#1c1c20", fg=MUTED, wraplength=400,
+                 bg=GLASS_BG, fg=MUTED, wraplength=400,
                  justify="left").pack(anchor="w", padx=18, pady=(0, 10))
-        status = tk.Label(body, text="", bg="#1c1c20",
+        status = tk.Label(body, text="", bg=GLASS_BG,
                           fg=self.accent_soft,
                           font=("DejaVu Sans", 30, "bold"))
         status.pack(pady=10)
@@ -5362,7 +5448,7 @@ class Shell:
             self._focus_was_active = False
             refresh()
 
-        row = tk.Frame(body, bg="#1c1c20")
+        row = tk.Frame(body, bg=GLASS_BG)
         row.pack(pady=8)
         for label, minutos in [("15 min", 15), ("25 min", 25),
                                ("50 min", 50), ("Sem limite", 0)]:
@@ -5371,12 +5457,12 @@ class Shell:
                       bg=self.accent, fg="white", borderwidth=0,
                       padx=14, pady=9).pack(side="left", padx=5)
         tk.Button(body, text="Desligar Foco", command=desligar,
-                  bg="#2c2c33", fg=TEXT, borderwidth=0, padx=16,
+                  bg=GLASS, fg=TEXT, borderwidth=0, padx=16,
                   pady=9).pack(pady=8)
         tk.Label(body, text="Também: Central de Controlo, "
                             "Definições > Backup e foco, ou no "
                             "terminal: cao-foco ligar 25",
-                 bg="#1c1c20", fg=MUTED, wraplength=400,
+                 bg=GLASS_BG, fg=MUTED, wraplength=400,
                  justify="left").pack(anchor="w", padx=18, pady=8)
         refresh()
 
@@ -5396,24 +5482,24 @@ class Shell:
                             "fact, pi/e/tau) e gráfica de "
                             "f(x). Sem cálculo simbólico: "
                             "não resolve equações.",
-                 bg="#1c1c20", fg=MUTED, wraplength=920,
+                 bg=GLASS_BG, fg=MUTED, wraplength=920,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
         expr = tk.StringVar(value=initial or "")
         tk.Entry(body, textvariable=expr,
                  font=("DejaVu Sans", 20), justify="right",
-                 bg="#232329", fg=TEXT, insertbackground=TEXT,
+                 bg=GLASS_CARD, fg=TEXT, insertbackground=TEXT,
                  borderwidth=0).pack(fill="x", padx=16,
                                       pady=(0, 6), ipady=10)
-        resultado = tk.Label(body, text="", bg="#1c1c20",
+        resultado = tk.Label(body, text="", bg=GLASS_BG,
                              fg=TEXT, anchor="e",
                              font=("DejaVu Sans", 16, "bold"))
         resultado.pack(fill="x", padx=16)
         graus = tk.BooleanVar(value=False)
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16, pady=4)
         tk.Checkbutton(form, text="Graus (senão radianos)",
-                       variable=graus, bg="#1c1c20", fg=TEXT,
+                       variable=graus, bg=GLASS_BG, fg=TEXT,
                        selectcolor="#2c2c33",
                        activebackground="#1c1c20").pack(
                            side="left", padx=(0, 12))
@@ -5424,7 +5510,7 @@ class Shell:
         canvas = tk.Canvas(body, height=250, bg="#111114",
                            highlightthickness=0)
         canvas.pack(fill="both", expand=True, padx=16, pady=6)
-        historico = tk.Listbox(body, bg="#232329", fg=MUTED,
+        historico = tk.Listbox(body, bg=GLASS_CARD, fg=MUTED,
                                font=("DejaVu Sans", 11),
                                height=5,
                                selectbackground=self.accent,
@@ -5539,7 +5625,7 @@ class Shell:
                 ["4", "5", "6", "*", "x", "fact(", "abs(",
                  "C"],
                 ["1", "2", "3", "-", "0", ".", "+", "="]):
-            row = tk.Frame(body, bg="#1c1c20")
+            row = tk.Frame(body, bg=GLASS_BG)
             row.pack(fill="x", padx=16, pady=2)
             for key in row_keys:
                 tk.Button(
@@ -5602,20 +5688,20 @@ class Shell:
         tk.Label(body, text="O que ocupa espaço — só analisa, "
                             "nunca apaga. Apagar é na app "
                             "Ficheiros (lixo recupera-se).",
-                 bg="#1c1c20", fg=MUTED, wraplength=800,
+                 bg=GLASS_BG, fg=MUTED, wraplength=800,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
-        usage = tk.Label(body, text="", bg="#1c1c20", fg=TEXT,
+        usage = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT,
                          font=("DejaVu Sans", 13, "bold"))
         usage.pack(anchor="w", padx=16)
-        bar = tk.Canvas(body, height=22, bg="#232329",
+        bar = tk.Canvas(body, height=22, bg=GLASS_CARD,
                         highlightthickness=0)
         bar.pack(fill="x", padx=16, pady=8)
-        status = tk.Label(body, text="A analisar…", bg="#1c1c20",
+        status = tk.Label(body, text="A analisar…", bg=GLASS_BG,
                           fg=MUTED, anchor="w", wraplength=800,
                           justify="left")
         status.pack(fill="x", padx=16, pady=4)
-        listing = tk.Listbox(body, bg="#232329", fg=TEXT,
+        listing = tk.Listbox(body, bg=GLASS_CARD, fg=TEXT,
                              font=("DejaVu Sans", 12), height=14,
                              selectbackground=self.accent,
                              borderwidth=0, activestyle="none")
@@ -5718,7 +5804,7 @@ class Shell:
             else:
                 self.app_ficheiros(str(path.parent))
 
-        row = tk.Frame(body, bg="#1c1c20")
+        row = tk.Frame(body, bg=GLASS_BG)
         row.pack(anchor="w", padx=16, pady=(0, 14))
         for label, cmd, accent in [
                 ("Atualizar", lambda: refresh(), True),
@@ -5770,20 +5856,20 @@ class Shell:
                             "PIN para descarregar ficheiros desta "
                             "pasta. É HTTP sem encriptação: só em "
                             "rede de confiança, nunca Wi-Fi público.",
-                 bg="#1c1c20", fg=MUTED, wraplength=770,
+                 bg=GLASS_BG, fg=MUTED, wraplength=770,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
-        status = tk.Label(body, text="A verificar…", bg="#1c1c20",
+        status = tk.Label(body, text="A verificar…", bg=GLASS_BG,
                           fg=TEXT, font=("DejaVu Sans", 13),
                           wraplength=770, justify="left")
         status.pack(anchor="w", padx=16, pady=4)
         pasta_var = tk.StringVar(value=str(HOME / "Partilha"))
-        row = tk.Frame(body, bg="#1c1c20")
+        row = tk.Frame(body, bg=GLASS_BG)
         row.pack(anchor="w", padx=16, pady=6)
-        tk.Label(row, text="Pasta:", bg="#1c1c20", fg=MUTED).pack(
+        tk.Label(row, text="Pasta:", bg=GLASS_BG, fg=MUTED).pack(
             side="left")
         tk.Entry(row, textvariable=pasta_var, width=44,
-                 font=("DejaVu Sans", 12), bg="#232329", fg=TEXT,
+                 font=("DejaVu Sans", 12), bg=GLASS_CARD, fg=TEXT,
                  insertbackground=TEXT, borderwidth=0).pack(
                      side="left", padx=8, ipady=6)
 
@@ -5796,17 +5882,17 @@ class Shell:
                 pasta_var.set(path)
                 refresh_files()
         tk.Button(row, text="Escolher…", command=choose_folder,
-                  bg="#3a3a41", fg=TEXT, borderwidth=0, padx=12,
+                  bg=GLASS_LIGHT, fg=TEXT, borderwidth=0, padx=12,
                   pady=7, font=("DejaVu Sans", 11)).pack(side="left")
         receber = tk.BooleanVar(value=False)
         tk.Checkbutton(
             body, text="Aceitar envios do outro aparelho "
                        "(sem isto, só descarrega)",
-            variable=receber, bg="#1c1c20", fg=TEXT,
+            variable=receber, bg=GLASS_BG, fg=TEXT,
             selectcolor="#2c2c33", activebackground="#1c1c20",
             font=("DejaVu Sans", 12)).pack(anchor="w", padx=16,
                                             pady=4)
-        listing = tk.Listbox(body, bg="#232329", fg=TEXT,
+        listing = tk.Listbox(body, bg=GLASS_CARD, fg=TEXT,
                              font=("DejaVu Sans", 12), height=8,
                              selectbackground=self.accent,
                              borderwidth=0, activestyle="none")
@@ -5861,7 +5947,7 @@ class Shell:
                 args.append("--receber")
             act(args)
 
-        row2 = tk.Frame(body, bg="#1c1c20")
+        row2 = tk.Frame(body, bg=GLASS_BG)
         row2.pack(anchor="w", padx=16, pady=(0, 14))
         for label, cmd, accent in [
                 ("Começar a partilhar", iniciar, True),
@@ -5892,11 +5978,11 @@ class Shell:
                             "omissão, tudo no computador). Texto "
                             "pequeno ou desfocado sai com erros — "
                             "confere sempre.",
-                 bg="#1c1c20", fg=MUTED, wraplength=800,
+                 bg=GLASS_BG, fg=MUTED, wraplength=800,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
         estado = tk.Label(body, text="A verificar o tesseract…",
-                          bg="#1c1c20", fg=TEXT, wraplength=800,
+                          bg=GLASS_BG, fg=TEXT, wraplength=800,
                           justify="left")
         estado.pack(anchor="w", padx=16, pady=2)
         # Pre-preenche com a captura mais recente, se houver.
@@ -5911,12 +5997,12 @@ class Shell:
         except Exception:
             pass
         imagem_var = tk.StringVar(value=_ultima)
-        row = tk.Frame(body, bg="#1c1c20")
+        row = tk.Frame(body, bg=GLASS_BG)
         row.pack(anchor="w", padx=16, pady=6)
-        tk.Label(row, text="Imagem:", bg="#1c1c20",
+        tk.Label(row, text="Imagem:", bg=GLASS_BG,
                  fg=MUTED).pack(side="left")
         tk.Entry(row, textvariable=imagem_var, width=46,
-                 font=("DejaVu Sans", 12), bg="#232329", fg=TEXT,
+                 font=("DejaVu Sans", 12), bg=GLASS_CARD, fg=TEXT,
                  insertbackground=TEXT, borderwidth=0).pack(
                      side="left", padx=8, ipady=6)
         preview = tk.Label(body, bg="#101014", fg=MUTED,
@@ -5947,22 +6033,22 @@ class Shell:
                 imagem_var.set(path)
                 show_preview(path)
         tk.Button(row, text="Escolher…", command=choose_image,
-                  bg="#3a3a41", fg=TEXT, borderwidth=0, padx=12,
+                  bg=GLASS_LIGHT, fg=TEXT, borderwidth=0, padx=12,
                   pady=7, font=("DejaVu Sans", 11)).pack(side="left")
         lingua = tk.StringVar(value="por")
-        row_l = tk.Frame(body, bg="#1c1c20")
+        row_l = tk.Frame(body, bg=GLASS_BG)
         row_l.pack(anchor="w", padx=16, pady=2)
-        tk.Label(row_l, text="Língua:", bg="#1c1c20",
+        tk.Label(row_l, text="Língua:", bg=GLASS_BG,
                  fg=MUTED).pack(side="left")
         for valor, rotulo in (("por", "Português"),
                               ("eng", "Inglês"),
                               ("por+eng", "Português + inglês")):
             tk.Radiobutton(row_l, text=rotulo, value=valor,
-                           variable=lingua, bg="#1c1c20", fg=TEXT,
+                           variable=lingua, bg=GLASS_BG, fg=TEXT,
                            selectcolor="#2c2c33",
                            activebackground="#1c1c20").pack(
                                side="left", padx=6)
-        resultado = tk.Text(body, bg="#232329", fg=TEXT,
+        resultado = tk.Text(body, bg=GLASS_CARD, fg=TEXT,
                             font=("DejaVu Sans", 13), height=9,
                             borderwidth=0, wrap="word",
                             insertbackground=TEXT)
@@ -6009,7 +6095,7 @@ class Shell:
                 Path(path).write_text(texto + "\n")
                 self.notify("OCR", f"Guardado em {path}", "ocr")
 
-        row2 = tk.Frame(body, bg="#1c1c20")
+        row2 = tk.Frame(body, bg=GLASS_BG)
         row2.pack(anchor="w", padx=16, pady=(0, 14))
         for label, cmd, accent in [
                 ("Ler texto", lambda: ler(), True),
@@ -6043,23 +6129,23 @@ class Shell:
         tk.Label(body, text="Grava pelo microfone para "
                             "~/Notas-de-voz. Sem transcrição nem "
                             "nuvem: são os teus ficheiros de áudio.",
-                 bg="#1c1c20", fg=MUTED, wraplength=770,
+                 bg=GLASS_BG, fg=MUTED, wraplength=770,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
-        status = tk.Label(body, text="A verificar…", bg="#1c1c20",
+        status = tk.Label(body, text="A verificar…", bg=GLASS_BG,
                           fg=TEXT, font=("DejaVu Sans", 13),
                           wraplength=770, justify="left")
         status.pack(anchor="w", padx=16, pady=4)
         nome_var = tk.StringVar(value="")
-        row = tk.Frame(body, bg="#1c1c20")
+        row = tk.Frame(body, bg=GLASS_BG)
         row.pack(anchor="w", padx=16, pady=6)
-        tk.Label(row, text="Nome (opcional):", bg="#1c1c20",
+        tk.Label(row, text="Nome (opcional):", bg=GLASS_BG,
                  fg=MUTED).pack(side="left")
         tk.Entry(row, textvariable=nome_var, width=30,
-                 font=("DejaVu Sans", 12), bg="#232329", fg=TEXT,
+                 font=("DejaVu Sans", 12), bg=GLASS_CARD, fg=TEXT,
                  insertbackground=TEXT, borderwidth=0).pack(
                      side="left", padx=8, ipady=6)
-        listing = tk.Listbox(body, bg="#232329", fg=TEXT,
+        listing = tk.Listbox(body, bg=GLASS_CARD, fg=TEXT,
                              font=("DejaVu Sans", 12), height=10,
                              selectbackground=self.accent,
                              borderwidth=0, activestyle="none")
@@ -6152,7 +6238,7 @@ class Shell:
             state["confirmar_apagar"] = None
             act(["cao-voz", "apagar", num, "--confirmar"])
 
-        row2 = tk.Frame(body, bg="#1c1c20")
+        row2 = tk.Frame(body, bg=GLASS_BG)
         row2.pack(anchor="w", padx=16, pady=(0, 14))
         for label, cmd, accent in [
                 ("● Gravar", gravar, True),
@@ -6205,7 +6291,7 @@ class Shell:
                             "partilhado — sem conta, nada em "
                             "segundo plano. Eliminações não se "
                             "propagam.",
-                 bg="#1c1c20", fg=MUTED, wraplength=850,
+                 bg=GLASS_BG, fg=MUTED, wraplength=850,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
         hoje = datetime.date.today()
@@ -6214,28 +6300,28 @@ class Shell:
         meses = ["janeiro", "fevereiro", "março", "abril",
                  "maio", "junho", "julho", "agosto", "setembro",
                  "outubro", "novembro", "dezembro"]
-        topo = tk.Frame(body, bg="#1c1c20")
+        topo = tk.Frame(body, bg=GLASS_BG)
         topo.pack(fill="x", padx=16)
-        titulo_mes = tk.Label(topo, text="", bg="#1c1c20", fg=TEXT,
+        titulo_mes = tk.Label(topo, text="", bg=GLASS_BG, fg=TEXT,
                               font=("DejaVu Sans", 16, "bold"))
         titulo_mes.pack(side="left")
         for label, delta in (("›", 1), ("Hoje", 0), ("‹", -1)):
             tk.Button(topo, text=label,
                       command=lambda d=delta: navegar(d),
-                      bg="#3a3a41", fg=TEXT, borderwidth=0,
+                      bg=GLASS_LIGHT, fg=TEXT, borderwidth=0,
                       padx=12, pady=5,
                       font=("DejaVu Sans", 11)).pack(
                           side="right", padx=(6, 0))
-        meio = tk.Frame(body, bg="#1c1c20")
+        meio = tk.Frame(body, bg=GLASS_BG)
         meio.pack(fill="both", expand=True, padx=16, pady=8)
-        grelha = tk.Frame(meio, bg="#232329")
+        grelha = tk.Frame(meio, bg=GLASS_CARD)
         grelha.pack(side="left", fill="y", padx=(0, 12))
-        listing = tk.Listbox(meio, bg="#232329", fg=TEXT,
+        listing = tk.Listbox(meio, bg=GLASS_CARD, fg=TEXT,
                              font=("DejaVu Sans", 12),
                              selectbackground=self.accent,
                              borderwidth=0, activestyle="none")
         listing.pack(side="left", fill="both", expand=True)
-        status = tk.Label(body, text="", bg="#1c1c20", fg=MUTED,
+        status = tk.Label(body, text="", bg=GLASS_BG, fg=MUTED,
                           wraplength=850, justify="left")
         status.pack(anchor="w", padx=16, pady=(0, 4))
 
@@ -6256,7 +6342,7 @@ class Shell:
             for i, dia in enumerate(
                     ("seg", "ter", "qua", "qui", "sex", "sáb",
                      "dom")):
-                tk.Label(grelha, text=dia, bg="#232329", fg=MUTED,
+                tk.Label(grelha, text=dia, bg=GLASS_CARD, fg=MUTED,
                          width=5,
                          font=("DejaVu Sans", 10)).grid(
                              row=0, column=i, padx=2, pady=4)
@@ -6340,7 +6426,7 @@ class Shell:
             campos = {}
             win = tk.Toplevel(body)
             win.title("Novo evento")
-            win.configure(bg="#1c1c20")
+            win.configure(bg=GLASS_BG)
             win.geometry("460x380")
             for rotulo, chave, omissao in (
                     ("Título", "titulo", ""),
@@ -6349,11 +6435,11 @@ class Shell:
                     ("Fim (vazio = +1 h / dia seguinte)",
                      "fim", ""),
                     ("Local", "local", "")):
-                tk.Label(win, text=rotulo, bg="#1c1c20", fg=MUTED,
+                tk.Label(win, text=rotulo, bg=GLASS_BG, fg=MUTED,
                          anchor="w").pack(fill="x", padx=16,
                                           pady=(10, 2))
                 entry = tk.Entry(win, font=("DejaVu Sans", 12),
-                                 bg="#232329", fg=TEXT,
+                                 bg=GLASS_CARD, fg=TEXT,
                                  insertbackground=TEXT,
                                  borderwidth=0)
                 entry.insert(0, omissao)
@@ -6361,7 +6447,7 @@ class Shell:
                 campos[chave] = entry
             dia_var = tk.BooleanVar(value=False)
             tk.Checkbutton(win, text="Dia inteiro",
-                           variable=dia_var, bg="#1c1c20", fg=TEXT,
+                           variable=dia_var, bg=GLASS_BG, fg=TEXT,
                            selectcolor=self.accent,
                            activebackground="#1c1c20",
                            activeforeground=TEXT).pack(
@@ -6409,7 +6495,7 @@ class Shell:
             if path:
                 act(["cao-calendario", cmd, path])
 
-        row = tk.Frame(body, bg="#1c1c20")
+        row = tk.Frame(body, bg=GLASS_BG)
         row.pack(anchor="w", padx=16, pady=(0, 14))
         for label, cmd, accent in [
                 ("+ Novo evento", adicionar, True),
@@ -6460,26 +6546,26 @@ class Shell:
                             "nem localização por IP. Offline "
                             "mostra a última previsão guardada, "
                             "com a idade.",
-                 bg="#1c1c20", fg=MUTED, wraplength=810,
+                 bg=GLASS_BG, fg=MUTED, wraplength=810,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16)
         campos = {}
         for rotulo, chave, largura in (
                 ("Lugar (nome)", "nome", 26),
                 ("Latitude", "lat", 12),
                 ("Longitude", "lon", 12)):
-            tk.Label(form, text=rotulo, bg="#1c1c20", fg=MUTED,
+            tk.Label(form, text=rotulo, bg=GLASS_BG, fg=MUTED,
                      font=("DejaVu Sans", 10)).pack(side="left",
                                                     padx=(0, 4))
             entry = tk.Entry(form, width=largura,
                              font=("DejaVu Sans", 12),
-                             bg="#232329", fg=TEXT,
+                             bg=GLASS_CARD, fg=TEXT,
                              insertbackground=TEXT, borderwidth=0)
             entry.pack(side="left", padx=(0, 12), ipady=6)
             campos[chave] = entry
-        output = tk.Text(body, bg="#232329", fg=TEXT,
+        output = tk.Text(body, bg=GLASS_CARD, fg=TEXT,
                          font=("DejaVu Sans", 13), borderwidth=0,
                          wrap="word")
         output.pack(fill="both", expand=True, padx=16, pady=10)
@@ -6521,7 +6607,7 @@ class Shell:
                  campos["nome"].get().strip() or "Local",
                  campos["lat"].get().strip(),
                  campos["lon"].get().strip()])
-        row = tk.Frame(body, bg="#1c1c20")
+        row = tk.Frame(body, bg=GLASS_BG)
         row.pack(anchor="w", padx=16, pady=(0, 14))
         for label, cmd, accent in [
                 ("Procurar lugar", procurar, False),
@@ -6555,18 +6641,18 @@ class Shell:
             return
         self._app_header(body, "monitor", "Monitor do sistema")
         resumo = tk.Label(body, text="A medir CPU/RAM…",
-                          bg="#232329", fg=TEXT, justify="left",
+                          bg=GLASS_CARD, fg=TEXT, justify="left",
                           anchor="w", font=("DejaVu Sans", 13),
                           padx=14, pady=10)
         resumo.pack(fill="x", padx=16, pady=(0, 8))
-        listing = tk.Listbox(body, bg="#232329", fg=TEXT,
+        listing = tk.Listbox(body, bg=GLASS_CARD, fg=TEXT,
                              font=("DejaVu Sans Mono", 11),
                              selectbackground=self.accent,
                              borderwidth=0, activestyle="none")
         listing.pack(fill="both", expand=True, padx=16, pady=4)
         status = tk.Label(body, text="CPU medida entre duas "
                                      "amostras curtas (/proc).",
-                          bg="#1c1c20", fg=MUTED)
+                          bg=GLASS_BG, fg=MUTED)
         status.pack(anchor="w", padx=16, pady=4)
         state = {"pids": [], "ordenar": "cpu", "confirmar": None,
                  "auto": True}
@@ -6632,7 +6718,7 @@ class Shell:
                 self.root.after(0, lambda: (
                     status.config(text=out), refresh()))
             threading.Thread(target=worker, daemon=True).start()
-        row = tk.Frame(body, bg="#1c1c20")
+        row = tk.Frame(body, bg=GLASS_BG)
         row.pack(anchor="w", padx=16, pady=(0, 14))
         for label, cmd, accent in [
                 ("Atualizar", refresh, True),
@@ -6653,7 +6739,7 @@ class Shell:
         return self._cli23(args, timeout=timeout)
 
     def _botoes24(self, parent, botoes):
-        row = tk.Frame(parent, bg="#1c1c20")
+        row = tk.Frame(parent, bg=GLASS_BG)
         row.pack(anchor="w", padx=16, pady=(0, 8))
         for label, cmd, accent in botoes:
             tk.Button(row, text=label, command=cmd,
@@ -6665,11 +6751,11 @@ class Shell:
         return row
 
     def _campo24(self, parent, rotulo, largura=30):
-        tk.Label(parent, text=rotulo, bg="#1c1c20", fg=MUTED,
+        tk.Label(parent, text=rotulo, bg=GLASS_BG, fg=MUTED,
                  font=("DejaVu Sans", 10)).pack(side="left",
                                                 padx=(0, 4))
         entry = tk.Entry(parent, width=largura,
-                         font=("DejaVu Sans", 12), bg="#232329",
+                         font=("DejaVu Sans", 12), bg=GLASS_CARD,
                          fg=TEXT, insertbackground=TEXT,
                          borderwidth=0)
         entry.pack(side="left", padx=(0, 10), ipady=6)
@@ -6690,10 +6776,10 @@ class Shell:
                             "rodar, anotar texto por cima) — "
                             "sempre num ficheiro novo, o "
                             "original fica intacto.",
-                 bg="#1c1c20", fg=MUTED, wraplength=920,
+                 bg=GLASS_BG, fg=MUTED, wraplength=920,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16)
         caminho = self._campo24(form, "PDF", 52)
         pendente = getattr(self, "_pdf_pendente", "")
@@ -6701,17 +6787,17 @@ class Shell:
             caminho.insert(0, pendente)
             self._pdf_pendente = ""
         pagina_lbl = tk.Label(form, text="Página –/–",
-                              bg="#1c1c20", fg=TEXT,
+                              bg=GLASS_BG, fg=TEXT,
                               font=("DejaVu Sans", 12, "bold"))
         pagina_lbl.pack(side="left", padx=6)
-        imagem = tk.Label(body, bg="#232329", fg=MUTED,
+        imagem = tk.Label(body, bg=GLASS_CARD, fg=MUTED,
                           text="Abre um PDF para ver a página.")
         imagem.pack(fill="both", expand=True, padx=16, pady=8)
-        output = tk.Text(body, height=5, bg="#232329", fg=TEXT,
+        output = tk.Text(body, height=5, bg=GLASS_CARD, fg=TEXT,
                          font=("DejaVu Sans", 11), borderwidth=0,
                          wrap="word")
         output.pack(fill="x", padx=16, pady=(0, 8))
-        form2 = tk.Frame(body, bg="#1c1c20")
+        form2 = tk.Frame(body, bg=GLASS_BG)
         form2.pack(fill="x", padx=16)
         texto = self._campo24(form2, "Texto/anotação", 52)
         state = {"pagina": 1, "total": 0, "dpi": 150,
@@ -6882,22 +6968,22 @@ class Shell:
                             "extrair com proteção contra "
                             "caminhos perigosos. .7z/.rar não "
                             "vêm na imagem.",
-                 bg="#1c1c20", fg=MUTED, wraplength=860,
+                 bg=GLASS_BG, fg=MUTED, wraplength=860,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16)
         caminho = self._campo24(form, "Arquivo", 56)
         pendente = getattr(self, "_arquivos_pendente", "")
         if pendente:
             caminho.insert(0, pendente)
             self._arquivos_pendente = ""
-        listing = tk.Listbox(body, bg="#232329", fg=TEXT,
+        listing = tk.Listbox(body, bg=GLASS_CARD, fg=TEXT,
                              font=("DejaVu Sans Mono", 11),
                              selectbackground=self.accent,
                              borderwidth=0, activestyle="none")
         listing.pack(fill="both", expand=True, padx=16, pady=8)
-        status = tk.Label(body, text="", bg="#1c1c20", fg=MUTED,
+        status = tk.Label(body, text="", bg=GLASS_BG, fg=MUTED,
                           wraplength=860, justify="left")
         status.pack(anchor="w", padx=16, pady=(0, 4))
 
@@ -6991,20 +7077,20 @@ class Shell:
         if body is None:
             return
         self._app_header(body, "fontes", "Fontes")
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16)
         procura = self._campo24(form, "Procurar", 28)
         preview = tk.Label(
             body, text="C_A OS — AaBbCc 1234567890",
-            bg="#232329", fg=TEXT,
+            bg=GLASS_CARD, fg=TEXT,
             font=("DejaVu Sans", 26), pady=14)
         preview.pack(fill="x", padx=16, pady=8)
-        listing = tk.Listbox(body, bg="#232329", fg=TEXT,
+        listing = tk.Listbox(body, bg=GLASS_CARD, fg=TEXT,
                              font=("DejaVu Sans", 12),
                              selectbackground=self.accent,
                              borderwidth=0, activestyle="none")
         listing.pack(fill="both", expand=True, padx=16, pady=4)
-        status = tk.Label(body, text="", bg="#1c1c20", fg=MUTED,
+        status = tk.Label(body, text="", bg=GLASS_BG, fg=MUTED,
                           wraplength=860, justify="left")
         status.pack(anchor="w", padx=16, pady=(0, 4))
         state = {"linhas": [], "confirmar": None}
@@ -7126,18 +7212,18 @@ class Shell:
                             "comandos em que confias: correm "
                             "com os teus privilégios em cada "
                             "login.",
-                 bg="#1c1c20", fg=MUTED, wraplength=860,
+                 bg=GLASS_BG, fg=MUTED, wraplength=860,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
-        listing = tk.Listbox(body, bg="#232329", fg=TEXT,
+        listing = tk.Listbox(body, bg=GLASS_CARD, fg=TEXT,
                              font=("DejaVu Sans", 12),
                              selectbackground=self.accent,
                              borderwidth=0, activestyle="none")
         listing.pack(fill="both", expand=True, padx=16, pady=4)
-        status = tk.Label(body, text="", bg="#1c1c20", fg=MUTED,
+        status = tk.Label(body, text="", bg=GLASS_BG, fg=MUTED,
                           wraplength=860, justify="left")
         status.pack(anchor="w", padx=16, pady=(0, 4))
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16)
         nome = self._campo24(form, "Nome", 20)
         comando = self._campo24(form, "Comando", 34)
@@ -7255,19 +7341,19 @@ class Shell:
                             "Música): toca com ffplay, "
                             "playlists guardadas neste PC. "
                             "Sem streaming nem conta.",
-                 bg="#1c1c20", fg=MUTED, wraplength=860,
+                 bg=GLASS_BG, fg=MUTED, wraplength=860,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16)
         procura = self._campo24(form, "Procurar", 24)
         playlist = self._campo24(form, "Playlist", 20)
-        listing = tk.Listbox(body, bg="#232329", fg=TEXT,
+        listing = tk.Listbox(body, bg=GLASS_CARD, fg=TEXT,
                              font=("DejaVu Sans", 12),
                              selectbackground=self.accent,
                              borderwidth=0, activestyle="none")
         listing.pack(fill="both", expand=True, padx=16, pady=6)
-        status = tk.Label(body, text="", bg="#1c1c20",
+        status = tk.Label(body, text="", bg=GLASS_BG,
                           fg=MUTED, wraplength=860,
                           justify="left")
         status.pack(anchor="w", padx=16, pady=(0, 4))
@@ -7377,7 +7463,7 @@ class Shell:
         if body is None:
             return
         self._app_header(body, "imagem", "Imagens")
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16)
         caminho = self._campo24(form, "Imagem", 48)
         preview = tk.Label(body, bg="#111114", fg=MUTED,
@@ -7385,7 +7471,7 @@ class Shell:
                                 "webp/gif/bmp/tiff).")
         preview.pack(fill="both", expand=True, padx=16,
                      pady=8)
-        status = tk.Label(body, text="", bg="#1c1c20",
+        status = tk.Label(body, text="", bg=GLASS_BG,
                           fg=MUTED, wraplength=920,
                           justify="left")
         status.pack(anchor="w", padx=16, pady=(0, 4))
@@ -7519,23 +7605,23 @@ class Shell:
                             "(AES-256-GCM). Sem nuvem. Se "
                             "esqueceres a mestra, não há "
                             "recuperação.",
-                 bg="#1c1c20", fg=MUTED, wraplength=860,
+                 bg=GLASS_BG, fg=MUTED, wraplength=860,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16)
         mestra = self._campo24(form, "Mestra", 26)
         mestra.config(show="•")
-        listing = tk.Listbox(body, bg="#232329", fg=TEXT,
+        listing = tk.Listbox(body, bg=GLASS_CARD, fg=TEXT,
                              font=("DejaVu Sans", 12),
                              selectbackground=self.accent,
                              borderwidth=0, activestyle="none")
         listing.pack(fill="both", expand=True, padx=16, pady=6)
-        status = tk.Label(body, text="", bg="#1c1c20",
+        status = tk.Label(body, text="", bg=GLASS_BG,
                           fg=MUTED, wraplength=860,
                           justify="left")
         status.pack(anchor="w", padx=16, pady=(0, 4))
-        form2 = tk.Frame(body, bg="#1c1c20")
+        form2 = tk.Frame(body, bg=GLASS_BG)
         form2.pack(fill="x", padx=16)
         nome = self._campo24(form2, "Nome", 18)
         utilizador = self._campo24(form2, "Utilizador", 18)
@@ -7663,15 +7749,15 @@ class Shell:
             return
         self._app_header(body, "pomodoro",
                          "Pomodoro e hábitos")
-        relogio = tk.Label(body, text="--:--", bg="#1c1c20",
+        relogio = tk.Label(body, text="--:--", bg=GLASS_BG,
                            fg=TEXT,
                            font=("DejaVu Sans", 54, "bold"))
         relogio.pack(pady=(6, 0))
         fase = tk.Label(body, text="Pomodoro parado",
-                        bg="#1c1c20", fg=MUTED,
+                        bg=GLASS_BG, fg=MUTED,
                         font=("DejaVu Sans", 14))
         fase.pack(pady=(0, 8))
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16)
         campos = {}
         for rotulo, chave, omissao in (
@@ -7682,14 +7768,14 @@ class Shell:
             entry = self._campo24(form, rotulo, 5)
             entry.insert(0, omissao)
             campos[chave] = entry
-        habitos_frame = tk.Frame(body, bg="#1c1c20")
+        habitos_frame = tk.Frame(body, bg=GLASS_BG)
         habitos_frame.pack(fill="both", expand=True,
                            padx=16, pady=8)
-        status = tk.Label(body, text="", bg="#1c1c20",
+        status = tk.Label(body, text="", bg=GLASS_BG,
                           fg=MUTED, wraplength=860,
                           justify="left")
         status.pack(anchor="w", padx=16, pady=(0, 4))
-        form2 = tk.Frame(body, bg="#1c1c20")
+        form2 = tk.Frame(body, bg=GLASS_BG)
         form2.pack(fill="x", padx=16)
         novo_habito = self._campo24(form2, "Novo hábito", 24)
         state = {"fase": None}
@@ -7715,7 +7801,7 @@ class Shell:
                     for filho in habitos_frame.winfo_children():
                         filho.destroy()
                     tk.Label(habitos_frame, text="Hábitos de "
-                             "hoje", bg="#1c1c20", fg=TEXT,
+                             "hoje", bg=GLASS_BG, fg=TEXT,
                              font=("DejaVu Sans", 13,
                                    "bold")).pack(anchor="w")
                     for linha in out.splitlines():
@@ -7723,7 +7809,7 @@ class Shell:
                         if len(partes) < 4:
                             tk.Label(
                                 habitos_frame, text=linha,
-                                bg="#1c1c20", fg=MUTED).pack(
+                                bg=GLASS_BG, fg=MUTED).pack(
                                     anchor="w")
                             continue
                         var = tk.BooleanVar(
@@ -7742,13 +7828,13 @@ class Shell:
                                  f"({partes[2]}, "
                                  f"{partes[3]})",
                             variable=var, command=alternar,
-                            bg="#1c1c20", fg=TEXT,
+                            bg=GLASS_BG, fg=TEXT,
                             selectcolor="#2c2c33",
                             activebackground="#1c1c20",
                             font=("DejaVu Sans", 12)).pack(
                                 anchor="w")
                     tk.Label(habitos_frame, text=stats,
-                             bg="#1c1c20", fg=MUTED,
+                             bg=GLASS_BG, fg=MUTED,
                              justify="left").pack(
                                  anchor="w", pady=(8, 0))
                 self.root.after(0, done)
@@ -7846,19 +7932,19 @@ class Shell:
                             "Vídeos): reproduz com ffplay "
                             "na janela dele. Sem streaming, "
                             "sem conta, sem DRM.",
-                 bg="#1c1c20", fg=MUTED, wraplength=860,
+                 bg=GLASS_BG, fg=MUTED, wraplength=860,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16)
         procura = self._campo24(form, "Procurar", 24)
         inicio = self._campo24(form, "Começar no seg.", 8)
-        listing = tk.Listbox(body, bg="#232329", fg=TEXT,
+        listing = tk.Listbox(body, bg=GLASS_CARD, fg=TEXT,
                              font=("DejaVu Sans", 12),
                              selectbackground=self.accent,
                              borderwidth=0, activestyle="none")
         listing.pack(fill="both", expand=True, padx=16, pady=6)
-        status = tk.Label(body, text="", bg="#1c1c20",
+        status = tk.Label(body, text="", bg=GLASS_BG,
                           fg=MUTED, wraplength=860,
                           justify="left")
         status.pack(anchor="w", padx=16, pady=(0, 4))
@@ -7971,16 +8057,16 @@ class Shell:
                             "(pasta Livros). Epub com DRM "
                             "não abre; imagens/CSS do epub "
                             "ficam de fora — só o texto.",
-                 bg="#1c1c20", fg=MUTED, wraplength=920,
+                 bg=GLASS_BG, fg=MUTED, wraplength=920,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16)
         procura = self._campo24(form, "Procurar na estante", 20)
         termo = self._campo24(form, "Procurar no livro", 20)
-        meio = tk.Frame(body, bg="#1c1c20")
+        meio = tk.Frame(body, bg=GLASS_BG)
         meio.pack(fill="both", expand=True, padx=16, pady=6)
-        estante = tk.Listbox(meio, bg="#232329", fg=TEXT,
+        estante = tk.Listbox(meio, bg=GLASS_CARD, fg=TEXT,
                              font=("DejaVu Sans", 12),
                              width=34,
                              selectbackground=self.accent,
@@ -7991,7 +8077,7 @@ class Shell:
                          wrap="word", borderwidth=0,
                          padx=18, pady=14)
         pagina.pack(side="left", fill="both", expand=True)
-        status = tk.Label(body, text="", bg="#1c1c20",
+        status = tk.Label(body, text="", bg=GLASS_BG,
                           fg=MUTED, wraplength=920,
                           justify="left")
         status.pack(anchor="w", padx=16, pady=(0, 4))
@@ -8132,10 +8218,10 @@ class Shell:
                             "dados…) e moeda OFFLINE: taxas "
                             "de referência aproximadas da "
                             "app, nunca em tempo real.",
-                 bg="#1c1c20", fg=MUTED, wraplength=860,
+                 bg=GLASS_BG, fg=MUTED, wraplength=860,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16, pady=4)
         valor = self._campo24(form, "Valor", 14)
         valor.insert(0, "10")
@@ -8143,17 +8229,17 @@ class Shell:
         de.insert(0, "km")
         para = self._campo24(form, "Para", 12)
         para.insert(0, "milha")
-        resultado = tk.Label(body, text="", bg="#1c1c20",
+        resultado = tk.Label(body, text="", bg=GLASS_BG,
                              fg=TEXT, wraplength=860,
                              justify="left",
                              font=("DejaVu Sans", 15, "bold"))
         resultado.pack(anchor="w", padx=16, pady=8)
-        ajuda = tk.Label(body, text="", bg="#232329",
+        ajuda = tk.Label(body, text="", bg=GLASS_CARD,
                          fg=MUTED, wraplength=860,
                          justify="left",
                          font=("DejaVu Sans Mono", 11))
         ajuda.pack(fill="both", expand=True, padx=16, pady=6)
-        form2 = tk.Frame(body, bg="#1c1c20")
+        form2 = tk.Frame(body, bg=GLASS_BG)
         form2.pack(fill="x", padx=16, pady=4)
         taxa_de = self._campo24(form2, "A minha taxa: 1", 8)
         taxa_de.insert(0, "EUR")
@@ -8207,7 +8293,7 @@ class Shell:
                             "50 EUR → USD (moeda). "
                             "Unidades: cao-conversor "
                             "unidades CATEGORIA.",
-                 bg="#1c1c20", fg=MUTED, wraplength=860,
+                 bg=GLASS_BG, fg=MUTED, wraplength=860,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
         mostrar_ajuda()
@@ -8224,14 +8310,14 @@ class Shell:
         if body is None:
             return
         self._app_header(body, "codigo", "Código")
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16, pady=4)
         caminho = self._campo24(form, "Ficheiro", 52)
         estado = tk.Label(body, text="Editor básico com "
                           "realce de sintaxe (Python, JS, "
                           "HTML, CSS, JSON, Bash, C). Sem "
                           "autocomplete nem executar código.",
-                          bg="#1c1c20", fg=MUTED, wraplength=920,
+                          bg=GLASS_BG, fg=MUTED, wraplength=920,
                           justify="left")
         estado.pack(anchor="w", padx=16, pady=(0, 6))
         texto = tk.Text(body, bg="#111116", fg="#e8e8ee",
@@ -8338,7 +8424,7 @@ class Shell:
             else:
                 estado.config(text=f"Não encontrado: {termo}")
 
-        form2 = tk.Frame(body, bg="#1c1c20")
+        form2 = tk.Frame(body, bg=GLASS_BG)
         form2.pack(fill="x", padx=16, pady=4)
         procura = self._campo24(form2, "Procurar", 24)
         self._botoes24(body, [
@@ -8376,10 +8462,10 @@ class Shell:
                  "ramos e diferenças. Sem push/pull nem "
                  "rede — sincronizar é no Terminal com o "
                  "git completo.",
-                 bg="#1c1c20", fg=MUTED, wraplength=880,
+                 bg=GLASS_BG, fg=MUTED, wraplength=880,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16, pady=4)
         pasta = self._campo24(form, "Repositório", 44)
         pasta.insert(0, str(HOME / "projeto"))
@@ -8388,11 +8474,11 @@ class Shell:
                         font=("DejaVu Sans Mono", 11),
                         padx=12, pady=10, wrap="word")
         saida.pack(fill="both", expand=True, padx=16, pady=6)
-        form2 = tk.Frame(body, bg="#1c1c20")
+        form2 = tk.Frame(body, bg=GLASS_BG)
         form2.pack(fill="x", padx=16, pady=4)
         mensagem = self._campo24(form2, "Mensagem do commit",
                                  36)
-        form3 = tk.Frame(body, bg="#1c1c20")
+        form3 = tk.Frame(body, bg=GLASS_BG)
         form3.pack(fill="x", padx=16, pady=4)
         nome = self._campo24(form3, "Identidade: nome", 20)
         email = self._campo24(form3, "email", 24)
@@ -8445,15 +8531,15 @@ class Shell:
         if body is None:
             return
         self._app_header(body, "markdown", "Markdown")
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16, pady=4)
         caminho = self._campo24(form, "Ficheiro .md", 44)
         estado = tk.Label(body, text="Escreve à esquerda, "
                           "vê à direita. Exportar gera HTML "
                           "seguro (scripts escapados).",
-                          bg="#1c1c20", fg=MUTED)
+                          bg=GLASS_BG, fg=MUTED)
         estado.pack(anchor="w", padx=16, pady=(0, 6))
-        colunas = tk.Frame(body, bg="#1c1c20")
+        colunas = tk.Frame(body, bg=GLASS_BG)
         colunas.pack(fill="both", expand=True, padx=16, pady=4)
         editor = tk.Text(colunas, bg="#111116", fg="#e8e8ee",
                          insertbackground=TEXT, borderwidth=0,
@@ -8620,14 +8706,14 @@ class Shell:
                  "(offline, até 213 bytes) e lê QR de uma "
                  "imagem (sem câmara). O conteúdo lido é "
                  "mostrado, nunca aberto sozinho.",
-                 bg="#1c1c20", fg=MUTED, wraplength=880,
+                 bg=GLASS_BG, fg=MUTED, wraplength=880,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16, pady=4)
         texto = self._campo24(form, "Texto / link", 44)
         texto.insert(0, "https://exemplo.pt/cao-os")
-        meio = tk.Frame(body, bg="#1c1c20")
+        meio = tk.Frame(body, bg=GLASS_BG)
         meio.pack(fill="both", expand=True, padx=16, pady=4)
         imagem_lbl = tk.Canvas(meio, bg="#ffffff", width=320,
                                height=320, highlightthickness=0)
@@ -8639,7 +8725,7 @@ class Shell:
                             font=("DejaVu Sans Mono", 11),
                             padx=12, pady=10, wrap="word")
         resultado.pack(side="left", fill="both", expand=True)
-        form2 = tk.Frame(body, bg="#1c1c20")
+        form2 = tk.Frame(body, bg=GLASS_BG)
         form2.pack(fill="x", padx=16, pady=4)
         guardar_em = self._campo24(form2, "Guardar PNG em", 30)
         guardar_em.insert(0, str(HOME / "codigo-qr.png"))
@@ -8710,13 +8796,13 @@ class Shell:
                  "e borracha; guarda PNG. Básico e honesto: "
                  "sem camadas, sem vetores, sem pressão da "
                  "caneta.",
-                 bg="#1c1c20", fg=MUTED, wraplength=960,
+                 bg=GLASS_BG, fg=MUTED, wraplength=960,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 6))
         estado = {"cor": "#111111", "ferramenta": "pincel",
                   "tracos": [], "formas": [], "atual": None,
                   "inicio": None}
-        barra = tk.Frame(body, bg="#1c1c20")
+        barra = tk.Frame(body, bg=GLASS_BG)
         barra.pack(anchor="w", padx=16, pady=2)
         for cor in ("#111111", "#e03131", "#ff7a1a", "#f2c94c",
                     "#2f9e44", "#1971c2", "#7048e8",
@@ -8726,7 +8812,7 @@ class Shell:
                           cor=c, ferramenta="pincel")
                       ).pack(side="left", padx=2, ipady=6)
         espessura = tk.Scale(barra, from_=1, to=30, orient="h",
-                             bg="#1c1c20", fg=TEXT,
+                             bg=GLASS_BG, fg=TEXT,
                              highlightthickness=0, length=130,
                              label="Espessura")
         espessura.set(5)
@@ -8819,11 +8905,11 @@ class Shell:
             estado["atual"] = None
             redesenhar()
         tela.bind("<ButtonRelease-1>", soltar)
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16, pady=2)
         guardar_em = self._campo24(form, "Guardar PNG em", 34)
         guardar_em.insert(0, str(HOME / "desenho.png"))
-        resultado = tk.Label(body, text="", bg="#1c1c20",
+        resultado = tk.Label(body, text="", bg=GLASS_BG,
                              fg=MUTED, wraplength=960,
                              justify="left")
         resultado.pack(anchor="w", padx=16)
@@ -8900,7 +8986,7 @@ class Shell:
                  "para selecionar; Shift+clique noutro "
                  "liga os dois. Guardado neste PC; sem "
                  "colaboração em tempo real.",
-                 bg="#1c1c20", fg=MUTED, wraplength=960,
+                 bg=GLASS_BG, fg=MUTED, wraplength=960,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 6))
         ficheiro = HOME / ".config/cao/mapamental.json"
@@ -8940,7 +9026,7 @@ class Shell:
                                     "Mapa mental", "Cartões",
                                     "Tradutor", "Estudar"):
                 no["x"], no["y"] = posicoes[no["id"]]
-        quadro = tk.Canvas(body, bg="#232329", width=960,
+        quadro = tk.Canvas(body, bg=GLASS_CARD, width=960,
                            height=430, highlightthickness=0)
         quadro.pack(padx=16, pady=6)
         sel = {"id": None, "arrastar": None}
@@ -9002,10 +9088,10 @@ class Shell:
         quadro.bind("<ButtonRelease-1>",
                     lambda ev: (guardar(dados),
                                 sel.update(arrastar=None)))
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16, pady=2)
         novo = self._campo24(form, "Novo nó", 30)
-        resultado = tk.Label(body, text="", bg="#1c1c20",
+        resultado = tk.Label(body, text="", bg=GLASS_BG,
                              fg=MUTED, wraplength=960,
                              justify="left")
         resultado.pack(anchor="w", padx=16)
@@ -9067,7 +9153,7 @@ class Shell:
                  "acertar adia a revisão (caixas de "
                  "Leitner 1/2/4/7/14 dias), falhar volta "
                  "para hoje. Local, sem conta.",
-                 bg="#1c1c20", fg=MUTED, wraplength=860,
+                 bg=GLASS_BG, fg=MUTED, wraplength=860,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 6))
         ficheiro = HOME / ".config/cao/cartoes.json"
@@ -9091,11 +9177,11 @@ class Shell:
             except Exception:
                 return {"cartoes": []}
         cartao_lbl = tk.Label(
-            body, text="", bg="#2c2c33", fg=TEXT,
+            body, text="", bg=GLASS, fg=TEXT,
             font=("DejaVu Sans", 22, "bold"), wraplength=780,
             height=6)
         cartao_lbl.pack(fill="x", padx=40, pady=14, ipady=30)
-        info = tk.Label(body, text="", bg="#1c1c20", fg=MUTED)
+        info = tk.Label(body, text="", bg=GLASS_BG, fg=MUTED)
         info.pack(anchor="w", padx=16)
         fila = {"ids": [], "atual": None, "virado": False}
 
@@ -9146,7 +9232,7 @@ class Shell:
             ("Não sei ✗", lambda: avaliar(False), False),
             ("Atualizar", proximo, False),
         ])
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16, pady=8)
         frente = self._campo24(form, "Frente", 24)
         verso = self._campo24(form, "Verso", 24)
@@ -9188,21 +9274,21 @@ class Shell:
                  "curtas. Honesto: sem gramática nem "
                  "contexto — não é tradução fluente; o que "
                  "não conhece fica marcado [palavra?].",
-                 bg="#1c1c20", fg=MUTED, wraplength=860,
+                 bg=GLASS_BG, fg=MUTED, wraplength=860,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
         direcao = {"de": "pt"}
-        form = tk.Frame(body, bg="#1c1c20")
+        form = tk.Frame(body, bg=GLASS_BG)
         form.pack(fill="x", padx=16, pady=4)
         texto = self._campo24(form, "Texto", 52)
         texto.insert(0, "Bom dia! Obrigado, amigo. "
                      "O cão e o gato estão em casa.")
         resultado = tk.Label(
-            body, text="", bg="#2c2c33", fg=TEXT,
+            body, text="", bg=GLASS, fg=TEXT,
             font=("DejaVu Sans", 18, "bold"), wraplength=840,
             justify="left")
         resultado.pack(fill="x", padx=16, pady=12, ipady=18)
-        nota = tk.Label(body, text="", bg="#1c1c20", fg=MUTED,
+        nota = tk.Label(body, text="", bg=GLASS_BG, fg=MUTED,
                         wraplength=860, justify="left")
         nota.pack(anchor="w", padx=16)
 
@@ -9223,7 +9309,7 @@ class Shell:
             traduzir()
         botao_dir = tk.Button(
             body, text="PT → EN", command=trocar,
-            bg="#3a3a41", fg=TEXT, borderwidth=0, padx=13,
+            bg=GLASS_LIGHT, fg=TEXT, borderwidth=0, padx=13,
             pady=8, font=("DejaVu Sans", 11, "bold"))
         botao_dir.pack(anchor="w", padx=16, pady=(0, 4))
         self._botoes24(body, [
@@ -9238,7 +9324,7 @@ class Shell:
                 text=self._cli25(
                     ["cao-tradutor", "nota"])[1]), False),
         ])
-        form2 = tk.Frame(body, bg="#1c1c20")
+        form2 = tk.Frame(body, bg=GLASS_BG)
         form2.pack(fill="x", padx=16, pady=10)
         palavra_pt = self._campo24(form2, "A tua palavra PT", 18)
         palavra_en = self._campo24(form2, "EN", 18)
@@ -9275,7 +9361,7 @@ class Shell:
                  "10 minas (clique direito = bandeira) e "
                  "2048 (setas/WASD). Recordes só neste PC; "
                  "sem multiplayer nem compras.",
-                 bg="#1c1c20", fg=MUTED, wraplength=860,
+                 bg=GLASS_BG, fg=MUTED, wraplength=860,
                  justify="left").pack(anchor="w", padx=16,
                                       pady=(0, 8))
         # Carrega a logica pura da CLI instalada.
@@ -9288,13 +9374,13 @@ class Shell:
             SourceFileLoader("cao_minijogos", caminho))
         mj = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mj)
-        estado = tk.Label(body, text="", bg="#1c1c20",
+        estado = tk.Label(body, text="", bg=GLASS_BG,
                           fg=TEXT, wraplength=860,
                           justify="left",
                           font=("DejaVu Sans", 12, "bold"))
-        tabs = tk.Frame(body, bg="#1c1c20")
+        tabs = tk.Frame(body, bg=GLASS_BG)
         tabs.pack(anchor="w", padx=16)
-        area = tk.Frame(body, bg="#1c1c20")
+        area = tk.Frame(body, bg=GLASS_BG)
         area.pack(fill="both", expand=True, padx=16, pady=6)
         estado.pack(anchor="w", padx=16, pady=(0, 10))
         token = {"n": 0}
@@ -9386,7 +9472,7 @@ class Shell:
             st = {"minas": None, "abertas": set(),
                   "bandeiras": set(), "fim": False,
                   "inicio": None}
-            grelha = tk.Frame(area, bg="#1c1c20")
+            grelha = tk.Frame(area, bg=GLASS_BG)
             grelha.pack()
             botoes = {}
             cores = {1: "#4dabf7", 2: "#69db7c", 3: "#ff8787",
@@ -9397,17 +9483,17 @@ class Shell:
                     if (x, y) in st["abertas"]:
                         n = mj.campo_numero(st["minas"], x, y)
                         b.config(text=str(n) if n else "",
-                                 bg="#232329",
+                                 bg=GLASS_CARD,
                                  fg=cores.get(n, TEXT))
                     elif (x, y) in st["bandeiras"]:
-                        b.config(text="⚑", bg="#3a3a41",
+                        b.config(text="⚑", bg=GLASS_LIGHT,
                                  fg="#ff5252")
                     elif st["fim"] and st["minas"] and \
                             (x, y) in st["minas"]:
                         b.config(text="✹", bg="#5c1a1a",
                                  fg=TEXT)
                     else:
-                        b.config(text="", bg="#3a3a41")
+                        b.config(text="", bg=GLASS_LIGHT)
                 faltam = 81 - 10 - len(st["abertas"])
                 estado.config(text=(
                     "Campo minado — 10 minas · "
@@ -9444,7 +9530,7 @@ class Shell:
                 for x in range(9):
                     b = tk.Button(
                         grelha, text="", width=3, height=1,
-                        bg="#3a3a41", fg=TEXT, borderwidth=0,
+                        bg=GLASS_LIGHT, fg=TEXT, borderwidth=0,
                         font=("DejaVu Sans", 14, "bold"),
                         command=lambda x=x, y=y: clicar(x, y))
                     b.grid(row=y, column=x, padx=2, pady=2,
@@ -9463,7 +9549,7 @@ class Shell:
             grelha = mj.jogo2048_nova_peca(
                 mj.jogo2048_nova_peca(grelha))
             st = {"g": grelha, "pontos": 0, "fim": False}
-            quadro = tk.Frame(area, bg="#1c1c20")
+            quadro = tk.Frame(area, bg=GLASS_BG)
             quadro.pack()
             celulas = {}
             fundo = {0: "#2c2c33", 2: "#eee4da", 4: "#ede0c8",
@@ -9474,7 +9560,7 @@ class Shell:
             for y in range(4):
                 for x in range(4):
                     lab = tk.Label(quadro, text="", width=6,
-                                   height=2, bg="#2c2c33",
+                                   height=2, bg=GLASS,
                                    fg=TEXT, font=("DejaVu Sans",
                                                   20, "bold"))
                     lab.grid(row=y, column=x, padx=4, pady=4)
@@ -9539,11 +9625,11 @@ class Shell:
         if body is None:
             return
         self._app_header(body, "tarefas", "Tarefas e lembretes")
-        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT,
+        out = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT,
                        justify="left", anchor="nw",
                        font=("DejaVu Sans Mono", 12))
         out.pack(fill="both", expand=True, padx=16, pady=8)
-        form = tk.Frame(body, bg="#1c1c20"); form.pack(fill="x", padx=16)
+        form = tk.Frame(body, bg=GLASS_BG); form.pack(fill="x", padx=16)
         campo = self._campo24(form, "Nova tarefa", 36)
         def run(args):
             def worker():
@@ -9555,7 +9641,7 @@ class Shell:
             if txt:
                 campo.delete(0, "end")
                 run(["cao-tarefas", "adicionar", txt])
-        bar = tk.Frame(body, bg="#1c1c20"); bar.pack(fill="x", padx=16, pady=8)
+        bar = tk.Frame(body, bg=GLASS_BG); bar.pack(fill="x", padx=16, pady=8)
         for rotulo, fn in (
                 ("Adicionar", add),
                 ("Tarefas", lambda: run(["cao-tarefas", "listar", "--todas"])),
@@ -9571,18 +9657,18 @@ class Shell:
         if body is None:
             return
         self._app_header(body, "apps10m", "10 milhões de apps")
-        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT,
+        out = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT,
                        justify="left", anchor="nw",
                        font=("DejaVu Sans Mono", 12))
         out.pack(fill="both", expand=True, padx=16, pady=8)
-        form = tk.Frame(body, bg="#1c1c20"); form.pack(fill="x", padx=16)
+        form = tk.Frame(body, bg=GLASS_BG); form.pack(fill="x", padx=16)
         campo = self._campo24(form, "Procurar (ex.: musica)", 36)
         def run(args):
             def worker():
                 _rc, txt = self._cli25(args)
                 self.root.after(0, lambda: out.config(text=txt))
             threading.Thread(target=worker, daemon=True).start()
-        bar = tk.Frame(body, bg="#1c1c20"); bar.pack(fill="x", padx=16, pady=8)
+        bar = tk.Frame(body, bg=GLASS_BG); bar.pack(fill="x", padx=16, pady=8)
         for rotulo, fn in (
                 ("Estado", lambda: run(["cao-apps10m", "estado"])),
                 ("Listar", lambda: run(["cao-apps10m", "listar"])),
@@ -9598,16 +9684,16 @@ class Shell:
         body = self.window("agenda", "Agenda e meteo", 860, 640)
         if body is None: return
         self._app_header(body, "agenda", "Agenda e meteo")
-        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT, justify="left", anchor="nw", font=("DejaVu Sans Mono", 12))
+        out = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT, justify="left", anchor="nw", font=("DejaVu Sans Mono", 12))
         out.pack(fill="both", expand=True, padx=16, pady=8)
-        form = tk.Frame(body, bg="#1c1c20"); form.pack(fill="x", padx=16)
+        form = tk.Frame(body, bg=GLASS_BG); form.pack(fill="x", padx=16)
         campo = self._campo24(form, "Pesquisa global (ex.: nota)", 36)
         def run(args):
             def worker():
                 _rc, txt = self._cli25(args)
                 self.root.after(0, lambda: out.config(text=txt))
             threading.Thread(target=worker, daemon=True).start()
-        bar = tk.Frame(body, bg="#1c1c20"); bar.pack(fill="x", padx=16, pady=8)
+        bar = tk.Frame(body, bg=GLASS_BG); bar.pack(fill="x", padx=16, pady=8)
         for rotulo, fn in (
                 ("Agenda", lambda: run(["cao-agenda","estado"])),
                 ("Meteo", lambda: run(["cao-meteo"])),
@@ -9621,14 +9707,14 @@ class Shell:
         body = self.window("telefone", "Telefone USB", 860, 640)
         if body is None: return
         self._app_header(body, "telefone", "Telefone USB")
-        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT, justify="left", anchor="nw", font=("DejaVu Sans Mono", 12))
+        out = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT, justify="left", anchor="nw", font=("DejaVu Sans Mono", 12))
         out.pack(fill="both", expand=True, padx=16, pady=8)
         def run(args):
             def worker():
                 _rc, txt = self._cli25(args)
                 self.root.after(0, lambda: out.config(text=txt))
             threading.Thread(target=worker, daemon=True).start()
-        bar = tk.Frame(body, bg="#1c1c20"); bar.pack(fill="x", padx=16, pady=8)
+        bar = tk.Frame(body, bg=GLASS_BG); bar.pack(fill="x", padx=16, pady=8)
         for rotulo, fn in (
                 ("Estado", lambda: run(["cao-telefone", "estado"])),
                 ("Ficheiros", lambda: run(["cao-telefone", "ficheiros"])),
@@ -9645,14 +9731,14 @@ class Shell:
         body = self.window("seguranca", "Segurança", 860, 640)
         if body is None: return
         self._app_header(body, "seguranca", "Segurança")
-        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT, justify="left", anchor="nw", font=("DejaVu Sans Mono", 12))
+        out = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT, justify="left", anchor="nw", font=("DejaVu Sans Mono", 12))
         out.pack(fill="both", expand=True, padx=16, pady=8)
         def run(args):
             def worker():
                 _rc, txt = self._cli25(args)
                 self.root.after(0, lambda: out.config(text=txt))
             threading.Thread(target=worker, daemon=True).start()
-        bar = tk.Frame(body, bg="#1c1c20"); bar.pack(fill="x", padx=16, pady=8)
+        bar = tk.Frame(body, bg=GLASS_BG); bar.pack(fill="x", padx=16, pady=8)
         for rotulo, fn in (
                 ("Estado", lambda: run(["cao-seguranca", "estado"])),
                 ("Fechar firewall", lambda: run(["cao-seguranca", "fechar", "--confirmar"])),
@@ -9677,14 +9763,14 @@ class Shell:
         tk.Label(body, text="Controlo gráfico entre PCs na mesma "
                  "rede de casa. Partilhar: PIN novo + aprovação "
                  "neste ecrã, 1 ligação, 30 min. Nunca pela "
-                 "internet.", bg="#1c1c20", fg=MUTED,
+                 "internet.", bg=GLASS_BG, fg=MUTED,
                  wraplength=840, justify="left").pack(
                      anchor="w", padx=16, pady=(4, 8))
-        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT,
+        out = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT,
                        justify="left", anchor="nw", wraplength=850,
                        font=("DejaVu Sans Mono", 13))
         out.pack(fill="both", expand=True, padx=16, pady=8)
-        form = tk.Frame(body, bg="#1c1c20"); form.pack(fill="x", padx=16)
+        form = tk.Frame(body, bg=GLASS_BG); form.pack(fill="x", padx=16)
         campo_ip = self._campo24(form, "IP do outro PC", 22)
         campo_pin = self._campo24(form, "PIN (8 dígitos)", 16)
         def run(args):
@@ -9708,7 +9794,7 @@ class Shell:
                 ("Ethernet DHCP", lambda: run(["cao-remoto", "ethernet", "ligar"])),
                 ("Estado", lambda: run(["cao-remoto", "estado"])))
         for inicio in (0, 4):
-            bar = tk.Frame(body, bg="#1c1c20")
+            bar = tk.Frame(body, bg=GLASS_BG)
             bar.pack(fill="x", padx=16, pady=4)
             for rotulo, fn in botoes[inicio:inicio + 4]:
                 tk.Button(bar, text=rotulo, command=fn).pack(
@@ -9723,9 +9809,9 @@ class Shell:
         tk.Label(body, text="GPU, áudio, Wi-Fi, Ethernet, impressora, "
                  "Bluetooth e câmara detetados; drivers em falta "
                  "instalam-se num clique. Limpeza só com prévia.",
-                 bg="#1c1c20", fg=MUTED, wraplength=840,
+                 bg=GLASS_BG, fg=MUTED, wraplength=840,
                  justify="left").pack(anchor="w", padx=16, pady=(4, 8))
-        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT,
+        out = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT,
                        justify="left", anchor="nw", wraplength=850,
                        font=("DejaVu Sans Mono", 13))
         out.pack(fill="both", expand=True, padx=16, pady=8)
@@ -9741,7 +9827,7 @@ class Shell:
                 ("Prévia de limpeza", lambda: run(["cao-hardware", "limpeza"])),
                 ("Limpar cache/lixo", lambda: run(["cao-hardware", "limpeza", "--sim"])))
         for inicio in (0, 3):
-            bar = tk.Frame(body, bg="#1c1c20"); bar.pack(fill="x", padx=16, pady=4)
+            bar = tk.Frame(body, bg=GLASS_BG); bar.pack(fill="x", padx=16, pady=4)
             for rotulo, fn in botoes[inicio:inicio + 3]:
                 tk.Button(bar, text=rotulo, command=fn).pack(side="left", padx=4)
         run(["cao-hardware", "estado"])
@@ -9751,13 +9837,13 @@ class Shell:
         """Cartao arredondado Fase 47: espacamento fixo, texto
         com wraplength (nada cortado/recortado nas curvas)."""
         cv, inner = self._rounded(parent, 252, 118, 24, "#26262d")
-        tk.Label(inner, text=titulo, bg="#26262d", fg=TEXT,
+        tk.Label(inner, text=titulo, bg=GLASS_CARD, fg=TEXT,
                  font=("DejaVu Sans", 12, "bold"), wraplength=205,
                  justify="left").pack(anchor="w", padx=6, pady=(4, 2))
-        tk.Label(inner, text=texto, bg="#26262d", fg=MUTED,
+        tk.Label(inner, text=texto, bg=GLASS_CARD, fg=MUTED,
                  font=("DejaVu Sans", 10), wraplength=205,
                  justify="left").pack(anchor="w", padx=6)
-        tk.Button(inner, text="Abrir", command=comando, bg="#3a3a44",
+        tk.Button(inner, text="Abrir", command=comando, bg=GLASS_LIGHT,
                   fg=TEXT, borderwidth=0, padx=14, pady=5).pack(
                       anchor="w", padx=6, pady=(6, 4))
         return cv
@@ -9770,9 +9856,9 @@ class Shell:
         tk.Label(body, text="20 coisas num sitio + modo programador. "
                  "Cartoes arredondados, espacamento consistente, "
                  "nada cortado: a janela rola com a roda.",
-                 bg="#1c1c20", fg=MUTED, wraplength=880,
+                 bg=GLASS_BG, fg=MUTED, wraplength=880,
                  justify="left").pack(anchor="w", padx=24, pady=(0, 12))
-        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT,
+        out = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT,
                        justify="left", anchor="nw", wraplength=880,
                        font=("DejaVu Sans Mono", 12))
         def run(args):
@@ -9804,12 +9890,12 @@ class Shell:
             ("Programador", "Dev mode + canal dev", ["cao-centro","dev","estado"]),
             ("Autocura", "Boot watchdog/recuperacao/rollback", ["cao-recuperar","estado"]),
         ]
-        grid = tk.Frame(body, bg="#1c1c20"); grid.pack(padx=18, pady=4)
+        grid = tk.Frame(body, bg=GLASS_BG); grid.pack(padx=18, pady=4)
         for i, (titulo, texto, args) in enumerate(itens):
             card = self._card47(grid, titulo, texto,
                                 lambda a=args: run(a))
             card.grid(row=i // 3, column=i % 3, padx=8, pady=8, sticky="nsew")
-        bar = tk.Frame(body, bg="#1c1c20"); bar.pack(fill="x", padx=24, pady=10)
+        bar = tk.Frame(body, bg=GLASS_BG); bar.pack(fill="x", padx=24, pady=10)
         for rotulo, args in (
                 ("Ligar dev (confirmar)", ["cao-centro","dev","ligar","--confirmar"]),
                 ("Canal dev", ["cao-centro","dev","canal","dev"]),
@@ -9817,7 +9903,7 @@ class Shell:
                 ("Desligar dev", ["cao-centro","dev","desligar"]),
                 ("Rollback dev", ["cao-centro","dev","rollback"]),
                 ("Conta developer.test", ["cao-centro","dev","conta-test"])):
-            tk.Button(bar, text=rotulo, bg="#3a3a44", fg=TEXT,
+            tk.Button(bar, text=rotulo, bg=GLASS_LIGHT, fg=TEXT,
                       borderwidth=0, padx=12, pady=7,
                       command=lambda a=args: run(a)).pack(side="left", padx=5)
         out.pack(fill="both", expand=True, padx=24, pady=10)
@@ -9829,7 +9915,7 @@ class Shell:
         body = self.window("ficheirospro", "Ficheiros Pro", 960, 640)
         if body is None: return
         self._app_header(body, "ficheirospro", "Ficheiros Pro")
-        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT, justify="left",
+        out = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT, justify="left",
                        anchor="nw", wraplength=880, font=("DejaVu Sans Mono", 12))
         def run(args):
             def worker():
@@ -9840,7 +9926,7 @@ class Shell:
             ('Grandes','Maiores ficheiros',['cao-ficheiros-pro', 'grandes']),
             ('Duplicados','Encontrar copias (nao apaga)',['cao-ficheiros-pro', 'duplicados']),
             ('Favoritos','Favoritos guardados',['cao-ficheiros-pro', 'favorito'])]
-        grid = tk.Frame(body, bg="#1c1c20"); grid.pack(padx=18, pady=8)
+        grid = tk.Frame(body, bg=GLASS_BG); grid.pack(padx=18, pady=8)
         for i, (titulo, texto, args) in enumerate(itens):
             card = self._card47(grid, titulo, texto, lambda a=args: run(a))
             card.grid(row=i // 3, column=i % 3, padx=8, pady=8, sticky="nsew")
@@ -9853,7 +9939,7 @@ class Shell:
         body = self.window("lojareal", "Loja Real", 960, 640)
         if body is None: return
         self._app_header(body, "lojareal", "Loja Real")
-        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT, justify="left",
+        out = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT, justify="left",
                        anchor="nw", wraplength=880, font=("DejaVu Sans Mono", 12))
         def run(args):
             def worker():
@@ -9863,7 +9949,7 @@ class Shell:
         itens = [('Catalogo','Apps reais apt + estado',['cao-loja-real', 'listar']),
             ('Instalar VLC','Previa do comando',['cao-loja-real', 'instalar', 'vlc']),
             ('Atualizar lista','apt update (previa)',['cao-loja-real', 'atualizar-lista'])]
-        grid = tk.Frame(body, bg="#1c1c20"); grid.pack(padx=18, pady=8)
+        grid = tk.Frame(body, bg=GLASS_BG); grid.pack(padx=18, pady=8)
         for i, (titulo, texto, args) in enumerate(itens):
             card = self._card47(grid, titulo, texto, lambda a=args: run(a))
             card.grid(row=i // 3, column=i % 3, padx=8, pady=8, sticky="nsew")
@@ -9876,7 +9962,7 @@ class Shell:
         body = self.window("energia", "Energia e Performance", 960, 640)
         if body is None: return
         self._app_header(body, "energia", "Energia e Performance")
-        out = tk.Label(body, text="", bg="#1c1c20", fg=TEXT, justify="left",
+        out = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT, justify="left",
                        anchor="nw", wraplength=880, font=("DejaVu Sans Mono", 12))
         def run(args):
             def worker():
@@ -9886,7 +9972,7 @@ class Shell:
         itens = [('Estado','Bateria/temp/processos',['cao-energia','estado']),
             ('Poupanca','Perfil poupanca (previa)',['cao-energia','perfil','poupanca']),
             ('Desempenho','Perfil desempenho (previa)',['cao-energia','perfil','desempenho'])]
-        grid = tk.Frame(body, bg="#1c1c20"); grid.pack(padx=18, pady=8)
+        grid = tk.Frame(body, bg=GLASS_BG); grid.pack(padx=18, pady=8)
         for i, (titulo, texto, args) in enumerate(itens):
             card = self._card47(grid, titulo, texto, lambda a=args: run(a))
             card.grid(row=i // 3, column=i % 3, padx=8, pady=8, sticky="nsew")
@@ -9899,20 +9985,20 @@ class Shell:
         if body is None:
             return
         tk.Label(body, text="Captura de ecrã e gravação de vídeo do desktop.",
-                 bg="#1c1c20", fg=MUTED, wraplength=500,
+                 bg=GLASS_BG, fg=MUTED, wraplength=500,
                  justify="left").pack(anchor="w", padx=16, pady=14)
-        status = tk.Label(body, text="", bg="#1c1c20", fg=TEXT)
+        status = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT)
         status.pack(anchor="w", padx=16)
         def refresh():
             status.config(text="● A gravar…" if self._recording()
                           else "Não está a gravar.")
         mic = tk.BooleanVar(value=False)
         tk.Checkbutton(body, text="Incluir microfone", variable=mic,
-                       bg="#1c1c20", fg=TEXT, selectcolor="#2c2c33",
+                       bg=GLASS_BG, fg=TEXT, selectcolor="#2c2c33",
                        activebackground="#1c1c20").pack(anchor="w", padx=16, pady=8)
-        row = tk.Frame(body, bg="#1c1c20")
+        row = tk.Frame(body, bg=GLASS_BG)
         row.pack(anchor="w", padx=16, pady=10)
-        tk.Button(row, text="Captura de ecrã (PrintScreen)", bg="#2c2c33",
+        tk.Button(row, text="Captura de ecrã (PrintScreen)", bg=GLASS,
                   fg=TEXT, borderwidth=0, padx=14, pady=9,
                   command=self.screenshot).pack(side="left")
         def toggle():
@@ -9925,7 +10011,7 @@ class Shell:
                 subprocess.Popen(args)
             self.root.after(1200, refresh)
             self.root.after(1200, self._refresh_rec_indicator)
-        tk.Button(row, text="Editar captura", bg="#2c2c33",
+        tk.Button(row, text="Editar captura", bg=GLASS,
                   fg=TEXT, borderwidth=0, padx=14, pady=9,
                   command=lambda: self.open_app("editor")).pack(
                       side="left", padx=8)
@@ -9935,7 +10021,7 @@ class Shell:
         tk.Label(body, text="Vídeos em ~/Vídeos (MP4), capturas em "
                             "~/Imagens. No terminal: cao-gravar "
                             "iniciar|parar|estado.",
-                 bg="#1c1c20", fg=MUTED, wraplength=500,
+                 bg=GLASS_BG, fg=MUTED, wraplength=500,
                  justify="left").pack(anchor="w", padx=16, pady=8)
         refresh()
 
@@ -9952,16 +10038,16 @@ class Shell:
         self._app_header(body, "editor", "Editor de captura")
         state = {"img": None, "src": None, "tool": "desfocar",
                  "undo": [], "scale": 1.0, "drag": None}
-        status = tk.Label(body, text="", bg="#1c1c20", fg=MUTED,
+        status = tk.Label(body, text="", bg=GLASS_BG, fg=MUTED,
                           anchor="w", wraplength=960, justify="left")
         status.pack(fill="x", padx=16, pady=(0, 4))
-        bar = tk.Frame(body, bg="#1c1c20")
+        bar = tk.Frame(body, bg=GLASS_BG)
         bar.pack(anchor="w", padx=16, pady=4)
         canvas = tk.Canvas(body, width=960, height=470,
                            bg="#101014", highlightthickness=0)
         canvas.pack(padx=16, pady=6)
         text_entry = tk.Entry(body, font=("DejaVu Sans", 12),
-                              bg="#232329", fg=TEXT,
+                              bg=GLASS_CARD, fg=TEXT,
                               insertbackground=TEXT, borderwidth=0)
         text_entry.insert(0, "olha aqui")
         text_entry.pack(anchor="w", padx=16, pady=2, ipady=6)
@@ -9969,7 +10055,7 @@ class Shell:
                  "clica onde queres pôr). Desfocar esconde zonas "
                  "antes de partilhar; guardar faz cópia "
                  "-editada, o original fica intacto.",
-                 bg="#1c1c20", fg=MUTED, wraplength=960,
+                 bg=GLASS_BG, fg=MUTED, wraplength=960,
                  justify="left").pack(anchor="w", padx=16, pady=4)
 
         def latest():
@@ -10164,11 +10250,11 @@ class Shell:
         if body is None:
             return
         self._app_header(body, "shield", "C_A Shield Antivírus")
-        status = tk.Label(body, text="A ler o estado…", bg="#232329",
+        status = tk.Label(body, text="A ler o estado…", bg=GLASS_CARD,
                           fg=TEXT, wraplength=720, justify="left",
                           font=("DejaVu Sans", 12), anchor="w")
         status.pack(fill="x", padx=16, pady=6, ipady=8)
-        progress = tk.Label(body, text="", bg="#1c1c20", fg=MUTED,
+        progress = tk.Label(body, text="", bg=GLASS_BG, fg=MUTED,
                             anchor="w", font=("DejaVu Sans", 11))
         progress.pack(fill="x", padx=16, pady=(4, 2))
         output = tk.Text(body, bg="black", fg="#d6ffd6", height=14,
@@ -10242,7 +10328,7 @@ class Shell:
                                   "Sem resposta do cao-antivirus.")
             run(["cao-antivirus", "estado"], "Estado", done)
 
-        row = tk.Frame(body, bg="#1c1c20")
+        row = tk.Frame(body, bg=GLASS_BG)
         row.pack(anchor="w", padx=16, pady=4)
         for label, args, title, accent in [
                 ("Verificar Downloads",
@@ -10263,14 +10349,14 @@ class Shell:
                             command=lambda a=args, t=title: run(a, t))
             btn.pack(side="left", padx=(0, 8))
             buttons.append(btn)
-        row = tk.Frame(body, bg="#1c1c20")
+        row = tk.Frame(body, bg=GLASS_BG)
         row.pack(anchor="w", padx=16, pady=4)
         for label, cmd in [
                 ("Atualizar estado", refresh_status),
                 ("Quarentena",
                  lambda: run(["cao-antivirus", "quarentena"],
                              "Quarentena"))]:
-            btn = tk.Button(row, text=label, command=cmd, bg="#3a3a41",
+            btn = tk.Button(row, text=label, command=cmd, bg=GLASS_LIGHT,
                             fg=TEXT, borderwidth=0, padx=14, pady=8,
                             font=("DejaVu Sans", 11))
             btn.pack(side="left", padx=(0, 8))
@@ -10332,7 +10418,7 @@ class Shell:
             threading.Thread(target=worker, daemon=True).start()
         tk.Checkbutton(
             body, text="Verificação agendada diária (pasta pessoal)",
-            variable=schedule_var, command=toggle_schedule, bg="#1c1c20",
+            variable=schedule_var, command=toggle_schedule, bg=GLASS_BG,
             fg=TEXT, selectcolor=self.accent, activebackground="#1c1c20",
             activeforeground=TEXT,
             font=("DejaVu Sans", 11)).pack(anchor="w", padx=16, pady=6)
@@ -10343,7 +10429,7 @@ class Shell:
                             "suspeitos em quarentena; não substitui as "
                             "atualizações do C_A Update nem o cuidado com "
                             "downloads e anexos.",
-                 bg="#1c1c20", fg=MUTED, wraplength=720,
+                 bg=GLASS_BG, fg=MUTED, wraplength=720,
                  justify="left").pack(anchor="w", padx=16, pady=(2, 12))
         refresh_status()
 
@@ -10363,7 +10449,7 @@ class Shell:
             "Isto não é macOS — é o C_A OS sobre Debian, com aspeto "
             "inspirado no macOS Tahoe (Liquid Glass)."
         )
-        tk.Label(body, text=text, bg="#1c1c20", fg=TEXT, justify="left",
+        tk.Label(body, text=text, bg=GLASS_BG, fg=TEXT, justify="left",
                  font=("DejaVu Sans", 12), wraplength=580).pack(
                      anchor="nw", padx=16, pady=16)
 
@@ -10893,7 +10979,7 @@ class Shell:
             card = tk.Frame(row, bg=self.accent if sel else GLASS,
                             padx=4, pady=4)
             card.pack(side="left", padx=10)
-            inner = tk.Frame(card, bg="#1c1c20", width=200, height=140)
+            inner = tk.Frame(card, bg=GLASS_BG, width=200, height=140)
             inner.pack()
             inner.pack_propagate(False)
             title = (_ext_label(ext["title"], ext["cls"])
@@ -10902,13 +10988,13 @@ class Shell:
             for widget in (card, inner):
                 widget.bind("<Button-1>",
                             lambda e, k=key: self._overview_activate(k))
-            tk.Label(inner, text=title, bg="#1c1c20", fg="white",
+            tk.Label(inner, text=title, bg=GLASS_BG, fg="white",
                      font=("DejaVu Sans", 15, "bold"),
                      wraplength=180).pack(pady=(34, 4))
             tk.Label(inner,
                      text="minimizada" if minimized else
                      ("focada" if i == 0 else "aberta"),
-                     bg="#1c1c20", fg=self.accent if sel else MUTED,
+                     bg=GLASS_BG, fg=self.accent if sel else MUTED,
                      font=("DejaVu Sans", 11)).pack()
 
     def _overview_activate(self, key=None):
@@ -11905,20 +11991,20 @@ def _contas_multiuser(self, content, card, card_button):
                  "Contas: " + ", ".join(users) + ". Novo utilizador "
                  "nasce SEM sudo, com pasta privada (700) e Kapês "
                  "isolado - nao le as tuas pastas nem o teu Kapês.")
-    form = tk.Frame(frame, bg="#232329")
+    form = tk.Frame(frame, bg=GLASS_CARD)
     form.pack(side="right", padx=12, pady=10)
-    tk.Label(form, text="Nome novo", bg="#232329", fg=MUTED,
+    tk.Label(form, text="Nome novo", bg=GLASS_CARD, fg=MUTED,
              font=("DejaVu Sans", 10)).pack(anchor="w")
     name_entry = tk.Entry(form, font=("DejaVu Sans", 12),
-                          bg="#1c1c20", fg=TEXT,
+                          bg=GLASS_BG, fg=TEXT,
                           insertbackground=TEXT, borderwidth=0,
                           width=16)
     name_entry.pack(ipady=5, pady=(0, 6))
-    tk.Label(form, text="Password dele", bg="#232329", fg=MUTED,
+    tk.Label(form, text="Password dele", bg=GLASS_CARD, fg=MUTED,
              font=("DejaVu Sans", 10)).pack(anchor="w")
     pass_entry = tk.Entry(form, show="\u25cf",
                           font=("DejaVu Sans", 12),
-                          bg="#1c1c20", fg=TEXT,
+                          bg=GLASS_BG, fg=TEXT,
                           insertbackground=TEXT, borderwidth=0,
                           width=16)
     pass_entry.pack(ipady=5)
@@ -11971,7 +12057,7 @@ def _contas_extra(self, content, card, card_button, save_cfg):
                  "PIN local (4–8 dígitos, guardado com hash PBKDF2). "
                  "A palavra-passe continua a funcionar como alternativa.")
     pin_entry = tk.Entry(frame, show="●", font=("DejaVu Sans", 12),
-                         bg="#1c1c20", fg=TEXT, insertbackground=TEXT,
+                         bg=GLASS_BG, fg=TEXT, insertbackground=TEXT,
                          borderwidth=0, width=10)
     pin_entry.pack(side="right", padx=(0, 12), pady=12, ipady=6)
     def save_pin():
@@ -12044,19 +12130,19 @@ def app_config_inicial(self):
              "game": "minecraft"}
     card_cv, card = self._rounded(win, 680, 560, 36, "#1c1c20")
     card_cv.place(relx=0.5, rely=0.5, anchor="center")
-    title = tk.Label(card, text="", bg="#1c1c20", fg="white",
+    title = tk.Label(card, text="", bg=GLASS_BG, fg="white",
                      font=("DejaVu Sans", 28, "bold"), wraplength=600)
     title.pack(pady=(26, 8), padx=30)
-    sub = tk.Label(card, text="", bg="#1c1c20", fg=MUTED,
+    sub = tk.Label(card, text="", bg=GLASS_BG, fg=MUTED,
                    font=("DejaVu Sans", 13), wraplength=600,
                    justify="center")
     sub.pack(padx=30, pady=4)
-    opts = tk.Frame(card, bg="#1c1c20")
+    opts = tk.Frame(card, bg=GLASS_BG)
     opts.pack(pady=14)
     name_entry = tk.Entry(card, font=("DejaVu Sans", 14),
                           bg=GLASS_LIGHT, fg=TEXT,
                           insertbackground=TEXT, borderwidth=0, width=30)
-    nav = tk.Frame(card, bg="#1c1c20")
+    nav = tk.Frame(card, bg=GLASS_BG)
     nav.pack(side="bottom", pady=22)
     def option(label, key, value):
         btn = tk.Label(opts, text=label, bg=GLASS_LIGHT, fg=TEXT,
@@ -12152,18 +12238,18 @@ def app_assistente(self, intro=False):
     body = self.window("assistente", "Assistente C_A", 640, 560)
     if body is None:
         return
-    tk.Label(body, text="HELLO.", bg="#1c1c20", fg=TEXT,
+    tk.Label(body, text="HELLO.", bg=GLASS_BG, fg=TEXT,
              font=("DejaVu Sans", 34, "bold")).pack(anchor="w", padx=20,
                                                     pady=(18, 2))
     tk.Label(body, text="You can call me C_A. I am your personal "
                         "assistant :) I can help you with everything "
                         "you need… and much more.",
-             bg="#1c1c20", fg=MUTED, wraplength=580, justify="left",
+             bg=GLASS_BG, fg=MUTED, wraplength=580, justify="left",
              font=("DejaVu Sans", 13)).pack(anchor="w", padx=20, pady=6)
     tk.Label(body, text="A IA pode controlar e personalizar o sistema e "
                         "fazer tarefas — mas com moderação: ações de "
                         "energia/apagar pedem sempre a tua confirmação.",
-             bg="#1c1c20", fg=MUTED, wraplength=580, justify="left",
+             bg=GLASS_BG, fg=MUTED, wraplength=580, justify="left",
              font=("DejaVu Sans", 11)).pack(anchor="w", padx=20, pady=4)
     actions = [
         ("✧  Perguntar à PAixel", lambda: self._open_url(PAIXEL_URL)),
@@ -12180,7 +12266,7 @@ def app_assistente(self, intro=False):
         btn.bind("<Button-1>", lambda e, c=cmd: c())
     name_entry = None
     if intro and not self.cfg.get("profile_name") and not is_admin():
-        tk.Label(body, text="Como te chamas?", bg="#1c1c20", fg=TEXT,
+        tk.Label(body, text="Como te chamas?", bg=GLASS_BG, fg=TEXT,
                  font=("DejaVu Sans", 13, "bold")).pack(
                      anchor="w", padx=20, pady=(10, 2))
         name_entry = tk.Entry(body, font=("DejaVu Sans", 13),
@@ -12208,7 +12294,7 @@ def app_atalhos(self):
     body = self.window("atalhos", "Atalhos", 640, 560)
     if body is None:
         return
-    tk.Label(body, text="⌘ Atalhos", bg="#1c1c20", fg=TEXT,
+    tk.Label(body, text="⌘ Atalhos", bg=GLASS_BG, fg=TEXT,
              font=("DejaVu Sans", 18, "bold")).pack(anchor="w", padx=16,
                                                     pady=(14, 6))
     for keys, desc in [("Ctrl+Espaço", "Spotlight"),
@@ -12218,15 +12304,15 @@ def app_atalhos(self):
                        ("PrintScreen", "Captura de ecrã"),
                        ("Ctrl+Alt+Z", "Lupa (acessibilidade)"),
                        ("Ctrl+Alt+V", "Leitor de ecrã básico")]:
-        row = tk.Frame(body, bg="#232329")
+        row = tk.Frame(body, bg=GLASS_CARD)
         row.pack(fill="x", padx=16, pady=3)
-        tk.Label(row, text=keys, bg="#232329", fg=self.accent_soft,
+        tk.Label(row, text=keys, bg=GLASS_CARD, fg=self.accent_soft,
                  font=("DejaVu Sans", 12, "bold"), width=16,
                  anchor="w").pack(side="left", padx=10, pady=7)
-        tk.Label(row, text=desc, bg="#232329", fg=TEXT).pack(side="left")
+        tk.Label(row, text=desc, bg=GLASS_CARD, fg=TEXT).pack(side="left")
     tk.Label(body, text="Os meus atalhos (clica para abrir a app):",
-             bg="#1c1c20", fg=MUTED).pack(anchor="w", padx=16, pady=(14, 4))
-    list_frame = tk.Frame(body, bg="#1c1c20")
+             bg=GLASS_BG, fg=MUTED).pack(anchor="w", padx=16, pady=(14, 4))
+    list_frame = tk.Frame(body, bg=GLASS_BG)
     list_frame.pack(fill="x", padx=16)
     def refresh():
         for child in list_frame.winfo_children():
@@ -12264,22 +12350,22 @@ def app_feedback(self):
     body = self.window("feedback", "Feedback (Reports)", 640, 560)
     if body is None:
         return
-    tk.Label(body, text="✉ Feedback", bg="#1c1c20", fg=TEXT,
+    tk.Label(body, text="✉ Feedback", bg=GLASS_BG, fg=TEXT,
              font=("DejaVu Sans", 18, "bold")).pack(anchor="w", padx=16,
                                                     pady=(14, 4))
     tk.Label(body, text="Escreve um report. Fica guardado em "
                         "~/Documentos e podes enviá-lo na app C_A "
                         "(Relatórios) ou colar onde quiseres.",
-             bg="#1c1c20", fg=MUTED, wraplength=580,
+             bg=GLASS_BG, fg=MUTED, wraplength=580,
              justify="left").pack(anchor="w", padx=16, pady=4)
-    title = tk.Entry(body, font=("DejaVu Sans", 13), bg="#232329", fg=TEXT,
+    title = tk.Entry(body, font=("DejaVu Sans", 13), bg=GLASS_CARD, fg=TEXT,
                      insertbackground=TEXT, borderwidth=0)
     title.insert(0, "Título do report")
     title.pack(fill="x", padx=16, pady=8, ipady=8)
-    text = tk.Text(body, bg="#232329", fg=TEXT, font=("DejaVu Sans", 12),
+    text = tk.Text(body, bg=GLASS_CARD, fg=TEXT, font=("DejaVu Sans", 12),
                    insertbackground=TEXT, borderwidth=0, height=12)
     text.pack(fill="both", expand=True, padx=16, pady=4)
-    status = tk.Label(body, text="", bg="#1c1c20", fg=MUTED)
+    status = tk.Label(body, text="", bg=GLASS_BG, fg=MUTED)
     status.pack(anchor="w", padx=16, pady=4)
     def save():
         folder = HOME / "Documentos"
@@ -12288,7 +12374,7 @@ def app_feedback(self):
         path.write_text(title.get() + "\n\n" + text.get("1.0", "end"))
         status.config(text="Guardado em " + str(path))
         self.notify("Feedback", "Report guardado: " + path.name)
-    row = tk.Frame(body, bg="#1c1c20")
+    row = tk.Frame(body, bg=GLASS_BG)
     row.pack(fill="x", padx=16, pady=10)
     tk.Button(row, text="Guardar report", command=save, bg=self.accent,
               fg="white", borderwidth=0, padx=16, pady=8).pack(side="left")
@@ -12302,14 +12388,14 @@ def app_wiki(self):
     body = self.window("wiki", "Wiki C_A OS", 760, 560)
     if body is None:
         return
-    tk.Label(body, text="▦ Wiki", bg="#1c1c20", fg=TEXT,
+    tk.Label(body, text="▦ Wiki", bg=GLASS_BG, fg=TEXT,
              font=("DejaVu Sans", 18, "bold")).pack(anchor="w", padx=16,
                                                     pady=(14, 6))
-    listing = tk.Listbox(body, bg="#232329", fg=TEXT, width=28,
+    listing = tk.Listbox(body, bg=GLASS_CARD, fg=TEXT, width=28,
                          font=("DejaVu Sans", 12), borderwidth=0,
                          selectbackground=self.accent, activestyle="none")
     listing.pack(side="left", fill="y", padx=(16, 6), pady=6)
-    view = tk.Text(body, bg="#1c1c20", fg=TEXT, font=("DejaVu Sans", 12),
+    view = tk.Text(body, bg=GLASS_BG, fg=TEXT, font=("DejaVu Sans", 12),
                    borderwidth=0, wrap="word", padx=12, pady=12)
     view.pack(side="left", fill="both", expand=True, padx=(6, 16), pady=6)
     pages = [
@@ -12361,12 +12447,12 @@ def app_mail(self):
     body = self.window("mail", "Mail", 560, 420)
     if body is None:
         return
-    tk.Label(body, text="@ Mail", bg="#1c1c20", fg=TEXT,
+    tk.Label(body, text="@ Mail", bg=GLASS_BG, fg=TEXT,
              font=("DejaVu Sans", 18, "bold")).pack(anchor="w", padx=16,
                                                     pady=(14, 6))
     tk.Label(body, text="Abre o teu correio no navegador (sessão tua; "
                         "o C_A OS não guarda palavras-passe de email).",
-             bg="#1c1c20", fg=MUTED, wraplength=500,
+             bg=GLASS_BG, fg=MUTED, wraplength=500,
              justify="left").pack(anchor="w", padx=16, pady=4)
     for label, url in [("Gmail", "https://mail.google.com/"),
                        ("Outlook", "https://outlook.live.com/mail/")]:
@@ -12385,7 +12471,7 @@ def app_mensagens(self):
     tk.Label(body, text="Conversas com amigos, grupos e Geral vivem na "
                         "app C_A (mesma conta). Notificações novas "
                         "aparecem no sino do desktop.",
-             bg="#1c1c20", fg=MUTED, wraplength=500,
+             bg=GLASS_BG, fg=MUTED, wraplength=500,
              justify="left").pack(anchor="w", padx=16, pady=4)
     btn = tk.Label(body, text="→  Abrir Mensagens na app C_A",
                    bg=self.accent, fg="white", cursor="hand2", anchor="w",
@@ -12408,18 +12494,18 @@ def app_encrypter(self):
     tk.Label(body, text="Encripta/desencripta um ficheiro local com "
                         "palavra-passe (AES-256 via openssl). "
                         "Esquecer a palavra-passe = ficheiro perdido.",
-             bg="#1c1c20", fg=MUTED, wraplength=580,
+             bg=GLASS_BG, fg=MUTED, wraplength=580,
              justify="left").pack(anchor="w", padx=16, pady=4)
-    path_entry = tk.Entry(body, font=("DejaVu Sans", 12), bg="#232329",
+    path_entry = tk.Entry(body, font=("DejaVu Sans", 12), bg=GLASS_CARD,
                           fg=TEXT, insertbackground=TEXT, borderwidth=0)
     path_entry.insert(0, str(HOME / "Documentos" / "segredo.txt"))
     path_entry.pack(fill="x", padx=16, pady=8, ipady=8)
     pass_entry = tk.Entry(body, show="●", font=("DejaVu Sans", 12),
-                          bg="#232329", fg=TEXT, insertbackground=TEXT,
+                          bg=GLASS_CARD, fg=TEXT, insertbackground=TEXT,
                           borderwidth=0)
     pass_entry.pack(fill="x", padx=16, pady=4, ipady=8)
     status = tk.Label(body, text="Caminho do ficheiro + palavra-passe.",
-                      bg="#1c1c20", fg=MUTED, wraplength=580,
+                      bg=GLASS_BG, fg=MUTED, wraplength=580,
                       justify="left")
     status.pack(anchor="w", padx=16, pady=8)
     def run(decrypt):
@@ -12449,7 +12535,7 @@ def app_encrypter(self):
         else:
             status.config(text="Falhou (palavra-passe errada?): " +
                           proc.stderr.decode(errors="ignore")[:200])
-    row = tk.Frame(body, bg="#1c1c20")
+    row = tk.Frame(body, bg=GLASS_BG)
     row.pack(fill="x", padx=16, pady=10)
     tk.Button(row, text="Encriptar", command=lambda: run(False),
               bg=self.accent, fg="white", borderwidth=0, padx=16,
@@ -12465,15 +12551,15 @@ def app_noter(self):
         return
     folder = HOME / "Documentos" / "Noter"
     folder.mkdir(parents=True, exist_ok=True)
-    listing = tk.Listbox(body, bg="#232329", fg=TEXT, width=26,
+    listing = tk.Listbox(body, bg=GLASS_CARD, fg=TEXT, width=26,
                          font=("DejaVu Sans", 12), borderwidth=0,
                          selectbackground=self.accent, activestyle="none")
     listing.pack(side="left", fill="y", padx=(16, 6), pady=14)
-    right = tk.Frame(body, bg="#1c1c20")
+    right = tk.Frame(body, bg=GLASS_BG)
     right.pack(side="left", fill="both", expand=True, padx=(6, 16), pady=14)
     self._app_header(right, "noter", "Noter — as tuas notas",
                      padx=0, pady=(0, 6))
-    text = tk.Text(right, bg="#232329", fg=TEXT, font=("DejaVu Sans", 12),
+    text = tk.Text(right, bg=GLASS_CARD, fg=TEXT, font=("DejaVu Sans", 12),
                    insertbackground=TEXT, borderwidth=0, padx=10, pady=10)
     text.pack(fill="both", expand=True)
     current = {"path": None}
@@ -12506,7 +12592,7 @@ def app_noter(self):
             return
         current["path"].write_text(text.get("1.0", "end"))
         self.notify("Noter", "Nota guardada: " + current["path"].name)
-    row = tk.Frame(right, bg="#1c1c20")
+    row = tk.Frame(right, bg=GLASS_BG)
     row.pack(fill="x", pady=10)
     tk.Button(row, text="+ Nova", command=new_note, bg=GLASS_LIGHT,
               fg=TEXT, borderwidth=0, padx=14, pady=7).pack(side="left")
@@ -12557,7 +12643,7 @@ def app_noter(self):
                          "importar nunca sobrescreve — conflitos "
                          "ficam ao lado. Texto em claro, sem "
                          "servidor.",
-             bg="#1c1c20", fg=MUTED, wraplength=520,
+             bg=GLASS_BG, fg=MUTED, wraplength=520,
              justify="left").pack(anchor="w", pady=(0, 6))
     refresh()
 
@@ -12581,12 +12667,12 @@ def app_autobuild(self):
                         "instalador e eliminações precisam da tua "
                         "aprovação. Dry-run ligado: nada vai para o "
                         "GitHub sem token no cofre + ativação manual.",
-             bg="#1c1c20", fg=MUTED, wraplength=800,
+             bg=GLASS_BG, fg=MUTED, wraplength=800,
              justify="left").pack(anchor="w", padx=16, pady=4)
-    status = tk.Label(body, text="", bg="#1c1c20", fg=MUTED,
+    status = tk.Label(body, text="", bg=GLASS_BG, fg=MUTED,
                       wraplength=800, justify="left")
     status.pack(anchor="w", padx=16, pady=4)
-    listing = tk.Listbox(body, bg="#1c1c20", fg=TEXT, height=7,
+    listing = tk.Listbox(body, bg=GLASS_BG, fg=TEXT, height=7,
                          font=("DejaVu Sans", 12),
                          selectbackground=self.accent, borderwidth=0,
                          activestyle="none")
@@ -12625,7 +12711,7 @@ def app_autobuild(self):
             diff.insert("1.0", run_cli("show", pid))
 
     listing.bind("<<ListboxSelect>>", show_diff)
-    row = tk.Frame(body, bg="#1c1c20")
+    row = tk.Frame(body, bg=GLASS_BG)
     row.pack(fill="x", padx=16, pady=8)
     for label, action in (
             ("✦ Propor ideia (fila offline)",
@@ -12643,7 +12729,7 @@ def app_autobuild(self):
                        cursor="hand2", font=("DejaVu Sans", 12))
         btn.pack(side="left", padx=4, ipadx=10, ipady=8)
         btn.bind("<Button-1>", lambda e, a=action: a())
-    row2 = tk.Frame(body, bg="#1c1c20")
+    row2 = tk.Frame(body, bg=GLASS_BG)
     row2.pack(fill="x", padx=16, pady=(0, 10))
     for label, action in (
             ("✦ Pedir proposta à PAixel", self._paixel_prompt),
@@ -12683,7 +12769,7 @@ def app_autobuild(self):
             body.winfo_toplevel().destroy()  # fecha a app, como pedido
         else:
             status.config(text=(out.stdout + out.stderr).strip())
-    row3 = tk.Frame(body, bg="#1c1c20")
+    row3 = tk.Frame(body, bg=GLASS_BG)
     row3.pack(fill="x", padx=16, pady=(0, 10))
     for label, action in (("🖨 Imprimir folha de autorização",
                            papel_pedir),
@@ -12721,20 +12807,20 @@ def app_explorer(self):
     current = {"path": HOME, "entries": []}
     self._app_header(body, "explorer", "Explorer", padx=14,
                      pady=(12, 4))
-    search_row = tk.Frame(body, bg="#1c1c20")
+    search_row = tk.Frame(body, bg=GLASS_BG)
     search_row.pack(fill="x", padx=14, pady=4)
-    search = tk.Entry(search_row, font=("DejaVu Sans", 13), bg="#232329",
+    search = tk.Entry(search_row, font=("DejaVu Sans", 13), bg=GLASS_CARD,
                       fg=TEXT, insertbackground=TEXT, borderwidth=0)
     search.pack(side="left", fill="x", expand=True, ipady=7, padx=(0, 8))
-    results_label = tk.Label(search_row, text="", bg="#1c1c20", fg=MUTED)
+    results_label = tk.Label(search_row, text="", bg=GLASS_BG, fg=MUTED)
     results_label.pack(side="left")
-    main = tk.Frame(body, bg="#1c1c20")
+    main = tk.Frame(body, bg=GLASS_BG)
     main.pack(fill="both", expand=True, padx=14, pady=6)
-    sidebar = tk.Frame(main, bg="#232329", width=200)
+    sidebar = tk.Frame(main, bg=GLASS_CARD, width=200)
     sidebar.pack(side="left", fill="y", padx=(0, 10))
     listing = self._file_tree(main)
     listing.pack(side="left", fill="both", expand=True)
-    status = tk.Label(body, text="", bg="#1c1c20", fg=MUTED, anchor="w")
+    status = tk.Label(body, text="", bg=GLASS_BG, fg=MUTED, anchor="w")
     status.pack(fill="x", padx=14, pady=(0, 10))
 
     def show(entries, label):
@@ -12835,13 +12921,13 @@ def app_explorer(self):
         place_icon = self._icon_image("pasta", 24)
         btn = tk.Label(sidebar, text="  " + name,
                        image=place_icon or "", compound="left",
-                       bg="#232329", fg=TEXT,
+                       bg=GLASS_CARD, fg=TEXT,
                        anchor="w", cursor="hand2",
                        font=("DejaVu Sans", 12))
         btn.pack(fill="x", padx=10, pady=4)
         btn.bind("<Button-1>", lambda e, p=place: (
             current.update(path=p), search.delete(0, "end"), refresh()))
-    creator = tk.Frame(body, bg="#1c1c20")
+    creator = tk.Frame(body, bg=GLASS_BG)
     creator.pack(fill="x", padx=14, pady=(0, 8))
     def create_cao(ext, content):
         stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -12857,7 +12943,7 @@ def app_explorer(self):
             ("+ Link .caourl", ".caourl",
              "https://jeronymusanonymus.github.io/caoatrevido_os/\n"),
             ("+ Texto .txt", ".txt", "")):
-        tk.Button(creator, text=label, bg="#3a3a41", fg=TEXT,
+        tk.Button(creator, text=label, bg=GLASS_LIGHT, fg=TEXT,
                   borderwidth=0, padx=10, pady=5,
                   command=lambda e=ext, c=content: create_cao(e, c)
                   ).pack(side="left", padx=4)
@@ -12909,14 +12995,14 @@ def app_memorias(self):
         return
     self._app_header(body, "memorias", "Review your memories",
                      padx=14, pady=(12, 6))
-    main = tk.Frame(body, bg="#1c1c20")
+    main = tk.Frame(body, bg=GLASS_BG)
     main.pack(fill="both", expand=True, padx=14, pady=4)
-    weeks_list = tk.Listbox(main, bg="#232329", fg=TEXT, width=22,
+    weeks_list = tk.Listbox(main, bg=GLASS_CARD, fg=TEXT, width=22,
                             font=("DejaVu Sans", 13), borderwidth=0,
                             activestyle="none",
                             selectbackground=self.accent)
     weeks_list.pack(side="left", fill="y", padx=(0, 10))
-    detail = tk.Text(main, bg="#1c1c20", fg=TEXT, borderwidth=0,
+    detail = tk.Text(main, bg=GLASS_BG, fg=TEXT, borderwidth=0,
                      font=("DejaVu Sans", 12), wrap="word")
     detail.pack(side="left", fill="both", expand=True)
     weeks = _memories_by_week()
@@ -12940,9 +13026,9 @@ def app_memorias(self):
     if keys:
         weeks_list.selection_set(0)
         show()
-    row = tk.Frame(body, bg="#1c1c20")
+    row = tk.Frame(body, bg=GLASS_BG)
     row.pack(fill="x", padx=14, pady=10)
-    entry = tk.Entry(row, font=("DejaVu Sans", 12), bg="#232329", fg=TEXT,
+    entry = tk.Entry(row, font=("DejaVu Sans", 12), bg=GLASS_CARD, fg=TEXT,
                      insertbackground=TEXT, borderwidth=0)
     entry.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
 
@@ -12960,13 +13046,13 @@ def app_memorias(self):
         store.write_text(json.dumps(data, ensure_ascii=False))
         self.notify("Memórias", "Memória guardada.")
         entry.delete(0, "end")
-    tk.Button(row, text="Guardar memória", command=add, bg="#3a3a41",
+    tk.Button(row, text="Guardar memória", command=add, bg=GLASS_LIGHT,
               fg=TEXT, borderwidth=0, padx=12, pady=6).pack(side="left")
     tk.Button(row, text="Exportar semana (.md)",
               command=lambda: self._run_feature(
                   {"kind": "export_week", "arg": "md",
                    "title": "Exportar semana"}),
-              bg="#3a3a41", fg=TEXT, borderwidth=0, padx=12,
+              bg=GLASS_LIGHT, fg=TEXT, borderwidth=0, padx=12,
               pady=6).pack(side="left", padx=6)
 
 
@@ -12989,13 +13075,13 @@ def app_personalizacao(self):
         ("Pixlet", "pixlet", "https://pixlet.netlify.app/"),
     ]
     for title, key, url in cards:
-        card = tk.Frame(body, bg="#232329")
+        card = tk.Frame(body, bg=GLASS_CARD)
         card.pack(fill="x", padx=14, pady=5)
         state = "Ligado ✓" if cfg.get(key) else "Não ligado"
-        tk.Label(card, text=f"{title}   ·   {state}", bg="#232329",
+        tk.Label(card, text=f"{title}   ·   {state}", bg=GLASS_CARD,
                  fg=TEXT, font=("DejaVu Sans", 13, "bold")).pack(
                      side="left", padx=12, pady=10)
-        tk.Button(card, text="Abrir", bg="#3a3a41", fg=TEXT,
+        tk.Button(card, text="Abrir", bg=GLASS_LIGHT, fg=TEXT,
                   borderwidth=0, padx=12,
                   command=lambda u=url: self._open_url(u)).pack(
                       side="right", padx=12, pady=8)
@@ -13003,12 +13089,12 @@ def app_personalizacao(self):
     badge = ("⛏ You're an official MCRAFT PLAYER!  (" + mc + ")"
              if mc else "⛏ Define o teu nome Minecraft para o badge "
                         "de MCRAFT PLAYER.")
-    tk.Label(body, text=badge, bg="#1c1c20", fg=self.accent,
+    tk.Label(body, text=badge, bg=GLASS_BG, fg=self.accent,
              font=("DejaVu Sans", 14, "bold")).pack(anchor="w", padx=14,
                                                     pady=12)
-    row = tk.Frame(body, bg="#1c1c20")
+    row = tk.Frame(body, bg=GLASS_BG)
     row.pack(fill="x", padx=14, pady=4)
-    name_entry = tk.Entry(row, font=("DejaVu Sans", 12), bg="#232329",
+    name_entry = tk.Entry(row, font=("DejaVu Sans", 12), bg=GLASS_CARD,
                           fg=TEXT, insertbackground=TEXT, borderwidth=0)
     name_entry.insert(0, mc)
     name_entry.pack(side="left", fill="x", expand=True, ipady=6,
@@ -13019,27 +13105,27 @@ def app_personalizacao(self):
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
         cfg_path.write_text(json.dumps(cfg, ensure_ascii=False))
         self.notify("Personalisation", "Guardado. The BEST! ⭐")
-    tk.Button(row, text="Guardar", command=save, bg="#3a3a41", fg=TEXT,
+    tk.Button(row, text="Guardar", command=save, bg=GLASS_LIGHT, fg=TEXT,
               borderwidth=0, padx=12, pady=6).pack(side="left")
-    sync_row = tk.Frame(body, bg="#1c1c20")
+    sync_row = tk.Frame(body, bg=GLASS_BG)
     sync_row.pack(fill="x", padx=14, pady=6)
     tk.Label(sync_row, text="Accent/wallpaper (sync com o shell):",
-             bg="#1c1c20", fg=MUTED).pack(side="left", padx=(0, 8))
+             bg=GLASS_BG, fg=MUTED).pack(side="left", padx=(0, 8))
     for name in ACCENTS:
         dot = tk.Label(sync_row, text="●", fg=ACCENTS[name][0],
-                       bg="#1c1c20", font=("DejaVu Sans", 22),
+                       bg=GLASS_BG, font=("DejaVu Sans", 22),
                        cursor="hand2")
         dot.pack(side="left", padx=3)
         dot.bind("<Button-1>",
                  lambda e, n=name: self._set_accent(n))
     for label, kind in [("Exportar sync", "sync_export"),
                         ("Importar sync", "sync_import")]:
-        tk.Button(sync_row, text=label, bg="#3a3a41", fg=TEXT,
+        tk.Button(sync_row, text=label, bg=GLASS_LIGHT, fg=TEXT,
                   borderwidth=0, padx=10, pady=5,
                   command=lambda k=kind: self._run_feature(
                       {"kind": k, "arg": "", "title": label})
                   ).pack(side="left", padx=4)
-    tk.Label(body, text="The BEST ⭐", bg="#1c1c20", fg=MUTED,
+    tk.Label(body, text="The BEST ⭐", bg=GLASS_BG, fg=MUTED,
              font=("DejaVu Sans", 12)).pack(anchor="w", padx=14, pady=10)
     # 27.10: vantagens Premium no OS (cao-premium)
     try:
@@ -13049,15 +13135,15 @@ def app_personalizacao(self):
     except Exception:
         _prem = ""
     if _prem:
-        tk.Label(body, text="Premium no C_A OS", bg="#1c1c20",
+        tk.Label(body, text="Premium no C_A OS", bg=GLASS_BG,
                  fg=self.accent, font=("DejaVu Sans", 14, "bold")).pack(
                      anchor="w", padx=14, pady=(12, 4))
-        tk.Label(body, text=_prem, bg="#1c1c20", fg=TEXT,
+        tk.Label(body, text=_prem, bg=GLASS_BG, fg=TEXT,
                  justify="left", font=("DejaVu Sans", 11)).pack(
                      anchor="w", padx=14)
     tk.Label(body, text="Nota honesta: o estado Premium mostrado é o "
                         "guardado localmente; a conta verdadeira vive "
-                        "no site/app C_A.", bg="#1c1c20", fg=MUTED,
+                        "no site/app C_A.", bg=GLASS_BG, fg=MUTED,
              wraplength=700, justify="left").pack(anchor="w", padx=14)
 
 
@@ -13087,7 +13173,7 @@ def _build_feature_catalog():
                          ("Cao_Atrevido Ola", "ola"),
                          ("Gradiente", "gradiente")]:
         add("Aspeto", f"Wallpaper: {label}", "wallpaper", value)
-    for label, value in [("Claro", "claro"), ("Escuro", "escuro")]:
+    for label, value in [("Liquid Glass", "liquid-glass"), ("Claro", "claro")]:
         add("Aspeto", f"Tema {label}", "theme", value)
     for label, value in [("Normal", "1.0"), ("Grande", "1.25"),
                          ("Muito grande", "1.5")]:
@@ -13272,7 +13358,7 @@ def _build_feature_catalog():
     # Central de Controlo
     for t in ["Wi-Fi","Bluetooth","Modo aviao","Luz noturna","Nao incomodar",
       "Brilho","Volume","Captura","Gravacao","Bloquear","Suspender",
-      "Reiniciar","Desligar","Tema claro","Tema escuro"]:
+      "Reiniciar","Desligar","Tema claro","Tema Liquid Glass"]:
         for act in ["alternar","mostrar estado"]:
             add("Controlo", f"Central de Controlo {t}: {act}", "toggle",
                 "cc_"+t.lower().replace(" ","_"), area="Central de Controlo")
@@ -13540,7 +13626,7 @@ def _run_feature(self, feat):
                 self.notify("Personalizacao",
                             f"Sem sync para importar ({exc}).")
         else:
-            self.cfg = {"accent": "laranja", "theme": "escuro",
+            self.cfg = {"accent": "laranja", "theme": DEFAULT_THEME,
                         "wallpaper": "torre"}
             save_config(self.cfg)
             self.notify("Personalizacao", "Personalizacao reposta.")
@@ -13657,16 +13743,16 @@ def app_funcionalidades(self):
         return
     feats = feature_catalog()
     tk.Label(body, text=f"✦ Funcionalidades ({len(feats)})",
-             bg="#1c1c20", fg=TEXT,
+             bg=GLASS_BG, fg=TEXT,
              font=("DejaVu Sans", 18, "bold")).pack(
                  anchor="w", padx=14, pady=(12, 4))
     tk.Label(body, text="Cada linha executa de verdade ao clicar: "
                         "abre, muda, cria ou exporta.",
-             bg="#1c1c20", fg=MUTED).pack(anchor="w", padx=14)
-    search = tk.Entry(body, font=("DejaVu Sans", 13), bg="#232329",
+             bg=GLASS_BG, fg=MUTED).pack(anchor="w", padx=14)
+    search = tk.Entry(body, font=("DejaVu Sans", 13), bg=GLASS_CARD,
                       fg=TEXT, insertbackground=TEXT, borderwidth=0)
     search.pack(fill="x", padx=14, pady=8, ipady=7)
-    listing = tk.Listbox(body, bg="#1c1c20", fg=TEXT,
+    listing = tk.Listbox(body, bg=GLASS_BG, fg=TEXT,
                          font=("DejaVu Sans", 12),
                          selectbackground=self.accent, borderwidth=0,
                          activestyle="none")

@@ -1,7 +1,7 @@
 {
-  "build": 65,
+  "build": 66,
   "channel": "stable",
-  "description": "Update de teste 27.11.1 (build 65) para o Miguel confirmar no OptiPlex que o aviso/GUI do C_A Update funciona: selo TESTE na descrição. Correção permanente do arranque preso no Plymouth (evidência real no OptiPlex, 21 dez: plymouth-quit-wait a correr >4 min sem limite): novo drop-in plymouth-quit-wait.service.d/cao.conf torna a espera um no-op (/bin/true), sincronizado pelo updater e escrito por ensure_boot_splash, porque quem fecha o splash é o .xinitrc/cao-desktop — nunca mais espera para sempre. Comparação de versões com 3 partes verificada: 27.11.1 > 27.11.",
+  "description": "Liquid Glass por defeito em todo o C_A OS: tema predefinido novo (configs antigas sem tema ou «escuro» migram; só «claro» explícito fica vidro claro) em shell, dock, barra de menus, janelas e apps — camadas de vidro, aro especular, refração e pílulas, com ícones «vidro líquido» já predefinidos. Honesto: no Tkinter/X11 é vidro simulado (sem blur real do compositor). Seletor em Personalização: Liquid Glass/Claro.",
   "min_version": "0.1",
-  "version": "27.11.1"
+  "version": "27.11.2"
 }

@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.11.1",
-  "build": 65
+  "versao": "27.11.2",
+  "build": 66
  },
  "atualizacoes": [
+  {
+   "versao": "27.11.2",
+   "build": 66,
+   "titulo": "Versão 27.11.2 — Liquid Glass por defeito",
+   "descricao": "Liquid Glass por defeito em todo o C_A OS: tema predefinido novo (configs antigas sem tema ou «escuro» migram; só «claro» explícito fica vidro claro) em shell, dock, barra de menus, janelas e apps — camadas de vidro, aro especular, refração e pílulas, com ícones «vidro líquido» já predefinidos. Honesto: no Tkinter/X11 é vidro simulado (sem blur real do compositor). Seletor em Personalização: Liquid Glass/Claro."
+  },
   {
    "versao": "27.11.1",
    "build": 65,
