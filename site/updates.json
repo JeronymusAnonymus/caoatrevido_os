@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.11.3",
-  "build": 67
+  "versao": "27.11.4",
+  "build": 68
  },
  "atualizacoes": [
+  {
+   "versao": "27.11.4",
+   "build": 68,
+   "titulo": "Versão 27.11.4 — Layers da skin",
+   "descricao": "Layers da skin (outer layer): pré-visualização da skin completa com chapéu, casaco, mangas e calças ligáveis/desligáveis no perfil da app (canvas a partir da textura 64×64; skins legacy 64×32 suportadas) e avatar cabeça+chapéu. O mesmo no C_A Launcher (Home, contas e PWA).",
+   "canal": "stable"
+  },
   {
    "versao": "27.11.3",
    "build": 67,

@@ -862,6 +862,45 @@ function avatarInitialColor(seed) {
   return PALETTE[keys[hash % keys.length]];
 }
 
+
+// ---- Skin layers (outer layer / overlay) ----
+// Renders the front of a 64x64 (or legacy 64x32) Minecraft skin on a
+// canvas: base layer + outer layer (hat, jacket, sleeves, pants),
+// each toggleable. Texture from Minotar /skin/<name> (CORS *).
+const SKIN_PARTS=[
+ // [sx,sy,w,h,dx,dy,layer]
+ [8,8,8,8,4,0,'base'],[20,20,8,12,4,8,'base'],[44,20,4,12,0,8,'base'],
+ [36,52,4,12,12,8,'base'],[4,20,4,12,4,20,'base'],[20,52,4,12,8,20,'base'],
+ [40,8,8,8,4,0,'hat'],[20,36,8,12,4,8,'jacket'],[44,36,4,12,0,8,'sleeves'],
+ [52,52,4,12,12,8,'sleeves'],[4,36,4,12,4,20,'pants'],[4,52,4,12,8,20,'pants']];
+function skinLayers(){try{return Object.assign({hat:true,jacket:true,sleeves:true,pants:true},
+ JSON.parse(localStorage.getItem('cao-skin-layers')||'{}'))}catch(e){return{hat:true,jacket:true,sleeves:true,pants:true}}}
+function setSkinLayer(k,v){const l=skinLayers();l[k]=!!v;
+ try{localStorage.setItem('cao-skin-layers',JSON.stringify(l))}catch(e){}
+ document.querySelectorAll('canvas[data-skin]').forEach(c=>c.dataset.headOnly?drawSkinHead(c,c.dataset.skin):drawSkin(c,c.dataset.skin))}
+function drawSkin(canvas,name){
+ const scale=canvas.width/16,ctx=canvas.getContext('2d');
+ ctx.imageSmoothingEnabled=false;ctx.clearRect(0,0,canvas.width,canvas.height);
+ const img=new Image();img.crossOrigin='anonymous';
+ img.onload=()=>{const legacy=img.height<=32,layers=skinLayers();
+  for(const[sx,sy,w,h,dx,dy,layer]of SKIN_PARTS){
+   if(layer!=='base'&&!layers[layer])continue;
+   if(legacy&&sy>=32)continue;
+   const grow=layer==='base'?0:scale*0.28; // outer layer sits proud
+   ctx.drawImage(img,sx,sy,w,h,dx*scale-grow,dy*scale-grow,w*scale+2*grow,h*scale+2*grow);}
+  if(legacy){ // mirror right limbs to the left
+   ctx.save();ctx.translate(canvas.width,0);ctx.scale(-1,1);
+   ctx.drawImage(img,44,20,4,12,0,8*scale,4*scale,12*scale);
+   ctx.drawImage(img,4,20,4,12,4*scale,20*scale,4*scale,12*scale);ctx.restore();}
+ };
+ const shell=document.getElementById('app-shell');const base=shell?shell.dataset.skinBase:'';if(!base)return;img.src=base+encodeURIComponent(name||'MHF_Steve');}
+
+function drawSkinHead(canvas,name){const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
+ const img=new Image();img.crossOrigin='anonymous';
+ img.onload=()=>{ctx.clearRect(0,0,64,64);ctx.drawImage(img,8,8,8,8,4,4,56,56);
+  if(skinLayers().hat)ctx.drawImage(img,40,8,8,8,0,0,64,64);};
+ const shell=document.getElementById('app-shell');const base=shell?shell.dataset.skinBase:'';
+ if(base)img.src=base+encodeURIComponent(name);}
 function minecraftAvatarUrl(minecraftName) {
   if (!minecraftName || !isValidMinecraftName(minecraftName)) return "";
   const shell = $("app-shell");
@@ -882,15 +921,11 @@ function fillAvatar(avatarEl, profile, fallbackName) {
   avatarEl.style.color = "#fff";
   const minecraftName = profile ? profile.minecraftName || "" : "";
   if (!minecraftName) return;
-  void Promise.resolve(minecraftAvatarUrl(minecraftName)).then((url) => {
-    if (!url || !avatarEl.isConnected) return;
-    const img = document.createElement("img");
-    img.alt = "";
-    img.loading = "lazy";
-    img.addEventListener("error", () => img.remove());
-    img.src = url;
-    avatarEl.append(img);
-  });
+  const canvas = document.createElement("canvas");
+  canvas.width = 64; canvas.height = 64; canvas.dataset.skin = minecraftName;
+  canvas.dataset.headOnly = "1"; canvas.setAttribute("aria-hidden", "true");
+  avatarEl.append(canvas);
+  drawSkinHead(canvas, minecraftName);
 }
 
 function personAvatar(profile, fallbackName, className) {
@@ -3791,6 +3826,11 @@ function renderProfile() {
     minecraftEl.value = (userProfile && userProfile.minecraftName) || "";
   }
   fillAvatar($("profile-avatar"), userProfile, displayName());
+  const skinCanvas=$("profile-skin");
+  if(skinCanvas){const mc=(userProfile&&userProfile.minecraftName)||"MHF_Steve";
+   skinCanvas.dataset.skin=mc;drawSkin(skinCanvas,mc);
+   document.querySelectorAll("[data-layer]").forEach(t=>{t.checked=skinLayers()[t.dataset.layer];
+    t.onchange=()=>setSkinLayer(t.dataset.layer,t.checked);});}
   const listedEl = $("profile-listed");
   if (listedEl) listedEl.checked = Boolean(userProfile && userProfile.listed);
   const presenceEl = $("presence-toggle");

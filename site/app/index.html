@@ -75,7 +75,7 @@
   <!-- App (com sessão iniciada): cabeçalho, ecrãs e barra de separadores -->
   <div id="app-shell" class="app-shell" hidden
        data-mojang-api="https://api.mojang.com/users/profiles/minecraft/"
-       data-avatar-base="https://minotar.net/helm/"
+       data-avatar-base="https://minotar.net/helm/" data-skin-base="https://minotar.net/skin/"
        data-push-relay="https://cao-push-relay.puter.work/push"
        data-github-api="https://api.github.com/repos/JeronymusAnonymus/caoatrevido_os">
     <header class="app-header">
@@ -450,6 +450,14 @@
             <span id="profile-avatar" class="avatar avatar-small" aria-hidden="true">C</span>
             <input id="profile-minecraft" type="text" maxlength="16" autocomplete="off"
                    autocapitalize="none" spellcheck="false" placeholder="Ex.: Cao_Atrevido">
+          </div>
+          <div class="inline-form">
+            <canvas id="profile-skin" width="80" height="160" data-skin="" style="image-rendering:pixelated" aria-label="Skin completa com layers"></canvas>
+            <div><p class="field-label">Layers da skin (outer layer)</p>
+            <label><input type="checkbox" data-layer="hat"> Chapéu</label>
+            <label><input type="checkbox" data-layer="jacket"> Casaco</label>
+            <label><input type="checkbox" data-layer="sleeves"> Mangas</label>
+            <label><input type="checkbox" data-layer="pants"> Calças</label></div>
           </div>
           <p class="muted small">
             Com um nome Minecraft, a tua foto passa a ser a cabeça
