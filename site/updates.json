@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.11.4",
-  "build": 68
+  "versao": "27.12",
+  "build": 69
  },
  "atualizacoes": [
+  {
+   "versao": "27.12",
+   "build": 69,
+   "titulo": "Versão 27.12 — Kernel único 0.2: 100 coisas",
+   "descricao": "kernel unico C_A 0.2 com 100 coisas: IDT/excecoes explicadas em PT, timer PIT 100 Hz, teclado por interrupcao com historico/Tab/Ctrl+C, heap kmalloc/kfree e paginas, ramfs (ls/cat/escreve/rm/cp/mv/wc/grep/head/tail/du), framebuffer 1024x768 (gfx, Bochs VBE/QEMU), apps no kernel (calc, notas, relogio RTC, cronometro, adivinha, dados, senha, primos), prompt e erros explicitos em portugues - lista completa no comando coisas e em kernel/README.md. Meta: tudo no kernel por fases; honesto, ainda NAO substitui o Debian, que continua omissao e fallback no GRUB; o C_A Update instala a entrada GRUB C_A Kernel 0.2 experimental. Crash grafico: opcoes aparecem automaticamente sem premir Enter. Terminal Debian/Linux mais explicito: prompt claro, comando ajuda, erros em PT com sugestao do comando parecido.",
+   "canal": "stable"
+  },
   {
    "versao": "27.11.4",
    "build": 68,

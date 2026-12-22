@@ -4,9 +4,9 @@ R = Path(__file__).resolve().parents[2]
 class CanalMuse(unittest.TestCase):
     def test_versao(self):
         v = json.loads((R/"os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.11.3", 67))
+        self.assertEqual((v["version"], v["build"]), ("27.12",69))
         d = json.loads((R/"site/updates.json").read_text())
-        self.assertEqual(d["atual"], {"versao": "27.11.3", "build": 67})
+        self.assertEqual(d["atual"], {"versao": "27.12", "build": 69})
     def test_canal_admin_only(self):
         app = (R/"site/app/app.js").read_text()
         self.assertIn("museConversationRow", app)

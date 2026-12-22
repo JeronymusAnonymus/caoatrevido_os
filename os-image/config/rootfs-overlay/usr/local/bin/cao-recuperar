@@ -129,7 +129,8 @@ Escolhe: """
 def menu(input_fn=input, runner=None):
     runner = runner or (lambda c: subprocess.run(c))
     while True:
-        try: escolha = input_fn(MENU).strip()
+        print(MENU, end="", flush=True)  # aparece ja, sem Enter
+        try: escolha = input_fn("").strip() if input_fn is input else input_fn(MENU).strip()
         except (EOFError, KeyboardInterrupt): return 0
         log(f"menu recuperacao: escolha={escolha}")
         if escolha=="1":

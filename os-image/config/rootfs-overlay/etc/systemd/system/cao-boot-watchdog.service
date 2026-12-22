@@ -4,7 +4,7 @@ After=multi-user.target
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'sleep 90; if command -v plymouth >/dev/null && plymouth --ping 2>/dev/null && [ ! -e /tmp/.X0-lock ] && [ ! -e /tmp/cao-grafico-ok ]; then echo "cao-boot-watchdog: plymouth preso 90s, a fechar" >>/var/log/cao-boot.log; plymouth quit || true; /usr/local/bin/cao-recuperar falha watchdog-systemd || true; systemctl start getty@tty1.service || true; fi'
+ExecStart=/bin/sh -c 'sleep 30; if command -v plymouth >/dev/null && plymouth --ping 2>/dev/null && [ ! -e /tmp/.X0-lock ] && [ ! -e /tmp/cao-grafico-ok ]; then echo "cao-boot-watchdog: plymouth preso 30s, a fechar" >>/var/log/cao-boot.log; plymouth quit || true; /usr/local/bin/cao-recuperar falha watchdog-systemd || true; systemctl start getty@tty1.service || true; fi'
 
 [Install]
 WantedBy=multi-user.target

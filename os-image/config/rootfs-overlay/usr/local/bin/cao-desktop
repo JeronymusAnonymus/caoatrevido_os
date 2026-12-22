@@ -67,5 +67,13 @@ for MODO in $ORDEM; do
     plymouth quit 2>/dev/null || true
 done
 kill "$PLY_WD" 2>/dev/null || true
-log "grafico falhou normal+seguro - menu de recuperacao"
+log "grafico falhou normal+seguro - menu de recuperacao imediato"
+# 27.12: opcoes de crash aparecem SOZINHAS, sem Enter: fecha splash,
+# muda para tty1, limpa e abre o menu ligado ao tty1 ja.
+plymouth quit 2>/dev/null || true
+if [ -z "${CAO_SEM_MENU_CRASH:-}" ] && command -v cao-recuperar >/dev/null 2>&1 && [ -w /dev/tty1 ]; then
+    chvt 1 2>/dev/null || true
+    printf '\033[2J\033[H=== O grafico do C_A OS falhou ===\nOpcoes de recuperacao (sem precisares de Enter):\n\n' >/dev/tty1 2>/dev/null || true
+    exec cao-recuperar menu </dev/tty1 >/dev/tty1 2>&1
+fi
 exit 1

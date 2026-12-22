@@ -10,10 +10,10 @@ def load(home):
 class V279(unittest.TestCase):
     def test_versao_docs(self):
         v=json.loads((R/"os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"],v["build"]),("27.11.3",67))
+        self.assertEqual((v["version"],v["build"]),("27.12",69))
         self.assertIn("Premium",(R/"site/atualizacoes.html").read_text()); self.assertIn("stable",(R/"site/atualizacoes.html").read_text())
         d=json.loads((R/"site/updates.json").read_text())
-        self.assertEqual(d["atual"],{"versao":"27.11.3","build":67})
+        self.assertEqual(d["atual"],{"versao":"27.12","build":69})
         for f in ["site/atualizacoes.html","os-image/config/rootfs-overlay/usr/share/cao/atualizacoes.html"]:
             self.assertIn("Versão 27.9",(R/f).read_text())
     def _home(self,tmp,nick,canal=None):

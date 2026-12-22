@@ -15,11 +15,11 @@ def load(name, env):
 class V2710(unittest.TestCase):
     def test_versao_docs(self):
         v = json.loads((R / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.11.3", 67))
+        self.assertEqual((v["version"], v["build"]), ("27.12",69))
         self.assertIn("208 línguas", (R/"site/atualizacoes.html").read_text())
         self.assertIn("Grátis nunca bloqueado", (R/"site/atualizacoes.html").read_text())
         d = json.loads((R / "site/updates.json").read_text())
-        self.assertEqual(d["atual"], {"versao": "27.11.3", "build": 67})
+        self.assertEqual(d["atual"], {"versao": "27.12", "build": 69})
         for f in ["site/atualizacoes.html",
                   "os-image/config/rootfs-overlay/usr/share/cao/atualizacoes.html"]:
             self.assertIn("Versão 27.10", (R / f).read_text())

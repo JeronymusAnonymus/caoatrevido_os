@@ -269,6 +269,14 @@ def sync_overlay(overlay, dest_root=Path("/")):
                 "etc/initramfs-tools/hooks/zz-cao-crypt-pt",
                 "usr/share/cao/atualizacoes.html",
                 "usr/share/cao/idiomas.json",
+                "usr/share/cao/kernel/boot.S",
+                "usr/share/cao/kernel/kernel.c",
+                "usr/share/cao/kernel/linker.ld",
+                "usr/share/cao/kernel/build.sh",
+                "usr/share/cao/kernel/README.md",
+                "usr/share/cao/kernel/cao-kernel.elf.b64",
+                "usr/share/cao/kernel/VERSION",
+                "etc/profile.d/cao-terminal.sh",
                 "etc/sysctl.d/99-cao-seguranca.conf"):
         src = overlay / rel
         if src.exists():
@@ -449,6 +457,53 @@ def ensure_boot_splash(dest_root=Path("/"), runner=None):
     return warnings
 
 
+def ensure_cao_kernel(dest_root=Path("/"), runner=None):
+    """Kernel unico C_A como opcao GRUB ao lado do Debian (27.12).
+
+    Staged/honesto: o kernel 0.2 arranca (100 coisas: IDT/timer, heap, ramfs, framebuffer, apps,
+    shell) mas ainda nao tem drivers/apps do Debian, por isso o
+    Debian continua omissao e fallback. O C_A Update sincroniza a
+    imagem (b64 no overlay, sem binario no snapshot) para
+    /boot/cao-kernel.elf e a entrada GRUB; versao em
+    /usr/share/cao/kernel/VERSION. Devolve avisos.
+    """
+    import base64 as _b64
+    dest_root = Path(dest_root)
+    src = dest_root / "usr/share/cao/kernel/cao-kernel.elf.b64"
+    if not src.exists():
+        return ["kernel C_A nao sincronizado (sem imagem)"]
+    try:
+        elf = _b64.b64decode(src.read_text())
+    except Exception:
+        return ["imagem do kernel C_A ilegivel"]
+    if elf[:4] != b"\x7fELF":
+        return ["imagem do kernel C_A invalida"]
+    boot = dest_root / "boot/cao-kernel.elf"
+    boot.parent.mkdir(parents=True, exist_ok=True)
+    boot.write_bytes(elf)
+    ver_file = dest_root / "usr/share/cao/kernel/VERSION"
+    ver = ver_file.read_text().strip() if ver_file.exists() else "0.1"
+    grubd = dest_root / "etc/grub.d/40_cao_kernel"
+    grubd.parent.mkdir(parents=True, exist_ok=True)
+    grubd.write_text(
+        "#!/bin/sh\nexec tail -n +3 $0\n"
+        f'menuentry "C_A Kernel {ver} (unico, experimental) - Debian continua omissao" {{\n'
+        "    insmod part_gpt\n    insmod part_msdos\n"
+        "    insmod ext2\n    insmod fat\n"
+        "    search --no-floppy --file --set=root /boot/cao-kernel.elf\n"
+        "    multiboot /boot/cao-kernel.elf\n}\n")
+    grubd.chmod(0o755)
+    if str(dest_root) != "/":
+        return []
+    runner = runner or (lambda cmd: subprocess.run(
+        cmd, capture_output=True, text=True))
+    if shutil.which("update-grub"):
+        proc = runner(["update-grub"])
+        if getattr(proc, "returncode", 1) != 0:
+            return ["update-grub falhou: entrada do kernel pode nao aparecer"]
+    return []
+
+
 def reboot_after_update(countdown=None, runner=None, sleep=None):
     """Reinicia após aplicar com sucesso (pedido do Miguel).
 
@@ -612,6 +667,8 @@ def apply(remote):
         print("AVISO remoto: " + aviso)
     for aviso in ensure_boot_splash():
         print("AVISO boot: " + aviso)
+    for aviso in ensure_cao_kernel():
+        print("AVISO kernel: " + aviso)
     subprocess.run(["systemctl","enable","cao-boot-watchdog.service"], check=False)
     RELEASE_FILE.write_text(
         f"VERSION={remote.get('version')}\nBUILD={remote.get('build')}\n"

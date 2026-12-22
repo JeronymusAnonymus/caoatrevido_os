@@ -6,14 +6,14 @@ SHELL = (R / "os-image/config/rootfs-overlay/usr/local/bin/cao-shell").read_text
 class V277(unittest.TestCase):
     def test_versao_e_docs(self):
         v = json.loads((R / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.11.3", 67))
+        self.assertEqual((v["version"], v["build"]), ("27.12",69))
         self.assertIn("papel", (R/"site/atualizacoes.html").read_text())
         for f in ["site/atualizacoes.html",
                   "os-image/config/rootfs-overlay/usr/share/cao/atualizacoes.html"]:
             self.assertIn("Versão 27.7", (R / f).read_text())
         d = json.loads((R / "site/updates.json").read_text())
-        self.assertEqual(d["atual"], {"versao": "27.11.3", "build": 67})
-        self.assertEqual(d["atualizacoes"][6]["versao"], "27.7")
+        self.assertEqual(d["atual"], {"versao": "27.12", "build": 69})
+        self.assertEqual([a for a in d["atualizacoes"] if a.get("versao")=="27.7"][0]["versao"], "27.7")
 
     def test_shell_botoes_e_fecha(self):
         self.assertIn("Imprimir folha de autorização", SHELL)
