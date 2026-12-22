@@ -2379,6 +2379,38 @@ function renderAutobuildMessages() {
   }
   logEl.scrollTop = logEl.scrollHeight;
 }
+
+let museMessages = [];
+function museConversationRow() {
+  const li = el("li");
+  const row = button("", "conversation-row", () => void openThread("muse", null));
+  const avatar = el("span", "conversation-avatar", ":)");
+  const text = el("span", "conversation-text");
+  text.append(el("span", "conversation-name", "Muse · C_A AI"), el("span", "conversation-preview", "Fala comigo aqui — só para ti, Miguel"));
+  row.append(avatar, text, el("span", "conversation-meta"));
+  li.append(row); return li;
+}
+function renderMuseMessages() {
+  const logEl = $("thread-messages"); if (!logEl) return;
+  logEl.innerHTML = "";
+  if (!museMessages.length) {
+    logEl.append(el("p", "thread-empty", "Olá Miguel :) Sou a Muse. Escreve aqui quando quiseres falar comigo pelo site do C_A OS — respondo nesta conversa. Só tu vês este canal."));
+    return;
+  }
+  for (const m of museMessages) {
+    const mine = m.from === "miguel";
+    const row = el("div", "msg-row " + (mine ? "mine" : "theirs"));
+    if (!mine) {
+      const sr = el("div", "msg-sender-row");
+      sr.append(el("span", "conversation-avatar msg-sender-avatar", ":)"), el("p", "msg-sender", "Muse · C_A AI"));
+      row.append(sr);
+    }
+    row.append(el("div", "msg-bubble", String(m.text || "")));
+    if (mine) row.append(el("p", "msg-time", m.status === "respondido" ? "✓ Respondido" : m.status === "lido" ? "✓ Lido pela Muse" : "Enviado — a Muse vê na próxima verificação"));
+    logEl.append(row);
+  }
+  logEl.scrollTop = logEl.scrollHeight;
+}
 function paixelConversationRow() {
   const li = el("li");
   const row = button("", "conversation-row paixel-row", () => {
@@ -2711,7 +2743,7 @@ function renderConversations() {
     listEl.append(li);
     if (conversation.kind === "geral") {
       listEl.append(paixelConversationRow());
-      if (isAdminUser(currentUser)) listEl.append(autobuildConversationRow());
+      if (isAdminUser(currentUser)) { listEl.append(museConversationRow()); listEl.append(autobuildConversationRow()); }
     }
     if (conversation.kind === "dm") {
       void loadProfileCached(conversation.friendUid).then((profile) => {
@@ -2733,7 +2765,10 @@ function updateThreadHeader() {
   $("group-manage-open").hidden = openConversation.kind !== "group";
   const headerAvatar = $("thread-avatar");
   $("paixel-panel").hidden = openConversation.kind !== "paixel";
-  if (openConversation.kind === "autobuild") {
+  if (openConversation.kind === "muse") {
+    headerAvatar.textContent = ":)";
+    $("thread-subtitle").textContent = "Canal privado só para ti, Miguel — a Muse responde aqui";
+  } else if (openConversation.kind === "autobuild") {
     headerAvatar.textContent = "A";
     $("thread-subtitle").textContent = "Só o AutoBuild manda — resumos e pedidos de autorização";
   } else if (openConversation.kind === "paixel") {
@@ -2833,6 +2868,18 @@ async function openThread(kind, id) {
     void dismissFriendNotification("message_" + id);
   } else if (kind === "group") {
     void dismissFriendNotification("group_message_" + id);
+  }
+  if (kind === "muse") {
+    if (!isAdminUser(currentUser)) return;
+    $("thread-form").hidden = false;
+    renderMuseMessages();
+    const q = query(collection(db, "users", currentUser.uid, "museMessages"), orderBy("createdAt", "asc"), limit(100));
+    threadUnsubscribe = onSnapshot(q, (snap) => {
+      museMessages = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      renderMuseMessages();
+    }, () => { $("thread-status").textContent = "Sem acesso ao canal Muse — cola as regras novas (firestore-rules)."; });
+    $("thread-input").focus();
+    return;
   }
   if (kind === "autobuild") {
     if (!isAdminUser(currentUser)) return;
@@ -3388,9 +3435,31 @@ async function leaveGroupMessageNotifications(group, text) {
 async function sendThreadMessage(event) {
   event.preventDefault();
   if (!currentUser || !openConversation) return;
-  if (openConversation.kind === "autobuild") {
-    headerAvatar.textContent = "A";
-    $("thread-subtitle").textContent = "Só o AutoBuild manda — resumos e pedidos de autorização";
+  if (openConversation.kind === "muse") {
+    if (!isAdminUser(currentUser)) return;
+    const museInput = $("thread-input");
+    const museText = museInput.value.trim();
+    if (!museText || museText.length > 2000) {
+      $("thread-status").textContent = "A mensagem tem de ter 1 a 2000 caracteres.";
+      return;
+    }
+    $("thread-send").disabled = true;
+    try {
+      // Muse replies in Miguel's saved session prefixing "Muse: ";
+      // the app stores those as from="muse" so both sides are clear.
+      const asMuse = museText.startsWith("Muse: ");
+      await addDoc(collection(db, "users", currentUser.uid, "museMessages"), {
+        text: asMuse ? museText.slice(6) : museText,
+        from: asMuse ? "muse" : "miguel",
+        status: asMuse ? "respondido" : "pendente",
+        createdAt: serverTimestamp(),
+      });
+      museInput.value = ""; updateThreadCounter();
+      $("thread-status").textContent = "Enviado :) A Muse verifica este canal regularmente e responde aqui.";
+    } catch {
+      $("thread-status").textContent = "Não deu para enviar — cola as regras novas (firestore-rules) e tenta outra vez.";
+    } finally { $("thread-send").disabled = false; museInput.focus(); }
+    return;
   } else if (openConversation.kind === "paixel") {
     if (paixelBusy) {
       // The send button reads "Parar" while streaming.

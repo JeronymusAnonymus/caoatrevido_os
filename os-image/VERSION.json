@@ -1,7 +1,7 @@
 {
-  "build": 66,
-  "channel": "stable",
-  "description": "Liquid Glass por defeito em todo o C_A OS: tema predefinido novo (configs antigas sem tema ou «escuro» migram; só «claro» explícito fica vidro claro) em shell, dock, barra de menus, janelas e apps — camadas de vidro, aro especular, refração e pílulas, com ícones «vidro líquido» já predefinidos. Honesto: no Tkinter/X11 é vidro simulado (sem blur real do compositor). Seletor em Personalização: Liquid Glass/Claro.",
-  "min_version": "0.1",
-  "version": "27.11.2"
+ "build": 67,
+ "channel": "stable",
+ "description": "Canal Muse no site/app do C_A OS, só para o Miguel: nas Mensagens aparece a conversa privada «Muse · C_A AI» (só na conta admin dele, invisível para outros), onde ele escreve e a Muse responde na mesma conversa — para quando ele pedir falar por lá ou não responder há muito tempo noutro canal. Verificação regular por tarefa agendada da Muse, que lê e responde na sessão guardada dele (login normal, 2FA/Shield): sem token, password ou backdoor no repo. Regras Firestore novas (museMessages, 1178 linhas) para colar na Console.",
+ "min_version": "0.1",
+ "version": "27.11.3"
 }

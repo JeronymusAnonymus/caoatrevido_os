@@ -7,12 +7,12 @@ AB = (R / "os-image/config/rootfs-overlay/usr/local/bin/cao-autobuild").read_tex
 class V278(unittest.TestCase):
     def test_versao_docs(self):
         v = json.loads((R / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.11.2", 66))
+        self.assertEqual((v["version"], v["build"]), ("27.11.3", 67))
         self.assertIn("só para o Miguel", (R/"site/atualizacoes.html").read_text())
         self.assertIn("Qualquer computador com C_A OS pode digitalizar",
                       (R/"site/atualizacoes.html").read_text())
         d = json.loads((R / "site/updates.json").read_text())
-        self.assertEqual(d["atual"], {"versao": "27.11.2", "build": 66})
+        self.assertEqual(d["atual"], {"versao": "27.11.3", "build": 67})
         for f in ["site/atualizacoes.html",
                   "os-image/config/rootfs-overlay/usr/share/cao/atualizacoes.html"]:
             self.assertIn("Versão 27.8", (R / f).read_text())

@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.11.2",
-  "build": 66
+  "versao": "27.11.3",
+  "build": 67
  },
  "atualizacoes": [
+  {
+   "versao": "27.11.3",
+   "build": 67,
+   "titulo": "Versão 27.11.3 — Canal Muse só para o Miguel",
+   "descricao": "Canal Muse no site/app do C_A OS, só para o Miguel: nas Mensagens aparece a conversa privada «Muse · C_A AI» (só na conta admin dele, invisível para outros), onde ele escreve e a Muse responde na mesma conversa — para quando ele pedir falar por lá ou não responder há muito tempo noutro canal. Verificação regular por tarefa agendada da Muse, que lê e responde na sessão guardada dele (login normal, 2FA/Shield): sem token, password ou backdoor no repo. Regras Firestore novas (museMessages, 1178 linhas) para colar na Console.",
+   "canal": "stable"
+  },
   {
    "versao": "27.11.2",
    "build": 66,

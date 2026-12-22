@@ -7,10 +7,10 @@ def load(name):
 class V(unittest.TestCase):
  def test_versao_teste_docs(self):
   v=json.loads((R/"os-image/VERSION.json").read_text())
-  self.assertEqual((v["version"],v["build"]),("27.11.2",66))
+  self.assertEqual((v["version"],v["build"]),("27.11.3",67))
   d=json.loads((R/"site/updates.json").read_text())
   hist=[a for a in d["atualizacoes"] if a.get("versao")=="27.11.1"][0]; self.assertIn("TESTE",hist["descricao"])
-  self.assertEqual(d["atual"],{"versao":"27.11.2","build":66})
+  self.assertEqual(d["atual"],{"versao":"27.11.3","build":67})
   for f in ["site/atualizacoes.html","os-image/config/rootfs-overlay/usr/share/cao/atualizacoes.html"]:
    self.assertIn("Versão 27.11.1",(R/f).read_text())
  def test_comparacao_3_partes(self):

@@ -840,6 +840,25 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isAdmin();
       }
 
+      // Muse channel (admin only, only Miguel): two-way private
+      // conversation between Miguel and Muse (C_A AI). Miguel writes
+      // from="miguel"; Muse replies from="muse" in his own signed-in
+      // session (saved login, normal 2FA/Shield) — no token, password
+      // or backdoor in the repo. Nobody else sees this conversation.
+      match /museMessages/{messageId} {
+        allow read, create: if isOwner(userId) && isAdmin()
+          && request.resource.data.keys().hasOnly(['text','from','status','createdAt'])
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 2000
+          && request.resource.data.from in ['miguel','muse']
+          && request.resource.data.status in ['pendente','lido','respondido'];
+        allow update: if isOwner(userId) && isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decidedAt'])
+          && request.resource.data.status in ['lido','respondido'];
+        allow delete: if isOwner(userId) && isAdmin();
+      }
+
       match /devices/{deviceId} {
         allow read, write: if isOwner(userId);
       }
