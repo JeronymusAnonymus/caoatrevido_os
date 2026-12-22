@@ -1,7 +1,7 @@
 {
- "build": 69,
+ "build": 70,
  "channel": "stable",
- "description": "kernel unico C_A 0.2 com 100 coisas: IDT/excecoes explicadas em PT, timer PIT 100 Hz, teclado por interrupcao com historico/Tab/Ctrl+C, heap kmalloc/kfree e paginas, ramfs (ls/cat/escreve/rm/cp/mv/wc/grep/head/tail/du), framebuffer 1024x768 (gfx, Bochs VBE/QEMU), apps no kernel (calc, notas, relogio RTC, cronometro, adivinha, dados, senha, primos), prompt e erros explicitos em portugues - lista completa no comando coisas e em kernel/README.md. Meta: tudo no kernel por fases; honesto, ainda NAO substitui o Debian, que continua omissao e fallback no GRUB; o C_A Update instala a entrada GRUB C_A Kernel 0.2 experimental. Crash grafico: opcoes aparecem automaticamente sem premir Enter. Terminal Debian/Linux mais explicito: prompt claro, comando ajuda, erros em PT com sugestao do comando parecido.",
+ "description": "Instalador do C_A OS para Windows e Mac (installer-app/, binario unico sem Python nem dependencias): descarrega a ISO oficial com progresso, verifica o SHA-256 e compara com o digest do GitHub quando existe, cria a pen de arranque com seguranca (so pens removiveis, nunca o disco do sistema, confirmacao escrita APAGAR, verificacao por leitura da pen no fim) e mostra o guia dual boot (backup, BitLocker, reduzir volume, Secure Boot, menu de arranque por marca, Mac Intel Option). Limites honestos: binarios nao assinados (SmartScreen/Gatekeeper avisam), escrever na pen pede administrador/password, ISO amd64 nao arranca em Mac Apple Silicon, e a ISO atual pode ser anterior a versao mais recente (o C_A Update atualiza depois de instalar).",
  "min_version": "0.1",
- "version": "27.12"
+ "version": "27.12.1"
 }

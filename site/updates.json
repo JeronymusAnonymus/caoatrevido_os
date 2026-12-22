@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12",
-  "build": 69
+  "versao": "27.12.1",
+  "build": 70
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.1",
+   "build": 70,
+   "titulo": "Versão 27.12.1 — Instalador Windows e Mac",
+   "descricao": "Instalador do C_A OS para Windows e Mac (installer-app/, binario unico sem Python nem dependencias): descarrega a ISO oficial com progresso, verifica o SHA-256 e compara com o digest do GitHub quando existe, cria a pen de arranque com seguranca (so pens removiveis, nunca o disco do sistema, confirmacao escrita APAGAR, verificacao por leitura da pen no fim) e mostra o guia dual boot (backup, BitLocker, reduzir volume, Secure Boot, menu de arranque por marca, Mac Intel Option). Limites honestos: binarios nao assinados (SmartScreen/Gatekeeper avisam), escrever na pen pede administrador/password, ISO amd64 nao arranca em Mac Apple Silicon, e a ISO atual pode ser anterior a versao mais recente (o C_A Update atualiza depois de instalar).",
+   "canal": "stable"
+  },
   {
    "versao": "27.12",
    "build": 69,
