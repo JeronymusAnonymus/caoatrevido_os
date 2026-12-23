@@ -1,0 +1,96 @@
+# ISO quando o Muse mandar (trigger por ficheiro).
+#
+# COMO FUNCIONA:
+#   1. Cola este ficheiro em .github/workflows/iso.yml
+#      (repo caoatrevido_os -> substituir o atual). NAO coles o
+#      iso-semanal.txt: este substitui esse, sem schedule.
+#   2. Quando quiseres uma ISO nova, diz ao Muse "manda trigger".
+#      O Muse muda uma linha do ficheiro iso/trigger.txt e faz
+#      push para a main (um so pedido de aprovacao, como sempre).
+#   3. Esse push mexe em iso/trigger.txt, o filtro paths abaixo
+#      apanha-o e este workflow constroi a ISO da main atual e
+#      publica-a na Release iso-latest. Link de download igual.
+#
+# Pushes normais (sem mexer em iso/trigger.txt) NAO constroem ISO.
+# Tambem continua a dar para correr a mao:
+#   Actions -> Construir ISO do C_A OS -> Run workflow
+# E em tags v* (o filtro paths nao e avaliado em pushes de tags).
+#
+# Exemplo do conteudo de iso/trigger.txt (o Muse muda a data):
+#   pedido: 2026-12-23 15:00
+#   motivo: ISO nova a pedido do Miguel
+name: Construir ISO do C_A OS
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+    paths:
+      - "iso/trigger.txt"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: iso
+  cancel-in-progress: false
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar ferramentas de build
+        run: |
+          sudo grep -rlE 'packages\.microsoft\.com|azure-cli' /etc/apt/sources.list.d/ 2>/dev/null | xargs -r sudo rm -f
+          sudo apt-get update
+          sudo apt-get install -y debootstrap squashfs-tools grub-pc-bin grub-efi-amd64-bin xorriso mtools
+          # O resolv.conf do runner pode apontar para o stub local
+          # 127.0.0.53, que dentro do chroot nao existe: o apt do
+          # chroot ficaria sem DNS. Forcar DNS publico real.
+          sudo rm -f /etc/resolv.conf
+          printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' | sudo tee /etc/resolv.conf
+          df -h / /opt
+
+      - name: Construir a ISO
+        run: |
+          cd os-image
+          set -o pipefail
+          sudo env BUILD_DIR=/opt/cao-build bash ./build.sh 2>&1 | tee /tmp/cao-build.log
+          ls -lh out/
+          sha256sum out/cao-os-0.1-amd64.iso | sudo tee out/SHA256SUMS.txt
+
+      - name: Mostrar erro nas anotacoes (se falhar)
+        if: failure()
+        run: |
+          echo "Ultimas linhas do build:"
+          tail -n 40 /tmp/cao-build.log || true
+          tail -n 25 /tmp/cao-build.log 2>/dev/null | while IFS= read -r linha; do
+            echo "::error::${linha}"
+          done
+
+      - name: Guardar como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: cao-os-iso
+          path: |
+            os-image/out/cao-os-0.1-amd64.iso
+            os-image/out/SHA256SUMS.txt
+          retention-days: 30
+
+      - name: Publicar na Release (direto)
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'iso-latest' }}
+          name: C_A OS ISO
+          fail_on_unmatched_files: true
+          body: |
+            ISO amd64 do C_A OS, construida automaticamente pelo workflow.
+            Commit: ${{ github.sha }}
+          files: |
+            os-image/out/cao-os-0.1-amd64.iso
+            os-image/out/SHA256SUMS.txt
