@@ -1,4 +1,8 @@
 name: C_A AutoBuild
+# Sem conta Puter nem IA: fila offline, risco baixo, testes verdes.
+concurrency:
+  group: autobuild
+  cancel-in-progress: false
 on:
   push:
     branches: [main]
@@ -22,14 +26,17 @@ jobs:
       - name: Preparar AutoBuild (so Cao_Atrevido, portas de risco)
         run: |
           pip install --quiet "Pillow>=11.3" "cryptography>=42.0"
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-tk xvfb
+          git config user.name 'C_A AutoBuild'
+          git config user.email 'autobuild@cao-os.local'
           mkdir -p ~/.config/cao
           echo '{"nick":"cao_atrevido"}' > ~/.config/cao/identity.json
           python3 - <<'PY'
           import json, os, pathlib
           cfg = {
               "admin_only": True,
-              "dry_run": True,
-              "push_enabled": False,
+              "dry_run": False,
+              "push_enabled": True,
               "auto_low_risk": True,
               "daily_cap": 1,
               "repo_path": os.environ["GITHUB_WORKSPACE"],
@@ -39,16 +46,9 @@ jobs:
           PY
       - name: Propor uma ideia offline, testar e publicar se passar
         run: |
-          IDEA=$(( $(date +%j) % 3 ))
-          echo "Ideia offline numero: $IDEA"
-          case "$IDEA" in
-            0) F="site/wiki-atalhos.md" ;;
-            1) F="site/themes/por-do-sol.css" ;;
-            *) F="cao_atrevido_os/cao_atrevido_os/store_apps/temperaturas.py" ;;
-          esac
-          if [ -f "$F" ]; then echo "Ideia ja aplicada ($F). Nada a fazer hoje."; exit 0; fi
           BEFORE=$(git rev-parse HEAD)
-          python3 os-image/config/rootfs-overlay/usr/local/bin/cao-autobuild propose --idea "$IDEA"
+          xvfb-run -a python3 os-image/config/rootfs-overlay/usr/local/bin/cao-autobuild propose | tee /tmp/autobuild-resultado.json
+          echo "::notice title=AutoBuild resultado::$(tr '\n' ' ' < /tmp/autobuild-resultado.json)"
           AFTER=$(git rev-parse HEAD)
           if [ "$BEFORE" = "$AFTER" ]; then
             echo "Sem merge: risco alto, testes falharam, ou ideia ja aplicada. Nada publicado."
