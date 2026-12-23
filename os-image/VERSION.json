@@ -1,7 +1,7 @@
 {
- "build": 72,
+ "build": 73,
  "channel": "stable",
- "description": "Dock arranjada: deixa de ocupar a largura toda do ecra e passa a ter a largura do conteudo, centrada; icones encolhem em ecras pequenos (1024/1280) para nada ficar cortado, etiquetas truncadas com reticencias, celulas fixas para o hover ampliar sem empurrar os vizinhos, apps externas limitadas a 6 na dock. ISO nova de tempos em tempos: workflow semanal (segunda-feira) preparado em txt para o Miguel colar em .github/workflows/iso.yml - constroi e publica a ISO na Release iso-latest sozinho; ate colar, a ISO atual pode ser anterior (C_A Update atualiza depois de instalar). Provado em testes/Xvfb, falta confirmar no OptiPlex.",
+ "description": "AutoBuild sem Puter: o workflow nao precisa de conta Puter nem de IA - a fila offline cresceu de 3 para 28 ideias de risco baixo (wiki, temas, apps isoladas) e escolhe a primeira ainda nao aplicada. A causa de nunca publicar era outra: o workflow no GitHub ainda estava em dry_run com push desligado; workflow corrigido preparado em txt para o Miguel colar por cima de .github/workflows/autobuild-trigger.yml (dry_run desligado, push so risco baixo com testes verdes, limite 1/dia). PAixel/Puter fica opcional e manual.",
  "min_version": "0.1",
- "version": "27.12.3"
+ "version": "27.12.4"
 }

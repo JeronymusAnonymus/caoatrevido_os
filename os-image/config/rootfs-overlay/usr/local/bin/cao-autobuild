@@ -2,7 +2,8 @@
 """C_A AutoBuild — o OS propõe melhorias a si mesmo, com rede de segurança.
 
 Regras (acordadas com o Miguel, 2026-12-17):
-- A IA (PAixel/Puter, quando disponível) ou a fila offline propõe UMA
+- A fila offline propõe UMA (sem conta Puter nem IA: o Puter/PAixel
+  é opcional e manual, nunca necessário para o workflow)
   melhoria pequena de cada vez, sempre numa branch própria
   ``autobuild/<id>`` num worktree sandbox — nunca direto na main.
 - Gate obrigatório: suite de testes + audit têm de passar.
@@ -246,20 +247,15 @@ def auto_merges_today():
                and str(e.get("at", "")).startswith(today))
 
 
-# --- Fila offline de ideias (sem IA disponível) ----------------------------
-OFFLINE_IDEAS = [
-    {"title": "Página wiki: atalhos de teclado",
-     "files": {"site/wiki-atalhos.md":
-               "# Atalhos de teclado\n\nCtrl+Espaço abre a pesquisa.\n"}},
-    {"title": "Tema novo: laranja pôr do sol",
-     "files": {"site/themes/por-do-sol.css":
-               ":root{--accent:#ff7a18;}\n"}},
-    {"title": "App isolada: conversor de temperaturas",
-     "files": {"cao_atrevido_os/caoatrevido_os/store_apps/temperaturas.py":
-               '"""Conversor °C/°F (app isolada AutoBuild)."""\n\n\n'
-               "def celsius_para_fahrenheit(c):\n"
-               "    return c * 9 / 5 + 32\n"}},
-]
+# --- Fila offline de ideias (sem IA, sem conta Puter) -------------------
+OFFLINE_IDEAS = [{"title": "Pagina wiki: Atalhos de teclado", "files": {"site/wiki-atalhos.md": "# Atalhos de teclado\n\nCtrl+Espaco abre a pesquisa. Alt+Tab alterna janelas.\n"}}, {"title": "Pagina wiki: A dock", "files": {"site/wiki-dock.md": "# A dock\n\nA dock mostra apps fixas e abertas; clique direito da opcoes.\n"}}, {"title": "Pagina wiki: Atualizacoes", "files": {"site/wiki-atualizacoes.md": "# Atualizacoes\n\nDefinicoes, C_A Update mostra versao, build e descricao.\n"}}, {"title": "Pagina wiki: Ficheiros no desktop", "files": {"site/wiki-ficheiros-desktop.md": "# Ficheiros no desktop\n\nArrasta icones do desktop; a posicao fica guardada.\n"}}, {"title": "Pagina wiki: Jogos offline", "files": {"site/wiki-offline.md": "# Jogos offline\n\nA app tem jogos sem rede depois da primeira abertura.\n"}}, {"title": "Pagina wiki: Idiomas", "files": {"site/wiki-idiomas.md": "# Idiomas\n\nDefinicoes, Hora e idioma tem 208 linguas.\n"}}, {"title": "Pagina wiki: Premium", "files": {"site/wiki-premium.md": "# Premium\n\nPremium da cor, selo e temas extra; o essencial e gratis.\n"}}, {"title": "Pagina wiki: C_A Kernel", "files": {"site/wiki-kernel.md": "# C_A Kernel\n\nO kernel unico experimental arranca pelo menu GRUB.\n"}}, {"title": "Pagina wiki: Terminal explicito", "files": {"site/wiki-terminal.md": "# Terminal explicito\n\nEscreve ajuda no terminal para ver comandos explicados.\n"}}, {"title": "Pagina wiki: Seguranca", "files": {"site/wiki-seguranca.md": "# Seguranca\n\ncao-seguranca barreiras mostra as 50 barreiras.\n"}}, {"title": "Pagina wiki: Loja de apps", "files": {"site/wiki-loja.md": "# Loja de apps\n\nApps instaladas da loja aparecem no Launchpad.\n"}}, {"title": "Pagina wiki: AutoBuild em papel", "files": {"site/wiki-papel.md": "# AutoBuild em papel\n\nFolha impressa, marcas APROVAR, digitalizas e decide.\n"}}, {"title": "Tema novo: por-do-sol", "files": {"site/themes/por-do-sol.css": ":root{--accent:#ff7a18;}\n"}}, {"title": "Tema novo: oceano", "files": {"site/themes/oceano.css": ":root{--accent:#0a84ff;}\n"}}, {"title": "Tema novo: floresta", "files": {"site/themes/floresta.css": ":root{--accent:#30d158;}\n"}}, {"title": "Tema novo: uva", "files": {"site/themes/uva.css": ":root{--accent:#bf5af2;}\n"}}, {"title": "Tema novo: ouro", "files": {"site/themes/ouro.css": ":root{--accent:#ffd60a;}\n"}}, {"title": "Tema novo: rosa", "files": {"site/themes/rosa.css": ":root{--accent:#ff375f;}\n"}}, {"title": "Tema novo: gelo", "files": {"site/themes/gelo.css": ":root{--accent:#64d2ff;}\n"}}, {"title": "Tema novo: cafe", "files": {"site/themes/cafe.css": ":root{--accent:#ac8e68;}\n"}}, {"title": "App isolada: Conversor de temperaturas", "files": {"cao_atrevido_os/caoatrevido_os/store_apps/temperaturas.py": "\"\"\"Conversor de temperaturas (app isolada AutoBuild).\"\"\"\n\n\ndef celsius_para_fahrenheit(c):\n    return c * 9 / 5 + 32\n"}}, {"title": "App isolada: Conversor de distancias", "files": {"cao_atrevido_os/caoatrevido_os/store_apps/distancias.py": "\"\"\"Conversor de distancias (app isolada AutoBuild).\"\"\"\n\n\ndef km_para_milhas(km):\n    return km * 0.621371\n"}}, {"title": "App isolada: Conversor de pesos", "files": {"cao_atrevido_os/caoatrevido_os/store_apps/pesos.py": "\"\"\"Conversor de pesos (app isolada AutoBuild).\"\"\"\n\n\ndef kg_para_libras(kg):\n    return kg * 2.20462\n"}}, {"title": "App isolada: Areas geometricas", "files": {"cao_atrevido_os/caoatrevido_os/store_apps/areas.py": "\"\"\"Areas geometricas (app isolada AutoBuild).\"\"\"\n\n\ndef area_retangulo(b, h):\n    return b * h\n"}}, {"title": "App isolada: Percentagens", "files": {"cao_atrevido_os/caoatrevido_os/store_apps/percentagens.py": "\"\"\"Percentagens (app isolada AutoBuild).\"\"\"\n\n\ndef percentagem(parte, total):\n    return 0 if total == 0 else parte / total * 100\n"}}, {"title": "App isolada: Media de notas", "files": {"cao_atrevido_os/caoatrevido_os/store_apps/medias.py": "\"\"\"Media de notas (app isolada AutoBuild).\"\"\"\n\n\ndef media(notas):\n    return sum(notas) / len(notas) if notas else 0\n"}}, {"title": "App isolada: Calculadora IMC", "files": {"cao_atrevido_os/caoatrevido_os/store_apps/imc.py": "\"\"\"Calculadora IMC (app isolada AutoBuild).\"\"\"\n\n\ndef imc(peso, altura):\n    return peso / (altura * altura)\n"}}, {"title": "App isolada: Gorjeta e divisao", "files": {"cao_atrevido_os/caoatrevido_os/store_apps/gorjeta.py": "\"\"\"Gorjeta e divisao (app isolada AutoBuild).\"\"\"\n\n\ndef gorjeta(total, pct, pessoas):\n    return total * (1 + pct / 100) / max(pessoas, 1)\n"}}]
+
+
+def next_offline_idea(repo):
+    for idea in OFFLINE_IDEAS:
+        if not all((Path(repo) / f).exists() for f in idea['files']):
+            return idea
+    return None
 
 
 def git(repo, *args, check=True):
@@ -500,7 +496,15 @@ def main(argv=None):
             prop = create_proposal(title, files, deletions,
                                    source=data.get("source", "paixel"))
         else:
-            idea = OFFLINE_IDEAS[args.idea or 0]
+            if args.idea is not None:
+                idea = OFFLINE_IDEAS[args.idea]
+            else:
+                idea = next_offline_idea(cfg["repo_path"])
+            if idea is None:
+                print(json.dumps({"status": "sem-ideias",
+                                  "nota": "fila offline esgotada"},
+                                 ensure_ascii=False))
+                return 0
             prop = create_proposal(idea["title"], idea["files"])
         print(json.dumps({k: prop.get(k) for k in
                           ("id", "title", "risk", "status", "reasons",

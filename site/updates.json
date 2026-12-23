@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.12.3",
-  "build": 72
+  "versao": "27.12.4",
+  "build": 73
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.4",
+   "build": 73,
+   "titulo": "Versão 27.12.4 — AutoBuild sem Puter",
+   "descricao": "AutoBuild sem Puter: fila offline de 3 para 28 ideias de risco baixo, escolhe a primeira nao aplicada; workflow corrigido em txt (o antigo estava em dry_run, nunca publicava). Puter/PAixel opcional e manual."
+  },
   {
    "versao": "27.12.3",
    "build": 72,
@@ -336,6 +342,6 @@
    "texto": "Primeira ISO arrancável com terminal C_A OS (base Debian 13)."
   }
  ],
- "versao": "27.11",
- "build": 64
+ "versao": "27.12.4",
+ "build": 73
 }
