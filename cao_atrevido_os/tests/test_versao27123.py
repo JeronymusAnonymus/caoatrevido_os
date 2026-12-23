@@ -10,7 +10,7 @@ def load():
 class V(unittest.TestCase):
  def test_versao_docs(self):
   v=json.loads((R/"os-image/VERSION.json").read_text())
-  self.assertEqual((v["version"],v["build"]),("27.12.3",72))
+  self.assertEqual((v["version"],v["build"]),("27.12.5", 74))
   self.assertIn("Dock arranjada",v["description"])
   d=json.loads((R/"site/updates.json").read_text())
   self.assertEqual(d["atual"],{"versao":"27.12.3","build":72})

@@ -4,7 +4,7 @@ INST=(R/"os-image/config/rootfs-overlay/usr/local/bin/cao-instalar").read_text()
 class V276(unittest.TestCase):
  def test_versao(self):
   v=json.loads((R/"os-image/VERSION.json").read_text())
-  self.assertEqual((v["version"],v["build"]),("27.12",69))
+  self.assertEqual((v["version"],v["build"]),("27.12.5", 74))
   self.assertIn("27.7",v["description"]+" 27.7")
  def test_instalador_mbr(self):
   # tres modos MBR, sem recusar dos
@@ -44,7 +44,7 @@ class V276(unittest.TestCase):
   self.assertEqual(struct.unpack_from("<II",img,454),(start,size))
  def test_pagina_download(self):
   h=(R/"site/descarregar.html").read_text()
-  for t in ["27.12","build 69","iso-latest/cao-os-0.1-amd64.iso","Requisitos",
+  for t in ["27.12","build 74","iso-latest/cao-os-0.1-amd64.iso","Requisitos",
             "5 passos","não-GPT","MBR","cópia de segurança","Secure Boot"]:
    self.assertIn(t,h)
  def test_docs(self):

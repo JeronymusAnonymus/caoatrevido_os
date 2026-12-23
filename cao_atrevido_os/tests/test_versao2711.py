@@ -17,7 +17,7 @@ def load(env):
 class V2711(unittest.TestCase):
     def test_versao_docs(self):
         v = json.loads((R / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.12",69))
+        self.assertEqual((v["version"], v["build"]), ("27.12.5", 74))
         self.assertIn("~/Desktop", (R/"site/atualizacoes.html").read_text())
         self.assertIn("posição fica guardada", (R/"site/atualizacoes.html").read_text())
         d = json.loads((R / "site/updates.json").read_text())

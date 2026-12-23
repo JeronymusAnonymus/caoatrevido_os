@@ -7,7 +7,7 @@ def load(name):
 class V(unittest.TestCase):
  def test_versao_docs(self):
   v=json.loads((R/"os-image/VERSION.json").read_text())
-  self.assertEqual((v["version"],v["build"]),("27.12",69))
+  self.assertEqual((v["version"],v["build"]),("27.12.5", 74))
   self.assertIn("kernel unico",v["description"]); self.assertIn("NAO substitui o Debian",v["description"])
   self.assertIn("sem premir Enter",v["description"])
   d=json.loads((R/"site/updates.json").read_text())

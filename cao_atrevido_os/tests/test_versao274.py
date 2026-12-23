@@ -3,7 +3,7 @@ R=pathlib.Path(__file__).resolve().parents[2]
 class V274(unittest.TestCase):
  def test_versao(self):
   v=json.loads((R/"os-image/VERSION.json").read_text())
-  self.assertEqual((v["version"],v["build"]),("27.12",69))
+  self.assertEqual((v["version"],v["build"]),("27.12.5", 74))
  def test_grub_iso_so_bootlogo(self):
   t=(R/"os-image/config/grub.cfg").read_text()
   self.assertIn("keystatus --shift",t); self.assertIn("set timeout=0",t)

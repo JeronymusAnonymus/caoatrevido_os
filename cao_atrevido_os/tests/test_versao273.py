@@ -4,12 +4,12 @@ R=Path(__file__).resolve().parents[2]
 class T(unittest.TestCase):
  def test_versao(self):
   v=json.loads((R/"os-image/VERSION.json").read_text())
-  self.assertEqual((v["version"],v["build"]),("27.12",69))
+  self.assertEqual((v["version"],v["build"]),("27.12.5", 74))
  def test_jogos_offline_novos(self):
   j=(R/"site/app/jogos.js").read_text()
   for t in ("simonGame","reflexoGame","Simon","Reflexo"): self.assertIn(t,j)
   self.assertNotIn("fetch(",j)
-  self.assertIn("cao-app-v32",(R/"site/app/sw.js").read_text())
+  self.assertIn("cao-app-v35",(R/"site/app/sw.js").read_text())
  def test_acessibilidade(self):
   with tempfile.TemporaryDirectory() as d:
    env=dict(os.environ,CAO_ACESSIBILIDADE_CONFIG=d+"/a.json",HOME=d)

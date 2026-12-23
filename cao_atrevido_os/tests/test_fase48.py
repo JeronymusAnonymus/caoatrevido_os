@@ -48,6 +48,6 @@ class Fase48(unittest.TestCase):
             self.assertEqual((base/"usr/local/bin/cao-x").read_text(),"novo")
             self.assertEqual((base/"opt/cao-os/data/y").read_text(),"d")
         v=json.loads((ROOT/"os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"],v["build"]),("27.6", 59))
+        self.assertEqual((v["version"],v["build"]),("27.12.5", 74))
         self.assertIn("cao-recuperar",(BIN/"cao-update").read_text())
 if __name__=="__main__": unittest.main()

@@ -6,7 +6,7 @@ SHELL = (R / "os-image/config/rootfs-overlay/usr/local/bin/cao-shell").read_text
 class V277(unittest.TestCase):
     def test_versao_e_docs(self):
         v = json.loads((R / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.12",69))
+        self.assertEqual((v["version"], v["build"]), ("27.12.5", 74))
         self.assertIn("papel", (R/"site/atualizacoes.html").read_text())
         for f in ["site/atualizacoes.html",
                   "os-image/config/rootfs-overlay/usr/share/cao/atualizacoes.html"]:

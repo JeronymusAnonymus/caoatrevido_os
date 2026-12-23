@@ -19,7 +19,7 @@ class V(unittest.TestCase):
   self.assertIn('cfg.get("icon_theme", "vidro")',s)
  def test_versao_docs_com_kernel(self):
   v=json.loads((R/"os-image/VERSION.json").read_text())
-  self.assertEqual((v["version"],v["build"]),("27.12",69))
+  self.assertEqual((v["version"],v["build"]),("27.12.5", 74))
   self.assertIn("kernel unico",v["description"])
   self.assertTrue((R/"kernel/kernel.c").exists())  # 27.12 publicou o kernel
   d=json.loads((R/"site/updates.json").read_text())
