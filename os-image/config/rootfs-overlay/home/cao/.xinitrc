@@ -35,6 +35,12 @@ fi
 case "$CAO_KB" in pt|us) ;; *) CAO_KB="pt" ;; esac
 setxkbmap "$CAO_KB" 2>/dev/null || setxkbmap pt 2>/dev/null || true
 openbox &
+# 27.12.28: compositor picom (xrender, leve) para o Liquid
+# Glass transparente ser real (Launcher 2.0.2 e janelas alpha).
+# Sem picom, as janelas ficam opacas - nunca bloqueia a sessao.
+if command -v picom >/dev/null 2>&1; then
+    picom --backend xrender >/tmp/cao-picom.log 2>&1 &
+fi
 # 27.12.11: Plymouth fica ate ao shell desenhar o primeiro
 # ecra (lock/splash) e fechar ele proprio com --retain-splash.
 # Fechar aqui = ecra preto ate aparecer o rato.

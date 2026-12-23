@@ -57,14 +57,11 @@ def is_miguel():
 def update_channel():
     """Canais: stable (todos) | dev (opt-in) | admin (27.9, so Miguel).
 
-    Linha admin (27.9 + 27.12.25): recebe TODOS os updates
-    normais (main/stable) MAIS os escondidos da branch `admin`,
-    so p/ a conta do Miguel. Os escondidos mantem a mesma
-    versao/build publicos e levam uma revisao interna diferente
-    (ex.: 27.12.25-A1, so visivel p/ ele) - p/ os outros nada
-    muda nem aparece. Sem a identidade dele o canal admin e
-    RECUSADO mesmo que o ficheiro diga admin (volta a stable).
-    Sem ficheiro = stable."""
+    Linha de updates separada do admin: branch `admin`, updates
+    so p/ a conta do Miguel (ex.: AutoBuild em papel). Sem a
+    identidade dele o canal admin e RECUSADO mesmo que o ficheiro
+    diga admin (volta a stable) - outros nunca veem nem recebem.
+    Sem ficheiro = stable. dev/admin sem branch caem p/ main."""
     for home in _homes():
         try:
             canal = (home / ".config/cao/update-channel").read_text().strip()
@@ -142,84 +139,52 @@ def recover_dpkg(env):
 
 
 def current():
-    data = {"version": "0.1", "build": 0, "channel": "stable",
-            "admin_revision": 0}
+    data = {"version": "0.1", "build": 0, "channel": "stable"}
     try:
         for line in RELEASE_FILE.read_text().splitlines():
             if "=" in line:
                 k, v = line.split("=", 1)
                 data[k.strip().lower()] = v.strip()
         data["build"] = int(data.get("build", 0))
-        data["admin_revision"] = int(data.get("admin_revision", 0))
     except Exception:
         pass
     return data
 
 
-def admin_revision(data):
-    try:
-        return max(0, int((data or {}).get("admin_revision", 0)))
-    except Exception:
-        return 0
-
-def display_version(data):
-    """Numeracao: publica p/ todos; -A<n> so na linha do Miguel."""
-    ver = str((data or {}).get("version") or "0.1")
-    rev = admin_revision(data)
-    if rev and is_miguel() and update_channel() == "admin":
-        return f"{ver}-A{rev}"
-    return ver
-
-def _manifest_key(data):
-    def vkey(v):
-        return tuple(int(x) for x in str(v).split(".") if x.isdigit())
-    return (vkey(data.get("version", "0")), int(data.get("build", 0)),
-            admin_revision(data))
-
-def _fetch_one(branch, timeout):
-    url = MANIFEST_URL.replace("/main/", f"/{branch}/")
-    req = urllib.request.Request(url, headers={"User-Agent": "C-A-OS-Updater"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    data["_branch"] = branch
-    data["admin_revision"] = admin_revision(data)
-    return data
-
 def fetch_manifest(timeout=20):
-    """Stable: main. Admin (so Miguel): max(main, admin).
-
-    Assim a linha admin nunca fica atras do stable e ainda
-    recebe os updates escondidos (mesma versao/build publicos,
-    admin_revision maior). Outros nunca leem a branch admin
-    como update: canal forcado stable + manifesto admin
-    escondido se aparecer."""
-    canal = update_channel()
-    branches = ["main", "admin"] if canal == "admin" else [_branch()]
-    found, last = [], None
-    for branch in branches:
+    branch = _branch()
+    urls = [MANIFEST_URL.replace("/main/", f"/{branch}/")]
+    if branch != "main":
+        urls.append(MANIFEST_URL)  # fallback honesto p/ main
+    last = None
+    for url in urls:
         try:
-            found.append(_fetch_one(branch, timeout))
+            req = urllib.request.Request(
+                url, headers={"User-Agent": "C-A-OS-Updater"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            if (data.get("channel") == "admin" or data.get("admin_only")) \
+                    and not is_miguel():
+                # Update da linha admin nunca chega a outros:
+                # trata como sem update (stable continua normal).
+                data = dict(data, version=current().get("version"),
+                            build=current().get("build"),
+                            description="", admin_hidden=True)
+            data["channel"] = update_channel()
+            data["admin_channel_available"] = is_miguel()
+            return data
         except Exception as exc:
             last = exc
-    if not found:
-        raise last
-    # Manifesto admin p/ quem nao e Miguel: nunca e update.
-    if not is_miguel():
-        for data in found:
-            if data.get("channel") == "admin" or data.get("admin_only"):
-                data.update(version=current().get("version"),
-                            build=current().get("build"),
-                            admin_revision=0, description="",
-                            admin_hidden=True)
-    data = max(found, key=_manifest_key)
-    data["channel"] = canal
-    data["admin_channel_available"] = is_miguel()
-    data["display_version"] = display_version(data)
-    return data
+    raise last
 
 
 def is_newer(remote, local):
-    return _manifest_key(remote) > _manifest_key(local)
+    def key(v):
+        return tuple(int(x) for x in str(v).split(".") if x.isdigit())
+    if key(remote.get("version", "0")) != key(local.get("version", "0")):
+        return key(remote.get("version", "0")) > key(local.get("version", "0"))
+    return int(remote.get("build", 0)) > int(local.get("build", 0))
+
 
 
 # --- 27.12.10: requisitos de hardware ---
@@ -303,8 +268,7 @@ def hardware_status(remote=None, detected=None):
 
 def check():
     local = current()
-    print(f"Atual: C_A OS {display_version(local)} "
-          f"(build {local['build']}, "
+    print(f"Atual: C_A OS {local['version']} (build {local['build']}, "
           f"canal {local.get('channel', 'stable')})")
     try:
         remote = fetch_manifest()
@@ -322,7 +286,7 @@ def check():
                   "funcionar; patches de seguranca Debian "
                   "continuam). Sem updates novos do C_A OS.")
             return 3, local, remote
-        print(f"Novo update: versão {display_version(remote)} "
+        print(f"Novo update: versão {remote.get('version')} "
               f"(build {remote.get('build')})")
         print(f"Descrição: {remote.get('description', '')}")
         for w in hw["warnings"]:
@@ -347,7 +311,7 @@ def boot_check(timeout=6):
         remote = fetch_manifest(timeout=timeout)
     except Exception:
         return info
-    info["remote_version"] = display_version(remote)
+    info["remote_version"] = remote.get("version")
     info["remote_build"] = remote.get("build")
     desc = str(remote.get("description") or "")
     info["description"] = desc.split(". Fase ")[0][:220]
@@ -489,7 +453,7 @@ REMOTE_PACKAGES = ("x11vnc", "tigervnc-viewer", "avahi-utils",
                    "xdg-desktop-portal",
                    "xdg-desktop-portal-gtk",
                    "fonts-noto-color-emoji", "fonts-noto-core",
-                   "console-setup", "kbd")
+                   "console-setup", "kbd", "picom")
 
 
 def ensure_remote_packages(runner=None, installed=None):
@@ -721,10 +685,7 @@ def apply(remote):
     print("A descarregar o update do GitHub…")
     tmp = Path(tempfile.mkdtemp(prefix="cao-update-"))
     tarball = tmp / "repo.tar.gz"
-    branch = (remote or {}).get("_branch") or _branch()
-    if branch == "admin" and not is_miguel():
-        raise RuntimeError("linha admin e so do Miguel")
-    req = urllib.request.Request(TARBALL_URL.replace("heads/main", "heads/" + branch),
+    req = urllib.request.Request(TARBALL_URL.replace("heads/main", "heads/" + _branch()),
                                  headers={"User-Agent": "C-A-OS-Updater"})
     with urllib.request.urlopen(req, timeout=120) as resp, \
             open(tarball, "wb") as fh:
@@ -815,11 +776,10 @@ def apply(remote):
     subprocess.run(["systemctl","enable","cao-boot-watchdog.service"], check=False)
     RELEASE_FILE.write_text(
         f"VERSION={remote.get('version')}\nBUILD={remote.get('build')}\n"
-        f"CHANNEL={remote.get('channel', 'stable')}\n"
-        f"ADMIN_REVISION={admin_revision(remote) if is_miguel() else 0}\n")
+        f"CHANNEL={remote.get('channel', 'stable')}\n")
     subprocess.run(["chown", "-R", "cao:cao", "/opt/cao-os"], check=False)
     progress(92, "Quase pronto")
-    print(f"Atualizado para {display_version(remote)} "
+    print(f"Atualizado para {remote.get('version')} "
           f"(build {remote.get('build')}). Backup em /opt/cao-os.backup.")
 
 
@@ -1005,8 +965,7 @@ def main(argv):
         sub = argv[2] if len(argv) > 2 else "estado"
         if sub == "estado":
             print(json.dumps({"canal": update_channel(),
-                              "admin_disponivel": is_miguel(),
-                              "versao": display_version(current())}))
+                              "admin_disponivel": is_miguel()}))
             return 0
         try:
             print("Canal de updates: " + set_channel(sub))

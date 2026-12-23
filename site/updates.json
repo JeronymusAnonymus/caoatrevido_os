@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.27",
-  "build": 96
+  "versao": "27.12.28",
+  "build": 97
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.28",
+   "build": 97,
+   "titulo": "Versao 27.12.28 - Launcher Liquid Glass transparente + dock no canto do rato",
+   "descricao": "Launcher Liquid Glass transparente + compositor: o C_A Launcher 2.0.2 passa a ser vidro translucido (janela nativa 90% opaca por defeito, ve-se o desktop atraves dela; interruptor e controlo 70-100% em Definicoes do Launcher, guardado na config). Para a transparencia ser real no C_A OS, a sessao grafica arranca o compositor picom (backend xrender, leve, sem blur pesado) e o C_A Update instala o picom em instalacoes existentes; sem compositor a janela cai para opaca sem crashar. Honesto: alpha da janela inteira (texto tambem translucido a 90%), sem blur de fundo tipo macOS. Provado em Xvfb (alpha 0.88 aplicado, janela real) e testes; falta confirmar no PC real apos reiniciar. E a dock revela-se encostando o rato a um canto inferior do ecra, mesmo dentro das apps (internas ou externas), sem F11: a dock sobe por cima da app e esconde-se ao afastar o rato.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.27",
    "build": 96,

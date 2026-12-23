@@ -609,6 +609,15 @@ def dock_short_label(name, chars):
         pretty = pretty[:max(1, chars - 1)] + "…"
     return pretty
 
+def dock_hot_corner(x, y, screen_w, screen_h, corner=28):
+    """27.12.28: canto quente da dock - rato encostado a um canto
+    inferior (esquerdo ou direito) revela a dock por cima das apps,
+    sem F11. Puro/testavel."""
+    if y < screen_h - corner:
+        return False
+    return x <= corner or x >= screen_w - corner
+
+
 # 27.12.20: dock NUNCA vazia (foto real: desktop seguro/recovery
 # com a barra da dock sem icones). Essenciais sempre presentes,
 # mesmo em modo seguro ou se apps() falhar.
@@ -1067,6 +1076,10 @@ class Shell:
         except Exception:
             pass
         self.root.after(600, self._poll_external)
+        # 27.12.28: dock revela no canto do rato, dentro das apps
+        self._dock_revealed = False
+        self._dock_reveal_away_since = None
+        self.root.after(400, self._dock_hot_corner_tick)
         # Screensaver Cao DVD: cabeca a saltar apos inatividade
         # (cao-screensaver ligar|desligar|minutos N; defeito 5 min).
         self._last_activity = time.time()
@@ -2229,6 +2242,42 @@ class Shell:
             cv.tag_lower("cornerbg")
         except Exception:
             pass
+
+    def _dock_hot_corner_tick(self):
+        """Canto inferior do rato revela a dock por cima da app aberta
+        (interna ou externa), sem F11; afastar o rato esconde-a."""
+        try:
+            x, y = self.root.winfo_pointerxy()
+        except Exception:
+            x, y = -1, -1
+        try:
+            if dock_hot_corner(x, y, self.W, self.H):
+                self._dock_reveal_away_since = None
+                if not self._dock_revealed:
+                    self._dock_revealed = True
+                    self.root.attributes("-topmost", True)
+                    self.root.lift()
+                    if getattr(self, "_dock_cv", None) is not None:
+                        tk.Misc.lift(self._dock_cv)
+            elif self._dock_revealed:
+                # mantem enquanto o rato estiver na zona da dock
+                if y >= self.H - 170:
+                    self._dock_reveal_away_since = None
+                else:
+                    import time as _t
+                    now = _t.time()
+                    if self._dock_reveal_away_since is None:
+                        self._dock_reveal_away_since = now
+                    elif now - self._dock_reveal_away_since > 0.8:
+                        self._dock_revealed = False
+                        self._dock_reveal_away_since = None
+                        self.root.attributes("-topmost", False)
+                        # volta a app para a frente (se houver app aberta)
+                        if getattr(self, "_ext_wins", None) or self.windows:
+                            self.root.lower()
+        except Exception:
+            pass
+        self.root.after(180, self._dock_hot_corner_tick)
 
     def _dock(self):
         self._dock_cv = None
@@ -4827,8 +4876,8 @@ class Shell:
                         rem = data.get("remoto") or {}
                         info["remoto"] = rem
                         if data.get("update"):
-                            titulo.config(text=f"C_A OS {rem.get('display_version') or rem.get('version')} disponível")
-                            estado.config(text=f"Versão {rem.get('display_version') or rem.get('version')} · Build {rem.get('build')} — tens a {ver.get('version')} (build {ver.get('build')})")
+                            titulo.config(text=f"C_A OS {rem.get('version')} disponível")
+                            estado.config(text=f"Versão {rem.get('version')} · Build {rem.get('build')} — tens a {ver.get('version')} (build {ver.get('build')})")
                             desc.config(text=str(rem.get("description") or "")[:900])
                             atualizar.config(state="normal",
                                 text="Atualizar agora (reinicia no fim)")
@@ -4895,10 +4944,8 @@ class Shell:
                 # 27.9: linha de updates separada do admin, so
                 # visivel/ativavel na conta do Miguel.
                 frame = card("Linha de updates admin",
-                             "So para ti: todos os updates normais "
-                             "+ extras escondidos com numeracao "
-                             "interna -A (ex.: 27.12.25-A1). "
-                             "Os outros veem so a versao normal.")
+                             "Updates so para ti (@cao_atrevido), "
+                             "separados do stable dos outros")
                 def canal_admin(canal):
                     subprocess.run(["cao-update", "canal", canal],
                                    capture_output=True, text=True)
