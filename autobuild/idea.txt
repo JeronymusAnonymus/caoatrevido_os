@@ -9,3 +9,4 @@ ideias para o AutoBuild - 2026-12-18 (pedido do Cao_Atrevido)
 8. app isolada: contador de palavras e caracteres
 9. tema novo para o desktop: noite estrelada
 10. pagina wiki: instalar o C_A OS passo a passo
+trigger: experimenta AutoBuild sem Puter - pedido 2026-12-23 14:33 WET
