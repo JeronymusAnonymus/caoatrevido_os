@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""cao-bsod - ecra azul do Cao triste (27.12.26).
+
+So aparece quando o DESKTOP (cao-shell, sessao grafica) crasha:
+quem o chama e o supervisor do .xinitrc. No terminal nao
+aparece nada disto - um crash no terminal fica no terminal.
+
+Ecra azul estilo Windows, mas do C_A OS: cara triste do Cao,
+codigo do erro e contagem para o desktop voltar sozinho.
+Enter = voltar ja; T = sair para o terminal; R = recuperacao.
+Saida: 0 voltar ao desktop, 3 terminal, 4 recuperacao.
+Uso: cao-bsod [--rc N] [--tentativa N] [--segundos N]
+"""
+import importlib.machinery
+import importlib.util
+import os
+import sys
+from pathlib import Path
+
+BLUE = "#0b4fd8"
+HEAD_PATHS = [os.environ.get("CAO_BOOTLOGO", ""),
+              "/usr/share/plymouth/themes/cao/bootlogo.png",
+              "/opt/cao-os/bootlogo.png"]
+
+
+def load_cao32():
+    """Carrega o Cao32 ao lado deste comando (ou no PATH)."""
+    for cand in (Path(__file__).with_name("cao32"),
+                 Path("/usr/local/bin/cao32")):
+        if cand.exists():
+            spec = importlib.util.spec_from_file_location(
+                "cao32", cand, loader=importlib.machinery.SourceFileLoader(
+                    "cao32", str(cand)))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+    raise RuntimeError("cao32 nao encontrado")
+
+
+def stop_code(rc):
+    return "CAO_DESKTOP_CRASH_%s" % (rc if rc is not None else "?")
+
+
+def run(rc=1, tentativa=1, segundos=10):
+    cao32 = load_cao32()
+    win = cao32.CaoWindow("C_A OS", bg=BLUE, fullscreen=True)
+    result = {"code": 0}
+    # Cara triste: cabeca do Cao (bootlogo) + :( grande.
+    img = None
+    for path in HEAD_PATHS:
+        if os.path.exists(path):
+            try:
+                import tkinter as tk
+                raw = tk.PhotoImage(file=path)
+                factor = max(1, raw.width() // 160)
+                img = raw.subsample(factor, factor) if factor > 1 else raw
+                break
+            except Exception:
+                img = None
+    if img is not None:
+        cv = win.canvas(img.width(), img.height(), bg=BLUE,
+                        anchor="w", padx=80, pady=(60, 0))
+        cv.create_image(0, 0, image=img, anchor="nw")
+        win._img = img  # nao deixar o GC apagar a imagem
+    win.label(":(", size=90, anchor="w", padx=80, pady=(10, 20))
+    win.label("O desktop do C_A OS crashou. O Cao ficou triste, "
+              "mas os teus ficheiros estao guardados.",
+              size=20, anchor="w", padx=80)
+    estado = win.label("", size=16, anchor="w", padx=80, pady=18)
+    win.label("Codigo: %s - tentativa %s" % (stop_code(rc), tentativa),
+              size=13, anchor="w", padx=80)
+    win.label("Enter: voltar ao desktop ja - T: terminal - "
+              "R: recuperacao", size=13, anchor="w", padx=80, pady=8)
+    left = {"n": max(1, segundos)}
+
+    def finish(code):
+        result["code"] = code
+        win.close()
+
+    def tick():
+        estado.configure(
+            text="A voltar ao desktop em %ds..." % left["n"])
+        if left["n"] <= 0:
+            finish(0)
+            return
+        left["n"] -= 1
+        win.after(1000, tick)
+
+    win.on_key("<Return>", lambda: finish(0))
+    win.on_key("<Key-t>", lambda: finish(3))
+    win.on_key("<Key-T>", lambda: finish(3))
+    win.on_key("<Key-r>", lambda: finish(4))
+    win.on_key("<Key-R>", lambda: finish(4))
+    win.focus()
+    tick()
+    win.run()
+    return result["code"]
+
+
+def main(argv):
+    rc, tentativa, segundos = 1, 1, 10
+    it = iter(argv)
+    for a in it:
+        if a == "--rc":
+            rc = int(next(it, "1"))
+        elif a == "--tentativa":
+            tentativa = int(next(it, "1"))
+        elif a == "--segundos":
+            segundos = int(next(it, "10"))
+        elif a in ("-h", "--help", "ajuda"):
+            print(__doc__)
+            return 0
+    return run(rc, tentativa, segundos)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

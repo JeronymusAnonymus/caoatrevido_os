@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Cao32 - a camada de janelas propria do C_A OS (27.12.26).
+
+Como o Win32/DWM e a camada de janelas do Windows, o Cao32 e a
+do C_A OS: as apps pedem janelas, botoes, etiquetas e o ciclo
+de mensagens ao Cao32, nao diretamente ao toolkit por baixo.
+
+Honesto: nesta primeira versao o backend de desenho ainda e o
+Tk (o mesmo que o shell usa hoje). A diferenca e a API: quem
+usa Cao32 nao toca em Tk, por isso o backend pode ser trocado
+depois (X11 proprio, etc.) sem reescrever as apps. O shell
+completo ainda nao migrou - o cao-bsod e a primeira app Cao32.
+
+Uso: cao32 [info|demo]
+"""
+import sys
+
+VERSION = "0.1"
+BACKEND = "tk (backend inicial; API Cao32 por cima)"
+
+
+class CaoWindow:
+    """Janela Cao32: titulo, fundo, ecra inteiro opcional."""
+
+    def __init__(self, title="C_A OS", bg="#1c1c1e", fullscreen=False):
+        import tkinter as tk
+        self._tk = tk
+        self.root = tk.Tk()
+        self.root.title(title)
+        self.root.configure(bg=bg)
+        self.bg = bg
+        if fullscreen:
+            self.root.attributes("-fullscreen", True)
+            # sem gestor de janelas o fullscreen pode nao
+            # preencher: forcar a geometria do ecra todo
+            self.root.geometry("%dx%d+0+0" % (
+                self.root.winfo_screenwidth(),
+                self.root.winfo_screenheight()))
+        self.width = self.root.winfo_screenwidth()
+        self.height = self.root.winfo_screenheight()
+
+    def label(self, text, size=14, bold=False, fg="white", **pack):
+        w = self._tk.Label(self.root, text=text, bg=self.bg, fg=fg,
+                           font=("DejaVu Sans", size,
+                                 "bold" if bold else "normal"),
+                           wraplength=max(320, self.width - 160),
+                           justify="left")
+        w.pack(**pack)
+        return w
+
+    def button(self, text, command, **pack):
+        w = self._tk.Button(self.root, text=text, command=command,
+                            font=("DejaVu Sans", 12), padx=14, pady=6)
+        w.pack(**pack)
+        return w
+
+    def canvas(self, width, height, bg=None, **pack):
+        c = self._tk.Canvas(self.root, width=width, height=height,
+                            bg=bg or self.bg, highlightthickness=0)
+        c.pack(**pack)
+        return c
+
+    def on_key(self, sequence, command):
+        self.root.bind(sequence, lambda e: command())
+
+    def after(self, ms, command):
+        return self.root.after(ms, command)
+
+    def focus(self):
+        self.root.focus_force()
+
+    def close(self):
+        self.root.destroy()
+
+    def run(self):
+        """Ciclo de mensagens Cao32."""
+        self.root.mainloop()
+
+
+def info():
+    return {"cao32": VERSION, "backend": BACKEND,
+            "api": ["CaoWindow", "label", "button", "canvas",
+                    "on_key", "after", "run"]}
+
+
+def main(argv):
+    cmd = argv[0] if argv else "info"
+    if cmd == "demo":
+        win = CaoWindow("Cao32 demo", bg="#2a1206")
+        win.label("Cao32 " + VERSION, size=22, bold=True, pady=16)
+        win.label("Janela criada pela API Cao32 do C_A OS, "
+                  "sem tocar em Tk diretamente.", pady=6)
+        win.button("Fechar", win.close, pady=16)
+        win.on_key("<Escape>", win.close)
+        win.run()
+        return 0
+    print("Cao32", VERSION, "-", BACKEND)
+    print("API:", ", ".join(info()["api"]))
+    print("Uso: cao32 [info|demo]")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

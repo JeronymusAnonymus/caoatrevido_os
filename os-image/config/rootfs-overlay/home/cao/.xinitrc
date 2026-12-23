@@ -54,6 +54,16 @@ while :; do
     TENTATIVAS=$((TENTATIVAS + 1))
     echo "$(date '+%F %T') cao-shell crash rc=$RC tentativa=$TENTATIVAS" >>/tmp/cao-shell.log
     [ "$TENTATIVAS" -ge 10 ] && break
-    sleep 1
+    # 27.12.26: crash do DESKTOP mostra o ecra azul do Cao
+    # triste (cao-bsod, Cao32). So aqui, na sessao grafica:
+    # no terminal nao aparece. Enter/contagem volta ao
+    # desktop; T sai para o terminal; R abre a recuperacao.
+    cao-bsod --rc "$RC" --tentativa "$TENTATIVAS"
+    BRC=$?
+    if [ "$BRC" -eq 3 ]; then break; fi
+    if [ "$BRC" -eq 4 ]; then
+        cao-recuperar falha bsod || true
+        break
+    fi
 done
 exit "$RC"

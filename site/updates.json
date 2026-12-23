@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.25",
-  "build": 94
+  "versao": "27.12.26",
+  "build": 95
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.26",
+   "build": 95,
+   "titulo": "Versao 27.12.26 - Cao32 + ecra azul do Cao triste",
+   "descricao": "Cao32 + ecra azul do Cao triste: nasce o Cao32, a camada de janelas propria do C_A OS (como o Win32/DWM e a do Windows) - as apps pedem janelas/botoes/etiquetas/ciclo de mensagens ao Cao32, nao ao toolkit por baixo (honesto: backend inicial ainda Tk, shell completo ainda nao migrou; cao32 demo mostra uma janela Cao32). E quando o DESKTOP crasha (so no desktop, no terminal nao), aparece o ecra azul estilo Windows mas do Cao: cabeca do Cao_Atrevido triste, :(, codigo CAO_DESKTOP_CRASH, contagem de 10s para o desktop voltar sozinho, Enter volta ja, T sai para o terminal, R abre a recuperacao. Por confirmar no PC real.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.25",
    "build": 94,
