@@ -451,7 +451,8 @@ REMOTE_PACKAGES = ("x11vnc", "tigervnc-viewer", "avahi-utils",
                    "v4l-utils", "wpasupplicant", "iw",
                    "gnome-keyring", "libsecret-1-0",
                    "xdg-desktop-portal",
-                   "xdg-desktop-portal-gtk")
+                   "xdg-desktop-portal-gtk",
+                   "fonts-noto-color-emoji", "fonts-noto-core")
 
 
 def ensure_remote_packages(runner=None, installed=None):

@@ -50,6 +50,9 @@ xinit
 openbox
 python3-tk
 fonts-dejavu-core
+# 27.12.15: emojis a cores (sem isto caixas vazias)
+fonts-noto-color-emoji
+fonts-noto-core
 dbus-x11
 xterm
 xdg-utils

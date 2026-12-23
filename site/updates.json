@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.14",
-  "build": 83
+  "versao": "27.12.15",
+  "build": 84
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.15",
+   "build": 84,
+   "titulo": "Versao 27.12.15 - Emojis a cores no OS",
+   "descricao": "Emojis a cores no OS: o Miguel nao via os emojis enviados (caixas vazias) porque so havia DejaVu. Nova fonte Noto Color Emoji (+ Noto core para simbolos) na imagem e instalada pelo C_A Update em instalacoes existentes, com regra fontconfig 99-cao-emoji.conf que poem Noto Color Emoji como fallback de emoji para sans/serif/monospace - Chromium/WhatsApp Web, apps e terminal passam a mostrar emojis a cores. Limite honesto: apps Tkinter antigas podem mostrar emoji a preto/branco ou caixa em alguns glifos; o browser mostra a cores. Falta confirmar no OptiPlex.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.14",
    "build": 83,

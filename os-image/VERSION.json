@@ -1,9 +1,9 @@
 {
- "build": 83,
+ "build": 84,
  "channel": "stable",
- "description": "C_A Launcher integrado no OS: icone novo C_A Launcher na dock/Launchpad e comando cao-launcher (abrir/instalar/atualizar/estado; outros argumentos passam para o Launcher, ex. --version/--check). No primeiro clique instala sozinho em ~/.local/share/cao/ca-launcher: descarrega o runtime Bun oficial (SHA-256 verificado contra o SHASUMS256.txt da release) e faz clone git do repo JeronymusAnonymus/C_A-Launcher, com progresso visivel numa janela; depois abre direto (splash A abrir... + interface local 127.0.0.1:47615 no Chromium). Entrada .desktop propria, sincronizada pelo C_A Update para instalacoes existentes. Java 21 ja vem na imagem. Limites honestos: primeiro clique precisa de rede e descarrega o Bun (binario grande, uma vez); login Microsoft so no launcher oficial, nunca pede a password; contas offline nao entram em servidores premium. Provado na VM: instalou Bun verificado + Launcher 1.8.0 (086a629), --version respondeu 1.8.0 e a interface serviu HTTP 200; falta confirmar no OptiPlex e o jogo a abrir.",
+ "description": "Emojis a cores no OS: o Miguel nao via os emojis enviados (caixas vazias) porque so havia DejaVu. Nova fonte Noto Color Emoji (+ Noto core para simbolos) na imagem e instalada pelo C_A Update em instalacoes existentes, com regra fontconfig 99-cao-emoji.conf que poem Noto Color Emoji como fallback de emoji para sans/serif/monospace - Chromium/WhatsApp Web, apps e terminal passam a mostrar emojis a cores. Limite honesto: apps Tkinter antigas podem mostrar emoji a preto/branco ou caixa em alguns glifos; o browser mostra a cores. Falta confirmar no OptiPlex.",
  "min_version": "0.1",
- "version": "27.12.14",
+ "version": "27.12.15",
  "hardware_requirements": {
   "arch": [
    "x86_64",
