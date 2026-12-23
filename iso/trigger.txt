@@ -1,0 +1,2 @@
+pedido: 2026-12-23 14:28 Europe/Lisbon
+motivo: ISO nova a pedido do Miguel (manda trigger)
