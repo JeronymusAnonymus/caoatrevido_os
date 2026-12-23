@@ -1,9 +1,9 @@
 {
- "build": 88,
+ "build": 89,
  "channel": "stable",
- "description": "Wiki com guias de arranque e recuperacao para qualquer PC: nova seccao Problemas de arranque e recuperacao no site e no OS (a mesma wiki nos dois lados), passo a passo - bootlogo preso, entrar em recovery mode (Shift/Esc ao ligar, Advanced options, Enter), desbloquear o disco encriptado (nao aparece nada ao escrever, Enter), ecra preto depois do bootlogo (Ctrl+Alt+F2, startx), letras estranhas/caixas ao premir Esc, atualizar a partir de recovery/terminal (sudo cao-update aplicar, reinicia sozinho) e desktop/janelas (Alt+Tab, dock/Launchpad restauram). Linguagem simples, sem mencionar nenhum modelo de computador.",
+ "description": "Dock nunca vazia + C_A Launcher como aplicacao: no desktop seguro/recovery a dock ficava uma barra sem icones (foto real). Agora os essenciais estao sempre na dock (Ficheiros, Definicoes/C_A Update, Terminal, Chromium, Pixlet-Go, C_A Launcher, Launchpad), em modo seguro so os essenciais, cada celula isolada, etiquetas com contraste do tema e, se a dock falhar, fallback simples de texto + nova tentativa - nunca barra vazia. E o C_A Launcher abre como aplicacao, nao como pagina web: janela propria (Chromium em modo --app, sem abas nem barra de endereco, perfil/classe proprios) servida localmente; ao fechar a janela o servidor local termina. Instalacao direta do binario Linux: cao-launcher descarrega o executavel nativo C_A-Launcher-linux-x64 da Release oficial do C_A-Launcher (SHA-256 verificado se houver SHA256SUMS.txt) e executa-o direto, sem Bun nem browser; enquanto nao houver Release publicada, cai automaticamente para a janela de aplicacao. Provado em testes, falta confirmar no PC real.",
  "min_version": "0.1",
- "version": "27.12.19",
+ "version": "27.12.20",
  "hardware_requirements": {
   "arch": [
    "x86_64",

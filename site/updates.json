@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.19",
-  "build": 88
+  "versao": "27.12.20",
+  "build": 89
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.20",
+   "build": 89,
+   "titulo": "Versao 27.12.20 - Dock nunca vazia + Launcher aplicacao",
+   "descricao": "Dock nunca vazia + C_A Launcher como aplicacao: no desktop seguro/recovery a dock ficava uma barra sem icones (foto real). Agora os essenciais estao sempre na dock (Ficheiros, Definicoes/C_A Update, Terminal, Chromium, Pixlet-Go, C_A Launcher, Launchpad), em modo seguro so os essenciais, cada celula isolada, etiquetas com contraste do tema e, se a dock falhar, fallback simples de texto + nova tentativa - nunca barra vazia. E o C_A Launcher abre como aplicacao, nao como pagina web: janela propria (Chromium em modo --app, sem abas nem barra de endereco, perfil/classe proprios) servida localmente; ao fechar a janela o servidor local termina. Instalacao direta do binario Linux: cao-launcher descarrega o executavel nativo C_A-Launcher-linux-x64 da Release oficial do C_A-Launcher (SHA-256 verificado se houver SHA256SUMS.txt) e executa-o direto, sem Bun nem browser; enquanto nao houver Release publicada, cai automaticamente para a janela de aplicacao. Provado em testes, falta confirmar no PC real.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.19",
    "build": 88,

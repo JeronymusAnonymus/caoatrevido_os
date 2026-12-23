@@ -6,3 +6,4 @@ Exec=cao-launcher abrir
 Icon=applications-games
 Terminal=false
 Categories=Game;
+StartupWMClass=C_A-Launcher

@@ -609,6 +609,34 @@ def dock_short_label(name, chars):
         pretty = pretty[:max(1, chars - 1)] + "…"
     return pretty
 
+# 27.12.20: dock NUNCA vazia (foto real: desktop seguro/recovery
+# com a barra da dock sem icones). Essenciais sempre presentes,
+# mesmo em modo seguro ou se apps() falhar.
+ESSENTIAL_DOCK = [
+    ("ficheiros", "▤", "Ficheiros"),
+    ("definicoes", "⚙", "Definições"),
+    ("terminal", "⌨", "Terminal C_A"),
+    ("chrome", "◎", "Chromium"),
+    ("pixlet", "✦", "Pixlet-Go"),
+    ("calauncher", "⛏", "C_A Launcher"),
+    ("launchpad", "▦", "Launchpad"),
+]
+
+def dock_pinned(apps_list, safe=False):
+    """Fixas da dock: essenciais garantidos + resto ate 15.
+    Em desktop seguro/recovery so os essenciais (sempre)."""
+    by_id = {a[0]: a for a in (apps_list or [])}
+    pinned = [by_id.get(a[0], a) for a in ESSENTIAL_DOCK]
+    if safe:
+        return pinned
+    seen = {a[0] for a in pinned}
+    for a in (apps_list or []):
+        if len(pinned) >= 15:
+            break
+        if a[0] not in seen:
+            pinned.append(a); seen.add(a[0])
+    return pinned
+
 # ---------- janelas externas X11/EWMH (fase 42) ----------
 # Apps de fora do shell (Minecraft/Lunar/Chromium/xterm...) sao
 # janelas X geridas pelo Openbox: nao vivem em self.windows, por
@@ -2198,7 +2226,68 @@ class Shell:
     def _dock(self):
         self._dock_cv = None
         self._dock_sig = None
-        self._rebuild_dock()
+        try:
+            self._rebuild_dock()
+        except Exception as exc:
+            self._dock_log(exc)
+            self._dock_fallback()
+        if not getattr(self, "dock_buttons", None):
+            self._dock_fallback()
+        # Segunda tentativa apos o desktop assentar (recovery).
+        try:
+            self.root.after(2500, self._dock_retry)
+        except Exception:
+            pass
+
+    def _dock_log(self, exc):
+        try:
+            with open("/tmp/cao-shell.log", "a") as fh:
+                fh.write(f"dock falhou: {exc!r}\n")
+        except Exception:
+            pass
+
+    def _dock_retry(self):
+        if getattr(self, "dock_buttons", None):
+            return
+        self._dock_sig = None
+        try:
+            self._rebuild_dock()
+        except Exception as exc:
+            self._dock_log(exc)
+        if not getattr(self, "dock_buttons", None):
+            self._dock_fallback()
+
+    def _dock_fallback(self):
+        """Dock simples de texto: nunca uma barra vazia."""
+        try:
+            if getattr(self, "_dock_cv", None) is not None:
+                self._dock_cv.destroy()
+        except Exception:
+            pass
+        lay = dock_layout(self.W, len(ESSENTIAL_DOCK))
+        dock_cv, dock = self._rounded(
+            self.root, lay["width"], lay["height"], 30)
+        dock_cv.place(relx=0.5, rely=1.0, anchor="s", y=-14)
+        dock_cv.lift()
+        self._dock_cv = dock_cv
+        self.dock_buttons = {}
+        for app_id, glyph, name in ESSENTIAL_DOCK:
+            cell = tk.Frame(dock, bg=GLASS, width=lay["cell"],
+                            height=lay["height"] - 26)
+            cell.pack(side="left", padx=1, pady=1)
+            cell.pack_propagate(False)
+            b = tk.Label(cell, text=glyph, bg=GLASS, fg=TEXT,
+                         font=("DejaVu Sans", 22), cursor="hand2")
+            b.pack()
+            lab = tk.Label(cell, text=dock_short_label(
+                name, lay["label_chars"]), bg=GLASS, fg=TEXT,
+                font=("DejaVu Sans", 8, "bold"),
+                width=lay["label_chars"], wraplength=lay["cell"] - 2)
+            lab.pack(pady=(1, 0))
+            for w in (b, lab, cell):
+                w.bind("<Button-1>",
+                       lambda e, a=app_id: self.open_app(a))
+            self.dock_buttons[app_id] = b
 
     def _running_internal(self, pinned_ids):
         out = []
@@ -2217,7 +2306,13 @@ class Shell:
         """Dock dinamica: fixas + apps a correr (internas fora das
         fixas e externas) ate serem fechadas; largura calculada
         com TODAS, etiquetas curtas dentro da celula."""
-        pinned = self.apps()[:15]
+        safe = os.environ.get("CAO_SAFE_DESKTOP") == "1"
+        try:
+            all_apps = self.apps()
+        except Exception as exc:
+            self._dock_log(exc)
+            all_apps = []
+        pinned = dock_pinned(all_apps, safe=safe)
         pinned_ids = {a for a, _g, _n in pinned}
         running = self._running_internal(pinned_ids)
         ext = list(getattr(self, "_ext_wins", []) or [])[:6]
@@ -2244,7 +2339,10 @@ class Shell:
         self._dock_cv = dock_cv
         self.dock_buttons = {}
         for app_id, icon, name in pinned + running:
-            self._dock_cell(dock, lay, app_id, icon, name)
+            try:
+                self._dock_cell(dock, lay, app_id, icon, name)
+            except Exception as exc:
+                self._dock_log(exc)
         for w in ext:
             self._ext_cell(dock, lay, w)
         sep = tk.Label(dock, text="│", bg=GLASS, fg=MUTED)
@@ -2255,7 +2353,7 @@ class Shell:
         tcell.pack_propagate(False)
         trash = self._icon_label(tcell, "lixo", "♻", lay["icon"], GLASS)
         trash.pack()
-        tk.Label(tcell, text="Lixo", bg=GLASS, fg="#e8e8ee",
+        tk.Label(tcell, text="Lixo", bg=GLASS, fg=TEXT,
                  font=("DejaVu Sans", 8, "bold"),
                  width=lay["label_chars"],
                  wraplength=lay["cell"] - 2).pack(pady=(1, 0))
@@ -2272,7 +2370,7 @@ class Shell:
         b.pack()
         lab = tk.Label(cell,
                        text=dock_short_label(name, lay["label_chars"]),
-                       bg=GLASS, fg="#e8e8ee",
+                       bg=GLASS, fg=TEXT,
                        font=("DejaVu Sans", 8, "bold"),
                        width=lay["label_chars"],
                        wraplength=lay["cell"] - 2, anchor="center")
@@ -2318,7 +2416,7 @@ class Shell:
             cell,
             text=dock_short_label(_ext_label(w["title"], w["cls"]),
                                   lay["label_chars"]),
-            bg=GLASS, fg="#e8e8ee", font=("DejaVu Sans", 8, "bold"),
+            bg=GLASS, fg=TEXT, font=("DejaVu Sans", 8, "bold"),
             width=lay["label_chars"], wraplength=lay["cell"] - 2,
             anchor="center")
         lab.pack(pady=(1, 0))

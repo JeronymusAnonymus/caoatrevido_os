@@ -23,5 +23,5 @@ class DockRestore(unittest.TestCase):
                        "minimizada — clica p/ restaurar",
                        "width=lay[\"label_chars\"]"):
             self.assertIn(needle, src)
-        self.assertIn("27.12.17",(ROOT/"os-image/VERSION.json").read_text())
+        self.assertGreaterEqual(__import__("json").loads((ROOT/"os-image/VERSION.json").read_text())["build"],86)
 if __name__=="__main__": unittest.main()
