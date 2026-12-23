@@ -1,95 +1,382 @@
 #!/usr/bin/env python3
-"""Cao32 - a camada de janelas propria do C_A OS (27.12.26).
-
-Como o Win32/DWM e a camada de janelas do Windows, o Cao32 e a
-do C_A OS: as apps pedem janelas, botoes, etiquetas e o ciclo
-de mensagens ao Cao32, nao diretamente ao toolkit por baixo.
-
-Honesto: nesta primeira versao o backend de desenho ainda e o
-Tk (o mesmo que o shell usa hoje). A diferenca e a API: quem
-usa Cao32 nao toca em Tk, por isso o backend pode ser trocado
-depois (X11 proprio, etc.) sem reescrever as apps. O shell
-completo ainda nao migrou - o cao-bsod e a primeira app Cao32.
-
-Uso: cao32 [info|demo]
+"""Cao32 - camada de janelas propria do C_A OS (27.12.27).
+Backend: X11 DIRETO (libX11 via ctypes). Zero Tk/Tkinter aqui
+e nas apps Cao32 (ex.: cao-bsod). Honesto: o shell completo
+ainda nao migrou - migra app a app. Sem X11 levanta Cao32Error
+logo, nunca fica pendurado. Uso: cao32 [info|demo]
 """
-import sys
+import ctypes, os, select, sys, time
+VERSION = "0.2"
+BACKEND = "X11 direto (libX11, sem Tk)"
 
-VERSION = "0.1"
-BACKEND = "tk (backend inicial; API Cao32 por cima)"
+class Cao32Error(RuntimeError):
+    pass
 
+def _load_x11():
+    for name in ("libX11.so.6", "libX11.so"):
+        try:
+            return ctypes.CDLL(name)
+        except OSError:
+            continue
+    raise Cao32Error("libX11 nao encontrada")
+
+class _XEvent(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("pad", ctypes.c_long * 23)]
+
+class _XKeyEvent(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int), ("display", ctypes.c_void_p),
+        ("window", ctypes.c_ulong), ("root", ctypes.c_ulong),
+        ("subwindow", ctypes.c_ulong), ("time", ctypes.c_ulong),
+        ("x", ctypes.c_int), ("y", ctypes.c_int),
+        ("x_root", ctypes.c_int), ("y_root", ctypes.c_int),
+        ("state", ctypes.c_uint), ("keycode", ctypes.c_uint),
+        ("same_screen", ctypes.c_int)]
+
+class _XFontStruct(ctypes.Structure):
+    _fields_ = [("ext_data", ctypes.c_void_p), ("fid", ctypes.c_ulong),
+        ("direction", ctypes.c_uint), ("min_char_or_byte2", ctypes.c_uint),
+        ("max_char_or_byte2", ctypes.c_uint), ("min_byte1", ctypes.c_uint),
+        ("max_byte1", ctypes.c_uint), ("all_chars_exist", ctypes.c_int),
+        ("default_char", ctypes.c_uint), ("n_properties", ctypes.c_int),
+        ("properties", ctypes.c_void_p), ("min_bounds", ctypes.c_char * 24),
+        ("max_bounds", ctypes.c_char * 24), ("per_char", ctypes.c_void_p),
+        ("ascent", ctypes.c_int), ("descent", ctypes.c_int)]
+
+def _color(spec):
+    spec = (spec or "#000000").lstrip("#")
+    named = {"white": "ffffff", "black": "000000"}
+    spec = named.get(spec.lower(), spec)
+    if len(spec) == 3:
+        spec = "".join(c * 2 for c in spec)
+    try:
+        return int(spec[:6], 16)
+    except ValueError:
+        return 0
+
+class _Label:
+    def __init__(self, win, text, size, bold, fg, x, y):
+        self.win, self.text, self.size = win, text, size
+        self.bold, self.fg, self.x, self.y = bold, fg, x, y
+    def configure(self, text=None, **kw):
+        if text is not None:
+            self.text = text
+            self.win._draw()
+
+class _Button:
+    def __init__(self, win, text, command, x, y, w, h):
+        self.win, self.text, self.command = win, text, command
+        self.x, self.y, self.w, self.h = x, y, w, h
+    def contains(self, px, py):
+        return self.x <= px < self.x + self.w and self.y <= py < self.y + self.h
+
+class _Canvas:
+    def __init__(self, win, width, height, bg, x, y):
+        self.win, self.width, self.height = win, width, height
+        self.bg, self.x, self.y, self.rects = bg, x, y, []
+    def create_rectangle(self, x0, y0, x1, y1, fill="white", **kw):
+        self.rects.append((x0, y0, x1, y1, fill))
+        self.win._draw()
 
 class CaoWindow:
-    """Janela Cao32: titulo, fundo, ecra inteiro opcional."""
-
-    def __init__(self, title="C_A OS", bg="#1c1c1e", fullscreen=False):
-        import tkinter as tk
-        self._tk = tk
-        self.root = tk.Tk()
-        self.root.title(title)
-        self.root.configure(bg=bg)
+    """Janela Cao32 sobre X11 direto."""
+    def __init__(self, title="C_A OS", bg="#1c1c1e", fullscreen=False,
+                 width=720, height=480):
+        self._x = _load_x11(); x = self._x
+        x.XOpenDisplay.restype = ctypes.c_void_p
+        self.dpy = x.XOpenDisplay(None)
+        if not self.dpy:
+            raise Cao32Error("sem servidor X11 (DISPLAY=%r)"
+                             % os.environ.get("DISPLAY"))
+        d = ctypes.c_void_p(self.dpy)
+        self.screen = x.XDefaultScreen(d)
+        self.root_win = x.XRootWindow(d, self.screen)
+        self.screen_w = x.XDisplayWidth(d, self.screen)
+        self.screen_h = x.XDisplayHeight(d, self.screen)
+        self.width = self.screen_w if fullscreen else width
+        self.height = self.screen_h if fullscreen else height
         self.bg = bg
+        self.win = x.XCreateSimpleWindow(
+            d, ctypes.c_ulong(self.root_win), 0, 0,
+            self.width, self.height, 0, 0, _color(bg))
+        x.XStoreName(d, ctypes.c_ulong(self.win), title.encode())
+        x.XSelectInput(d, ctypes.c_ulong(self.win),
+                       (1 << 15) | (1 << 0) | (1 << 2) | (1 << 17))
+        self.gc = x.XCreateGC(d, ctypes.c_ulong(self.win), 0, None)
+        x.XMapWindow(d, ctypes.c_ulong(self.win))
+        x.XRaiseWindow(d, ctypes.c_ulong(self.win))
         if fullscreen:
-            self.root.attributes("-fullscreen", True)
-            # sem gestor de janelas o fullscreen pode nao
-            # preencher: forcar a geometria do ecra todo
-            self.root.geometry("%dx%d+0+0" % (
-                self.root.winfo_screenwidth(),
-                self.root.winfo_screenheight()))
-        self.width = self.root.winfo_screenwidth()
-        self.height = self.root.winfo_screenheight()
+            self._fullscreen_hint()
+        x.XFlush(d)
+        self._xft = None; self._xft_draw = None; self._xft_fonts = {}
+        try:
+            self._xft = ctypes.CDLL("libXft.so.2")
+            self._xft.XftDrawCreate.restype = ctypes.c_void_p
+            self._xft.XftFontOpenName.restype = ctypes.c_void_p
+            visual = x.XDefaultVisual(d, self.screen)
+            cmap = x.XDefaultColormap(d, self.screen)
+            self._visual, self._cmap = visual, cmap
+            self._xft_draw = self._xft.XftDrawCreate(
+                d, ctypes.c_ulong(self.win), ctypes.c_void_p(visual),
+                ctypes.c_ulong(cmap))
+        except Exception:
+            self._xft = None
+        self._items, self._keys, self._timers = [], {}, []
+        self._y, self._closed, self._fonts = 0, False, {}
+
+    def _fullscreen_hint(self):
+        x = self._x; d = ctypes.c_void_p(self.dpy)
+        x.XInternAtom.restype = ctypes.c_ulong
+        state = x.XInternAtom(d, b"_NET_WM_STATE", False)
+        full = x.XInternAtom(d, b"_NET_WM_STATE_FULLSCREEN", False)
+        class Msg(ctypes.Structure):
+            _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong),
+                ("send_event", ctypes.c_int), ("display", ctypes.c_void_p),
+                ("window", ctypes.c_ulong), ("message_type", ctypes.c_ulong),
+                ("format", ctypes.c_int), ("data", ctypes.c_long * 5)]
+        ev = Msg(33, 0, True, self.dpy, self.win, state, 32,
+                 (ctypes.c_long * 5)(1, full, 0, 1, 0))
+        x.XSendEvent(d, ctypes.c_ulong(self.root_win), False,
+                     (1 << 20) | (1 << 19), ctypes.byref(ev))
+
+    def _font(self, size, bold):
+        key = (size, bold)
+        if key in self._fonts:
+            return self._fonts[key]
+        x = self._x; d = ctypes.c_void_p(self.dpy)
+        x.XLoadQueryFont.restype = ctypes.POINTER(_XFontStruct)
+        px = max(10, int(size * 1.35))
+        weight = "bold" if bold else "medium"
+        font = None
+        for name in ("-*-dejavu sans-%s-r-normal--%d-*-*-*-*-*-*-*" % (weight, px),
+                     "-*-dejavu sans-%s-r-normal--0-*-*-*-*-*-*-*" % weight,
+                     "-*-fixed-%s-r-normal--%d-*-*-*-*-*-*-*" % (weight, px),
+                     "fixed"):
+            font = x.XLoadQueryFont(d, name.encode())
+            if font:
+                break
+        self._fonts[key] = font
+        return font
+
+    def _xft_font(self, size, bold):
+        if not self._xft:
+            return None
+        key = (size, bold)
+        if key not in self._xft_fonts:
+            name = "DejaVu Sans%s:pixelsize=%d" % (
+                ":bold" if bold else "", max(10, int(size * 1.35)))
+            self._xft_fonts[key] = self._xft.XftFontOpenName(
+                ctypes.c_void_p(self.dpy), self.screen, name.encode())
+        return self._xft_fonts[key]
+
+    def _text_w(self, text, size, bold):
+        font = self._xft_font(size, bold)
+        if font:
+            class Glyph(ctypes.Structure):
+                _fields_ = [("width", ctypes.c_ushort),
+                            ("height", ctypes.c_ushort),
+                            ("x", ctypes.c_short), ("y", ctypes.c_short),
+                            ("xOff", ctypes.c_short), ("yOff", ctypes.c_short)]
+            g = Glyph(); data = text.encode()
+            self._xft.XftTextExtentsUtf8(
+                ctypes.c_void_p(self.dpy), ctypes.c_void_p(font),
+                data, len(data), ctypes.byref(g))
+            return g.xOff or g.width
+        font = self._font(size, bold)
+        if font:
+            return self._x.XTextWidth(font, text.encode(), len(text.encode()))
+        return len(text) * max(6, size // 2)
+
+    def _draw_text(self, text, px, py, size, bold, fg):
+        font = self._xft_font(size, bold)
+        if font and self._xft_draw:
+            class RenderColor(ctypes.Structure):
+                _fields_ = [("red", ctypes.c_ushort), ("green", ctypes.c_ushort),
+                            ("blue", ctypes.c_ushort), ("alpha", ctypes.c_ushort)]
+            class XftColor(ctypes.Structure):
+                _fields_ = [("pixel", ctypes.c_ulong), ("color", RenderColor)]
+            col = XftColor()
+            name = fg if fg.startswith("#") else {"white": "#ffffff"}.get(fg, fg)
+            if self._xft.XftColorAllocName(
+                    ctypes.c_void_p(self.dpy), ctypes.c_void_p(self._visual),
+                    ctypes.c_ulong(self._cmap), name.encode(),
+                    ctypes.byref(col)):
+                data = text.encode()
+                self._xft.XftDrawStringUtf8(
+                    ctypes.c_void_p(self._xft_draw), ctypes.byref(col),
+                    ctypes.c_void_p(font), int(px), int(py), data, len(data))
+                return
+        x = self._x; d = ctypes.c_void_p(self.dpy)
+        font = self._font(size, bold)
+        if font:
+            x.XSetFont(d, ctypes.c_void_p(self.gc),
+                       ctypes.c_ulong(font.contents.fid))
+        x.XSetForeground(d, ctypes.c_void_p(self.gc), _color(fg))
+        data = text.encode("latin-1", "replace")
+        x.XDrawString(d, ctypes.c_ulong(self.win), ctypes.c_void_p(self.gc),
+                      int(px), int(py), data, len(data))
+
+    def _wrap(self, text, size, bold, max_w):
+        lines = []
+        for para in str(text).split("\n"):
+            cur = ""
+            for w in para.split():
+                trial = (cur + " " + w).strip()
+                if cur and self._text_w(trial, size, bold) > max_w:
+                    lines.append(cur); cur = w
+                else:
+                    cur = trial
+            lines.append(cur)
+        return lines
+
+    def _fill(self, px, py, w, h, color):
+        x = self._x; d = ctypes.c_void_p(self.dpy)
+        x.XSetForeground(d, ctypes.c_void_p(self.gc), _color(color))
+        x.XFillRectangle(d, ctypes.c_ulong(self.win),
+                         ctypes.c_void_p(self.gc), int(px), int(py),
+                         int(w), int(h))
+
+    def _draw(self):
+        if self._closed:
+            return
+        self._fill(0, 0, self.width, self.height, self.bg)
+        for item in self._items:
+            if isinstance(item, _Label):
+                ly = item.y
+                for line in self._wrap(item.text, item.size, item.bold,
+                                       max(320, self.width - item.x - 40)):
+                    ly += int(item.size * 1.35)
+                    self._draw_text(line, item.x, ly, item.size,
+                                    item.bold, item.fg)
+            elif isinstance(item, _Button):
+                self._fill(item.x, item.y, item.w, item.h, "#3a3a3c")
+                tw = self._text_w(item.text, 12, False)
+                self._draw_text(item.text, item.x + (item.w - tw) // 2,
+                                item.y + item.h // 2 + 5, 12, False, "white")
+            elif isinstance(item, _Canvas):
+                self._fill(item.x, item.y, item.width, item.height, item.bg)
+                for (x0, y0, x1, y1, fill) in item.rects:
+                    self._fill(item.x + x0, item.y + y0,
+                               max(1, x1 - x0), max(1, y1 - y0), fill)
+        self._x.XFlush(ctypes.c_void_p(self.dpy))
+
+    def _place(self, height, pack):
+        padx = pack.get("padx", 24)
+        if isinstance(padx, (tuple, list)):
+            padx = padx[0]
+        pady = pack.get("pady", 4)
+        top = pady[0] if isinstance(pady, (tuple, list)) else pady
+        bottom = pady[1] if isinstance(pady, (tuple, list)) else pady
+        y = self._y + top
+        self._y = y + height + bottom
+        return padx, y
 
     def label(self, text, size=14, bold=False, fg="white", **pack):
-        w = self._tk.Label(self.root, text=text, bg=self.bg, fg=fg,
-                           font=("DejaVu Sans", size,
-                                 "bold" if bold else "normal"),
-                           wraplength=max(320, self.width - 160),
-                           justify="left")
-        w.pack(**pack)
-        return w
+        lines = self._wrap(text, size, bold, max(320, self.width - 120))
+        padx, y = self._place(max(1, len(lines)) * int(size * 1.5), pack)
+        item = _Label(self, text, size, bold, fg, padx, y)
+        self._items.append(item); self._draw()
+        return item
 
     def button(self, text, command, **pack):
-        w = self._tk.Button(self.root, text=text, command=command,
-                            font=("DejaVu Sans", 12), padx=14, pady=6)
-        w.pack(**pack)
-        return w
+        w = self._text_w(text, 12, False) + 36
+        padx, y = self._place(36, pack)
+        item = _Button(self, text, command, padx, y, w, 36)
+        self._items.append(item); self._draw()
+        return item
 
     def canvas(self, width, height, bg=None, **pack):
-        c = self._tk.Canvas(self.root, width=width, height=height,
-                            bg=bg or self.bg, highlightthickness=0)
-        c.pack(**pack)
-        return c
+        padx, y = self._place(height, pack)
+        item = _Canvas(self, width, height, bg or self.bg, padx, y)
+        self._items.append(item); self._draw()
+        return item
 
     def on_key(self, sequence, command):
-        self.root.bind(sequence, lambda e: command())
+        name = sequence.strip("<>").lower()
+        self._keys[name.replace("key-", "")] = command
 
     def after(self, ms, command):
-        return self.root.after(ms, command)
+        self._timers.append((time.monotonic() + ms / 1000.0, command))
+        return len(self._timers)
 
     def focus(self):
-        self.root.focus_force()
+        self._x.XSetInputFocus(ctypes.c_void_p(self.dpy),
+                               ctypes.c_ulong(self.win), 0, 0)
+        self._x.XFlush(ctypes.c_void_p(self.dpy))
 
     def close(self):
-        self.root.destroy()
+        self._closed = True
 
     def run(self):
-        """Ciclo de mensagens Cao32."""
-        self.root.mainloop()
-
+        """Ciclo de mensagens Cao32 (eventos X11 + timers)."""
+        x = self._x; d = ctypes.c_void_p(self.dpy)
+        self._draw()
+        fd = x.XConnectionNumber(d)
+        while not self._closed:
+            now = time.monotonic()
+            due = [t for t in self._timers if t[0] <= now]
+            self._timers = [t for t in self._timers if t[0] > now]
+            for _, cmd in due:
+                cmd()
+                if self._closed:
+                    break
+            if self._closed:
+                break
+            timeout = 0.25
+            if self._timers:
+                timeout = max(0.0, min(timeout,
+                                       min(t[0] for t in self._timers) - now))
+            if x.XPending(d) == 0:
+                try:
+                    select.select([fd], [], [], timeout)
+                except (OSError, ValueError):
+                    time.sleep(timeout)
+            while x.XPending(d) > 0 and not self._closed:
+                ev = _XEvent()
+                x.XNextEvent(d, ctypes.byref(ev))
+                if ev.type in (12, 22):
+                    self._draw()
+                elif ev.type == 2:
+                    kev = ctypes.cast(ctypes.byref(ev),
+                                      ctypes.POINTER(_XKeyEvent)).contents
+                    buf = ctypes.create_string_buffer(32)
+                    keysym = ctypes.c_ulong(0)
+                    n = x.XLookupString(ctypes.byref(kev), buf, 32,
+                                        ctypes.byref(keysym), None)
+                    ch = buf.value[:n].decode("latin-1", "ignore").lower()
+                    name = {0xff0d: "return", 0xff8d: "return",
+                            0xff1b: "escape"}.get(keysym.value, ch)
+                    cmd = self._keys.get(name) or self._keys.get(ch)
+                    if cmd:
+                        cmd()
+                elif ev.type == 4:
+                    bev = ctypes.cast(ctypes.byref(ev),
+                                      ctypes.POINTER(_XKeyEvent)).contents
+                    for item in self._items:
+                        if isinstance(item, _Button) and item.contains(bev.x, bev.y):
+                            item.command()
+        try:
+            x.XDestroyWindow(d, ctypes.c_ulong(self.win))
+            x.XCloseDisplay(d)
+        except Exception:
+            pass
 
 def info():
     return {"cao32": VERSION, "backend": BACKEND,
             "api": ["CaoWindow", "label", "button", "canvas",
                     "on_key", "after", "run"]}
 
-
 def main(argv):
     cmd = argv[0] if argv else "info"
     if cmd == "demo":
-        win = CaoWindow("Cao32 demo", bg="#2a1206")
+        try:
+            win = CaoWindow("Cao32 demo", bg="#2a1206")
+        except Cao32Error as e:
+            print("Cao32 demo:", e, file=sys.stderr)
+            return 1
         win.label("Cao32 " + VERSION, size=22, bold=True, pady=16)
         win.label("Janela criada pela API Cao32 do C_A OS, "
-                  "sem tocar em Tk diretamente.", pady=6)
+                  "backend X11 direto, sem Tk.", pady=6)
         win.button("Fechar", win.close, pady=16)
         win.on_key("<Escape>", win.close)
         win.run()
@@ -98,7 +385,6 @@ def main(argv):
     print("API:", ", ".join(info()["api"]))
     print("Uso: cao32 [info|demo]")
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

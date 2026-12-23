@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.26",
-  "build": 95
+  "versao": "27.12.27",
+  "build": 96
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.27",
+   "build": 96,
+   "titulo": "Versao 27.12.27 - Cao32 sem Tk (backend X11 direto)",
+   "descricao": "Cao32 sem Tk: o backend do Cao32 passa a ser X11 direto (libX11 via ctypes, com Xft para fontes TrueType quando existe) - zero import tkinter no cao32 e no cao-bsod. O ecra azul do Cao triste e a janela demo sao desenhados pelo Cao32/X11; se o X11 nao abrir, o BSOD sai logo para o terminal em vez de ficar pendurado (ninguem fica preso). Honesto: o shell completo do desktop ainda corre sobre Tk por baixo ate migrar app a app para o Cao32 - nao e verdade que ja nao haja Tk em lado nenhum do OS. Provado em Xvfb (BSOD real desenhado + contagem a sair sozinha, e sem X11 sai com codigo 3); falta confirmar no PC real.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.26",
    "build": 95,

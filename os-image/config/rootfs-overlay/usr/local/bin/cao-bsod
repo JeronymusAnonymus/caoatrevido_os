@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cao-bsod - ecra azul do Cao triste (27.12.26).
+"""cao-bsod - ecra azul do Cao triste (27.12.27, Cao32/X11 sem Tk).
 
 So aparece quando o DESKTOP (cao-shell, sessao grafica) crasha:
 quem o chama e o supervisor do .xinitrc. No terminal nao
@@ -43,25 +43,16 @@ def stop_code(rc):
 
 def run(rc=1, tentativa=1, segundos=10):
     cao32 = load_cao32()
-    win = cao32.CaoWindow("C_A OS", bg=BLUE, fullscreen=True)
+    try:
+        win = cao32.CaoWindow("C_A OS", bg=BLUE, fullscreen=True)
+    except Exception as e:
+        # X11 nao abriu: sair JA para o terminal (3) em vez de
+        # ficar pendurado - o supervisor decide o resto.
+        print("cao-bsod: sem X11 (%s); a sair para o terminal." % e,
+              file=sys.stderr)
+        return 3
     result = {"code": 0}
-    # Cara triste: cabeca do Cao (bootlogo) + :( grande.
-    img = None
-    for path in HEAD_PATHS:
-        if os.path.exists(path):
-            try:
-                import tkinter as tk
-                raw = tk.PhotoImage(file=path)
-                factor = max(1, raw.width() // 160)
-                img = raw.subsample(factor, factor) if factor > 1 else raw
-                break
-            except Exception:
-                img = None
-    if img is not None:
-        cv = win.canvas(img.width(), img.height(), bg=BLUE,
-                        anchor="w", padx=80, pady=(60, 0))
-        cv.create_image(0, 0, image=img, anchor="nw")
-        win._img = img  # nao deixar o GC apagar a imagem
+    # Cara triste do Cao: :( grande (Cao32/X11, sem Tk).
     win.label(":(", size=90, anchor="w", padx=80, pady=(10, 20))
     win.label("O desktop do C_A OS crashou. O Cao ficou triste, "
               "mas os teus ficheiros estao guardados.",
