@@ -1067,6 +1067,13 @@ class Shell:
         except Exception:
             pass
         self.root.after(600, self._poll_external)
+        # Screensaver Cao DVD: cabeca a saltar apos inatividade
+        # (cao-screensaver ligar|desligar|minutos N; defeito 5 min).
+        self._last_activity = time.time()
+        self._screensaver_proc = None
+        for _ev in ("<Motion>", "<Key>", "<Button>"):
+            self.root.bind_all(_ev, self._note_activity, add="+")
+        self.root.after(15000, self._screensaver_tick)
         self.root.bind("<Control-space>", lambda e: self.spotlight())
         self.root.bind("<Super_L>", lambda e: self.launchpad())
         self.root.bind("<Print>", lambda e: self.screenshot())
@@ -11260,6 +11267,30 @@ class Shell:
             except Exception:
                 pass
         return xids
+
+    def _note_activity(self, _event=None):
+        self._last_activity = time.time()
+
+    def _screensaver_tick(self):
+        try:
+            cfg_path = Path.home() / ".config" / "cao" / "screensaver.json"
+            cfg = {}
+            try:
+                cfg = json.loads(cfg_path.read_text())
+            except Exception:
+                pass
+            enabled = cfg.get("enabled", True) is not False
+            minutes = max(1, min(120, int(cfg.get("minutes") or 5)))
+            proc = self._screensaver_proc
+            running = proc is not None and proc.poll() is None
+            if (enabled and not running
+                    and time.time() - self._last_activity >= minutes * 60):
+                self._screensaver_proc = subprocess.Popen(
+                    ["cao-screensaver", "agora"])
+                self._last_activity = time.time()
+        except Exception:
+            pass
+        self.root.after(15000, self._screensaver_tick)
 
     def _poll_external(self):
         """Segue janelas externas (1s) e atualiza a dock."""

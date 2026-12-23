@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+# C_A OS screensaver: cabeca Cao_Atrevido a saltar tipo DVD.
+# Ecra preto, cabeca (bootlogo) a bater nas bordas e a mudar de
+# cor de fundo do selo a cada batida. Qualquer tecla/rato fecha.
+# Uso: cao-screensaver [agora|ligar|desligar|estado|minutos N]
+import json
+import os
+import random
+import sys
+from pathlib import Path
+
+CFG = Path.home() / ".config" / "cao" / "screensaver.json"
+HEAD_PATHS = [
+    "/usr/share/plymouth/themes/cao/bootlogo.png",
+    "/opt/cao-os/bootlogo.png",
+    str(Path.home() / ".config" / "cao" / "bootlogo.png"),
+]
+COLORS = ["#ff7a1a", "#22c55e", "#3b82f6", "#eab308", "#ec4899",
+          "#06b6d4", "#a855f7", "#ef4444"]
+
+
+def load_cfg():
+    try:
+        cfg = json.loads(CFG.read_text())
+    except Exception:
+        cfg = {}
+    return {"enabled": cfg.get("enabled", True) is not False,
+            "minutes": max(1, min(120, int(cfg.get("minutes") or 5)))}
+
+
+def save_cfg(cfg):
+    CFG.parent.mkdir(parents=True, exist_ok=True)
+    CFG.write_text(json.dumps(cfg, indent=2))
+
+
+def bounce(x, y, vx, vy, w, h, size):
+    """Um passo DVD: devolve (x, y, vx, vy, bateu). Puro/testavel."""
+    x += vx
+    y += vy
+    hit = False
+    if x <= 0:
+        x, vx, hit = 0, abs(vx), True
+    elif x + size >= w:
+        x, vx, hit = w - size, -abs(vx), True
+    if y <= 0:
+        y, vy, hit = 0, abs(vy), True
+    elif y + size >= h:
+        y, vy, hit = h - size, -abs(vy), True
+    return x, y, vx, vy, hit
+
+
+def run():
+    import tkinter as tk
+    root = tk.Tk()
+    root.title("C_A Screensaver")
+    root.attributes("-fullscreen", True)
+    root.configure(bg="black")
+    root.config(cursor="none")
+    w, h = root.winfo_screenwidth(), root.winfo_screenheight()
+    canvas = tk.Canvas(root, width=w, height=h, bg="black",
+                       highlightthickness=0)
+    canvas.pack(fill="both", expand=True)
+    size = max(96, min(220, min(w, h) // 5))
+    img = None
+    for path in HEAD_PATHS:
+        if os.path.exists(path):
+            try:
+                raw = tk.PhotoImage(file=path)
+                factor = max(1, raw.width() // size)
+                img = raw.subsample(factor, factor) if factor > 1 else raw
+                size = img.width()
+                break
+            except Exception:
+                img = None
+    state = {"x": random.randint(0, max(1, w - size)),
+             "y": random.randint(0, max(1, h - size)),
+             "vx": random.choice([-4, 4]), "vy": random.choice([-3, 3]),
+             "color": 0}
+    badge = canvas.create_rectangle(0, 0, size, size,
+                                    fill=COLORS[0], outline="")
+    if img is not None:
+        head = canvas.create_image(0, 0, image=img, anchor="nw")
+    else:  # sem bootlogo: selo C_A desenhado, nunca ecra vazio
+        head = canvas.create_text(size // 2, size // 2, text="C_A",
+                                  fill="white",
+                                  font=("DejaVu Sans", size // 3, "bold"))
+
+    def tick():
+        state["x"], state["y"], state["vx"], state["vy"], hit = bounce(
+            state["x"], state["y"], state["vx"], state["vy"], w, h, size)
+        if hit:  # DVD: muda a cor a cada batida na borda
+            state["color"] = (state["color"] + 1) % len(COLORS)
+            canvas.itemconfigure(badge, fill=COLORS[state["color"]])
+        canvas.coords(badge, state["x"] - 8, state["y"] - 8,
+                      state["x"] + size + 8, state["y"] + size + 8)
+        if img is not None:
+            canvas.coords(head, state["x"], state["y"])
+        else:
+            canvas.coords(head, state["x"] + size // 2,
+                          state["y"] + size // 2)
+        root.after(16, tick)
+
+    for event in ("<Key>", "<Button>", "<Motion>"):
+        root.bind(event, lambda e: root.destroy())
+    root.focus_force()
+    tick()
+    root.mainloop()
+    return 0
+
+
+def main(argv):
+    cfg = load_cfg()
+    cmd = argv[0] if argv else "agora"
+    if cmd == "estado":
+        print(json.dumps(cfg))
+        return 0
+    if cmd in ("ligar", "desligar"):
+        cfg["enabled"] = cmd == "ligar"
+        save_cfg(cfg)
+        print("Screensaver Cao DVD:", "ligado" if cfg["enabled"] else "desligado",
+              f"(apos {cfg['minutes']} min sem mexer)")
+        return 0
+    if cmd == "minutos" and len(argv) > 1:
+        cfg["minutes"] = max(1, min(120, int(argv[1])))
+        save_cfg(cfg)
+        print(f"Screensaver apos {cfg['minutes']} min de inatividade")
+        return 0
+    if cmd == "agora":
+        return run()
+    print("Uso: cao-screensaver [agora|ligar|desligar|estado|minutos N]")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
