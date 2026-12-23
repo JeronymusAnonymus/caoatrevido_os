@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.2",
-  "build": 71
+  "versao": "27.12.3",
+  "build": 72
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.3",
+   "build": 72,
+   "titulo": "Versão 27.12.3 — Dock arranjada + ISO semanal",
+   "descricao": "Dock arranjada: deixa de ocupar a largura toda do ecra e passa a ter a largura do conteudo, centrada; icones encolhem em ecras pequenos (1024/1280) para nada ficar cortado, etiquetas truncadas com reticencias, celulas fixas para o hover ampliar sem empurrar os vizinhos, apps externas limitadas a 6 na dock. ISO nova de tempos em tempos: workflow semanal (segunda-feira) preparado em txt para o Miguel colar em .github/workflows/iso.yml - constroi e publica a ISO na Release iso-latest sozinho; ate colar, a ISO atual pode ser anterior (C_A Update atualiza depois de instalar). Provado em testes/Xvfb, falta confirmar no OptiPlex.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.2",
    "build": 71,

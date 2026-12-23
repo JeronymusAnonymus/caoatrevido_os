@@ -570,6 +570,31 @@ def _apply_icon_theme(pil, theme):
         return pil
 
 
+
+def dock_layout(screen_w, n_apps, n_extra=1):
+    """Geometria responsiva da dock (27.12.3).
+
+    Antes: largura fixa = ecra inteiro, 15 icones de 42px + labels
+    sem truncar + hover a ampliar para 58px empurrava os vizinhos
+    e cortava nas pontas em ecras pequenos (1024/1280).
+    Agora: a dock tem a largura do conteudo (centrada), os icones
+    encolhem para caber, labels truncadas e hover dentro da celula
+    fixa (sem deslocar nada). Devolve dict testavel sem ecra."""
+    n = max(1, n_apps) + max(0, n_extra)  # + lixo
+    avail = max(320, screen_w - 48)
+    for icon in (44, 40, 36, 32, 28, 24):
+        cell = icon + 14
+        width = n * cell + 36  # separador + margens
+        if width <= avail:
+            break
+    else:
+        icon, cell = 24, 38
+        width = min(avail, n * cell + 36)
+    return {"icon": icon, "cell": cell, "width": width,
+            "height": icon + 58, "hover": icon + 12,
+            "label_chars": max(6, cell // 6)}
+
+
 # ---------- janelas externas X11/EWMH (fase 42) ----------
 # Apps de fora do shell (Minecraft/Lunar/Chromium/xterm...) sao
 # janelas X geridas pelo Openbox: nao vivem em self.windows, por
@@ -2133,20 +2158,27 @@ class Shell:
 
     def _dock(self):
         dock_apps = self.apps()[:15]
+        lay = dock_layout(self.W, len(dock_apps))
+        self._dock_lay = lay
         dock_cv, dock = self._rounded(
-            self.root, self.W - 32, 112, 30)
+            self.root, lay["width"], lay["height"], 30)
         dock_cv.place(relx=0.5, rely=1.0, anchor="s", y=-14)
         self.dock_buttons = {}
         for app_id, icon, name in dock_apps:
             icon_id = self._app_icon_id(app_id)
-            cell = tk.Frame(dock, bg=GLASS)
-            cell.pack(side="left", padx=3, pady=1)
-            b = self._icon_label(cell, icon_id, icon, 42, GLASS)
+            cell = tk.Frame(dock, bg=GLASS, width=lay["cell"],
+                            height=lay["height"] - 26)
+            cell.pack(side="left", padx=1, pady=1)
+            cell.pack_propagate(False)
+            b = self._icon_label(cell, icon_id, icon,
+                                 lay["icon"], GLASS)
             b.pack()
             pretty = {"Lunar Client": "Lunar", "Terminal C_A": "Terminal",
                       "Desktop C_A": "Desktop",
                       "Editor de captura": "Editor",
                       "C_A Shield": "Shield"}.get(name, name)
+            if len(pretty) > lay["label_chars"]:
+                pretty = pretty[:lay["label_chars"] - 1] + "…"
             lab = tk.Label(cell, text=pretty, bg=GLASS, fg="#e8e8ee",
                            font=("DejaVu Sans", 8, "bold"))
             lab.pack(pady=(1, 0))
@@ -2157,13 +2189,13 @@ class Shell:
                 if self.cfg.get("reduced_motion"):
                     btn.config(bg=self.accent)
                     return
-                big = self._icon_image(iid, 58)
+                big = self._icon_image(iid, lay["hover"])
                 if big is not None:
                     btn.config(image=big)
                 else:
                     btn.config(font=("DejaVu Sans", 30), bg=self.accent)
             def dock_leave(_e, btn=b, iid=icon_id):
-                small = self._icon_image(iid, 42)
+                small = self._icon_image(iid, lay["icon"])
                 if small is not None:
                     btn.config(image=small, bg=GLASS)
                 else:
@@ -2185,7 +2217,7 @@ class Shell:
         sep.pack(side="left", padx=2)
         tcell = tk.Frame(dock, bg=GLASS)
         tcell.pack(side="left", padx=3, pady=1)
-        trash = self._icon_label(tcell, "lixo", "♻", 46, GLASS)
+        trash = self._icon_label(tcell, "lixo", "♻", lay["icon"], GLASS)
         trash.pack()
         tk.Label(tcell, text="Lixo", bg=GLASS, fg="#e8e8ee",
                  font=("DejaVu Sans", 8, "bold")).pack(pady=(1, 0))
@@ -10860,9 +10892,11 @@ class Shell:
             return
         for child in frame.winfo_children():
             child.destroy()
-        for w in self._ext_wins:
-            cell = tk.Frame(frame, bg=GLASS)
-            cell.pack(side="left", padx=3, pady=1)
+        for w in self._ext_wins[:6]:
+            lay = getattr(self, "_dock_lay", dock_layout(self.W, 15))
+            cell = tk.Frame(frame, bg=GLASS, width=lay["cell"])
+            cell.pack(side="left", padx=1, pady=1)
+            cell.pack_propagate(False)
             glyph = _ext_glyph(w["title"], w["cls"])
             b = tk.Label(cell, text=glyph, bg=GLASS, fg="white",
                          font=("DejaVu Sans", 22), width=2)
