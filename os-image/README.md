@@ -304,7 +304,12 @@ no Desktop/Terminal C_A, como antes.
   ao Chromium. **Lunar Client** está na dock: no primeiro clique
   descarrega o AppImage oficial (proprietário, gratuito; jogar
   exige conta Minecraft, Java incluído pelo Lunar) para
-  `~/.local/share/lunar`. Na sessão live sem persistência, apps
+  `~/.local/share/lunar`. **C_A Launcher** (Minecraft, C_A Studios) está
+  integrado na dock/Launchpad e no comando `cao-launcher`: no primeiro
+  clique instala o runtime Bun oficial (SHA-256 verificado) + clone git
+  do repo `JeronymusAnonymus/C_A-Launcher` para `~/.local/share/cao/ca-launcher`
+  e abre a interface local no Chromium; Java 21 já vem na imagem.
+  Na sessão live sem persistência, apps
   instaladas perdem-se ao desligar; com persistência/instalado
   ficam.
 - **Wallpaper do desktop:** predefinido é a imagem do Miguel

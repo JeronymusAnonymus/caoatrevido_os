@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=C_A Launcher
+Comment=Launcher de Minecraft da C_A Studios (instala no primeiro clique)
+Exec=cao-launcher abrir
+Icon=applications-games
+Terminal=false
+Categories=Game;

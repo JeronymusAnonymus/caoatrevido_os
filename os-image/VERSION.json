@@ -1,9 +1,9 @@
 {
- "build": 82,
+ "build": 83,
  "channel": "stable",
- "description": "Chromium com sessao que fica iniciada + passkeys sem insistir: faltava o cofre de chaves da sessao (gnome-keyring/libsecret via D-Bus), por isso o Chromium nao guardava os cookies e a sessao nao iniciava. Agora a sessao grafica arranca D-Bus + gnome-keyring desbloqueado com o login (sem segunda palavra-passe), novo wrapper cao-chromium e a entrada unica (dock/Launchpad/ficheiros) com perfil persistente e --password-store=gnome-libsecret, e o update instala gnome-keyring/libsecret/xdg-desktop-portal em instalacoes existentes. Passkeys: o Chromium no Linux nao tem autenticador de plataforma (o aviso 'device nao suporta passkeys' e real) - deixa de insistir e cai para palavra-passe; passkey continua a precisar de chave USB ou telemovel, nao se finge suporte. Provado em testes, falta confirmar no OptiPlex: iniciar sessao, fechar e reabrir e continuar dentro.",
+ "description": "C_A Launcher integrado no OS: icone novo C_A Launcher na dock/Launchpad e comando cao-launcher (abrir/instalar/atualizar/estado; outros argumentos passam para o Launcher, ex. --version/--check). No primeiro clique instala sozinho em ~/.local/share/cao/ca-launcher: descarrega o runtime Bun oficial (SHA-256 verificado contra o SHASUMS256.txt da release) e faz clone git do repo JeronymusAnonymus/C_A-Launcher, com progresso visivel numa janela; depois abre direto (splash A abrir... + interface local 127.0.0.1:47615 no Chromium). Entrada .desktop propria, sincronizada pelo C_A Update para instalacoes existentes. Java 21 ja vem na imagem. Limites honestos: primeiro clique precisa de rede e descarrega o Bun (binario grande, uma vez); login Microsoft so no launcher oficial, nunca pede a password; contas offline nao entram em servidores premium. Provado na VM: instalou Bun verificado + Launcher 1.8.0 (086a629), --version respondeu 1.8.0 e a interface serviu HTTP 200; falta confirmar no OptiPlex e o jogo a abrir.",
  "min_version": "0.1",
- "version": "27.12.13",
+ "version": "27.12.14",
  "hardware_requirements": {
   "arch": [
    "x86_64",

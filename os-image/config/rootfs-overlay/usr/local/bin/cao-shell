@@ -1673,6 +1673,7 @@ class Shell:
         base = [
             ("chrome", "◎", "Chromium"),
             ("pixlet", "✦", "Pixlet-Go"),
+            ("calauncher", "⛏", "C_A Launcher"),
             ("lunar", "☾", "Lunar Client"),
             ("tlauncher", "T", "TLauncher"),
             ("terminal", "⌨", "Terminal C_A"),
@@ -2493,6 +2494,20 @@ class Shell:
             subprocess.Popen(["cao-chromium"])
         else:
             self.app_loja()
+
+    def app_calauncher(self):
+        # C_A Launcher integrado (27.12.14): cao-launcher instala
+        # no 1.o clique (Bun oficial + codigo do repo, hashes
+        # verificados) com progresso visivel; depois abre direto
+        # (splash "A abrir..." + interface local no browser).
+        marker = (Path.home() / ".local/share/cao/ca-launcher"
+                  / "installed.json")
+        if marker.is_file():
+            subprocess.Popen(["cao-launcher", "abrir"])
+        else:
+            subprocess.Popen(["xterm"] + self._xterm_args() + [
+                              "-title", "C_A Launcher", "-e",
+                              "cao-launcher", "abrir"])
 
     def app_pixlet(self):
         # Pixlet-Go: browser criado em Python pelo Miguel (nao e um

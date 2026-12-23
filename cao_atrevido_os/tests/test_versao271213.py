@@ -2,7 +2,8 @@ import json,pathlib,unittest
 R=pathlib.Path(__file__).resolve().parents[2]
 class T(unittest.TestCase):
  def test_versao(self):
-  v=json.loads((R/"os-image/VERSION.json").read_text()); self.assertEqual((v["version"],v["build"]),("27.12.13",82))
+  v=json.loads((R/"os-image/VERSION.json").read_text()); self.assertGreaterEqual(v["build"],82)
+  self.assertIn('id="versao-27.12.13"',(R/"site/atualizacoes.html").read_text())
  def test_wrapper(self):
   w=(R/"os-image/config/rootfs-overlay/usr/local/bin/cao-chromium").read_text()
   self.assertIn("--password-store=gnome-libsecret",w); self.assertIn("WebAuthenticationConditionalUI",w)

@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""C_A Launcher integrado no C_A OS (27.12.14).
+
+O launcher de Minecraft da C_A Studios vive no repo
+JeronymusAnonymus/C_A-Launcher. Como o binario nativo nao esta numa
+Release, o primeiro clique instala-o aqui: descarrega o runtime Bun
+oficial (SHA-256 verificado contra o SHASUMS256.txt da release) e o
+codigo do Launcher (clone git do repo, integridade do git),
+para ~/.local/share/cao/ca-launcher. Depois abre a interface local
+(127.0.0.1:47615) no browser. Java 21 ja vem na imagem do OS.
+Login Microsoft so no launcher oficial: nunca pede a password.
+"""
+
+import hashlib
+import io
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path, PurePosixPath
+
+BUN_RELEASE = "https://github.com/oven-sh/bun/releases/latest/download"
+MANAGED_FILES = (
+    "native/launcher.ts",
+    "native/ui.ts",
+    "native/ca-hud-jar.ts",
+    "package.json",
+)
+MAX_CODE_BYTES = 20 * 1024 * 1024
+MAX_BUN_BYTES = 200 * 1024 * 1024
+TIMEOUT = 30
+
+
+class LauncherError(Exception):
+    pass
+
+
+def fetch(url, max_bytes, accept=None):
+    headers = {"User-Agent": "C-A-OS-Launcher"}
+    if accept:
+        headers["Accept"] = accept
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            data = response.read(max_bytes + 1)
+    except urllib.error.HTTPError as error:
+        raise LauncherError(
+            "Download falhou (HTTP " + str(error.code) + "): " + url
+        ) from error
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        raise LauncherError(
+            "Sem ligacao para descarregar o C_A Launcher: " + str(error)
+        ) from error
+    if len(data) > max_bytes:
+        raise LauncherError("Ficheiro demasiado grande: " + url)
+    return data
+
+
+class CaLauncher:
+    def __init__(self, root):
+        self.root = Path(root).resolve()
+        self.source_dir = self.root / "source"
+        self.bun_path = self.root / "bun" / "bun"
+        self.metadata_path = self.root / "installed.json"
+
+    def _metadata(self):
+        try:
+            value = json.loads(self.metadata_path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, UnicodeError, ValueError):
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    def bun(self):
+        found = shutil.which("bun")
+        if found:
+            return found
+        return str(self.bun_path) if self.bun_path.is_file() else None
+
+    def is_installed(self):
+        commit = self._metadata().get("commit")
+        return (
+            isinstance(commit, str)
+            and re.fullmatch(r"[0-9a-f]{40}", commit) is not None
+            and (self.source_dir / "native" / "launcher.ts").is_file()
+            and self.bun() is not None
+        )
+
+    def install_bun(self, print_fn=print):
+        if self.bun():
+            return
+        machine = platform.machine().lower()
+        arch = {"x86_64": "x64", "amd64": "x64",
+                "aarch64": "aarch64", "arm64": "aarch64"}.get(machine)
+        if not arch:
+            raise LauncherError(
+                "Arquitetura nao suportada pelo Bun: " + machine)
+        asset = "bun-linux-" + arch + ".zip"
+        print_fn("A descarregar o runtime Bun oficial (" + asset + ")...")
+        sums = fetch(BUN_RELEASE + "/SHASUMS256.txt",
+                     MAX_CODE_BYTES).decode("utf-8", "replace")
+        expected = None
+        for line in sums.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1].lstrip("*") == asset:
+                expected = parts[0].lower()
+        if not expected or not re.fullmatch(r"[0-9a-f]{64}", expected):
+            raise LauncherError("SHASUMS256.txt sem hash para " + asset)
+        blob = fetch(BUN_RELEASE + "/" + asset, MAX_BUN_BYTES)
+        if hashlib.sha256(blob).hexdigest() != expected:
+            raise LauncherError("Hash SHA-256 do Bun nao corresponde.")
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(blob))
+            data = archive.read("bun-linux-" + arch + "/bun")
+        except (zipfile.BadZipFile, KeyError) as error:
+            raise LauncherError("Zip do Bun invalido.") from error
+        self.bun_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.bun_path.with_suffix(".tmp")
+        tmp.write_bytes(data)
+        tmp.chmod(0o755)
+        os.replace(str(tmp), str(self.bun_path))
+        print_fn("Bun instalado e verificado (SHA-256).")
+
+    def _git(self, args, print_fn=None):
+        try:
+            result = subprocess.run(
+                ["git"] + args, capture_output=True, text=True,
+                timeout=300, check=False)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise LauncherError("git falhou: " + str(error)) from error
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout).strip()
+            raise LauncherError("git falhou: " + detail[-500:])
+        return result.stdout.strip()
+
+    def install_code(self, print_fn=print):
+        # Clone git do repo oficial do Launcher (integridade do
+        # proprio git); updates sao fetch + reset para origin/main.
+        # Nao usa a API do GitHub (rate limit sem login).
+        if not shutil.which("git"):
+            raise LauncherError("git nao encontrado no sistema.")
+        repo = self.root / "repo"
+        self.root.mkdir(parents=True, exist_ok=True)
+        if (repo / ".git").is_dir():
+            self._git(["-C", str(repo), "fetch", "--depth", "1",
+                       "origin", "main"])
+            self._git(["-C", str(repo), "reset", "--hard",
+                       "origin/main"])
+        else:
+            if repo.exists():
+                shutil.rmtree(str(repo))
+            self._git(["clone", "--depth", "1",
+                       "https://github.com/JeronymusAnonymus/"
+                       "C_A-Launcher.git", str(repo)])
+        commit = self._git(["-C", str(repo), "rev-parse", "HEAD"])
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise LauncherError("Commit do Launcher invalido.")
+        for path in MANAGED_FILES:
+            if not (repo / path).is_file():
+                raise LauncherError("Falta ficheiro do Launcher: " + path)
+            target = self.source_dir.joinpath(*PurePosixPath(path).parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(str(repo / path), str(target))
+        tmp = self.metadata_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"commit": commit}, indent=2),
+                       encoding="utf-8")
+        os.replace(str(tmp), str(self.metadata_path))
+        print_fn("C_A Launcher instalado (" + commit[:7] + ").")
+        return commit
+
+    def ensure(self, print_fn=print):
+        installed = self.is_installed()
+        try:
+            print_fn("A instalar/atualizar o C_A Launcher...")
+            self.install_bun(print_fn)
+            self.install_code(print_fn)
+        except LauncherError:
+            if installed:
+                print_fn("Update indisponivel; a abrir a versao "
+                         "instalada.")
+                return
+            raise
+
+    def run(self, args):
+        bun = self.bun()
+        if not bun:
+            raise LauncherError("Bun nao instalado. Corre: cao-launcher instalar")
+        argv = [bun, str(self.source_dir / "native" / "launcher.ts")] + args
+        sys.stdout.flush()
+        os.execv(bun, argv)
+
+
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    root = Path(os.environ.get(
+        "CAO_LAUNCHER_DIR", Path.home() / ".local/share/cao/ca-launcher"))
+    launcher = CaLauncher(root)
+    cmd = args[0] if args else "abrir"
+    try:
+        if cmd in ("ajuda", "--help", "-h") and len(args) == 1:
+            print("C_A Launcher no C_A OS - launcher de Minecraft da "
+                  "C_A Studios")
+            print("Uso: cao-launcher [abrir|instalar|atualizar|estado]")
+            print("Outros argumentos passam para o Launcher "
+                  "(ex.: cao-launcher --version, --check, --help).")
+            print("Primeiro clique descarrega Bun oficial + codigo do "
+                  "repo, com hashes verificados.")
+            return 0
+        if cmd == "estado":
+            meta = launcher._metadata()
+            print("C_A Launcher:",
+                  "instalado (" + str(meta.get("commit", ""))[:7] + ")"
+                  if launcher.is_installed()
+                  else "por instalar (primeiro clique descarrega)")
+            return 0
+        if cmd in ("instalar", "atualizar", "update"):
+            launcher.ensure()
+            print("Pronto. Abre com: cao-launcher")
+            return 0
+        if cmd in ("abrir", "launch"):
+            launcher.ensure()
+            print("A abrir o C_A Launcher...")
+            launcher.run(args[1:])
+            return 0
+        # Passthrough: --version/--check/--launch/... do proprio Launcher.
+        launcher.ensure()
+        launcher.run(args)
+        return 0
+    except LauncherError as error:
+        print("Falha no C_A Launcher:", error, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
