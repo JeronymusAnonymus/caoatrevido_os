@@ -1,9 +1,9 @@
 {
- "build": 85,
+ "build": 86,
  "channel": "stable",
- "description": "Mickey Macumbas com IA: identidade modificada (system prompt Mickey, comeca sempre Oh Oh!) via Pollinations Classic, IA gratuita sem login nem chave. Honesto: nao existe IA ilimitada gratis - o servico limita ~1 pedido/45s e 100 respostas/dia por IP; se falhar, limitar ou nao houver rede, responde automaticamente o bot local. Historico so neste aparelho, nada no Firebase, nao partilhes passwords/dados sensiveis com o servico externo. SW v36.",
+ "description": "Dock arranjada a serio (foto real do OptiPlex): etiquetas curtas que cabem na celula sem se sobreporem (Chrome/Pixlet/Launcher/Apps/Calc.), largura da dock calculada com TODAS as apps. Apps a correr aparecem na dock ate serem fechadas - internas abertas pelo Launchpad fora das fixas e externas (Minecraft/Lunar/Chromium) - e clicar na dock ou no Launchpad RESTAURA/foca a janela aberta (minimizada incluida) em vez de abrir outra copia; Launchpad mostra selo aberta/minimizada. Provado em testes, falta confirmar no OptiPlex.",
  "min_version": "0.1",
- "version": "27.12.16",
+ "version": "27.12.17",
  "hardware_requirements": {
   "arch": [
    "x86_64",

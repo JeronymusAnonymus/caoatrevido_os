@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.12.16",
-  "build": 85
+  "versao": "27.12.17",
+  "build": 86
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.17",
+   "build": 86,
+   "titulo": "Versao 27.12.17 - Dock sem defeito + restore",
+   "descricao": "Dock arranjada a serio (foto real do OptiPlex): etiquetas curtas que cabem na celula sem se sobreporem (Chrome/Pixlet/Launcher/Apps/Calc.), largura da dock calculada com TODAS as apps. Apps a correr aparecem na dock ate serem fechadas - internas abertas pelo Launchpad fora das fixas e externas (Minecraft/Lunar/Chromium) - e clicar na dock ou no Launchpad RESTAURA/foca a janela aberta (minimizada incluida) em vez de abrir outra copia; Launchpad mostra selo aberta/minimizada. Provado em testes, falta confirmar no OptiPlex."
+  },
   {
    "versao": "27.12.16",
    "build": 85,
@@ -206,6 +212,6 @@
    "texto": "Backlog: Simon e Reflexo offline na app (cache v32) + acessibilidade no OS (texto, contraste, cursor, reduzir movimento)."
   }
  ],
- "versao": "27.12.16",
- "build": 85
+ "versao": "27.12.17",
+ "build": 86
 }

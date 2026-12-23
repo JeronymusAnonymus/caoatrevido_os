@@ -582,18 +582,32 @@ def dock_layout(screen_w, n_apps, n_extra=1):
     fixa (sem deslocar nada). Devolve dict testavel sem ecra."""
     n = max(1, n_apps) + max(0, n_extra)  # + lixo
     avail = max(320, screen_w - 48)
-    for icon in (44, 40, 36, 32, 28, 24):
+    for icon in (44, 40, 36, 32, 28, 24, 20):
         cell = icon + 14
         width = n * cell + 36  # separador + margens
         if width <= avail:
             break
     else:
-        icon, cell = 24, 38
+        icon, cell = 20, 34
         width = min(avail, n * cell + 36)
     return {"icon": icon, "cell": cell, "width": width,
             "height": icon + 58, "hover": icon + 12,
-            "label_chars": max(6, cell // 6)}
+            "label_chars": max(5, cell // 7)}
 
+
+DOCK_SHORT = {"Chromium": "Chrome", "Pixlet-Go": "Pixlet",
+              "C_A Launcher": "Launcher", "Lunar Client": "Lunar",
+              "Terminal C_A": "Terminal", "Desktop C_A": "Desktop",
+              "Editor de captura": "Editor", "C_A Shield": "Shield",
+              "Calculadora": "Calc.", "Launchpad": "Apps"}
+
+def dock_short_label(name, chars):
+    """Etiqueta curta que CABE na celula (foto 23 dez: etiquetas
+    mais largas que a celula sobrepunham-se umas as outras)."""
+    pretty = DOCK_SHORT.get(name, name)
+    if len(pretty) > chars:
+        pretty = pretty[:max(1, chars - 1)] + "…"
+    return pretty
 
 # ---------- janelas externas X11/EWMH (fase 42) ----------
 # Apps de fora do shell (Minecraft/Lunar/Chromium/xterm...) sao
@@ -2182,71 +2196,144 @@ class Shell:
             pass
 
     def _dock(self):
-        dock_apps = self.apps()[:15]
-        lay = dock_layout(self.W, len(dock_apps))
+        self._dock_cv = None
+        self._dock_sig = None
+        self._rebuild_dock()
+
+    def _running_internal(self, pinned_ids):
+        out = []
+        names = {a: n for a, _g, n in self.apps(unfiltered=True)}
+        glyphs = {a: g for a, g, _n in self.apps(unfiltered=True)}
+        for key in list(self.windows):
+            win = self.windows.get(key)
+            if key in pinned_ids or key == "launchpad":
+                continue
+            if win is not None and win.winfo_exists():
+                out.append((key, glyphs.get(key, "▣"),
+                            names.get(key, self._win_titles.get(key, key))))
+        return out[:8]
+
+    def _rebuild_dock(self):
+        """Dock dinamica: fixas + apps a correr (internas fora das
+        fixas e externas) ate serem fechadas; largura calculada
+        com TODAS, etiquetas curtas dentro da celula."""
+        pinned = self.apps()[:15]
+        pinned_ids = {a for a, _g, _n in pinned}
+        running = self._running_internal(pinned_ids)
+        ext = list(getattr(self, "_ext_wins", []) or [])[:6]
+        sig = (tuple(a for a, _g, _n in pinned),
+               tuple(a for a, _g, _n in running),
+               tuple(w["xid"] for w in ext))
+        if sig == getattr(self, "_dock_sig", None) and \
+                getattr(self, "_dock_cv", None) is not None:
+            self._refresh_dock_dots()
+            return
+        self._dock_sig = sig
+        if getattr(self, "_dock_cv", None) is not None:
+            try:
+                self._dock_cv.destroy()
+            except Exception:
+                pass
+        total = len(pinned) + len(running) + len(ext)
+        lay = dock_layout(self.W, total)
         self._dock_lay = lay
         dock_cv, dock = self._rounded(
             self.root, lay["width"], lay["height"], 30)
         dock_cv.place(relx=0.5, rely=1.0, anchor="s", y=-14)
+        dock_cv.lift()
+        self._dock_cv = dock_cv
         self.dock_buttons = {}
-        for app_id, icon, name in dock_apps:
-            icon_id = self._app_icon_id(app_id)
-            cell = tk.Frame(dock, bg=GLASS, width=lay["cell"],
-                            height=lay["height"] - 26)
-            cell.pack(side="left", padx=1, pady=1)
-            cell.pack_propagate(False)
-            b = self._icon_label(cell, icon_id, icon,
-                                 lay["icon"], GLASS)
-            b.pack()
-            pretty = {"Lunar Client": "Lunar", "Terminal C_A": "Terminal",
-                      "Desktop C_A": "Desktop",
-                      "Editor de captura": "Editor",
-                      "C_A Shield": "Shield"}.get(name, name)
-            if len(pretty) > lay["label_chars"]:
-                pretty = pretty[:lay["label_chars"] - 1] + "…"
-            lab = tk.Label(cell, text=pretty, bg=GLASS, fg="#e8e8ee",
-                           font=("DejaVu Sans", 8, "bold"))
-            lab.pack(pady=(1, 0))
-            lab.bind("<Button-1>", lambda e, a=app_id: self.open_app(a))
-            b.bind("<Button-1>", lambda e, a=app_id: self.open_app(a))
-            def dock_hover(_e, btn=b, iid=icon_id):
-                # Movimento reduzido: sem ampliacao do icone, so a cor.
-                if self.cfg.get("reduced_motion"):
-                    btn.config(bg=self.accent)
-                    return
-                big = self._icon_image(iid, lay["hover"])
-                if big is not None:
-                    btn.config(image=big)
-                else:
-                    btn.config(font=("DejaVu Sans", 30), bg=self.accent)
-            def dock_leave(_e, btn=b, iid=icon_id):
-                small = self._icon_image(iid, lay["icon"])
-                if small is not None:
-                    btn.config(image=small, bg=GLASS)
-                else:
-                    btn.config(font=("DejaVu Sans", 22), bg=GLASS)
-            b.bind("<Enter>", dock_hover)
-            b.bind("<Leave>", dock_leave)
-            b.bind("<Button-3>", lambda e, a=app_id, n=name:
-                   self._dock_menu(e, a, n))
-            self.dock_buttons[app_id] = b
-            # Indicador dock: ● focada / · aberta / ○ minimizada
-            dot = tk.Label(cell, text=" ", bg=GLASS, fg=MUTED,
-                           font=("DejaVu Sans", 9, "bold"))
-            dot.pack(pady=(0, 1))
-            b._dot = dot
-        # Fase 42: apps externas a correr (Minecraft/Lunar/...)
-        self._ext_dock = tk.Frame(dock, bg=GLASS)
-        self._ext_dock.pack(side="left")
+        for app_id, icon, name in pinned + running:
+            self._dock_cell(dock, lay, app_id, icon, name)
+        for w in ext:
+            self._ext_cell(dock, lay, w)
         sep = tk.Label(dock, text="│", bg=GLASS, fg=MUTED)
         sep.pack(side="left", padx=2)
-        tcell = tk.Frame(dock, bg=GLASS)
-        tcell.pack(side="left", padx=3, pady=1)
+        tcell = tk.Frame(dock, bg=GLASS, width=lay["cell"],
+                         height=lay["height"] - 26)
+        tcell.pack(side="left", padx=1, pady=1)
+        tcell.pack_propagate(False)
         trash = self._icon_label(tcell, "lixo", "♻", lay["icon"], GLASS)
         trash.pack()
         tk.Label(tcell, text="Lixo", bg=GLASS, fg="#e8e8ee",
-                 font=("DejaVu Sans", 8, "bold")).pack(pady=(1, 0))
+                 font=("DejaVu Sans", 8, "bold"),
+                 width=lay["label_chars"],
+                 wraplength=lay["cell"] - 2).pack(pady=(1, 0))
         trash.bind("<Button-1>", lambda e: self.open_app("ficheiros"))
+        self._refresh_dock_dots()
+
+    def _dock_cell(self, dock, lay, app_id, icon, name):
+        icon_id = self._app_icon_id(app_id)
+        cell = tk.Frame(dock, bg=GLASS, width=lay["cell"],
+                        height=lay["height"] - 26)
+        cell.pack(side="left", padx=1, pady=1)
+        cell.pack_propagate(False)
+        b = self._icon_label(cell, icon_id, icon, lay["icon"], GLASS)
+        b.pack()
+        lab = tk.Label(cell,
+                       text=dock_short_label(name, lay["label_chars"]),
+                       bg=GLASS, fg="#e8e8ee",
+                       font=("DejaVu Sans", 8, "bold"),
+                       width=lay["label_chars"],
+                       wraplength=lay["cell"] - 2, anchor="center")
+        lab.pack(pady=(1, 0))
+        for widget in (b, lab, cell):
+            widget.bind("<Button-1>",
+                        lambda e, a=app_id: self.open_app(a))
+            widget.bind("<Button-3>", lambda e, a=app_id, n=name:
+                        self._dock_menu(e, a, n))
+        def dock_hover(_e, btn=b, iid=icon_id):
+            if self.cfg.get("reduced_motion"):
+                btn.config(bg=self.accent)
+                return
+            big = self._icon_image(iid, lay["hover"])
+            if big is not None:
+                btn.config(image=big)
+            else:
+                btn.config(font=("DejaVu Sans", 30), bg=self.accent)
+        def dock_leave(_e, btn=b, iid=icon_id):
+            small = self._icon_image(iid, lay["icon"])
+            if small is not None:
+                btn.config(image=small, bg=GLASS)
+            else:
+                btn.config(font=("DejaVu Sans", 22), bg=GLASS)
+        b.bind("<Enter>", dock_hover)
+        b.bind("<Leave>", dock_leave)
+        self.dock_buttons[app_id] = b
+        dot = tk.Label(cell, text=" ", bg=GLASS, fg=MUTED,
+                       font=("DejaVu Sans", 9, "bold"))
+        dot.pack(pady=(0, 1))
+        b._dot = dot
+
+    def _ext_cell(self, dock, lay, w):
+        cell = tk.Frame(dock, bg=GLASS, width=lay["cell"],
+                        height=lay["height"] - 26)
+        cell.pack(side="left", padx=1, pady=1)
+        cell.pack_propagate(False)
+        b = tk.Label(cell, text=_ext_glyph(w["title"], w["cls"]),
+                     bg=GLASS, fg="white",
+                     font=("DejaVu Sans", 22), width=2)
+        b.pack()
+        lab = tk.Label(
+            cell,
+            text=dock_short_label(_ext_label(w["title"], w["cls"]),
+                                  lay["label_chars"]),
+            bg=GLASS, fg="#e8e8ee", font=("DejaVu Sans", 8, "bold"),
+            width=lay["label_chars"], wraplength=lay["cell"] - 2,
+            anchor="center")
+        lab.pack(pady=(1, 0))
+        dot = tk.Label(
+            cell, bg=GLASS,
+            text="○" if w["hidden"] else ("●" if w["active"] else "·"),
+            fg=MUTED if w["hidden"] else
+            (self.accent if w["active"] else "#e8e8ee"),
+            font=("DejaVu Sans", 9, "bold"))
+        dot.pack(pady=(0, 1))
+        for widget in (b, lab, cell):
+            widget.bind("<Button-1>", lambda e, x=w["xid"]:
+                        self._activate_external(x))
+            widget.bind("<Button-3>", lambda e, ww=dict(w):
+                        self._ext_menu(e, ww))
 
     # ---------- scroll (fase 41) ----------
     def _wheel_dispatch(self, event, delta):
@@ -2378,7 +2465,7 @@ class Shell:
         self._win_titles[key] = title
         self._win_bars[key] = bar
         self._note_focus(key)
-        self._refresh_dock_dots()
+        self._rebuild_dock()
         win.lift()
         return body
 
@@ -2390,7 +2477,7 @@ class Shell:
             self._win_bars.pop(key, None)
             self._win_geom.pop(key, None)
             self._focus_order = [k for k in self._focus_order if k != key]
-            self._refresh_dock_dots()
+            self._rebuild_dock()
             self._focus_next()
         elif action == "min":
             # Minimizar a serio: fica escondida ate restaurar
@@ -2459,6 +2546,27 @@ class Shell:
                      font=("DejaVu Sans",12)).pack()
             win.after(1100,lambda: win.winfo_exists() and win.destroy())
         except Exception: pass
+    _EXT_APP_KEYS = {"chrome": ("chrom",), "lunar": ("lunar",),
+                     "tlauncher": ("tlauncher",),
+                     "pixlet": ("pixlet",),
+                     "calauncher": ("c_a launcher", "47615")}
+
+    def _restore_external_app(self, app_id):
+        keys = self._EXT_APP_KEYS.get(app_id)
+        if app_id.startswith("ext:"):
+            nome = next((n for i, _g, n in
+                         self.apps(unfiltered=True)
+                         if i == app_id), "")
+            keys = (nome.lower(),) if nome else None
+        if not keys:
+            return False
+        for w in getattr(self, "_ext_wins", []) or []:
+            hay = f"{w['title']} {w['cls']}".lower()
+            if any(k and k in hay for k in keys):
+                self._activate_external(w["xid"])
+                return True
+        return False
+
     def open_app(self, app_id):
         if app_id == "autobuild" and not is_admin():
             return  # não existe para quem não é o Cao_Atrevido
@@ -2479,6 +2587,12 @@ class Shell:
             self._speak(nome)
         nome=next((n for i,_g,n in self.apps(unfiltered=True)
                    if i==app_id),app_id)
+        # Restore: app ja aberta (dock/Launchpad) volta a frente,
+        # nao abre outra copia. Internas e externas.
+        if app_id != "launchpad" and self.restore_window(app_id):
+            return
+        if self._restore_external_app(app_id):
+            return
         self._som("abrir"); self._a_abrir(nome)
         if app_id == "launchpad":
             return self.launchpad()
@@ -11052,46 +11166,13 @@ class Shell:
             self._ext_wins = wins
             if sig != self._ext_sig:
                 self._ext_sig = sig
-                self._refresh_ext_dock()
+                self._rebuild_dock()
         except Exception:
             pass
         try:
             self.root.after(1000, self._poll_external)
         except Exception:
             pass
-
-    def _refresh_ext_dock(self):
-        frame = getattr(self, "_ext_dock", None)
-        if frame is None or not frame.winfo_exists():
-            return
-        for child in frame.winfo_children():
-            child.destroy()
-        for w in self._ext_wins[:6]:
-            lay = getattr(self, "_dock_lay", dock_layout(self.W, 15))
-            cell = tk.Frame(frame, bg=GLASS, width=lay["cell"])
-            cell.pack(side="left", padx=1, pady=1)
-            cell.pack_propagate(False)
-            glyph = _ext_glyph(w["title"], w["cls"])
-            b = tk.Label(cell, text=glyph, bg=GLASS, fg="white",
-                         font=("DejaVu Sans", 22), width=2)
-            b.pack()
-            lab = tk.Label(cell, text=_ext_label(w["title"], w["cls"]),
-                           bg=GLASS, fg="#e8e8ee",
-                           font=("DejaVu Sans", 8, "bold"))
-            lab.pack(pady=(1, 0))
-            dot = tk.Label(
-                cell, bg=GLASS,
-                text="○" if w["hidden"] else ("●" if w["active"]
-                                              else "·"),
-                fg=MUTED if w["hidden"] else
-                (self.accent if w["active"] else "#e8e8ee"),
-                font=("DejaVu Sans", 9, "bold"))
-            dot.pack(pady=(0, 1))
-            for widget in (b, lab):
-                widget.bind("<Button-1>", lambda e, x=w["xid"]:
-                            self._activate_external(x))
-                widget.bind("<Button-3>", lambda e, ww=dict(w):
-                            self._ext_menu(e, ww))
 
     def _activate_external(self, xid):
         if _ext_action("activate", xid):
@@ -11332,6 +11413,14 @@ class Shell:
                                      76, self.bg_dark, 30).pack()
                 tk.Label(cell, text=name, bg=self.bg_dark, fg=TEXT,
                          font=("DejaVu Sans", 10), wraplength=120).pack(pady=4)
+                win = self.windows.get(app_id)
+                if win is not None and win.winfo_exists():
+                    tk.Label(cell, bg=self.bg_dark,
+                             text="○ minimizada — clica p/ restaurar"
+                             if win.state() == "withdrawn"
+                             else "● aberta — clica p/ focar",
+                             fg=self.accent,
+                             font=("DejaVu Sans", 9, "bold")).pack()
                 def launch(_e, a=app_id):
                     close()
                     self.open_app(a)
