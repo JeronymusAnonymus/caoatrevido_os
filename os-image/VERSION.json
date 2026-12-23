@@ -1,7 +1,7 @@
 {
- "build": 76,
+ "build": 77,
  "channel": "stable",
- "description": "Ficheiros e sons: cao-abrir abre/instala .appimage, .deb, .flatpakref, .tar.gz/.zip de apps, .exe/.msi via Wine (se existir, nem todos correm), .jar, imagens/PDF/audio/video/texto/Office/html com confirmacao antes de executar; associacoes MIME + icones (Chromium com icone e entrada propria, downloads abrem no cao-abrir). Ao abrir uma app aparece cartao 'A abrir...' em vez de terminal. Depois do bootlogo o OS entra sempre no lock screen. Sons originais gerados para tudo: boas-vindas ao ligar, lock screen, desbloquear (tres diferentes), clique, abrir/fechar, notificacao, erro, ligar/desligar, volume - cao-sons, toggle em Definicoes > Som. Provado em testes/VM, falta confirmar no OptiPlex.",
+ "description": "Partilhar ecra tipo WhatsApp + C_A Ponte: nova app Partilhar ecra no Launchpad - mostra o desktop inteiro ou SO UMA janela (cao-remoto janelas / partilhar --janela ID) a outro PC da rede de casa, SO VER por defeito (quem ve nao mexe; controlo so com --controlo explicito), PIN novo + aprovacao neste ecra, 1 pessoa, 30 min, nunca pela internet. E a funcao unica do C_A OS, C_A Ponte - o desktop que te segue: um clique embala ficheiros do Desktop, definicoes, area de transferencia e janelas abertas num ficheiro .caoponte (cao-ponte embalar); levas para outro C_A OS (pen/rede/email) e abres (cao-ponte abrir) - verifica checksums SHA-256 e repoe tudo numa pasta nova sem apagar nem sobrescrever nada, sem conta nem nuvem. Nunca embala Kapes/PIN/segredos, nunca executa nada do pacote; limite honesto: o pacote nao e encriptado e o screenshare e so rede local (VNC nao e TLS). Provado em testes/VM, falta confirmar no OptiPlex.",
  "min_version": "0.1",
- "version": "27.12.7"
+ "version": "27.12.8"
 }

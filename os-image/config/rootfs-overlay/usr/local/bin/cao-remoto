@@ -3,6 +3,9 @@
 
 Controlo grafico entre PCs na MESMA rede local, sem servico aberto:
   partilhar   este PC mostra o ecra a outro PC durante 30 min,
+              SO VER por defeito (tipo WhatsApp); --controlo
+              entrega rato/teclado; --janela ID partilha so
+              essa janela em vez do desktop inteiro,
               UMA ligacao, PIN novo de 8 digitos gerado na hora e
               aprovacao obrigatoria num popup neste ecra
               (x11vnc -accept popup:60). Escuta so no IP local,
@@ -13,6 +16,8 @@ Controlo grafico entre PCs na MESMA rede local, sem servico aberto:
   ethernet    deteta placas Ethernet: cabo ligado?, velocidade,
               duplex, IP e gateway. `ethernet ligar` levanta a
               interface e pede DHCP (systemd-networkd).
+  janelas     lista as janelas abertas (id + titulo) para
+              partilhar so uma: partilhar --janela ID.
   descobrir   procura PCs C_A OS a partilhar na rede (mDNS/Avahi).
   ligar IP [PIN]  abre o visualizador VNC para outro PC.
   nota        limites honestos.
@@ -27,6 +32,7 @@ CAO_REMOTO_SYS muda /sys/class/net (testes).
 CAO_REMOTO_ESTADO muda a pasta de estado (testes).
 """
 import ipaddress
+import re
 import json
 import os
 import secrets
@@ -275,17 +281,83 @@ def partilha_ativa():
     return estado
 
 
-def comando_x11vnc(ip, passwd_file, display=None):
-    """x11vnc fechado: so IP local, PIN, aprovacao, uma ligacao."""
-    return ["x11vnc", "-norc",
-            "-display", display or os.environ.get("DISPLAY", ":0"),
-            "-listen", ip, "-rfbport", str(PORTA), "-noipv6",
-            "-rfbauth", str(passwd_file),
-            "-accept", "popup:60",
-            "-once", "-noshared",
-            "-timeout", str(SESSAO_SEGUNDOS),
-            "-wait", "50", "-defer", "50",
-            "-quiet"]
+def comando_x11vnc(ip, passwd_file, display=None, janela=None,
+                   controlo=False):
+    """x11vnc fechado: so IP local, PIN, aprovacao, uma ligacao.
+
+    Screenshare tipo WhatsApp (27.12.8): SO VER por defeito
+    (-viewonly: quem ve nao mexe em nada); controlo so com
+    --controlo explicito. --janela ID partilha so essa janela
+    (-id), o resto do desktop fica invisivel para quem ve.
+    """
+    cmd = ["x11vnc", "-norc",
+           "-display", display or os.environ.get("DISPLAY", ":0"),
+           "-listen", ip, "-rfbport", str(PORTA), "-noipv6",
+           "-rfbauth", str(passwd_file),
+           "-accept", "popup:60",
+           "-once", "-noshared",
+           "-timeout", str(SESSAO_SEGUNDOS),
+           "-wait", "50", "-defer", "50",
+           "-quiet"]
+    if janela:
+        cmd += ["-id", str(janela)]
+    if not controlo:
+        cmd.append("-viewonly")
+    return cmd
+
+
+def parse_wmctrl(texto):
+    """Saida `wmctrl -l` -> [{id, titulo}] (sem o desktop)."""
+    janelas = []
+    for linha in (texto or "").splitlines():
+        partes = linha.split(None, 3)
+        if len(partes) != 4:
+            continue
+        wid, desktop, _host, titulo = partes
+        if desktop == "-1" or not titulo.strip():
+            continue
+        if titulo.strip().startswith("@!"):
+            continue
+        janelas.append({"id": wid, "titulo": titulo.strip()})
+    return janelas
+
+
+def listar_janelas(runner=None):
+    runner = runner or (lambda c: run(c, timeout=10))
+    if not shutil.which("wmctrl"):
+        return None
+    res = runner(["wmctrl", "-l"])
+    return parse_wmctrl(res.stdout or "")
+
+
+def validar_janela(wid):
+    """ID de janela X11: 0x... ou decimal, nada mais."""
+    wid = (wid or "").strip()
+    if re.fullmatch(r"0x[0-9a-fA-F]{1,16}", wid):
+        return wid
+    if re.fullmatch(r"[0-9]{1,20}", wid):
+        return wid
+    return None
+
+
+def cmd_janelas(args):
+    janelas = listar_janelas()
+    if janelas is None:
+        print("wmctrl nao instalado: nao consigo listar janelas. "
+              "Partilha o desktop inteiro: cao-remoto partilhar")
+        return 1
+    if "--json" in args:
+        print(json.dumps(janelas, ensure_ascii=False))
+        return 0
+    if not janelas:
+        print("Nenhuma janela aberta para partilhar. Abre uma app "
+              "primeiro, ou partilha o desktop: cao-remoto partilhar")
+        return 0
+    print("Janelas abertas (partilha so uma):")
+    for janela in janelas:
+        print(f"  {janela['id']}  {janela['titulo']}")
+    print("Uso: cao-remoto partilhar --janela ID")
+    return 0
 
 
 def regras_firewall(subrede):
@@ -315,7 +387,16 @@ def aplicar_firewall(subrede, apagar=False, runner=None):
     return avisos
 
 
-def cmd_partilhar():
+def cmd_partilhar(args=None):
+    args = args or []
+    controlo = "--controlo" in args
+    janela = None
+    if "--janela" in args:
+        i = args.index("--janela")
+        janela = validar_janela(args[i + 1]) if i + 1 < len(args) else None
+        if not janela:
+            print("ID de janela invalido. Ve os IDs: cao-remoto janelas")
+            return 2
     if partilha_ativa():
         estado = partilha_ativa()
         print(f"Ja estas a partilhar em {estado['ip']}:{PORTA} "
@@ -357,6 +438,7 @@ def cmd_partilhar():
     for aviso in aplicar_firewall(subrede):
         print("AVISO firewall: " + aviso)
     estado = {"ip": ip, "porta": PORTA, "subrede": subrede,
+              "janela": janela, "controlo": controlo,
               "inicio": int(time.time()),
               "expira": int(time.time()) + SESSAO_SEGUNDOS}
     # Supervisor destacado: corre o x11vnc, anuncia mDNS e no fim
@@ -369,7 +451,10 @@ def cmd_partilhar():
     estado["pid"] = proc.pid
     estado_path().write_text(json.dumps(estado))
     estado_path().chmod(0o600)
-    print("A partilhar o ambiente de trabalho (30 min, 1 ligacao).")
+    oque = "so uma janela" if janela else "o ambiente de trabalho"
+    modo = "com controlo (rato/teclado)" if controlo else \
+        "SO VER (quem ve nao mexe)"
+    print(f"A partilhar {oque} - {modo} (30 min, 1 ligacao).")
     print(f"  No outro PC: cao-remoto ligar {ip} {pin}")
     print(f"  PIN da sessao: {pin}")
     print("  Quando alguem ligar, tens de APROVAR no popup "
@@ -390,7 +475,9 @@ def cmd_anfitriao(estado_json):
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     log = open(pasta / "x11vnc.log", "ab")
     servidor = subprocess.Popen(
-        comando_x11vnc(estado["ip"], passwd_file),
+        comando_x11vnc(estado["ip"], passwd_file,
+                       janela=estado.get("janela"),
+                       controlo=bool(estado.get("controlo"))),
         stdout=log, stderr=log)
     # Guardar o pid do servidor para o `parar` o alcancar.
     estado["pid"] = os.getpid()
@@ -569,7 +656,10 @@ def cmd_estado():
     codigo = cmd_ethernet([])
     estado = partilha_ativa()
     if estado:
-        print(f"Remoto: A PARTILHAR em {estado['ip']}:{PORTA} "
+        modo = "com controlo" if estado.get("controlo") else "so ver"
+        oque = "uma janela" if estado.get("janela") else "desktop"
+        print(f"Remoto: A PARTILHAR {oque} ({modo}) em "
+              f"{estado['ip']}:{PORTA} "
               f"ate as {time.strftime('%H:%M', time.localtime(estado['expira']))} "
               "(1 ligacao, aprovacao no ecra). "
               "Terminar: cao-remoto parar")
@@ -592,8 +682,11 @@ def cmd_nota():
           "- VNC nao e TLS: dentro da rede local o trafego do "
           "ecra/teclado nao tem encriptacao forte. Nao uses em "
           "Wi-Fi publico nem redes de outras pessoas.\n"
-          "- Quem aprovares ve o teu ecra e controla rato e "
-          "teclado como se estivesse sentado ao PC.\n"
+          "- Por defeito e SO VER (tipo WhatsApp): quem ve nao "
+          "mexe em nada. So com --controlo e que entregas rato "
+          "e teclado como se a pessoa estivesse ao PC.\n"
+          "- --janela ID partilha so essa janela; o resto do "
+          "desktop fica invisivel. IDs: cao-remoto janelas.\n"
           "- Ethernet: cao-remoto ethernet deteta cabo/"
           "velocidade/IP; ethernet ligar pede DHCP. Sem cabo, "
           "Wi-Fi (cao-wifi) continua a funcionar.")
@@ -607,7 +700,9 @@ def main(argv):
     if cmd == "ethernet":
         return cmd_ethernet(argv[2:])
     if cmd in ("partilhar", "share"):
-        return cmd_partilhar()
+        return cmd_partilhar(argv[2:])
+    if cmd in ("janelas", "windows"):
+        return cmd_janelas(argv[2:])
     if cmd in ("parar", "stop"):
         return cmd_parar()
     if cmd in ("descobrir", "procurar"):
@@ -618,7 +713,8 @@ def main(argv):
         return cmd_anfitriao(argv[2])
     if cmd in ("nota", "ajuda", "--help", "-h"):
         return cmd_nota()
-    print("Uso: cao-remoto [estado|ethernet [ligar]|partilhar|"
+    print("Uso: cao-remoto [estado|ethernet [ligar]|"
+          "partilhar [--janela ID] [--controlo]|janelas|"
           "parar|descobrir|ligar IP [PIN]|nota]", file=sys.stderr)
     return 2
 

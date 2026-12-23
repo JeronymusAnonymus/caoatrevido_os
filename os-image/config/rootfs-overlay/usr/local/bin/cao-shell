@@ -1710,6 +1710,8 @@ class Shell:
             ("telefone", "📱", "Telefone USB"),
             ("seguranca", "🛡", "Segurança"),
             ("remoto", "🖥", "Remoto e Ethernet"),
+            ("ecra", "📺", "Partilhar ecrã"),
+            ("ponte", "🌉", "C_A Ponte"),
             ("hardware", "🔧", "Hardware e Drivers"),
             ("centro", "✦", "Centro Fase 47"),
             ("energia", "⚡", "Energia e Performance"),
@@ -9858,6 +9860,120 @@ class Shell:
                 tk.Button(bar, text=rotulo, command=fn).pack(
                     side="left", padx=4)
         run(["cao-remoto", "estado"])
+
+    def app_ecra(self):
+        """Partilhar ecra tipo WhatsApp (27.12.8): desktop ou
+        uma janela, SO VER por defeito, PIN + aprovacao neste
+        ecra, 1 pessoa, 30 min, so rede de casa (cao-remoto)."""
+        body = self.window("ecra", "Partilhar ecrã", 900, 660)
+        if body is None: return
+        self._app_header(body, "ecra", "Partilhar ecrã")
+        tk.Label(body, text="Mostra o teu desktop ou só uma "
+                 "janela a outro PC da rede de casa — só ver, "
+                 "como no WhatsApp: quem vê não mexe em nada. "
+                 "PIN novo + aprovação neste ecrã, 1 pessoa, "
+                 "30 min.", bg=GLASS_BG, fg=MUTED,
+                 wraplength=840, justify="left").pack(
+                     anchor="w", padx=16, pady=(4, 8))
+        out = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT,
+                       justify="left", anchor="nw", wraplength=850,
+                       font=("DejaVu Sans Mono", 13))
+        out.pack(fill="both", expand=True, padx=16, pady=8)
+        form = tk.Frame(body, bg=GLASS_BG); form.pack(fill="x", padx=16)
+        campo_janela = self._campo24(form, "ID da janela", 18)
+        campo_ip = self._campo24(form, "IP de quem partilha", 20)
+        campo_pin = self._campo24(form, "PIN (8 dígitos)", 14)
+        def run(args):
+            def worker():
+                _rc, txt = self._cli25(args)
+                self.root.after(0, lambda: out.config(text=txt))
+            threading.Thread(target=worker, daemon=True).start()
+        def partilhar_janela():
+            wid = campo_janela.get().strip()
+            if not wid:
+                self.notify("Partilhar ecrã", "Carrega em "
+                            "«Ver janelas», copia o ID da janela "
+                            "e cola-o aqui.")
+                return
+            run(["cao-remoto", "partilhar", "--janela", wid])
+        def ver():
+            ip = campo_ip.get().strip(); pin = campo_pin.get().strip()
+            if not ip:
+                self.notify("Partilhar ecrã", "Escreve o IP do "
+                            "PC que está a partilhar.")
+                return
+            run(["cao-remoto", "ligar", ip] + ([pin] if pin else []))
+        botoes = (
+                ("Partilhar desktop (só ver)",
+                 lambda: run(["cao-remoto", "partilhar"])),
+                ("Ver janelas abertas",
+                 lambda: run(["cao-remoto", "janelas"])),
+                ("Partilhar só esta janela", partilhar_janela),
+                ("Parar partilha",
+                 lambda: run(["cao-remoto", "parar"])),
+                ("Ver o ecrã de outro PC", ver),
+                ("Descobrir PCs a partilhar",
+                 lambda: run(["cao-remoto", "descobrir"])),
+                ("Estado", lambda: run(["cao-remoto", "estado"])),
+                ("Limites honestos",
+                 lambda: run(["cao-remoto", "nota"])))
+        for inicio in (0, 4):
+            bar = tk.Frame(body, bg=GLASS_BG)
+            bar.pack(fill="x", padx=16, pady=4)
+            for rotulo, fn in botoes[inicio:inicio + 4]:
+                tk.Button(bar, text=rotulo, command=fn).pack(
+                    side="left", padx=4)
+        run(["cao-remoto", "estado"])
+
+    def app_ponte(self):
+        """C_A Ponte (27.12.8): o desktop que te segue. Um
+        clique embala Desktop + definicoes + clipboard +
+        janelas abertas num .caoponte; noutro C_A OS abres e
+        repoe tudo numa pasta nova, sem conta nem nuvem."""
+        body = self.window("ponte", "C_A Ponte", 900, 660)
+        if body is None: return
+        self._app_header(body, "ponte", "C_A Ponte")
+        tk.Label(body, text="O desktop que te segue: embala os "
+                 "ficheiros do Desktop, as definições, a área "
+                 "de transferência e as janelas abertas num "
+                 "ficheiro .caoponte. Leva-o (pen/rede/email) "
+                 "para outro C_A OS e abre — repõe tudo numa "
+                 "pasta nova, sem apagar nada, sem conta nem "
+                 "nuvem.", bg=GLASS_BG, fg=MUTED,
+                 wraplength=840, justify="left").pack(
+                     anchor="w", padx=16, pady=(4, 8))
+        out = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT,
+                       justify="left", anchor="nw", wraplength=850,
+                       font=("DejaVu Sans Mono", 13))
+        out.pack(fill="both", expand=True, padx=16, pady=8)
+        form = tk.Frame(body, bg=GLASS_BG); form.pack(fill="x", padx=16)
+        campo = self._campo24(form, "Ficheiro .caoponte", 44)
+        def run(args):
+            def worker():
+                _rc, txt = self._cli25(args)
+                self.root.after(0, lambda: out.config(text=txt))
+            threading.Thread(target=worker, daemon=True).start()
+        def abrir():
+            caminho = campo.get().strip()
+            if not caminho:
+                self.notify("C_A Ponte", "Escreve o caminho do "
+                            "ficheiro .caoponte (está em "
+                            "Documentos, vê em «Listar pacotes»).")
+                return
+            run(["cao-ponte", "abrir", caminho])
+        bar = tk.Frame(body, bg=GLASS_BG)
+        bar.pack(fill="x", padx=16, pady=4)
+        for rotulo, fn in (
+                ("🌉 Embalar o meu desktop",
+                 lambda: run(["cao-ponte", "embalar"])),
+                ("Abrir pacote", abrir),
+                ("Listar pacotes",
+                 lambda: run(["cao-ponte", "listar"])),
+                ("Como funciona",
+                 lambda: run(["cao-ponte", "estado"]))):
+            tk.Button(bar, text=rotulo, command=fn).pack(
+                side="left", padx=4)
+        run(["cao-ponte", "estado"])
 
     def app_hardware(self):
         """Centro de Hardware e Drivers (fase 45)."""

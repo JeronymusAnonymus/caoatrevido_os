@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""cao-ponte - C_A Ponte: o desktop que te segue (27.12.8).
+
+Num clique embala o teu momento de trabalho num ficheiro
+.caoponte: ficheiros do Desktop, definicoes C_A (JSON), texto da
+area de transferencia (se houver xclip/xsel) e a lista das
+janelas abertas. Levas o ficheiro (pen, rede local, email) para
+outro PC com C_A OS e abres: ele verifica os checksums SHA-256,
+repoe tudo numa pasta NOVA (nunca apaga nem sobrescreve nada) e
+mostra que janelas tinhas abertas para as reabrires.
+
+Sem conta, sem nuvem, sem servidor: o ficheiro e teu.
+Seguranca: nunca embala Kapês, PINs, passwords, tokens ou
+segredos (nomes excluidos), nunca executa nada vindo do pacote,
+e recusa caminhos absolutos ou com ".." ao abrir.
+Limite honesto: nao e encriptado - quem tiver o ficheiro le os
+ficheiros la dentro. Guarda-o como guardas uma pen.
+
+  cao-ponte embalar [--saida FICHEIRO]
+  cao-ponte abrir FICHEIRO [--destino PASTA]
+  cao-ponte listar
+  cao-ponte estado
+
+CAO_PONTE_HOME muda a home (testes).
+"""
+import hashlib
+import io
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+
+MAX_FICHEIROS = 200
+MAX_BYTES_FICHEIRO = 20 * 1024 * 1024
+EXCLUIR = ("kapes", "pin", "password", "passwd", "token",
+           "secret", "segredo", "chave", ".key", ".pem")
+
+
+def home():
+    return Path(os.environ.get("CAO_PONTE_HOME") or Path.home())
+
+
+def _sha256(dados):
+    return hashlib.sha256(dados).hexdigest()
+
+
+def _janelas_abertas():
+    if not shutil.which("wmctrl"):
+        return []
+    try:
+        res = subprocess.run(["wmctrl", "-l"], capture_output=True,
+                             text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    titulos = []
+    for linha in (res.stdout or "").splitlines():
+        partes = linha.split(None, 3)
+        if len(partes) == 4 and partes[3].strip():
+            titulos.append(partes[3].strip())
+    return titulos
+
+
+def _clipboard():
+    for cmd in (["xclip", "-selection", "clipboard", "-o"],
+                ["xsel", "--clipboard", "--output"]):
+        if shutil.which(cmd[0]):
+            try:
+                res = subprocess.run(cmd, capture_output=True,
+                                     text=True, timeout=5)
+                if res.returncode == 0 and res.stdout.strip():
+                    return res.stdout[:100_000]
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+    return ""
+
+
+def _candidatos():
+    """[(caminho_relativo_no_pacote, Path)] seguros para embalar."""
+    base = home()
+    achados = []
+    desktop = base / "Desktop"
+    if desktop.is_dir():
+        for caminho in sorted(desktop.rglob("*")):
+            if caminho.is_file() and not caminho.is_symlink():
+                achados.append(("Desktop/" + str(
+                    caminho.relative_to(desktop)), caminho))
+    config = base / ".config" / "cao"
+    if config.is_dir():
+        for caminho in sorted(config.glob("*.json")):
+            if caminho.is_file() and not caminho.is_symlink():
+                achados.append(("definicoes/" + caminho.name, caminho))
+    limpos = []
+    for rel, caminho in achados:
+        nome = caminho.name.lower()
+        if any(marca in nome for marca in EXCLUIR):
+            continue  # Kapês/PIN/segredos nunca viajam
+        try:
+            if caminho.stat().st_size > MAX_BYTES_FICHEIRO:
+                continue
+        except OSError:
+            continue
+        limpos.append((rel, caminho))
+        if len(limpos) >= MAX_FICHEIROS:
+            break
+    return limpos
+
+
+def cmd_embalar(args):
+    saida = None
+    if "--saida" in args:
+        i = args.index("--saida")
+        if i + 1 >= len(args):
+            print("Uso: cao-ponte embalar [--saida FICHEIRO]")
+            return 2
+        saida = Path(args[i + 1]).expanduser()
+    if saida is None:
+        pasta = home() / "Documentos"
+        pasta.mkdir(parents=True, exist_ok=True)
+        selo = time.strftime("%Y%m%d-%H%M%S")
+        saida = pasta / f"cao-ponte-{selo}.caoponte"
+    ficheiros = []
+    conteudos = {}
+    for rel, caminho in _candidatos():
+        try:
+            dados = caminho.read_bytes()
+        except OSError:
+            continue
+        conteudos[rel] = dados
+        ficheiros.append({"caminho": rel, "tamanho": len(dados),
+                          "sha256": _sha256(dados)})
+    clip = _clipboard()
+    if clip:
+        dados = clip.encode()
+        conteudos["area-de-transferencia.txt"] = dados
+        ficheiros.append({"caminho": "area-de-transferencia.txt",
+                          "tamanho": len(dados),
+                          "sha256": _sha256(dados)})
+    manifesto = {
+        "formato": 1,
+        "criado": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "maquina": socket.gethostname(),
+        "janelas_abertas": _janelas_abertas(),
+        "ficheiros": ficheiros,
+    }
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(saida, "w:gz") as tar:
+        bruto = json.dumps(manifesto, ensure_ascii=False,
+                           indent=1).encode()
+        info = tarfile.TarInfo("manifesto.json")
+        info.size = len(bruto)
+        tar.addfile(info, io.BytesIO(bruto))
+        for rel, dados in conteudos.items():
+            info = tarfile.TarInfo("dados/" + rel)
+            info.size = len(dados)
+            tar.addfile(info, io.BytesIO(dados))
+    print(f"C_A Ponte embalada: {saida}")
+    print(f"  {len(ficheiros)} ficheiros · "
+          f"{len(manifesto['janelas_abertas'])} janelas registadas")
+    print("  Leva este ficheiro para outro C_A OS (pen/rede/email) "
+          "e abre com: cao-ponte abrir <ficheiro>")
+    print("  Aviso: nao e encriptado - guarda-o como uma pen.")
+    return 0
+
+
+def _caminho_seguro(nome):
+    if not nome.startswith("dados/"):
+        return None
+    rel = nome[len("dados/"):]
+    partes = Path(rel).parts
+    if not rel or rel.startswith("/") or ".." in partes:
+        return None
+    return rel
+
+
+def cmd_abrir(args):
+    if not args:
+        print("Uso: cao-ponte abrir FICHEIRO [--destino PASTA]")
+        return 2
+    pacote = Path(args[0]).expanduser()
+    destino = None
+    if "--destino" in args:
+        i = args.index("--destino")
+        if i + 1 < len(args):
+            destino = Path(args[i + 1]).expanduser()
+    if not pacote.is_file():
+        print(f"Nao encontro o pacote: {pacote}")
+        return 1
+    try:
+        tar = tarfile.open(pacote, "r:gz")
+    except (OSError, tarfile.TarError):
+        print("Pacote invalido: nao e um .caoponte legivel.")
+        return 1
+    with tar:
+        try:
+            bruto = tar.extractfile("manifesto.json").read()
+            manifesto = json.loads(bruto.decode())
+        except (KeyError, AttributeError, ValueError):
+            print("Pacote invalido: sem manifesto.json.")
+            return 1
+        esperados = {f["caminho"]: f
+                     for f in manifesto.get("ficheiros", [])}
+        # Verificar TUDO antes de escrever seja o que for.
+        conteudos = {}
+        for membro in tar.getmembers():
+            if not membro.isfile() or membro.name == "manifesto.json":
+                continue
+            rel = _caminho_seguro(membro.name)
+            if rel is None or rel not in esperados:
+                print(f"Pacote recusado: caminho inesperado "
+                      f"{membro.name!r}. Nada foi escrito.")
+                return 1
+            dados = tar.extractfile(membro).read()
+            if _sha256(dados) != esperados[rel].get("sha256"):
+                print(f"Pacote recusado: checksum nao bate em "
+                      f"{rel}. Nada foi escrito.")
+                return 1
+            conteudos[rel] = dados
+        if set(conteudos) != set(esperados):
+            print("Pacote recusado: faltam ficheiros do manifesto. "
+                  "Nada foi escrito.")
+            return 1
+    if destino is None:
+        selo = time.strftime("%Y%m%d-%H%M%S")
+        destino = home() / f"Ponte-{selo}"
+        n = 2
+        while destino.exists():
+            destino = home() / f"Ponte-{selo}-{n}"
+            n += 1
+    destino.mkdir(parents=True, exist_ok=True)
+    for rel, dados in conteudos.items():
+        alvo = destino / rel
+        alvo.parent.mkdir(parents=True, exist_ok=True)
+        alvo.write_bytes(dados)
+    janelas = manifesto.get("janelas_abertas") or []
+    leia = ["C_A Ponte - o teu desktop viajou contigo.",
+            f"Embalado em {manifesto.get('criado', '?')} "
+            f"na maquina {manifesto.get('maquina', '?')}.",
+            f"{len(conteudos)} ficheiros repostos nesta pasta "
+            "(nada foi apagado nem sobrescrito).", ""]
+    if janelas:
+        leia.append("Janelas que estavam abertas (reabre as que "
+                    "quiseres):")
+        leia += [f"  - {titulo}" for titulo in janelas]
+    (destino / "LEIA-ME.txt").write_text("\n".join(leia) + "\n")
+    print(f"C_A Ponte aberta em: {destino}")
+    print(f"  {len(conteudos)} ficheiros verificados (SHA-256) "
+          "e repostos. Nada foi apagado nem executado.")
+    if janelas:
+        print("  Janelas que tinhas abertas: " +
+              "; ".join(janelas[:6]))
+    return 0
+
+
+def cmd_listar():
+    pasta = home() / "Documentos"
+    pacotes = sorted(pasta.glob("*.caoponte")) if pasta.is_dir() \
+        else []
+    if not pacotes:
+        print("Nenhum pacote .caoponte em Documentos. "
+              "Cria um: cao-ponte embalar")
+        return 0
+    for pacote in pacotes:
+        print(f"  {pacote.name} · {pacote.stat().st_size} bytes")
+    return 0
+
+
+def cmd_estado():
+    print("C_A Ponte: o desktop que te segue, sem conta nem nuvem.")
+    print("  embalar  guarda Desktop + definicoes + clipboard + "
+          "janelas num .caoponte")
+    print("  abrir    verifica checksums e repoe numa pasta nova")
+    print("  listar   pacotes em Documentos")
+    print("Nunca embala Kapês/PIN/segredos; nunca executa nada "
+          "do pacote; nao e encriptado.")
+    return 0
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "estado"
+    if cmd in ("embalar", "pack"):
+        return cmd_embalar(argv[2:])
+    if cmd in ("abrir", "open"):
+        return cmd_abrir(argv[2:])
+    if cmd in ("listar", "list"):
+        return cmd_listar()
+    if cmd in ("estado", "ajuda", "--help", "-h"):
+        return cmd_estado()
+    print("Uso: cao-ponte [embalar|abrir FICHEIRO|listar|estado]",
+          file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

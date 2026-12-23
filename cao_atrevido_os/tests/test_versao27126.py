@@ -5,7 +5,7 @@ BIN=ROOT/"os-image/config/rootfs-overlay/usr/local/bin"
 class Test27126(unittest.TestCase):
     def test_version(self):
         v=json.loads((ROOT/"os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"],v["build"]),("27.12.7",76))
+        self.assertEqual((v["version"],v["build"]),("27.12.8",77))
     def test_abrir_tipos(self):
         for nome,esperado in [("a.AppImage","instalar"),("a.deb","instalar"),
           ("a.exe","windows"),("a.jar","java"),("a.png","imagem"),
