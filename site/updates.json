@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.15",
-  "build": 84
+  "versao": "27.12.16",
+  "build": 85
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.16",
+   "build": 85,
+   "titulo": "Versao 27.12.16 - Mickey Macumbas com IA",
+   "descricao": "Mickey Macumbas com IA: identidade modificada (system prompt Mickey, comeca sempre Oh Oh!) via Pollinations Classic, IA gratuita sem login nem chave. Honesto: nao existe IA ilimitada gratis - o servico limita ~1 pedido/45s e 100 respostas/dia por IP; se falhar, limitar ou nao houver rede, responde automaticamente o bot local. Historico so neste aparelho, nada no Firebase, nao partilhes passwords/dados sensiveis com o servico externo. SW v36.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.15",
    "build": 84,
@@ -199,6 +206,6 @@
    "texto": "Backlog: Simon e Reflexo offline na app (cache v32) + acessibilidade no OS (texto, contraste, cursor, reduzir movimento)."
   }
  ],
- "versao": "27.12.5",
- "build": 74
+ "versao": "27.12.16",
+ "build": 85
 }

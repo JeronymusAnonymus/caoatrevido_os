@@ -81,6 +81,8 @@ import {
   paixelChunkText,
   sanitizePaixelHistory,
   mickeyReply,
+  mickeyAiUrl,
+  cleanMickeyAiReply,
   sanitizeMickeyHistory,
   sanitizeNickBase,
   applyTicTacToeMove,
@@ -2502,7 +2504,7 @@ function mickeyConversationRow() {
     "conversation-preview",
     last
       ? (last.role === "user" ? "Tu: " : "") + last.content
-      : "Oh Oh! Fala comigo — bot local, sem conta nem rede"
+      : "Oh Oh! Fala comigo — IA sem login, fallback local"
   );
   text.append(name, preview);
   const meta = el("span", "conversation-meta");
@@ -2562,14 +2564,33 @@ function renderMickeyMessages() {
   }
   logEl.scrollTop = logEl.scrollHeight;
 }
-function sendMickeyMessage(text) {
+async function sendMickeyMessage(text) {
   const now = new Date().toISOString();
+  const before = mickeyHistory.slice();
   mickeyHistory.push({ role: "user", content: text, createdAt: now });
-  mickeyHistory.push({
-    role: "assistant",
-    content: mickeyReply(text),
-    createdAt: now,
-  });
+  saveMickeyHistory();
+  renderMickeyMessages();
+  renderConversations();
+  // IA gratuita sem login (Pollinations Classic, identidade
+  // Mickey via system prompt). Limites honestos do servico:
+  // ~1 pedido/45s e 100/dia por IP - se falhar/limitar/sem
+  // rede, responde o bot local. Nada vai para o Firebase.
+  let reply = "";
+  try {
+    const listEl = $("conversations-list");
+    const base = listEl ? listEl.dataset.mickeyAiSrc : "";
+    if (base) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 30000);
+      const res = await fetch(mickeyAiUrl(base, before, text),
+        { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (res.ok) reply = cleanMickeyAiReply(await res.text());
+    }
+  } catch (error) { reply = ""; }
+  if (!reply) reply = mickeyReply(text);
+  mickeyHistory.push({ role: "assistant", content: reply,
+    createdAt: new Date().toISOString() });
   saveMickeyHistory();
   renderMickeyMessages();
   renderConversations();

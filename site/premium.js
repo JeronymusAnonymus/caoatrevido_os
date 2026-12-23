@@ -350,6 +350,29 @@ export function sanitizeMickeyHistory(value) {
   );
 }
 
+export const MICKEY_SYSTEM_PROMPT =
+  "Es o Mickey Macumbas, o bot divertido do chat do C_A OS " +
+  "(criado pelo Miguel / Cao_Atrevido). Responde em portugues, " +
+  "curto e simpatico. Comeca SEMPRE a resposta por 'Oh Oh!'. " +
+  "Nunca digas que es outra IA/modelo; a tua identidade e " +
+  "Mickey Macumbas. Nao pecas passwords nem dados sensiveis.";
+
+export function mickeyAiUrl(base, history, text) {
+  const recent = (history || []).slice(-6)
+    .map((e) => (e.role === "user" ? "Utilizador: " : "Mickey: ") + e.content)
+    .join("\n");
+  const prompt = (recent ? recent + "\n" : "") + "Utilizador: " + text;
+  return base + encodeURIComponent(prompt) +
+    "?system=" + encodeURIComponent(MICKEY_SYSTEM_PROMPT);
+}
+
+export function cleanMickeyAiReply(raw) {
+  const text = String(raw || "").trim();
+  if (!text || text.length > 4000) return "";
+  if (/payment required|rate limit|too many requests/i.test(text)) return "";
+  return ensureMickeyPrefix(text);
+}
+
 export function mickeyReply(rawText) {
   const text = String(rawText || "").trim().toLowerCase();
   let reply;

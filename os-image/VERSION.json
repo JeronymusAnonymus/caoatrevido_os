@@ -1,9 +1,9 @@
 {
- "build": 84,
+ "build": 85,
  "channel": "stable",
- "description": "Emojis a cores no OS: o Miguel nao via os emojis enviados (caixas vazias) porque so havia DejaVu. Nova fonte Noto Color Emoji (+ Noto core para simbolos) na imagem e instalada pelo C_A Update em instalacoes existentes, com regra fontconfig 99-cao-emoji.conf que poem Noto Color Emoji como fallback de emoji para sans/serif/monospace - Chromium/WhatsApp Web, apps e terminal passam a mostrar emojis a cores. Limite honesto: apps Tkinter antigas podem mostrar emoji a preto/branco ou caixa em alguns glifos; o browser mostra a cores. Falta confirmar no OptiPlex.",
+ "description": "Mickey Macumbas com IA: identidade modificada (system prompt Mickey, comeca sempre Oh Oh!) via Pollinations Classic, IA gratuita sem login nem chave. Honesto: nao existe IA ilimitada gratis - o servico limita ~1 pedido/45s e 100 respostas/dia por IP; se falhar, limitar ou nao houver rede, responde automaticamente o bot local. Historico so neste aparelho, nada no Firebase, nao partilhes passwords/dados sensiveis com o servico externo. SW v36.",
  "min_version": "0.1",
- "version": "27.12.15",
+ "version": "27.12.16",
  "hardware_requirements": {
   "arch": [
    "x86_64",
