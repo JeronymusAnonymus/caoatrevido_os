@@ -1,9 +1,9 @@
 {
- "build": 93,
+ "build": 94,
  "channel": "stable",
- "description": "Screensaver Cao DVD: apos 5 minutos sem mexer no rato/teclado, ecra preto com a cabeca Cao_Atrevido a saltar de borda em borda tipo DVD, a mudar a cor do selo a cada batida; qualquer tecla ou movimento fecha. Comando cao-screensaver agora|ligar|desligar|minutos N. E o C_A Launcher 2.0.1 corrige os mods incompativeis da foto: Minecraft 26.3 usa Java 25 (runtime oficial Mojang descarregado se faltar, 1.21 continua Java 21), dependencias Modrinth obrigatorias instaladas (cloth-config do MoreCulling/FastQuit) e jars de outra versao (HUD 1.21 em 26.3) desativados antes de jogar em vez de rebentar com Incompatible mods. Por confirmar no PC real.",
+ "description": "Manutencao do C_A Update: verificacao de updates mais robusta, canais de atualizacao revistos e numeracao interna de revisoes preparada. Sem mudancas visiveis para utilizadores normais. Por confirmar no PC real.",
  "min_version": "0.1",
- "version": "27.12.24",
+ "version": "27.12.25",
  "hardware_requirements": {
   "arch": [
    "x86_64",

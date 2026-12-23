@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.24",
-  "build": 93
+  "versao": "27.12.25",
+  "build": 94
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.25",
+   "build": 94,
+   "titulo": "Versao 27.12.25 - Manutencao do C_A Update",
+   "descricao": "Manutencao do C_A Update: verificacao de updates mais robusta, canais de atualizacao revistos e numeracao interna de revisoes preparada. Sem mudancas visiveis para utilizadores normais. Por confirmar no PC real.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.24",
    "build": 93,
