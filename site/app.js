@@ -2415,6 +2415,20 @@ async function loadGithubStats() {
   }
 }
 
+
+async function loadPcStats() {
+  const block = $("pc-stats"); if (!block) return;
+  const url = block.dataset.statsUrl; const el = $("stats-pcs"); const note = $("stats-pcs-note");
+  if (!url || !el) return;
+  try {
+    const r = await fetch(url); if (!r.ok) throw new Error("http");
+    const data = await r.json();
+    const n = data && typeof data === "object" ? Object.keys(data).length : 0;
+    el.textContent = String(n);
+    if (n === 0 && note) note.textContent += " Ainda sem registos — a contagem está a começar.";
+  } catch (e) { el.textContent = "—"; if (note) note.textContent += " Leitura indisponível agora; nenhum número inventado."; }
+}
+
 // Reports: a signed-in user reports a problem on the wiki page they
 // are reading. The report is pushed to the Realtime Database
 // (reports/{pushId}: uid, pageId, message, email, createdAt as an
@@ -3651,5 +3665,5 @@ on("download-button", "click", async () => {
 // The public pages show the same App Store catalogue without sign-in.
 renderAllAppGrids();
 renderLinkedAccounts();
-loadGithubStats();
+loadGithubStats(); loadPcStats();
 renderPremium();

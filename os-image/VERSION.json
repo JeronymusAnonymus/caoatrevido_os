@@ -1,9 +1,9 @@
 {
- "build": 80,
+ "build": 81,
  "channel": "stable",
- "description": "Boot sem ecra preto e mais rapido + desktop que nao morre: o watchdog ja nao fecha o bootlogo aos 30s enquanto o desktop tenta arrancar (180s e so sem cao-desktop/startx/Xorg/cao-shell); o Plymouth ja nao fecha antes do X nem no .xinitrc - fica ate ao shell desenhar o primeiro ecra com rato e fechar com --retain-splash; splash inicial imediato no shell antes de wallpaper/dock; supervisor no .xinitrc reabre o cao-shell se crashar (ate 10x) em vez de ecra preto; seccoes do desktop isoladas (uma a falhar nao mata as outras); arranque mais rapido (sem sleep do PipeWire, widgets adiados, splash 1800->700ms).",
+ "description": "Estatisticas no site: quantos PCs usam C_A OS, contagem honesta e opt-in. Novo comando cao-estatisticas (estado/ligar/desligar/enviar): desligado por defeito; so se ligares e que envia um ID aleatorio anonimo + versao + mes para o Firebase (sem nome, sem conta, sem IP guardado por nos, sem hardware). O site mostra o numero de PCs registados assim, lido ao vivo; se ainda nao houver registos ou a leitura falhar, diz isso em vez de inventar. Regras RTDB novas (publicStats) para colar na Console.",
  "min_version": "0.1",
- "version": "27.12.11",
+ "version": "27.12.12",
  "hardware_requirements": {
   "arch": [
    "x86_64",

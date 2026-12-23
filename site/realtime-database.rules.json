@@ -248,6 +248,18 @@
         ".validate": "newData.hasChildren(['uid', 'message', 'email', 'createdAt']) && newData.child('uid').isString() && newData.child('uid').val() == auth.uid && (!newData.hasChild('targetUid') || newData.child('targetUid').isString()) && newData.child('message').isString() && newData.child('message').val().length >= 10 && newData.child('message').val().length <= 1000 && newData.child('email').isString() && newData.child('createdAt').isString()",
         ".write": "auth != null && ((!data.exists() && newData.exists() && newData.child('uid').val() == auth.uid) || (data.exists() && !newData.exists() && data.child('uid').val() == auth.uid))"
       }
+    },
+    "publicStats": {
+      ".read": true,
+      "pcs": {
+        "$id": {
+          ".write": "$id.length >= 16 && $id.length <= 64",
+          ".validate": "newData.hasChildren(['versao','mes']) && newData.child('versao').isString() && newData.child('versao').val().length <= 16 && newData.child('mes').isString() && newData.child('mes').val().length == 7",
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
     }
   }
 }
