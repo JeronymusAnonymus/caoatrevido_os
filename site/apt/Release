@@ -1,0 +1,24 @@
+Architectures: all amd64
+Codename: cao
+Components: main
+Date: Wed, 23 Dec 2026 16:35:51 +0000
+Description: Repositorio APT do C_A OS e do C_A Launcher
+Label: C_A OS
+Origin: C_A Studios
+Suite: stable
+MD5Sum:
+ 9cc8df5fb5b4936eb8632ad1f8bc3cbb             1709 Packages
+ 33c3fba5081d1d1fed40b8dbdc59f7c6             1000 Packages.gz
+ 81d9d95b9997640a89afe63dba5dce18              199 Release
+SHA1:
+ 012fa42e1b4fa57c45f3ae66deb927a510716597             1709 Packages
+ b5825393a5d77165a0461d9eb0c10e766727df30             1000 Packages.gz
+ e40dbadc5c5772af74c34a12e23248f18d3a1e34              199 Release
+SHA256:
+ e5d8b072895495afd2e120609d081555141203f79f8a8b773f9684394fce94c0             1709 Packages
+ f4b25dd9a3716b2db357dc2487de98fd50bc1c915062742cf7e3c226b86c55ad             1000 Packages.gz
+ d3f5dbe7491cdbfd3cee6572930552546f6dd24f2fb1a8a04505a19bae3e9816              199 Release
+SHA512:
+ 99056f69eecdc1a956b685bd4d1ad2a8170716922871bd7785345eedbe35c0b68dccc2d4588f2a1734cf51a08eac57db0ed2a024ac533d4c1569518af40245d0             1709 Packages
+ 1763a5babfa5660dd73f16694d71f7db83883d5fb2b05f6d3e7d030cb3ff517f7b05b25eb0fc434d957e42be864afcb045e2e7b82fc86dc23c94192560fa4790             1000 Packages.gz
+ 7b045aaef2b35ff048cdc4fdb88186d393f767feee69db2c0d378202157101fd120b2c2d906fa74f89c142112961a139bb6deb1b6e6f71f6b4b58b46953ec8b2              199 Release

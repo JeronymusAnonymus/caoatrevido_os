@@ -1,0 +1,41 @@
+Package: ca-launcher
+Architecture: all
+Version: 2.0.0
+Priority: optional
+Section: games
+Maintainer: C_A Studios
+Depends: python3, python3-tk, ca-certificates
+Recommends: openjdk-21-jre
+Filename: ./ca-launcher_2.0.0_all.deb
+Size: 44252
+MD5sum: 1b18996fe9169f9097ff42f40474613b
+SHA1: 8cf71b604cf4df175f3744e866889b75a2076ebe
+SHA256: bc97988b4988ab081451b8786b8615c2a2ea6e02621ab757fbd4b6cf609eb871
+SHA512: f3b616474902c35e0b3216e63c38f08a034f69b19fe82441e0a83eee806272776095da6aab3298f78ef027ee0ad3e1a99db02a9d41886cb17f99f14759731052
+Description: C_A Launcher - launcher de Minecraft da C_A Studios
+ Aplicacao nativa de desktop (janela propria, botoes pequenos, sem
+ HTML e sem browser). Contas offline, versoes oficiais Mojang com
+ verificacao SHA1, Fabric, otimizacao por defeito, servidores e
+ mods. Login Microsoft so no launcher oficial. Na primeira
+ utilizacao descarrega o runtime Bun oficial (SHA-256 verificado).
+ Precisa de Java 21 para jogar.
+
+Package: ca-os
+Architecture: all
+Version: 27.12.23
+Priority: optional
+Section: metapackages
+Maintainer: C_A Studios
+Depends: ca-launcher
+Filename: ./ca-os_27.12.23_all.deb
+Size: 954
+MD5sum: b5eb3817e632eb83a02a808c33fda85e
+SHA1: 2c6431034aaa3698ded657d301b87be2d24eb83d
+SHA256: 7620f4611c5a7f49cecd0d153b617c58aa4f6e5bc577f4c76f2fd79d87d57044
+SHA512: 7fbf963b7431800288da0629b4d533a02a58b6993f1849923033e8abc4ffb1b7e5210abfa3d2b93b5c3016be7adac110fc611ae55b411b2c63569fc06d802914
+Description: C_A OS - repositorio APT e aplicacoes C_A
+ Adiciona o repositorio APT do C_A OS as fontes do sistema e
+ instala as aplicacoes C_A disponiveis por APT (ca-launcher).
+ Nao instala o sistema operativo inteiro: para isso usa a ISO
+ do C_A OS na pagina Descarregar.
+
