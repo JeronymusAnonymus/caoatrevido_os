@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.9",
-  "build": 78
+  "versao": "27.12.10",
+  "build": 79
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.10",
+   "build": 79,
+   "titulo": "Versao 27.12.10 - Requisitos de hardware",
+   "descricao": "Requisitos de hardware oficiais: minimo suportado amd64/x86_64, 2 nucleos, 2 GB RAM, 3 GB livres no disco (recomendado 4 nucleos, 4 GB RAM, 20 GB livres). O Dell OptiPlex 3010 do Miguel fica SUPORTADO. PCs nao suportados/obsoletos (32-bit, 1 nucleo, <2 GB RAM ou <3 GB livres) deixam de receber updates novos do C_A OS: o cao-update verifica o hardware antes de oferecer/aplicar (verificar/arranque/info/aplicar), explica as razoes e recusa o update - o sistema atual continua a funcionar e os patches de seguranca Debian continuam. Novo comando cao-update hardware (JSON). Detecao desconhecida nunca bloqueia, para nao haver falsos positivos. Requisitos vivem no VERSION.json (hardware_requirements), por isso futuras versoes podem subi-los.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.9",
    "build": 78,

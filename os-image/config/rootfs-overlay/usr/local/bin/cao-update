@@ -22,6 +22,7 @@ Uso claro:
 """
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -185,6 +186,86 @@ def is_newer(remote, local):
     return int(remote.get("build", 0)) > int(local.get("build", 0))
 
 
+
+# --- 27.12.10: requisitos de hardware ---
+# Minimos (suportado): amd64/x86_64, 2 nucleos, 2 GB RAM, 3 GB livres.
+# O Dell OptiPlex 3010 do Miguel (Ivy Bridge, >=2 nucleos) fica
+# SUPORTADO. Nao suportado/obsoleto: 32-bit, 1 nucleo, <2 GB RAM
+# ou <3 GB livres -> sem updates novos do C_A OS (o sistema atual
+# continua a funcionar; patches de seguranca Debian continuam).
+# Recomendado (so aviso, nunca bloqueia): 4 nucleos, 4 GB RAM, 20 GB.
+# Detecao desconhecida NUNCA bloqueia (evita falsos positivos).
+DEFAULT_REQUIREMENTS = {
+    "arch": ["x86_64", "amd64"],
+    "min_cores": 2,
+    "min_ram_mb": 2048,
+    "min_free_disk_gb": 3,
+    "recommended_cores": 4,
+    "recommended_ram_mb": 4096,
+    "recommended_free_disk_gb": 20,
+}
+
+def detect_hardware():
+    hw = {"arch": platform.machine() or None,
+          "cores": os.cpu_count(),
+          "ram_mb": None, "free_disk_gb": None}
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemTotal:"):
+                hw["ram_mb"] = int(line.split()[1]) // 1024
+                break
+    except Exception:
+        pass
+    try:
+        hw["free_disk_gb"] = round(
+            shutil.disk_usage("/").free / (1024 ** 3), 1)
+    except Exception:
+        pass
+    return hw
+
+def hardware_status(remote=None, detected=None):
+    """Avalia requisitos. Devolve dict honesto p/ GUI/CLI/testes."""
+    req = dict(DEFAULT_REQUIREMENTS)
+    if isinstance(remote, dict) and isinstance(
+            remote.get("hardware_requirements"), dict):
+        req.update(remote["hardware_requirements"])
+    hw = detected if detected is not None else detect_hardware()
+    reasons, warnings = [], []
+    arch = (hw.get("arch") or "").lower()
+    if arch and arch not in [a.lower() for a in req["arch"]]:
+        reasons.append(f"arquitetura {arch} nao suportada "
+                       f"(precisa {'/'.join(req['arch'])})")
+    cores = hw.get("cores")
+    if cores is not None:
+        if cores < req["min_cores"]:
+            reasons.append(f"CPU com {cores} nucleo(s), "
+                           f"minimo {req['min_cores']}")
+        elif cores < req["recommended_cores"]:
+            warnings.append(f"CPU {cores} nucleos "
+                            f"(recomendado {req['recommended_cores']})")
+    ram = hw.get("ram_mb")
+    if ram is not None:
+        # margem: RAM reportada e sempre < nominal (ex. 2GB -> ~1900MB)
+        if ram < req["min_ram_mb"] * 0.85:
+            reasons.append(f"RAM {ram} MB, minimo "
+                           f"{req['min_ram_mb']} MB")
+        elif ram < req["recommended_ram_mb"] * 0.85:
+            warnings.append(f"RAM {ram} MB "
+                            f"(recomendado {req['recommended_ram_mb']} MB)")
+    free = hw.get("free_disk_gb")
+    if free is not None:
+        if free < req["min_free_disk_gb"]:
+            reasons.append(f"disco livre {free} GB, minimo "
+                           f"{req['min_free_disk_gb']} GB "
+                           f"(liberta espaco e tenta outra vez)")
+        elif free < req["recommended_free_disk_gb"]:
+            warnings.append(f"disco livre {free} GB "
+                            f"(recomendado {req['recommended_free_disk_gb']} GB)")
+    return {"supported": not reasons, "reasons": reasons,
+            "warnings": warnings, "detected": hw,
+            "requirements": req}
+
+
 def check():
     local = current()
     print(f"Atual: C_A OS {local['version']} (build {local['build']}, "
@@ -195,9 +276,21 @@ def check():
         print(f"Sem ligação ou manifesto indisponível: {exc}")
         return 2, local, None
     if is_newer(remote, local):
+        hw = hardware_status(remote)
+        if not hw["supported"]:
+            print(f"Update {remote.get('version')} existe, mas este "
+                  f"PC nao cumpre os requisitos de hardware:")
+            for r in hw["reasons"]:
+                print(f"  - {r}")
+            print("Este PC fica na versao atual (continua a "
+                  "funcionar; patches de seguranca Debian "
+                  "continuam). Sem updates novos do C_A OS.")
+            return 3, local, remote
         print(f"Novo update: versão {remote.get('version')} "
               f"(build {remote.get('build')})")
         print(f"Descrição: {remote.get('description', '')}")
+        for w in hw["warnings"]:
+            print(f"Aviso de hardware: {w}")
         return 1, local, remote
     print("Já tens a versão mais recente.")
     print("Isto só verificou. Para instalar/re-sincronizar "
@@ -222,7 +315,10 @@ def boot_check(timeout=6):
     info["remote_build"] = remote.get("build")
     desc = str(remote.get("description") or "")
     info["description"] = desc.split(". Fase ")[0][:220]
-    info["update"] = bool(is_newer(remote, local))
+    hw = hardware_status(remote)
+    info["supported"] = hw["supported"]
+    info["hardware_reasons"] = hw["reasons"]
+    info["update"] = bool(is_newer(remote, local)) and hw["supported"]
     return info
 
 
@@ -790,7 +886,7 @@ def main(argv):
         if len(argv) <= 1:
             print("cao-update sozinho só verifica. "
                   "Para instalar: cao-update aplicar")
-        return 0 if code in (0, 1) else 2
+        return 0 if code in (0, 1) else (3 if code == 3 else 2)
     if cmd in ("info", "documentacao"):
         # 27.2: JSON p/ o C_A Update grafico (versao/build/
         # descricao/documentacao) - sem terminal.
@@ -800,10 +896,15 @@ def main(argv):
         try:
             remote = fetch_manifest()
             info["remoto"] = remote
-            info["update"] = bool(is_newer(remote, local))
+            info["hardware"] = hardware_status(remote)
+            info["update"] = bool(is_newer(remote, local)) \
+                and info["hardware"]["supported"]
         except Exception as exc:
             info["erro"] = str(exc)
         print(json.dumps(info, ensure_ascii=False)); return 0
+    if cmd in ("hardware", "requisitos"):
+        print(json.dumps(hardware_status(), ensure_ascii=False))
+        return 0
     if cmd in ("arranque", "boot-check"):
         print(json.dumps(boot_check()))
         return 0
@@ -815,6 +916,11 @@ def main(argv):
             REBOOT_AFTER = False
         # Update completo: C_A OS (repo) + patches do sistema (Debian).
         code, _local, remote = check()
+        if code == 3:
+            print("Update do C_A OS recusado: hardware nao "
+                  "suportado/obsoleto. A aplicar so patches de "
+                  "seguranca Debian.", file=sys.stderr)
+            return patches_apply()
         if code in (0, 1):
             # code 0 = ja na ultima versao: re-sincroniza na
             # mesma, para comandos cao* em falta chegarem
