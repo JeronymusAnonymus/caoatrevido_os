@@ -1,5 +1,7 @@
 name: C_A AutoBuild
-# Sem conta Puter nem IA: fila offline, risco baixo, testes verdes.
+# IA externa por defeito (secret AUTOBUILD_AI_KEY ou PUTER_AUTH_TOKEN);
+# sem chave/falha cai para a fila offline (ideias fixas, sem IA).
+# Permissoes: autobuild/permissions.json (allow_all/restrict/ask_all).
 concurrency:
   group: autobuild
   cancel-in-progress: false
@@ -39,12 +41,16 @@ jobs:
               "push_enabled": True,
               "auto_low_risk": True,
               "daily_cap": 1,
+              "ai_mode": "external",
               "repo_path": os.environ["GITHUB_WORKSPACE"],
           }
           p = pathlib.Path.home() / ".config/cao/autobuild.json"
           p.write_text(json.dumps(cfg))
           PY
-      - name: Propor uma ideia offline, testar e publicar se passar
+      - name: Propor (IA externa, fallback offline), testar e publicar
+        env:
+          AUTOBUILD_AI_KEY: ${{ secrets.AUTOBUILD_AI_KEY }}
+          PUTER_AUTH_TOKEN: ${{ secrets.PUTER_AUTH_TOKEN }}
         run: |
           BEFORE=$(git rev-parse HEAD)
           xvfb-run -a python3 os-image/config/rootfs-overlay/usr/local/bin/cao-autobuild propose | tee /tmp/autobuild-resultado.json
