@@ -1,0 +1,50 @@
+# Cola este ficheiro em .github/workflows/apt-repo.yml no repo caoatrevido_os.
+# Constroi os pacotes .deb (ca-launcher + ca-os), gera o indice do
+# repositorio APT em site/apt/ e faz commit de volta para main
+# (o Pages publica a seguir). Corre quando apt-src/ muda ou a pedido.
+name: Construir repositorio APT
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apt-src/**"
+      - ".github/workflows/apt-repo.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apt-repo
+  cancel-in-progress: false
+
+jobs:
+  apt:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter o C_A OS
+        uses: actions/checkout@v4
+      - name: Obter o C_A Launcher
+        uses: actions/checkout@v4
+        with:
+          repository: JeronymusAnonymus/C_A-Launcher
+          path: launcher-src
+      - name: Instalar apt-utils
+        run: sudo apt-get update && sudo apt-get install -y apt-utils
+      - name: Construir pacotes e indice APT
+        run: |
+          VERSION="$(python3 -c "import json;print(json.load(open('os-image/VERSION.json'))['version'])")"
+          sh apt-src/build-apt-repo.sh launcher-src "$VERSION"
+          rm -rf launcher-src
+      - name: Publicar site/apt no main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f site/apt
+          if git diff --cached --quiet; then
+            echo "Sem alteracoes no repo APT."
+          else
+            git commit -m "Repo APT: pacotes ca-launcher + ca-os [skip netlify]"
+            git push
+          fi
