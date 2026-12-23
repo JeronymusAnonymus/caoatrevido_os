@@ -2419,6 +2419,21 @@ class Shell:
             win.lift()
 
     # ---------- lançar ----------
+    def _som(self, evento):
+        try: subprocess.Popen(["cao-sons","tocar",evento],
+             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception: pass
+    def _a_abrir(self, nome):
+        try:
+            win=tk.Toplevel(self.root); win.overrideredirect(True)
+            win.attributes("-topmost",True); win.configure(bg=GLASS)
+            win.geometry(f"340x110+{max(0,self.W//2-170)}+{max(0,self.H//2-55)}")
+            tk.Label(win,text="A abrir…",bg=GLASS,fg=TEXT,
+                     font=("DejaVu Sans",18,"bold")).pack(pady=(22,2))
+            tk.Label(win,text=nome,bg=GLASS,fg=MUTED,
+                     font=("DejaVu Sans",12)).pack()
+            win.after(1100,lambda: win.winfo_exists() and win.destroy())
+        except Exception: pass
     def open_app(self, app_id):
         if app_id == "autobuild" and not is_admin():
             return  # não existe para quem não é o Cao_Atrevido
@@ -2437,6 +2452,9 @@ class Shell:
                          self.apps(unfiltered=True)
                          if i == app_id), app_id)
             self._speak(nome)
+        nome=next((n for i,_g,n in self.apps(unfiltered=True)
+                   if i==app_id),app_id)
+        self._som("abrir"); self._a_abrir(nome)
         if app_id == "launchpad":
             return self.launchpad()
         if app_id.startswith("ext:"):
@@ -2458,11 +2476,7 @@ class Shell:
         # site). cao-pixlet-go instala/atualiza num venv isolado e
         # lanca qt_browser.py; xterm mostra o progresso do 1.o clique.
         import shutil
-        if shutil.which("xterm"):
-            subprocess.Popen(["xterm", "-T", "Pixlet-Go (browser Python)",
-                              "-e", "cao-pixlet-go", "abrir"])
-        else:
-            subprocess.Popen(["cao-pixlet-go", "abrir"])
+        subprocess.Popen(["cao-pixlet-go", "abrir"])
 
     def _xterm_args(self):
         """Argumentos xterm do tema (fase 22: cao-terminal).
@@ -4153,6 +4167,13 @@ class Shell:
                     scale.set(new_vol)
                 label.config(text=describe(new_vol, new_muted))
             action("Silenciar / ativar som", toggle)
+            action("Sons do sistema: ligar/desligar",
+                   lambda: subprocess.run(["cao-sons","desligar" if
+                       json.loads(subprocess.run(["cao-sons","estado"],
+                       capture_output=True,text=True).stdout.splitlines()[0])
+                       .get("ligado") else "ligar"]))
+            action("Testar som de boas-vindas",
+                   lambda: self._som("boas-vindas"))
             if shutil.which("pavucontrol"):
                 action("Misturador de som (pavucontrol)",
                        lambda: subprocess.Popen(["pavucontrol"]))
@@ -10565,6 +10586,7 @@ class Shell:
                          "time": time.time(), "read": False})
         self._save_notifications(items)
         self._refresh_bell()
+        self._som("notificacao")
         if getattr(self, "_acess", {}).get(
                 "leitor", {}).get("ligado"):
             self._speak(title + ". " + body)
@@ -11650,13 +11672,12 @@ def _boot_splash(self):
     def done():
         if win.winfo_exists():
             win.destroy()
+        self._som("boas-vindas")
         if needs_first_setup(self.cfg):
             self.app_config_inicial()
-        elif self.cfg.get("pin_hash") or self.cfg.get("usb_key_hash") \
-                or self.cfg.get("login_screen"):
+        else:
+            # 27.12.6: depois do bootlogo, lock screen sempre.
             self.lock_screen(login=True)
-        elif journey_should_show(self.cfg):
-            self.app_assistente(intro=True)
     win.after(1800, done)
 
 
@@ -11836,6 +11857,7 @@ def login_screen_fase7(self, login=False):
             usb_msg.config(text="Insere a tua chave USB para entrar…")
     describe()
     def succeed():
+        self._som("desbloquear")
         if win.winfo_exists():
             win.grab_release()
             win.destroy()
@@ -11858,7 +11880,7 @@ def login_screen_fase7(self, login=False):
             msg.config(text=("PIN errado. Tenta outra vez." if mode["pin"]
                              else "Palavra-passe errada. Tenta outra vez."),
                        fg="#ff8a80")
-            entry.delete(0, "end")
+            entry.delete(0, "end"); self._som("erro")
     entry.bind("<Return>", unlock)
     tk.Button(win, text="Entrar →", bg=self.accent, fg="white",
               borderwidth=0, padx=24, pady=10, command=unlock).pack(pady=6)
@@ -11928,6 +11950,7 @@ def lock_screen_fase7(self, login=False):
     qualquer tecla desliza o ecrã para cima e mostra o login
     (PIN/chave USB/palavra-passe). Bloquear vai primeiro para aqui.
     """
+    self._som("lock")
     win = tk.Toplevel(self.root)
     win.attributes("-fullscreen", True)
     win.geometry("%dx%d+0+0" % (self.W, self.H))

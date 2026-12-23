@@ -1,7 +1,7 @@
 {
- "build": 75,
+ "build": 76,
  "channel": "stable",
- "description": "AutoBuild com permissoes e IA externa: ficheiro autobuild/permissions.json com allow_all/restrict/ask_all (allow_all ligado para teste: auto-aprova tudo com gate de testes verde; restrict so risco baixo; ask_all tudo espera humano). IA externa por defeito (chave so no secret AUTOBUILD_AI_KEY ou token Puter); sem chave ou se falhar, cai para a fila offline de ideias fixas - essa fila nao e IA, sao ideias ja escritas no codigo. Gate de testes corrigido: 35+ testes antigos que prendiam a descricao/versao atual passam a verificar o historico de atualizacoes; icones agenda/glifos unicos e cao-os-release sincronizados.",
+ "description": "Ficheiros e sons: cao-abrir abre/instala .appimage, .deb, .flatpakref, .tar.gz/.zip de apps, .exe/.msi via Wine (se existir, nem todos correm), .jar, imagens/PDF/audio/video/texto/Office/html com confirmacao antes de executar; associacoes MIME + icones (Chromium com icone e entrada propria, downloads abrem no cao-abrir). Ao abrir uma app aparece cartao 'A abrir...' em vez de terminal. Depois do bootlogo o OS entra sempre no lock screen. Sons originais gerados para tudo: boas-vindas ao ligar, lock screen, desbloquear (tres diferentes), clique, abrir/fechar, notificacao, erro, ligar/desligar, volume - cao-sons, toggle em Definicoes > Som. Provado em testes/VM, falta confirmar no OptiPlex.",
  "min_version": "0.1",
- "version": "27.12.6"
+ "version": "27.12.7"
 }

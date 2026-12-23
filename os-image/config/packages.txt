@@ -177,3 +177,10 @@ usbutils
 v4l-utils
 wpasupplicant
 iw
+
+# 27.12.6: abrir/instalar ficheiros + icones + sons
+chromium
+desktop-file-utils
+shared-mime-info
+hicolor-icon-theme
+flatpak

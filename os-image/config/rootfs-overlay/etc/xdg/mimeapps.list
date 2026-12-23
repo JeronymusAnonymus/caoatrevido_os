@@ -1,0 +1,16 @@
+[Default Applications]
+application/vnd.appimage=cao-abrir.desktop
+application/x-deb=cao-abrir.desktop
+application/vnd.debian.binary-package=cao-abrir.desktop
+application/x-msdownload=cao-abrir.desktop
+application/x-msi=cao-abrir.desktop
+application/java-archive=cao-abrir.desktop
+application/zip=cao-abrir.desktop
+application/pdf=cao-abrir.desktop
+image/png=cao-abrir.desktop
+image/jpeg=cao-abrir.desktop
+audio/mpeg=cao-abrir.desktop
+video/mp4=cao-abrir.desktop
+text/html=cao-chromium.desktop
+x-scheme-handler/http=cao-chromium.desktop
+x-scheme-handler/https=cao-chromium.desktop
