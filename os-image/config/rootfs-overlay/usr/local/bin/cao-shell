@@ -2016,7 +2016,7 @@ class Shell:
             def press(e, cv=cell_cv, d=drag):
                 d.update(x=e.x_root, y=e.y_root,
                          ox=cv.winfo_x(), oy=cv.winfo_y(), moved=False)
-                cv.lift()
+                tk.Misc.lift(cv)
             def motion(e, cv=cell_cv, d=drag):
                 nx = max(0, min(d["ox"] + e.x_root - d["x"],
                                 max(0, self.W - 92)))
@@ -2268,7 +2268,7 @@ class Shell:
         dock_cv, dock = self._rounded(
             self.root, lay["width"], lay["height"], 30)
         dock_cv.place(relx=0.5, rely=1.0, anchor="s", y=-14)
-        dock_cv.lift()
+        tk.Misc.lift(dock_cv)
         self._dock_cv = dock_cv
         self.dock_buttons = {}
         for app_id, glyph, name in ESSENTIAL_DOCK:
@@ -2335,7 +2335,7 @@ class Shell:
         dock_cv, dock = self._rounded(
             self.root, lay["width"], lay["height"], 30)
         dock_cv.place(relx=0.5, rely=1.0, anchor="s", y=-14)
-        dock_cv.lift()
+        tk.Misc.lift(dock_cv)
         self._dock_cv = dock_cv
         self.dock_buttons = {}
         for app_id, icon, name in pinned + running:
@@ -2563,7 +2563,10 @@ class Shell:
         self._win_titles[key] = title
         self._win_bars[key] = bar
         self._note_focus(key)
-        self._rebuild_dock()
+        try:
+            self._rebuild_dock()
+        except Exception as exc:
+            self._dock_log(exc)
         win.lift()
         return body
 
@@ -2698,7 +2701,12 @@ class Shell:
             return self._launch_ext_app(app_id)
         handler = getattr(self, f"app_{app_id}", None)
         if handler:
-            handler()
+            try:
+                handler()
+            except Exception as exc:
+                self._dock_log(exc)
+                self.notify(nome, "Esta app falhou ao abrir: "
+                            + str(exc)[:120])
 
     def app_chrome(self):
         import shutil

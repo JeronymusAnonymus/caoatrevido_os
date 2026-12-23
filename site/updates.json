@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.20",
-  "build": 89
+  "versao": "27.12.21",
+  "build": 90
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.21",
+   "build": 90,
+   "titulo": "Versao 27.12.21 - Definicoes/dock vazias corrigidas",
+   "descricao": "Definicoes vazias + dock vazia, causa real encontrada: Canvas.lift() no Tkinter e tag_raise e rebentava sem argumento - a dock morria antes de desenhar as celulas e, como window() chamava _rebuild_dock, as Definicoes (e qualquer app) abriam vazias. Corrigido para tk.Misc.lift nos canvas da dock/desktop, window() isolado de falhas da dock e open_app com aviso em vez de janela vazia silenciosa. Reproduzido e provado em Xvfb: dock com botoes e Definicoes com conteudo; falta confirmar no PC real.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.20",
    "build": 89,
