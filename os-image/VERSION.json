@@ -1,7 +1,7 @@
 {
- "build": 77,
+ "build": 78,
  "channel": "stable",
- "description": "Partilhar ecra tipo WhatsApp + C_A Ponte: nova app Partilhar ecra no Launchpad - mostra o desktop inteiro ou SO UMA janela (cao-remoto janelas / partilhar --janela ID) a outro PC da rede de casa, SO VER por defeito (quem ve nao mexe; controlo so com --controlo explicito), PIN novo + aprovacao neste ecra, 1 pessoa, 30 min, nunca pela internet. E a funcao unica do C_A OS, C_A Ponte - o desktop que te segue: um clique embala ficheiros do Desktop, definicoes, area de transferencia e janelas abertas num ficheiro .caoponte (cao-ponte embalar); levas para outro C_A OS (pen/rede/email) e abres (cao-ponte abrir) - verifica checksums SHA-256 e repoe tudo numa pasta nova sem apagar nem sobrescrever nada, sem conta nem nuvem. Nunca embala Kapes/PIN/segredos, nunca executa nada do pacote; limite honesto: o pacote nao e encriptado e o screenshare e so rede local (VNC nao e TLS). Provado em testes/VM, falta confirmar no OptiPlex.",
+ "description": "Seta de loading no boot: por baixo da cabeca centrada no ecra preto aparece uma seta circular dourada a rodar sem parar (spinner Plymouth, SetRefreshFunction + Image.Rotate, 36 frames pre-renderizados) para se ver que o OS esta a arrancar e nao crashou - tambem durante o pedido de palavra-passe LUKS. Mantem a ultima linha pequena no canto inferior direito. O C_A Update sincroniza o tema e regenera o initramfs, por isso chega a instalacoes existentes sem ISO nova. Provado em testes/cartao, falta confirmar no OptiPlex.",
  "min_version": "0.1",
- "version": "27.12.8"
+ "version": "27.12.9"
 }

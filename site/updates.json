@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.8",
-  "build": 77
+  "versao": "27.12.9",
+  "build": 78
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.9",
+   "build": 78,
+   "titulo": "Versao 27.12.9 - Seta de loading no boot",
+   "descricao": "Seta de loading no boot: por baixo da cabeca centrada no ecra preto aparece uma seta circular dourada a rodar sem parar (spinner Plymouth, SetRefreshFunction + Image.Rotate, 36 frames pre-renderizados) para se ver que o OS esta a arrancar e nao crashou - tambem durante o pedido de palavra-passe LUKS. Mantem a ultima linha pequena no canto inferior direito. O C_A Update sincroniza o tema e regenera o initramfs, por isso chega a instalacoes existentes sem ISO nova. Provado em testes/cartao, falta confirmar no OptiPlex.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.8",
    "build": 77,
