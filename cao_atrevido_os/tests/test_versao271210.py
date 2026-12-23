@@ -24,7 +24,7 @@ class HardwareReq(unittest.TestCase):
         self.assertTrue(hw["supported"])
     def test_remote_requirements_and_version(self):
         v = json.loads((ROOT/"os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.12.10", 79))
+        self.assertEqual((v["version"], v["build"]), ("27.12.11", 80))
         self.assertEqual(v["hardware_requirements"]["min_ram_mb"], 2048)
         hw = mod.hardware_status(remote=v, detected={"arch":"x86_64",
             "cores":4,"ram_mb":8192,"free_disk_gb":100})

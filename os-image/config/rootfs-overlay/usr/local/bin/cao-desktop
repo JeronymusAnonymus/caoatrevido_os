@@ -15,8 +15,8 @@ plymouth_fora() {
 }
 # Timeout do Plymouth: se em 45s o X nao subiu, fecha o splash
 # a serio para o terminal/menu aparecer (nunca ecra preso).
-( sleep 45; if [ ! -e /tmp/.X0-lock ]; then
-    log "plymouth timeout 45s sem X - a fechar splash"
+( sleep 180; if [ ! -e /tmp/.X0-lock ] && ! pgrep -f "startx|Xorg|cao-shell" >/dev/null 2>&1; then
+    log "plymouth timeout 180s sem X nem desktop a tentar - a fechar splash"
     plymouth quit 2>/dev/null || true
     command -v cao-recuperar >/dev/null 2>&1 && cao-recuperar falha plymouth-timeout >/dev/null 2>&1 || true
   fi ) &
@@ -58,7 +58,9 @@ EOF
     return 1
 }
 
-plymouth_fora
+# 27.12.11: NAO fechar o Plymouth antes do X (era ecra preto
+# ate ao rato). Quem fecha e o shell apos o primeiro desenho
+# (plymouth quit --retain-splash), ou a recuperacao se falhar.
 if [ "${CAO_SAFE_DESKTOP:-}" = "1" ]; then ORDEM="seguro"; else ORDEM="normal seguro"; fi
 for MODO in $ORDEM; do
     if tentar "$MODO"; then kill "$PLY_WD" 2>/dev/null || true; exit 0; fi

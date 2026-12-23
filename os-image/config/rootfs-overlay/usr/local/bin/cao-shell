@@ -984,6 +984,21 @@ class Shell:
         self.root.title("C_A OS")
         self.root.attributes("-fullscreen", True)
         self.root.configure(bg=self.bg_dark)
+        # 27.12.11 primeiro desenho imediato: splash com rato
+        # visivel ANTES de construir wallpaper/dock/icones, e so
+        # depois fechar o Plymouth (retain). Sem ecra preto.
+        try:
+            self._early = tk.Label(self.root, text="C_A OS\nA arrancar...",
+                bg=self.bg_dark, fg="white",
+                font=("DejaVu Sans", 28, "bold"))
+            self._early.place(relx=0.5, rely=0.5, anchor="center")
+            self.root.config(cursor="left_ptr")
+            self.root.update_idletasks(); self.root.update()
+            Path("/tmp/cao-grafico-ok").touch()
+            subprocess.run(["plymouth", "quit", "--retain-splash"],
+                           capture_output=True, timeout=5)
+        except Exception:
+            pass
         self.W = self.root.winfo_screenwidth()
         self.H = self.root.winfo_screenheight()
         self.windows = {}
@@ -997,11 +1012,18 @@ class Shell:
         self._overview_sel = 0
         self._ext_wins = []
         self._ext_sig = None
-        self._wallpaper()
-        self._menubar()
-        self._desktop_icons()
-        self._desktop_files()
-        self._dock()
+        # Uma seccao a crashar nao mata o desktop inteiro.
+        for _sec in (self._wallpaper, self._menubar,
+                     self._desktop_icons, self._desktop_files,
+                     self._dock):
+            try:
+                _sec()
+            except Exception:
+                pass
+        try:
+            self._early.destroy()
+        except Exception:
+            pass
         self.root.after(600, self._poll_external)
         self.root.bind("<Control-space>", lambda e: self.spotlight())
         self.root.bind("<Super_L>", lambda e: self.launchpad())
@@ -11756,9 +11778,9 @@ def _telefone_confiavel():
 
 
 def _fase7_start(self):
-    self._desktop_widget()
-    self._desktop_widgets_fase10()
     self._boot_splash()
+    self.root.after(2500, self._desktop_widget)
+    self.root.after(3000, self._desktop_widgets_fase10)
     self.root.after(4000, self._check_security_alert)
 
 
@@ -11794,7 +11816,7 @@ def _boot_splash(self):
         else:
             # 27.12.6: depois do bootlogo, lock screen sempre.
             self.lock_screen(login=True)
-    win.after(1800, done)
+    win.after(700, done)
 
 
 def _desktop_widget(self):
