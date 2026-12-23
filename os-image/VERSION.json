@@ -1,9 +1,9 @@
 {
- "build": 98,
+ "build": 99,
  "channel": "stable",
- "description": "cao-update aplicar atualiza TUDO o que precisa: C_A OS + comandos cao* + C_A Launcher (cao-launcher atualizar) + pacotes ca-launcher/ca-os do repo APT C_A + apps Flatpak + patches de seguranca Debian, com resumo honesto de cada extra. Etiquetas stable/unstable: canal stable (defeito) so recebe updates com etiqueta stable; canal unstable (opt-in, cao-update canal unstable) recebe unstable primeiro e todos os stable. Opt-out total: cao-update updates desligar (canal nenhum) = nao recebe updates do C_A OS, Launcher nem apps C_A, nem verificar nem aplicar, ate voltar a ligar (cao-update updates ligar). Patches Debian manuais continuam possiveis. Provado em testes locais; falta confirmar no PC real.",
+ "description": "Correcao nas Definicoes: o cartao da palavra-passe do bloqueio de ecra (Contas e Controlo parental) passa a mostrar o botao Guardar bem visivel por baixo do campo, em vez de ficar espremido ao lado e desaparecer em janelas estreitas. Carregar Enter no campo tambem guarda. Ao guardar, o campo limpa e aparece a confirmacao. Provado em Xvfb com a janela real das Definicoes estreita; falta confirmar no PC real.",
  "min_version": "0.1",
- "version": "27.12.29",
+ "version": "27.12.30",
  "hardware_requirements": {
   "arch": [
    "x86_64",

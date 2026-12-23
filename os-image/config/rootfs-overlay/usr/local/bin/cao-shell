@@ -3478,10 +3478,16 @@ class Shell:
             frame = card("Palavra-passe do bloqueio de ecrã",
                          "Sem definir, a omissão é «cao». É só o bloqueio "
                          "deste ambiente gráfico; não encripta o disco.")
-            entry = tk.Entry(frame, show="●", font=("DejaVu Sans", 12),
+            # 27.12.30: campo + Guardar empilhados a direita. Antes o
+            # botao era packed depois do campo, lado a lado, e em
+            # janelas estreitas ficava espremido/fora do cartao - o
+            # Miguel nao via botao nenhum para guardar a pass.
+            right = tk.Frame(frame, bg=GLASS_CARD)
+            right.pack(side="right", padx=(0, 12), pady=10)
+            entry = tk.Entry(right, show="●", font=("DejaVu Sans", 12),
                              bg=GLASS_BG, fg=TEXT, insertbackground=TEXT,
-                             borderwidth=0, width=16)
-            entry.pack(side="right", padx=(0, 12), pady=12, ipady=6)
+                             borderwidth=0, width=18)
+            entry.pack(fill="x", ipady=6)
             def save_lock():
                 password = entry.get()
                 if not password:
@@ -3491,7 +3497,12 @@ class Shell:
                     password.encode()).hexdigest())
                 entry.delete(0, "end")
                 self.notify("Conta", "Palavra-passe de bloqueio guardada.")
-            card_button(frame, "Guardar", save_lock, accent=True)
+            tk.Button(right, text="Guardar", command=save_lock,
+                      bg=self.accent, fg="white", borderwidth=0,
+                      padx=14, pady=7,
+                      font=("DejaVu Sans", 11, "bold")).pack(
+                          fill="x", pady=(6, 0))
+            entry.bind("<Return>", lambda _e: save_lock())
 
         def base_name():
             base = "Debian"

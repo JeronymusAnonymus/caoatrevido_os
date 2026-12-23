@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.29",
-  "build": 98
+  "versao": "27.12.30",
+  "build": 99
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.30",
+   "build": 99,
+   "titulo": "Versao 27.12.30 - Botao Guardar da palavra-passe visivel nas Definicoes",
+   "descricao": "Correcao nas Definicoes: o cartao da palavra-passe do bloqueio de ecra (Contas e Controlo parental) passa a mostrar o botao Guardar bem visivel por baixo do campo, em vez de ficar espremido ao lado e desaparecer em janelas estreitas. Carregar Enter no campo tambem guarda. Ao guardar, o campo limpa e aparece a confirmacao. Provado em Xvfb com a janela real das Definicoes estreita; falta confirmar no PC real.",
+   "canal": "stable",
+   "tag": "stable"
+  },
   {
    "versao": "27.12.29",
    "build": 98,
