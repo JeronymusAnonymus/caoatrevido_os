@@ -127,13 +127,17 @@ ICONS = {
               "pulso_saude"),
     "telefone": ("Telefone USB", "apps", "#0ea5e9", "#075985", "telemovel"),
     "seguranca": ("Segurança", "apps", "#b91c1c", "#450a0a", "escudo_chave"),
-    "remoto": ("Remoto e Ethernet", "apps", "#0369a1", "#082f49", "monitor"),
+    "remoto": ("Remoto e Ethernet", "apps", "#0369a1", "#082f49", "remoto_ecras"),
+    "agenda": ("Agenda", "apps", "#0f766e", "#042f2e", "agenda_lista"),
+    "energia": ("Energia e Performance", "apps", "#eab308", "#713f12", "raio_bateria"),
+    "lojareal": ("Loja Real", "apps", "#16a34a", "#052e16", "saco_loja"),
+    "ficheirospro": ("Ficheiros Pro", "apps", "#2563eb", "#172554", "pasta_lupa"),
     "hardware": ("Hardware e Drivers", "apps", "#0f766e", "#042f2e", "chip"),
     "centro": ("Centro Fase 47", "apps", "#7c3aed", "#2e1065", "camadas"),
     "definicoes": ("Definições", "apps", "#6b7280", "#1f2937", "engrenagem"),
-    "funcionalidades": ("Funcionalidades", "apps", "#f59e0b", "#b45309", "camadas"),
+    "funcionalidades": ("Funcionalidades", "apps", "#f59e0b", "#b45309", "grelha_apps"),
     "ajuda": ("Ajuda", "apps", "#0891b2", "#164e63", "ajuda"),
-    "autobuild": ("AutoBuild", "apps", "#111827", "#000000", "chip"),
+    "autobuild": ("AutoBuild", "apps", "#111827", "#000000", "robo_engrenagem"),
     # ----- categorias das Definições -----
     "def-sistema": ("Sistema", "definicoes", "#ff7a1a", "#9a3412", "janela"),
     "def-bluetooth": ("Bluetooth e dispositivos", "definicoes",
@@ -149,7 +153,7 @@ ICONS = {
     "def-parental": ("Controlos parentais", "definicoes",
                      "#be123c", "#4c0519", "familia_relogio"),
     "def-privacidade": ("Privacidade e segurança", "definicoes",
-                        "#065f46", "#022c22", "escudo_chave"),
+                        "#065f46", "#022c22", "cadeado_escudo"),
     "def-jogos": ("Jogos", "definicoes", "#7c3aed", "#3b0764", "comando_jogo"),
     "def-impressoras": ("Impressoras", "definicoes",
                         "#475569", "#0f172a", "impressora"),
@@ -829,6 +833,66 @@ def _microfone(g):
     g.line([(50, 65), (50, 80)], 6)
     g.line([(36, 82), (64, 82)], 6, AMBER)
     g.arc(50, 36, 24, 300, 60, 5, SOFT)
+
+
+def _raio_bateria(g):
+    g.rect(20, 34, 74, 68, 8, fill=SOFT, outline=None)
+    g.rect(74, 44, 82, 58, 4, fill=SOFT, outline=None)
+    g.poly([(52, 38), (38, 56), (48, 56), (42, 68), (62, 48),
+            (52, 48)], fill=ORANGE)
+
+
+def _saco_loja(g):
+    g.poly([(28, 36), (72, 36), (78, 84), (22, 84)], fill=SOFT)
+    g.arc(50, 36, 14, 180, 360, 6, W)
+    g.dot(50, 60, 8, ORANGE)
+
+
+def _pasta_lupa(g):
+    g.poly([(16, 30), (42, 30), (50, 40), (84, 40), (84, 78),
+            (16, 78)], fill=AMBER)
+    g.circle(62, 62, 13, fill=None, outline=DARK, w=6)
+    g.line([(72, 72), (84, 84)], 7, DARK)
+
+
+def _agenda_lista(g):
+    g.rect(24, 18, 76, 84, 6, fill=SOFT, outline=None)
+    g.rect(24, 18, 76, 34, 6, fill=ORANGE, outline=None)
+    for y in (46, 60, 74):
+        g.dot(36, y, 4, ORANGE)
+        g.line([(46, y), (68, y)], 5, DARK)
+
+
+def _remoto_ecras(g):
+    g.rect(14, 24, 58, 62, 5, fill=DARK, outline=W, w=5)
+    g.rect(44, 40, 86, 76, 5, fill=SOFT, outline=None)
+    g.line([(30, 72), (30, 82)], 5, W)
+    g.line([(20, 84), (42, 84)], 5, AMBER)
+    g.dot(65, 58, 6, ORANGE)
+
+
+def _grelha_apps(g):
+    for x in (24, 44, 64):
+        for y in (24, 44, 64):
+            g.rect(x, y, x + 14, y + 14, 4, fill=SOFT, outline=None)
+    g.rect(44, 44, 58, 58, 4, fill=ORANGE, outline=None)
+
+
+def _robo_engrenagem(g):
+    g.rect(26, 34, 74, 78, 10, fill=SOFT, outline=None)
+    g.line([(50, 34), (50, 20)], 6, W)
+    g.dot(50, 16, 6, AMBER)
+    g.dot(40, 54, 6, DARK)
+    g.dot(60, 54, 6, DARK)
+    g.line([(40, 68), (60, 68)], 5, ORANGE)
+
+
+def _cadeado_escudo(g):
+    g.poly([(50, 14), (76, 24), (76, 52), (50, 86), (24, 52),
+            (24, 24)], fill=SOFT)
+    g.arc(50, 48, 13, 180, 360, 6, DARK)
+    g.rect(38, 48, 62, 70, 5, fill=ORANGE, outline=None)
+    g.dot(50, 59, 5, DARK)
 
 
 def _calendario(g):

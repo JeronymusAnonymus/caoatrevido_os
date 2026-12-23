@@ -1,7 +1,7 @@
 {
- "build": 74,
+ "build": 75,
  "channel": "stable",
- "description": "Bot Mickey Macumbas nas Mensagens da app: conversa fixada depois da PAixel AI, respostas locais em portugues que comecam sempre por Oh Oh! (prefixo forcado no codigo, tambem ajuda/erros), historico so neste aparelho por conta - sem Firebase, sem regras novas, sem conta externa nem rede. Service worker v35: fecha e reabre a app para atualizar.",
+ "description": "AutoBuild com permissoes e IA externa: ficheiro autobuild/permissions.json com allow_all/restrict/ask_all (allow_all ligado para teste: auto-aprova tudo com gate de testes verde; restrict so risco baixo; ask_all tudo espera humano). IA externa por defeito (chave so no secret AUTOBUILD_AI_KEY ou token Puter); sem chave ou se falhar, cai para a fila offline de ideias fixas - essa fila nao e IA, sao ideias ja escritas no codigo. Gate de testes corrigido: 35+ testes antigos que prendiam a descricao/versao atual passam a verificar o historico de atualizacoes; icones agenda/glifos unicos e cao-os-release sincronizados.",
  "min_version": "0.1",
- "version": "27.12.5"
+ "version": "27.12.6"
 }

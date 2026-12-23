@@ -10,3 +10,4 @@ ideias para o AutoBuild - 2026-12-18 (pedido do Cao_Atrevido)
 9. tema novo para o desktop: noite estrelada
 10. pagina wiki: instalar o C_A OS passo a passo
 trigger: pins SW v35 corrigidos, redispara AutoBuild - pedido 2026-12-23 14:41 WET
+trigger: gate verde 814 testes, permissoes allow_all (teste), IA externa por defeito com fallback offline - pedido 2026-12-23 14:48 WET

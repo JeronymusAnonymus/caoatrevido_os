@@ -96,5 +96,52 @@ class RiskClassifierTests(unittest.TestCase):
         self.assertIn("AutoBuild", shell)
 
 
+class PermissionsAndExternalAITests(unittest.TestCase):
+    def test_permissions_file_allow_all_for_test(self):
+        import json
+        data = json.loads((REPO / "autobuild/permissions.json").read_text())
+        self.assertIn(data["mode"], autobuild.PERMISSION_MODES)
+        self.assertEqual(data["mode"], "allow_all")  # teste pedido
+
+    def test_permission_modes_decision(self):
+        base = {"repo_path": str(REPO), "auto_low_risk": True}
+        for mode, risk, expected in (
+                ("allow_all", "high", True),
+                ("allow_all", "low", True),
+                ("restrict", "low", True),
+                ("restrict", "high", False),
+                ("ask_all", "low", False),
+                ("ask_all", "high", False)):
+            cfg = dict(base, permissions_mode=mode)
+            auto, _ = autobuild.auto_approve_decision(risk, cfg)
+            self.assertEqual(auto, expected, (mode, risk))
+
+    def test_external_ai_default_and_fallback_reason(self):
+        import os
+        from unittest import mock
+        self.assertEqual(autobuild.DEFAULT_CONFIG["ai_mode"], "external")
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("AUTOBUILD_AI_KEY", "OPENAI_API_KEY",
+                            "PUTER_AUTH_TOKEN")}
+        with mock.patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(RuntimeError):
+                autobuild.external_ai_proposal({"repo_path": str(REPO)})
+
+    def test_external_ai_parses_provider_json(self):
+        import os
+        from unittest import mock
+        fake = {"choices": [{"message": {"content":
+                '{"title":"Wiki X","files":{"site/wiki-x.md":"# X"},'
+                '"deletions":[]}'}}]}
+        with mock.patch.dict(os.environ,
+                             {"AUTOBUILD_AI_KEY": "test-only"}), \
+                mock.patch.object(autobuild, "_ai_http_json",
+                                  return_value=fake):
+            title, files, deletions, provider = \
+                autobuild.external_ai_proposal({"repo_path": str(REPO)})
+        self.assertEqual((title, provider), ("Wiki X", "external-ai"))
+        self.assertIn("site/wiki-x.md", files)
+
+
 if __name__ == "__main__":
     unittest.main()

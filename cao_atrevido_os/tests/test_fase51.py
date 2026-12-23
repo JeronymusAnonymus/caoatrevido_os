@@ -17,7 +17,7 @@ class Fase51(unittest.TestCase):
 
     def test_shell_e_versao(self):
         s=(BIN/"cao-shell").read_text()
-        self.assertIn("notificacoes",s); self.assertIn("cao-notificacoes",s)
+        self.assertIn("notificacoes",s); self.assertIn("notifications_centre",s)
         v=json.loads((ROOT/"os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"],v["build"]),("27.12.5", 74))
+        self.assertGreaterEqual(v["build"],74)
 if __name__=="__main__": unittest.main()

@@ -2,10 +2,21 @@
 """C_A AutoBuild — o OS propõe melhorias a si mesmo, com rede de segurança.
 
 Regras (acordadas com o Miguel, 2026-12-17):
-- A fila offline propõe UMA (sem conta Puter nem IA: o Puter/PAixel
-  é opcional e manual, nunca necessário para o workflow)
-  melhoria pequena de cada vez, sempre numa branch própria
-  ``autobuild/<id>`` num worktree sandbox — nunca direto na main.
+- IA EXTERNA por defeito: com uma chave no secret/env
+  (``AUTOBUILD_AI_KEY``/``OPENAI_API_KEY``, endpoint compativel
+  OpenAI) ou token Puter (``PUTER_AUTH_TOKEN``), a IA externa
+  propoe UMA melhoria pequena. Sem chave, sem rede ou se a IA
+  falhar, cai para a fila OFFLINE de ideias ja escritas no
+  codigo (sem IA nenhuma: e uma lista fixa). A chave vive so
+  no secret do GitHub Actions / env local — nunca no repo.
+  Sempre numa branch propria ``autobuild/<id>`` num worktree
+  sandbox — nunca direto na main.
+- Permissoes em ``autobuild/permissions.json`` no repo:
+  ``allow_all`` (auto-aprova tudo o que passar o gate de
+  testes, incluindo risco alto/eliminacoes), ``restrict``
+  (so risco baixo auto; resto espera humano) e ``ask_all``
+  (tudo espera aprovacao humana). Gate de testes e limite
+  diario aplicam-se SEMPRE, mesmo em allow_all.
 - Gate obrigatório: suite de testes + audit têm de passar.
 - Aprovação automática SÓ para risco baixo (textos/wiki/temas/apps
   novas isoladas) com testes verdes. Segurança, login, regras
@@ -38,6 +49,8 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 HOME = Path.home()
@@ -63,6 +76,9 @@ DEFAULT_CONFIG = {
     "push_enabled": False,      # segunda trava, além do dry_run
     "auto_low_risk": True,      # auto-aprovar risco baixo c/ testes ok
     "daily_cap": 3,             # máx. mudanças automáticas por dia
+    "ai_mode": "external",      # external (defeito) | offline
+    "ai_model": None,           # None = env/default do provider
+    "permissions_mode": None,   # None = autobuild/permissions.json
     "repo_path": "/opt/cao-os-repo",
     "test_cmd": None,           # None = suite + audit predefinidos
 }
@@ -102,6 +118,110 @@ def classify(paths, deletions=()):
                      for path in paths):
         return "low", ["só textos/wiki/temas/apps isoladas"]
     return "high", ["fora da lista de risco baixo — precisa de humano"]
+
+
+# --- Permissoes (autobuild/permissions.json) -------------------------------
+PERMISSION_MODES = ("allow_all", "restrict", "ask_all")
+
+
+def load_permissions(cfg=None):
+    """Modo de permissoes: config > autobuild/permissions.json > restrict.
+
+    Ficheiro no repo (o Miguel edita-o):
+    {"mode": "allow_all" | "restrict" | "ask_all"}
+    allow_all = auto-aprova tudo com gate verde (teste);
+    restrict  = so risco baixo auto, resto espera humano;
+    ask_all   = tudo espera aprovacao humana.
+    Valor invalido/ausente = restrict (nunca abre por acidente).
+    """
+    cfg = load_config() if cfg is None else cfg
+    mode = cfg.get("permissions_mode")
+    if mode not in PERMISSION_MODES:
+        try:
+            data = json.loads((Path(cfg["repo_path"]) / "autobuild"
+                               / "permissions.json").read_text())
+            mode = data.get("mode")
+        except Exception:
+            mode = None
+    return mode if mode in PERMISSION_MODES else "restrict"
+
+
+def auto_approve_decision(risk, cfg=None):
+    """(auto?, razao) segundo permissoes + auto_low_risk."""
+    mode = load_permissions(cfg)
+    if mode == "ask_all":
+        return False, "permissoes ask_all: tudo espera aprovacao humana"
+    if mode == "allow_all":
+        return True, "permissoes allow_all: gate verde chega (teste)"
+    cfg = load_config() if cfg is None else cfg
+    if risk == "low" and cfg.get("auto_low_risk", True):
+        return True, "restrict: risco baixo com testes verdes"
+    return False, "restrict: risco alto espera aprovacao humana"
+
+
+# --- IA externa (por defeito) com fallback offline -------------------------
+def _ai_http_json(url, payload, headers, timeout=60):
+    req = urllib.request.Request(
+        url, data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json", **headers},
+        method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode())
+
+
+def _extract_json_object(text):
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("IA nao devolveu JSON")
+    return json.loads(text[start:end + 1])
+
+
+def external_ai_proposal(cfg=None):
+    """Pede UMA proposta a IA externa. Devolve (title, files, deletions,
+    provider) ou levanta RuntimeError com razao (sem segredos).
+
+    Ordem: chave compativel-OpenAI no env/secret
+    (AUTOBUILD_AI_KEY ou OPENAI_API_KEY; endpoint
+    AUTOBUILD_AI_URL, modelo AUTOBUILD_AI_MODEL), depois Puter
+    com PUTER_AUTH_TOKEN. Sem credencial nenhuma: erro imediato
+    e quem chama cai para a fila offline.
+    """
+    cfg = load_config() if cfg is None else cfg
+    key = (os.environ.get("AUTOBUILD_AI_KEY")
+           or os.environ.get("OPENAI_API_KEY"))
+    if key:
+        url = os.environ.get(
+            "AUTOBUILD_AI_URL",
+            "https://api.openai.com/v1/chat/completions")
+        model = (cfg.get("ai_model")
+                 or os.environ.get("AUTOBUILD_AI_MODEL")
+                 or "gpt-4o-mini")
+        data = _ai_http_json(url, {
+            "model": model,
+            "messages": [{"role": "user", "content": PAIXEL_PROMPT}],
+            "temperature": 0.4,
+        }, {"Authorization": f"Bearer {key}"})
+        text = data["choices"][0]["message"]["content"]
+        title, files, deletions = validate_import(
+            _extract_json_object(text))
+        return title, files, deletions, "external-ai"
+    puter = os.environ.get("PUTER_AUTH_TOKEN")
+    if puter:
+        data = _ai_http_json("https://api.puter.com/drivers/call", {
+            "interface": "puter-chat-completion",
+            "driver": "openai-completion",
+            "method": "complete",
+            "args": {"messages": [
+                {"role": "user", "content": PAIXEL_PROMPT}]},
+        }, {"Authorization": f"Bearer {puter}"})
+        result = data.get("result") or data
+        text = (result.get("message", {}).get("content")
+                if isinstance(result, dict) else None) or str(result)
+        title, files, deletions = validate_import(
+            _extract_json_object(text))
+        return title, files, deletions, "puter-paixel"
+    raise RuntimeError("sem chave IA externa (secret "
+                       "AUTOBUILD_AI_KEY) nem token Puter")
 
 
 # --- Propostas da PAixel/Puter (fase 10) -----------------------------------
@@ -334,14 +454,18 @@ def create_proposal(title, files, deletions=(), source="offline"):
         prop["tests_notes"] = notes
         if not ok:
             prop["status"] = "tests_failed"
-        elif risk == "low" and cfg["auto_low_risk"]:
-            if auto_merges_today() >= int(cfg["daily_cap"]):
+        else:
+            auto, why = auto_approve_decision(risk, cfg)
+            prop["permissions_mode"] = load_permissions(cfg)
+            if auto and auto_merges_today() >= int(cfg["daily_cap"]):
                 prop["status"] = "awaiting_approval"
                 prop["reasons"] = reasons + ["limite diário atingido"]
-            else:
+            elif auto:
+                prop["reasons"] = reasons + [why]
                 merge_proposal(prop, auto=True)
-        else:
-            prop["status"] = "awaiting_approval"
+            else:
+                prop["status"] = "awaiting_approval"
+                prop["reasons"] = reasons + [why]
     finally:
         git(repo, "worktree", "remove", "--force", str(sandbox),
             check=False)
@@ -442,6 +566,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="cao-autobuild")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
+    sub.add_parser("permissions")
     sub.add_parser("ideas")
     sub.add_parser("prompt")
     p = sub.add_parser("propose")
@@ -459,7 +584,8 @@ def main(argv=None):
     p = sub.add_parser("config")
     p.add_argument("--set", action="append", default=[],
                    help="chave=valor (admin_only, dry_run, push_enabled, "
-                        "auto_low_risk, daily_cap, repo_path)")
+                        "auto_low_risk, daily_cap, repo_path, ai_mode, "
+                        "ai_model, permissions_mode)")
     if not is_admin():
         print("AutoBuild é só para o Miguel (@cao_atrevido).",
               file=sys.stderr)
@@ -474,11 +600,30 @@ def main(argv=None):
             "dry_run": cfg["dry_run"], "push_enabled": cfg["push_enabled"],
             "auto_low_risk": cfg["auto_low_risk"],
             "daily_cap": cfg["daily_cap"],
+            "permissions_mode": load_permissions(cfg),
+            "ai_mode": cfg.get("ai_mode", "external"),
+            "ai_external_configurada": bool(
+                os.environ.get("AUTOBUILD_AI_KEY")
+                or os.environ.get("OPENAI_API_KEY")
+                or os.environ.get("PUTER_AUTH_TOKEN")),
+            "ia_origem": ("IA externa por defeito (chave em secret); "
+                          "sem chave/falha cai para a fila offline "
+                          "de ideias fixas, sem IA"),
             "auto_merges_today": auto_merges_today(),
             "repo_path": cfg["repo_path"],
             "token_no_cofre": bool(keyring_token()),
             "proposals": len(list_proposals())}, indent=2,
             ensure_ascii=False))
+    elif args.cmd == "permissions":
+        print(json.dumps({
+            "mode": load_permissions(cfg),
+            "ficheiro": "autobuild/permissions.json",
+            "modos": {
+                "allow_all": "auto-aprova tudo com gate verde",
+                "restrict": "so risco baixo auto; resto humano",
+                "ask_all": "tudo espera aprovacao humana"},
+            "nota": "gate de testes + limite diario sempre"},
+            indent=2, ensure_ascii=False))
     elif args.cmd == "ideas":
         for i, idea in enumerate(OFFLINE_IDEAS):
             print(i, idea["title"])
@@ -498,17 +643,41 @@ def main(argv=None):
         else:
             if args.idea is not None:
                 idea = OFFLINE_IDEAS[args.idea]
+                prop = create_proposal(idea["title"], idea["files"])
+            elif cfg.get("ai_mode", "external") == "external":
+                # IA externa POR DEFEITO; falha/sem chave -> offline.
+                try:
+                    title, files, deletions, provider = \
+                        external_ai_proposal(cfg)
+                    prop = create_proposal(title, files, deletions,
+                                           source=provider)
+                except Exception as exc:
+                    idea = next_offline_idea(cfg["repo_path"])
+                    if idea is None:
+                        print(json.dumps(
+                            {"status": "sem-ideias",
+                             "nota": "IA externa falhou e fila "
+                                     "offline esgotada",
+                             "ia_erro": str(exc)[:200]},
+                            ensure_ascii=False))
+                        return 0
+                    prop = create_proposal(idea["title"],
+                                           idea["files"],
+                                           source="offline-fallback")
+                    prop["ia_fallback"] = str(exc)[:200]
+                    save_proposal(prop)
             else:
                 idea = next_offline_idea(cfg["repo_path"])
-            if idea is None:
-                print(json.dumps({"status": "sem-ideias",
-                                  "nota": "fila offline esgotada"},
-                                 ensure_ascii=False))
-                return 0
-            prop = create_proposal(idea["title"], idea["files"])
+                if idea is None:
+                    print(json.dumps({"status": "sem-ideias",
+                                      "nota": "fila offline esgotada"},
+                                     ensure_ascii=False))
+                    return 0
+                prop = create_proposal(idea["title"], idea["files"])
         print(json.dumps({k: prop.get(k) for k in
                           ("id", "title", "risk", "status", "reasons",
-                           "tests_ok", "pushed", "dry_run")},
+                           "tests_ok", "pushed", "dry_run", "source",
+                           "permissions_mode", "ia_fallback")},
                          indent=2, ensure_ascii=False))
     elif args.cmd == "list":
         for prop in list_proposals():

@@ -1,0 +1,5 @@
+{
+  "mode": "allow_all",
+  "nota": "allow_all = auto-aprova tudo o que passar o gate de testes (inclui risco alto/eliminacoes), para teste. restrict = so risco baixo auto. ask_all = tudo espera aprovacao humana. Gate de testes e limite diario aplicam-se sempre. Muda 'mode' para restrict quando o teste acabar.",
+  "ai": "external por defeito: chave so no secret AUTOBUILD_AI_KEY (GitHub Actions) ou env local; sem chave/falha, fila offline de ideias fixas (sem IA)."
+}
