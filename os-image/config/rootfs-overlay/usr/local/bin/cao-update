@@ -445,7 +445,10 @@ def ensure_graphics_drivers(runner=None, installed=None):
 
 REMOTE_PACKAGES = ("x11vnc", "tigervnc-viewer", "avahi-utils",
                    "iproute2", "pciutils", "usbutils",
-                   "v4l-utils", "wpasupplicant", "iw")
+                   "v4l-utils", "wpasupplicant", "iw",
+                   "gnome-keyring", "libsecret-1-0",
+                   "xdg-desktop-portal",
+                   "xdg-desktop-portal-gtk")
 
 
 def ensure_remote_packages(runner=None, installed=None):

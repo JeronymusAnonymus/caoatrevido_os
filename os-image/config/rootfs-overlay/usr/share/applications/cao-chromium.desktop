@@ -2,7 +2,7 @@
 Type=Application
 Name=Chromium
 Comment=Navegador Chromium do C_A OS
-Exec=chromium --no-first-run --disable-dev-shm-usage %U
+Exec=cao-chromium %U
 Icon=chromium
 Terminal=false
 Categories=Network;WebBrowser;

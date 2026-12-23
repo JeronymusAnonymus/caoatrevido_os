@@ -2490,8 +2490,7 @@ class Shell:
     def app_chrome(self):
         import shutil
         if shutil.which("chromium"):
-            subprocess.Popen(["chromium", "--no-first-run",
-                              "--disable-dev-shm-usage"])
+            subprocess.Popen(["cao-chromium"])
         else:
             self.app_loja()
 
@@ -11875,8 +11874,7 @@ def _desktop_widget(self):
 
 def _open_url(self, url):
     if shutil.which("chromium"):
-        subprocess.Popen(["chromium", "--no-first-run",
-                          "--disable-dev-shm-usage", f"--app={url}"])
+        subprocess.Popen(["cao-chromium", f"--app={url}"])
     else:
         subprocess.Popen(["xdg-open", url])
 

@@ -1,9 +1,9 @@
 {
- "build": 81,
+ "build": 82,
  "channel": "stable",
- "description": "Estatisticas no site: quantos PCs usam C_A OS, contagem honesta e opt-in. Novo comando cao-estatisticas (estado/ligar/desligar/enviar): desligado por defeito; so se ligares e que envia um ID aleatorio anonimo + versao + mes para o Firebase (sem nome, sem conta, sem IP guardado por nos, sem hardware). O site mostra o numero de PCs registados assim, lido ao vivo; se ainda nao houver registos ou a leitura falhar, diz isso em vez de inventar. Regras RTDB novas (publicStats) para colar na Console.",
+ "description": "Chromium com sessao que fica iniciada + passkeys sem insistir: faltava o cofre de chaves da sessao (gnome-keyring/libsecret via D-Bus), por isso o Chromium nao guardava os cookies e a sessao nao iniciava. Agora a sessao grafica arranca D-Bus + gnome-keyring desbloqueado com o login (sem segunda palavra-passe), novo wrapper cao-chromium e a entrada unica (dock/Launchpad/ficheiros) com perfil persistente e --password-store=gnome-libsecret, e o update instala gnome-keyring/libsecret/xdg-desktop-portal em instalacoes existentes. Passkeys: o Chromium no Linux nao tem autenticador de plataforma (o aviso 'device nao suporta passkeys' e real) - deixa de insistir e cai para palavra-passe; passkey continua a precisar de chave USB ou telemovel, nao se finge suporte. Provado em testes, falta confirmar no OptiPlex: iniciar sessao, fechar e reabrir e continuar dentro.",
  "min_version": "0.1",
- "version": "27.12.12",
+ "version": "27.12.13",
  "hardware_requirements": {
   "arch": [
    "x86_64",

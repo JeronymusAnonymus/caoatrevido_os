@@ -184,3 +184,7 @@ desktop-file-utils
 shared-mime-info
 hicolor-icon-theme
 flatpak
+gnome-keyring
+libsecret-1-0
+xdg-desktop-portal
+xdg-desktop-portal-gtk

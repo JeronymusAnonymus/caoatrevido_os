@@ -14,6 +14,13 @@ fi
 if command -v dbus-launch >/dev/null 2>&1; then
     eval "$(dbus-launch --sh-syntax)"
 fi
+# Cofre de chaves da sessao (27.12.13): sem isto o Chromium nao
+# guarda cookies e a sessao nao fica iniciada. Desbloqueado com
+# o login, sem pedir segunda palavra-passe.
+if command -v gnome-keyring-daemon >/dev/null 2>&1; then
+    eval "$(gnome-keyring-daemon --start --components=secrets,pkcs11 2>/dev/null)"
+    export GNOME_KEYRING_CONTROL SSH_AUTH_SOCK
+fi
 systemctl --user start pipewire wireplumber pipewire-pulse 2>/dev/null || {
     pipewire >/tmp/cao-pipewire.log 2>&1 &
     wireplumber >/tmp/cao-wireplumber.log 2>&1 &

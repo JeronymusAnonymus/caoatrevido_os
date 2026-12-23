@@ -1,0 +1,10 @@
+#!/bin/sh
+# cao-chromium: entrada unica do Chromium no C_A OS (27.12.13).
+# Sessao fica iniciada: perfil persistente + cofre gnome-libsecret
+# (sem keyring o Chromium nao guarda cookies de sessao).
+# Passkeys: Linux nao tem autenticador de plataforma; nao insistir,
+# cair para palavra-passe (chave USB/telemovel continua a funcionar).
+exec chromium --no-first-run --disable-dev-shm-usage \
+  --password-store=gnome-libsecret \
+  --disable-features=WebAuthenticationConditionalUI \
+  "$@"
