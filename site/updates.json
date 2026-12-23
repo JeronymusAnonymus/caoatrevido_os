@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.22",
-  "build": 91
+  "versao": "27.12.23",
+  "build": 92
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.23",
+   "build": 92,
+   "titulo": "Versao 27.12.23 - Repositorio APT (sudo apt install ca-launcher)",
+   "descricao": "Repositorio APT do C_A OS: sudo apt install ca-launcher (e ca-os). Pacotes .deb construidos por workflow a partir do codigo: ca-launcher 2.0.0 (janela nativa Tkinter sem HTML + motor, Bun oficial verificado na primeira utilizacao, Java 21 recomendado) e ca-os (meta que adiciona o repositorio as fontes APT e depende do ca-launcher; nao instala o SO inteiro, isso continua a ISO). Repo flat servido no GitHub Pages em /apt/; honesto: ainda sem assinatura GPG, por isso trusted=yes sobre HTTPS com hashes SHA-256 no indice. Provado localmente com apt update/download reais; falta o Miguel colar o workflow apt-repo.yml para os .deb serem construidos e publicados, e confirmar no PC real.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.22",
    "build": 91,

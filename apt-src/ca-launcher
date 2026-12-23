@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""C_A Launcher (pacote APT) — aplicação nativa, sem HTML/browser.
+
+Sem argumentos abre a janela Tkinter (/usr/lib/ca-launcher/gui.py).
+Com argumentos (--version, --check, --launch...) chama o motor.
+O motor é launcher.ts e precisa do runtime Bun: na primeira
+utilização descarrega o Bun oficial com SHA-256 verificado contra
+o SHASUMS256.txt da release, para ~/.local/share/ca-launcher/bun.
+Jogo original Mojang; login Microsoft só no launcher oficial.
+"""
+import hashlib, io, json, os, platform, re, shutil, subprocess, sys
+import urllib.error, urllib.request, zipfile
+from pathlib import Path
+
+LIB = Path("/usr/lib/ca-launcher")
+ROOT = Path.home() / ".local/share/ca-launcher"
+BUN = ROOT / "bun" / "bun"
+BUN_RELEASE = "https://github.com/oven-sh/bun/releases/latest/download"
+
+
+def fetch(url, max_bytes):
+    req = urllib.request.Request(url, headers={"User-Agent": "C-A-Launcher-APT"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        data = r.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise SystemExit("Download demasiado grande: " + url)
+    return data
+
+
+def ensure_bun():
+    found = shutil.which("bun")
+    if found:
+        return found
+    if BUN.is_file():
+        return str(BUN)
+    arch = {"x86_64": "x64", "amd64": "x64",
+            "aarch64": "aarch64", "arm64": "aarch64"}.get(platform.machine().lower())
+    if not arch:
+        raise SystemExit("Arquitetura não suportada pelo Bun: " + platform.machine())
+    asset = "bun-linux-" + arch + ".zip"
+    print("Primeira vez: a descarregar o runtime Bun oficial (" + asset + ")...")
+    try:
+        sums = fetch(BUN_RELEASE + "/SHASUMS256.txt", 20 * 1024 * 1024).decode("utf-8", "replace")
+        expected = None
+        for line in sums.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1].lstrip("*") == asset:
+                expected = parts[0].lower()
+        if not expected or not re.fullmatch(r"[0-9a-f]{64}", expected):
+            raise SystemExit("SHASUMS256.txt sem hash para " + asset)
+        blob = fetch(BUN_RELEASE + "/" + asset, 200 * 1024 * 1024)
+        if hashlib.sha256(blob).hexdigest() != expected:
+            raise SystemExit("Hash SHA-256 do Bun não corresponde. Nada foi instalado.")
+        data = zipfile.ZipFile(io.BytesIO(blob)).read("bun-linux-" + arch + "/bun")
+    except (urllib.error.URLError, OSError, zipfile.BadZipFile, KeyError) as e:
+        raise SystemExit("Sem ligação para descarregar o Bun: " + str(e))
+    BUN.parent.mkdir(parents=True, exist_ok=True)
+    tmp = BUN.with_suffix(".tmp")
+    tmp.write_bytes(data)
+    tmp.chmod(0o755)
+    os.replace(tmp, BUN)
+    print("Bun instalado e verificado (SHA-256).")
+    return str(BUN)
+
+
+def main():
+    bun = ensure_bun()
+    engine = [bun, str(LIB / "launcher.ts")]
+    if sys.argv[1:]:
+        os.execv(bun, engine + sys.argv[1:])
+    env = dict(os.environ)
+    env["CA_LAUNCHER_ENGINE"] = json.dumps(engine)
+    os.execve(sys.executable, [sys.executable, str(LIB / "gui.py")], env)
+
+
+if __name__ == "__main__":
+    main()

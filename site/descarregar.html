@@ -85,7 +85,7 @@
       .dl-warn{background:#fff7ed;border:1px solid #fdba74;border-radius:14px;padding:1rem;max-width:880px;margin:1rem auto;color:#7c2d12}
     </style>
     <section class="dl-hero" aria-label="Descarregar o C_A OS">
-      <span class="dl-badge">Versão 27.12.22 · build 91</span>
+      <span class="dl-badge">Versão 27.12.23 · build 92</span>
       <h2>C_A OS Linux — ISO arrancável grátis</h2>
       <p>Testa em modo live ou instala no disco: dual-boot, partição à
       escolha ou apagar tudo. <strong>Novo na 27.6: discos não-GPT
@@ -99,7 +99,12 @@
       Boot ou testa primeiro numa máquina virtual.</small></p>
     </section>
 
-    <div class="dl-grid">
+    <section class="dl-steps"><h3>Instalar por APT (Debian/Ubuntu/C_A OS)</h3>
+<pre>echo "deb [trusted=yes] https://jeronymusanonymus.github.io/caoatrevido_os/apt ./" | sudo tee /etc/apt/sources.list.d/ca-os.list
+sudo apt update
+sudo apt install ca-launcher</pre>
+<p>Ou <code>sudo apt install ca-os</code> (adiciona o repositório às fontes e instala o Launcher; não instala o SO inteiro — isso é a ISO acima). Repositório ainda sem assinatura GPG: <code>trusted=yes</code> sobre HTTPS, hashes SHA-256 verificados pelo apt.</p></section>
+<div class="dl-grid">
       <article class="dl-card"><h3>Requisitos</h3><ul>
         <li>PC 64-bit (amd64), UEFI <em>ou</em> BIOS antigo (Legacy/CSM)</li>
         <li>CPU 2 núcleos mínimo (4 recomendado) · 2 GB RAM mínimo (4 GB recomendado)</li>

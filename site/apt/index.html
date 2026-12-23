@@ -1,0 +1,14 @@
+<!doctype html><html lang="pt"><head><meta charset="utf-8">
+<title>Repositório APT do C_A OS</title></head><body>
+<h1>Repositório APT do C_A OS</h1>
+<p>Instala o C_A Launcher (e as apps C_A) em Debian/Ubuntu/C_A OS:</p>
+<pre>echo "deb [trusted=yes] https://jeronymusanonymus.github.io/caoatrevido_os/apt ./" | sudo tee /etc/apt/sources.list.d/ca-os.list
+sudo apt update
+sudo apt install ca-launcher</pre>
+<p>Ou tudo de uma vez: <code>sudo apt install ca-os</code> (adiciona este
+repositório às fontes e instala o Launcher; não instala o sistema
+operativo inteiro — isso é a ISO, na página Descarregar).</p>
+<p>Honesto: o repositório ainda não é assinado com chave GPG, por isso
+o <code>trusted=yes</code>; a ligação é HTTPS e o apt verifica os
+hashes SHA-256 dos pacotes no índice.</p>
+</body></html>
