@@ -13,7 +13,12 @@ Uso claro:
   cao-update verificar  só verifica
   cao-update arranque   JSON p/ o shell: ha update? (timeout curto,
                         nunca bloqueia o arranque; fase 46)
-  cao-update aplicar    instala E re-sincroniza todos os cao*
+  cao-update canal stable|unstable|nenhum
+                        etiqueta/canal: stable (defeito), unstable
+                        (primeiro, opt-in), nenhum (opt-out total)
+  cao-update updates desligar|ligar
+  cao-update aplicar    instala TUDO (OS+Launcher+apps+patches)
+                        E re-sincroniza todos os cao*
                         mesmo já estando na versão mais recente
                         (comandos novos em falta chegam assim)
                         e REINICIA automaticamente no fim
@@ -54,8 +59,33 @@ def is_miguel():
                 return True
     return False
 
+# 27.12.29: etiquetas stable/unstable + opt-out total.
+# stable = so updates com etiqueta stable (defeito, todos).
+# unstable = recebe unstable primeiro + todos os stable (opt-in).
+# nenhum = opt-out: NAO recebe updates C_A (nem verificar/aplicar).
+# admin = linha escondida so do Miguel (27.9/27.12.25).
+CHANNEL_ALIASES = {"dev": "unstable", "off": "nenhum",
+                   "desligado": "nenhum", "none": "nenhum"}
+
+def normalize_channel(canal):
+    canal = str(canal or "").strip().lower()
+    return CHANNEL_ALIASES.get(canal, canal)
+
+def updates_enabled():
+    return update_channel() != "nenhum"
+
+def channel_accepts_tag(canal, tag):
+    """Etiqueta do update vs canal do utilizador."""
+    canal, tag = normalize_channel(canal), normalize_channel(tag or "stable")
+    if canal == "nenhum":
+        return False
+    if canal in ("unstable", "admin"):
+        return True
+    return tag != "unstable"  # stable: so stable
+
 def update_channel():
-    """Canais: stable (todos) | dev (opt-in) | admin (27.9, so Miguel).
+    """Canais: stable (todos) | unstable (opt-in) | nenhum (opt-out)
+    | admin (27.9, so Miguel).
 
     Linha de updates separada do admin: branch `admin`, updates
     so p/ a conta do Miguel (ex.: AutoBuild em papel). Sem a
@@ -64,19 +94,22 @@ def update_channel():
     Sem ficheiro = stable. dev/admin sem branch caem p/ main."""
     for home in _homes():
         try:
-            canal = (home / ".config/cao/update-channel").read_text().strip()
+            canal = normalize_channel(
+            (home / ".config/cao/update-channel").read_text())
         except Exception:
             continue
         if canal == "admin":
             return "admin" if is_miguel() else "stable"
-        if canal in ("stable", "dev"):
+        if canal in ("stable", "unstable", "nenhum"):
             return canal
     return "stable"
 
 def set_channel(canal):
     """Opt-in do canal (GUI/CLI). admin: so Miguel, senao recusa."""
-    if canal not in ("stable", "dev", "admin"):
-        raise ValueError("canal invalido: stable|dev|admin")
+    canal = normalize_channel(canal)
+    if canal not in ("stable", "unstable", "nenhum", "admin"):
+        raise ValueError(
+            "canal invalido: stable|unstable|nenhum|admin")
     if canal == "admin" and not is_miguel():
         raise PermissionError(
             "Linha de updates admin e so do Miguel (@cao_atrevido). "
@@ -88,7 +121,16 @@ def set_channel(canal):
     return canal
 
 def _branch():
-    return {"dev": "dev", "admin": "admin"}.get(update_channel(), "main")
+    return {"unstable": "unstable", "admin": "admin"}.get(
+        update_channel(), "main")
+
+def _branch_candidates():
+    canal = update_channel()
+    if canal == "unstable":
+        return ["unstable", "dev", "main"]
+    if canal == "admin":
+        return ["admin", "main"]
+    return ["main"]
 
 MANIFEST_URL = ("https://raw.githubusercontent.com/JeronymusAnonymus/"
                 "caoatrevido_os/main/os-image/VERSION.json")
@@ -152,10 +194,8 @@ def current():
 
 
 def fetch_manifest(timeout=20):
-    branch = _branch()
-    urls = [MANIFEST_URL.replace("/main/", f"/{branch}/")]
-    if branch != "main":
-        urls.append(MANIFEST_URL)  # fallback honesto p/ main
+    urls = [MANIFEST_URL.replace("/main/", f"/{b}/")
+            for b in _branch_candidates()]
     last = None
     for url in urls:
         try:
@@ -170,7 +210,18 @@ def fetch_manifest(timeout=20):
                 data = dict(data, version=current().get("version"),
                             build=current().get("build"),
                             description="", admin_hidden=True)
+            manifest_tag = data.get("tag") or data.get("channel")
             data["channel"] = update_channel()
+            data["tag"] = normalize_channel(manifest_tag or "stable")
+            if data["tag"] not in ("stable", "unstable"):
+                data["tag"] = "stable"
+            data["updates_enabled"] = updates_enabled()
+            if not channel_accepts_tag(update_channel(), data["tag"]):
+                # Etiqueta unstable nunca chega ao canal stable,
+                # e opt-out nao recebe nada: sem update oferecido.
+                data = dict(data, version=current().get("version"),
+                            build=current().get("build"),
+                            description="", tag_filtered=True)
             data["admin_channel_available"] = is_miguel()
             return data
         except Exception as exc:
@@ -268,6 +319,12 @@ def hardware_status(remote=None, detected=None):
 
 def check():
     local = current()
+    if not updates_enabled():
+        print("Updates C_A desligados por escolha tua "
+              "(canal nenhum): nao recebes updates do C_A OS, "
+              "Launcher nem apps C_A. Para voltar: "
+              "cao-update canal stable")
+        return 4, local, None
     print(f"Atual: C_A OS {local['version']} (build {local['build']}, "
           f"canal {local.get('channel', 'stable')})")
     try:
@@ -304,9 +361,13 @@ def boot_check(timeout=6):
     para o arranque seguir normal sem popup nem espera.
     """
     local = current()
-    info = {"update": False, "version": local.get("version"),
+    info = {"update": False, "canal": update_channel(),
+            "updates_enabled": updates_enabled(),
+            "version": local.get("version"),
             "build": local.get("build"), "remote_version": None,
             "remote_build": None, "description": ""}
+    if not updates_enabled():
+        return info
     try:
         remote = fetch_manifest(timeout=timeout)
     except Exception:
@@ -850,6 +911,60 @@ def apt_upgrade(env):
     return rc, tail
 
 
+def update_extras(runner=None):
+    """27.12.29: aplicar atualiza TUDO o que precisa.
+
+    Alem do C_A OS + patches Debian: C_A Launcher
+    (cao-launcher atualizar, na conta do utilizador), pacotes
+    ca-launcher/ca-os do repo APT C_A (se instalados) e apps
+    Flatpak. Best-effort com resumo honesto: falha de um extra
+    nao desfaz o update do OS, mas e dita."""
+    runner = runner or (lambda cmd: subprocess.run(
+        cmd, capture_output=True, text=True))
+    resultados = []
+    if not updates_enabled():
+        return [("extras", "desligados (opt-out)")]
+    # Pacotes APT C_A instalados
+    try:
+        inst = runner(["dpkg-query", "-W", "-f=${Package}\n",
+                       "ca-launcher", "ca-os"])
+        pkgs = [x for x in (inst.stdout or "").split() if x]
+    except Exception:
+        pkgs = []
+    if pkgs:
+        env = apt_env()
+        subprocess.run(["apt-get", "update"], env=env, check=False)
+        rc = subprocess.run(
+            ["apt-get", "install", "-y", "--only-upgrade"] + pkgs
+            + APT_OPTS, env=env, check=False).returncode
+        resultados.append(("apt " + "+".join(pkgs),
+                           "ok" if rc == 0 else f"falhou ({rc})"))
+    # Launcher (conta do utilizador, nao root)
+    if shutil.which("cao-launcher"):
+        user = os.environ.get("SUDO_USER")
+        cmd = (["sudo", "-u", user, "cao-launcher", "atualizar"]
+               if user and os.geteuid() == 0
+               else ["cao-launcher", "atualizar"])
+        try:
+            proc = runner(cmd)
+            resultados.append(("C_A Launcher",
+                "ok" if proc.returncode == 0
+                else f"falhou ({proc.returncode})"))
+        except Exception as exc:
+            resultados.append(("C_A Launcher", f"falhou ({exc})"))
+    if shutil.which("flatpak"):
+        try:
+            proc = runner(["flatpak", "update", "-y"])
+            resultados.append(("Flatpak",
+                "ok" if proc.returncode == 0
+                else f"falhou ({proc.returncode})"))
+        except Exception as exc:
+            resultados.append(("Flatpak", f"falhou ({exc})"))
+    for nome, estado in resultados:
+        print(f"Update extra {nome}: {estado}")
+    return resultados
+
+
 def patches_apply():
     if os.geteuid() != 0:
         os.execvp("sudo", ["sudo", "cao-update", "patches", "aplicar"])
@@ -922,7 +1037,13 @@ def main(argv):
         if "--sem-reiniciar" in argv or "--no-reboot" in argv or \
                 os.environ.get("CAO_UPDATE_NO_REBOOT") == "1":
             REBOOT_AFTER = False
-        # Update completo: C_A OS (repo) + patches do sistema (Debian).
+        # Update completo: C_A OS + Launcher + apps + patches.
+        if not updates_enabled():
+            print("Updates desligados por escolha tua (canal "
+                  "nenhum): nao aplico nada. Para voltar a "
+                  "receber: cao-update canal stable "
+                  "(ou unstable).")
+            return 0
         code, _local, remote = check()
         if code == 3:
             print("Update do C_A OS recusado: hardware nao "
@@ -948,6 +1069,7 @@ def main(argv):
             print("C_A OS: sem ligação ao GitHub; a verificar patches "
                   "do sistema na mesma.")
             return patches_apply()
+        update_extras()
         rc = patches_apply()
         if rc != 0:
             print("Patches falharam: NÃO reinicio automaticamente.",
@@ -965,6 +1087,8 @@ def main(argv):
         sub = argv[2] if len(argv) > 2 else "estado"
         if sub == "estado":
             print(json.dumps({"canal": update_channel(),
+                              "updates_enabled": updates_enabled(),
+                              "etiquetas": ["stable", "unstable"],
                               "admin_disponivel": is_miguel()}))
             return 0
         try:
@@ -972,6 +1096,24 @@ def main(argv):
             return 0
         except Exception as exc:
             print(str(exc), file=sys.stderr); return 2
+    if cmd in ("updates", "atualizacoes"):
+        sub = argv[2] if len(argv) > 2 else "estado"
+        if sub in ("desligar", "off", "nenhum"):
+            print("Updates C_A desligados: nao recebes updates "
+                  "do C_A OS/Launcher/apps. Canal: "
+                  + set_channel("nenhum"))
+            return 0
+        if sub in ("ligar", "on", "stable"):
+            print("Updates C_A ligados. Canal: "
+                  + set_channel("stable"))
+            return 0
+        if sub == "unstable":
+            print("Updates C_A ligados (unstable primeiro). "
+                  "Canal: " + set_channel("unstable"))
+            return 0
+        print(json.dumps({"canal": update_channel(),
+                          "updates_enabled": updates_enabled()}))
+        return 0
     if cmd == "patches":
         sub = argv[2] if len(argv) > 2 else "verificar"
         if sub in ("verificar", "check"):
@@ -993,7 +1135,7 @@ def main(argv):
             for line in tail:
                 print("  " + line, file=sys.stderr)
         return rc
-    print("Uso: cao-update [verificar|arranque|canal estado|stable|dev|admin|aplicar [--sem-reiniciar]|sistema|patches verificar|patches aplicar]", file=sys.stderr)
+    print("Uso: cao-update [verificar|arranque|canal estado|stable|unstable|nenhum|admin|updates ligar|desligar|unstable|aplicar [--sem-reiniciar]|sistema|patches verificar|patches aplicar]", file=sys.stderr)
     return 2
 
 
