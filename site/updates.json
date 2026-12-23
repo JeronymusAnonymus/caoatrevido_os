@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.18",
-  "build": 87
+  "versao": "27.12.19",
+  "build": 88
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.19",
+   "build": 88,
+   "titulo": "Versao 27.12.19 - Wiki: problemas de arranque e recuperacao",
+   "descricao": "Wiki com guias de arranque e recuperacao para qualquer PC: nova seccao Problemas de arranque e recuperacao no site e no OS (a mesma wiki nos dois lados), passo a passo - bootlogo preso, entrar em recovery mode (Shift/Esc ao ligar, Advanced options, Enter), desbloquear o disco encriptado (nao aparece nada ao escrever, Enter), ecra preto depois do bootlogo (Ctrl+Alt+F2, startx), letras estranhas/caixas ao premir Esc, atualizar a partir de recovery/terminal (sudo cao-update aplicar, reinicia sozinho) e desktop/janelas (Alt+Tab, dock/Launchpad restauram). Linguagem simples, sem mencionar nenhum modelo de computador.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.18",
    "build": 87,

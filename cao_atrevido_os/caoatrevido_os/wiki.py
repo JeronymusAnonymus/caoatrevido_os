@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional
 
 # Date the shared wiki was seeded (site/wiki.json and this fallback).
-WIKI_SEED_DATE = "2026-12-11"
+WIKI_SEED_DATE = "2026-12-23"
 
 ERROR_FIRESTORE_PERMISSION_DENIED = "CAO26x00002"
 ERROR_FIREBASE_CONFIG = "CAO26x00007"
@@ -654,6 +654,38 @@ GUIDE_PAGES = {
         "existe, e se tentarem jogar recebem uma mensagem a dizer que é "
         "só para Premium e como ganhar Premium.",
     ),
+    "arranque-problemas": (
+        'Problemas de arranque e recuperação',
+        'Se o C_A OS não arrancar como devia, há passos simples para recuperar em qualquer PC. Esta secção junta os problemas mais comuns de arranque, passo a passo:\n1. Bootlogo fica muito tempo e o desktop não abre — página «bootlogo-preso».\n2. Entrar em recovery mode — página «recovery-mode».\n3. Desbloquear o disco encriptado — página «desbloquear-disco».\n4. Ecrã preto depois do bootlogo — página «ecra-preto-arranque».\n5. Letras estranhas ou caixas no ecrã de arranque — página «letras-estranhas-arranque».\n6. Atualizar a partir de recovery ou do terminal — página «atualizar-recovery».\n7. Desktop, janelas e apps minimizadas — página «desktop-janelas».\nRegra de ouro: não carregues em Esc a meio do arranque só porque está a demorar. Espera um pouco primeiro; se ficar preso vários minutos, reinicia e usa recovery mode.',
+    ),
+    "bootlogo-preso": (
+        'Bootlogo fica muito tempo e o desktop não abre',
+        'O bootlogo pode ficar no ecrã algum tempo enquanto o sistema arranca, e isso nem sempre é um erro. Faz assim, por ordem:\n1. Espera 2 a 3 minutos sem carregar em teclas. Em discos mais lentos o primeiro arranque depois de uma atualização pode demorar mais.\n2. Se te for pedida a palavra-passe do disco, escreve-a e prime Enter (ver «desbloquear-disco»).\n3. Não carregues em Esc a meio: o Esc só mostra os detalhes do arranque e pode deixar o ecrã confuso.\n4. Se passarem vários minutos sem desktop nem rato, prime o botão de ligar/desligar para desligar, espera uns segundos e volta a ligar.\n5. Se acontecer outra vez, entra em recovery mode (ver «recovery-mode») e atualiza o sistema (ver «atualizar-recovery») — muitas correções de arranque chegam por atualização.\nSe o desktop abrir, guarda o teu trabalho e atualiza logo: Definições → C_A Update.',
+    ),
+    "recovery-mode": (
+        'Entrar em recovery mode',
+        'O recovery mode é o modo de recuperação do C_A OS, para quando o arranque normal não abre o desktop. Passo a passo:\n1. Desliga o PC e volta a ligá-lo.\n2. Logo ao ligar, antes de aparecer o bootlogo, prime Shift ou Esc várias vezes para abrir o menu de arranque.\n3. Com as setas ↑ e ↓, escolhe «Advanced options» e prime Enter.\n4. Na lista, escolhe a entrada que diz «recovery mode» e prime Enter outra vez.\n5. Se for pedida a palavra-passe do disco, escreve-a e prime Enter (ver «desbloquear-disco»).\n6. Espera: em recovery o arranque mostra mais texto no ecrã, é normal. No fim deve abrir o desktop ou um menu de recuperação.\nSe o menu de arranque não aparecer, desliga e tenta outra vez, premindo Shift/Esc mais cedo, logo no momento em que ligas o PC.',
+    ),
+    "desbloquear-disco": (
+        'Desbloquear o disco encriptado',
+        'Se instalaste o C_A OS com o disco encriptado, o PC pede a palavra-passe do disco em cada arranque. Passo a passo:\n1. Quando aparecer o pedido, escreve a palavra-passe do disco que escolheste na instalação.\n2. Ao escrever não aparece nada no ecrã — nem letras nem asteriscos. É normal, continua a escrever.\n3. Prime Enter e espera: o arranque continua sozinho até ao bootlogo e depois ao desktop.\n4. Em recovery mode o pedido pode aparecer em texto no terminal: escreve a palavra-passe, prime Enter e espera.\n5. Se a palavra-passe for recusada, verifica o Caps Lock e o layout do teclado e tenta outra vez com calma.\nSem esta palavra-passe o disco não abre: guarda-a num sítio seguro, porque não há forma de a recuperar por ti.',
+    ),
+    "ecra-preto-arranque": (
+        'Ecrã preto depois do bootlogo',
+        'Se o bootlogo desaparecer e ficar só um ecrã preto, o desktop pode estar ainda a abrir ou ter ficado preso. Faz assim:\n1. Espera um minuto e mexe o rato: às vezes o desktop aparece logo a seguir, já com o cursor.\n2. Se continuar preto, prime Ctrl+Alt+F2 (ou Ctrl+Alt+F3) para abrir um terminal de texto.\n3. Se aparecer um pedido de início de sessão, entra com o teu utilizador e palavra-passe.\n4. Escreve startx e prime Enter para tentar abrir o desktop outra vez.\n5. Se não der, reinicia o PC e entra em recovery mode (ver «recovery-mode»), depois atualiza (ver «atualizar-recovery»).\nDepois de entrar, atualiza o sistema em Definições → C_A Update: as correções de ecrã preto chegam por atualização.',
+    ),
+    "letras-estranhas-arranque": (
+        'Letras estranhas ou caixas no ecrã de arranque',
+        'Se ao premir Esc durante o arranque vires letras estranhas, caixas ou texto partido, é o ecrã de detalhes do arranque a mostrar-se mal. Não é o disco avariado: é só a forma como esse ecrã desenha o texto.\n1. Reinicia o PC e desta vez não carregues em Esc durante o arranque.\n2. Deixa o bootlogo terminar e o desktop abrir normalmente.\n3. Já no desktop, atualiza o sistema: Definições → C_A Update. As versões novas corrigem a fonte desse ecrã para os detalhes se lerem bem.\n4. Se precisares mesmo dos detalhes do arranque, entra em recovery mode (ver «recovery-mode»), onde o texto aparece de forma legível.',
+    ),
+    "atualizar-recovery": (
+        'Atualizar a partir de recovery ou do terminal',
+        'Se o desktop não abrir, podes atualizar o C_A OS a partir de recovery mode ou de um terminal de texto. Passo a passo:\n1. Entra em recovery mode (ver «recovery-mode») ou prime Ctrl+Alt+F2 e inicia sessão no terminal.\n2. Guarda e fecha o teu trabalho se tiveres alguma coisa aberta: a atualização reinicia o PC sozinha no fim.\n3. Escreve sudo cao-update aplicar e prime Enter.\n4. Se for pedida a tua palavra-passe, escreve-a e prime Enter (não aparece nada ao escrever, é normal).\n5. Espera a atualização terminar sem desligar o PC. No fim ele reinicia sozinho.\n6. No arranque seguinte, desbloqueia o disco se for pedido (ver «desbloquear-disco») e confirma que o desktop abre.\nCom o desktop a funcionar, o caminho normal é gráfico: Definições → C_A Update.',
+    ),
+    "desktop-janelas": (
+        'Desktop, janelas e apps minimizadas',
+        'Se uma app desaparecer do ecrã, normalmente está minimizada ou atrás de outra janela — não fechou. Atalhos e gestos úteis:\n1. Alt+Tab troca entre janelas abertas: mantém Alt premido e prime Tab até à janela que queres, depois solta.\n2. As apps a correr aparecem na dock até serem fechadas. Clica no ícone na dock para restaurar e focar a janela, mesmo minimizada.\n3. No Launchpad, as apps abertas têm um selo «aberta» ou «minimizada»: clicar restaura a janela em vez de abrir outra cópia.\n4. Se o desktop parecer preso, espera um pouco e tenta Alt+Tab antes de reiniciar.\n5. Se uma app crashar, volta a abri-la pela dock ou pelo Launchpad; o resto do desktop continua a funcionar.',
+    ),
 }
 
 PAGE_TAGS = {
@@ -676,6 +708,14 @@ PAGE_TAGS = {
     "conversas": ["conversas", "chat", "mensagens", "amigos", "realtime"],
     "aplicacoes": ["aplicações", "loja", "instalar", "desinstalar", "dispositivo"],
     "premium": ["premium", "perfil", "cor", "jogo", "pedra-papel-tesoura"],
+    "arranque-problemas": ['arranque', 'boot', 'recuperação', 'recovery', 'problemas', 'ajuda'],
+    "bootlogo-preso": ['bootlogo', 'arranque', 'boot', 'desktop', 'preso', 'demora'],
+    "recovery-mode": ['recovery', 'recuperação', 'menu de arranque', 'advanced options', 'grub'],
+    "desbloquear-disco": ['disco', 'encriptado', 'luks', 'palavra-passe', 'desbloquear'],
+    "ecra-preto-arranque": ['ecrã preto', 'preto', 'bootlogo', 'startx', 'terminal'],
+    "letras-estranhas-arranque": ['esc', 'letras estranhas', 'caixas', 'detalhes', 'arranque'],
+    "atualizar-recovery": ['atualizar', 'update', 'recovery', 'terminal', 'cao-update'],
+    "desktop-janelas": ['desktop', 'janelas', 'alt+tab', 'dock', 'launchpad', 'minimizada', 'restaurar'],
     ERROR_FIRESTORE_PERMISSION_DENIED: ["erro", "firestore", "permissões"],
     ERROR_FIREBASE_CONFIG: ["erro", "firebase", "configuração"],
     ERROR_WIKI_PAGE_NOT_FOUND: ["erro", "wiki"],

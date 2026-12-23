@@ -282,6 +282,14 @@ class SiteWikiMatchesBundledTests(unittest.TestCase):
                 "aplicacoes",
                 "idioma",
                 "premium",
+                "arranque-problemas",
+                "bootlogo-preso",
+                "recovery-mode",
+                "desbloquear-disco",
+                "ecra-preto-arranque",
+                "letras-estranhas-arranque",
+                "atualizar-recovery",
+                "desktop-janelas",
                 "CAO26x00002",
                 "CAO26x00007",
                 "CAO26x00008",
@@ -313,7 +321,7 @@ class LocalSiteServerWikiTests(unittest.TestCase):
                 )
                 ok, count, _message = sync.refresh(timeout=5)
                 self.assertTrue(ok)
-                self.assertEqual(count, 22)
+                self.assertEqual(count, 30)
                 site_payload = json.loads(
                     (SITE_ROOT / "wiki.json").read_text(encoding="utf-8")
                 )
