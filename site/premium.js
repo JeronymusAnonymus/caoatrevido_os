@@ -326,6 +326,69 @@ export function classifyPaixelError(error) {
   return "generic";
 }
 
+// Mickey Macumbas (pedido do Miguel): a local chat bot in
+// Mensagens. No account, no network, nothing written to
+// Firebase: replies are generated on the device and the
+// history lives only in localStorage, per account, like
+// PAixel's. Every reply ALWAYS starts with "Oh Oh!" — the
+// prefix is forced in code, including help/error replies.
+export const MICKEY_PREFIX = "Oh Oh!";
+
+export function ensureMickeyPrefix(text) {
+  const clean = String(text || "").trim();
+  if (!clean) return MICKEY_PREFIX;
+  return clean.startsWith(MICKEY_PREFIX)
+    ? clean
+    : MICKEY_PREFIX + " " + clean;
+}
+
+export function sanitizeMickeyHistory(value) {
+  return sanitizePaixelHistory(value).map((entry) =>
+    entry.role === "assistant"
+      ? { ...entry, content: ensureMickeyPrefix(entry.content) }
+      : entry
+  );
+}
+
+export function mickeyReply(rawText) {
+  const text = String(rawText || "").trim().toLowerCase();
+  let reply;
+  if (!text) {
+    reply = "Escreve qualquer coisa e eu respondo!";
+  } else if (/^(olá|ola|oi|boas|hey|hello)([\s!.,]|$)/.test(text)) {
+    reply = "Olá! Sou o Mickey Macumbas, o bot do chat do C_A OS!";
+  } else if (/quem és|quem es|o teu nome|como te chamas/.test(text)) {
+    reply = "Sou o Mickey Macumbas! Um bot local do C_A OS — e começo sempre as frases da mesma maneira, já reparaste?";
+  } else if (/ajuda|help|o que sabes|o que fazes/.test(text)) {
+    reply = "Podes falar comigo de Minecraft, do C_A OS, pedir uma piada ou só dizer olá. Vivo só neste aparelho, sem conta nem rede!";
+  } else if (/piada|engraçado|engracado/.test(text)) {
+    reply = "Porque é que o Creeper nunca ganha às escondidas? Porque se ouve o «ssss» a um quilómetro!";
+  } else if (/minecraft|mine\b|creeper|diamante/.test(text)) {
+    reply = "Minecraft! Já viste o C_A Launcher e o datapack World Expansion do Cao_Atrevido?";
+  } else if (/c_a os|cao os|launcher|autobuild|kernel/.test(text)) {
+    reply = "O C_A OS está sempre a crescer — kernel próprio, Launcher, AutoBuild... pergunta à PAixel AI para os detalhes a sério!";
+  } else if (/obrigad/.test(text)) {
+    reply = "De nada! É para isso que cá estou.";
+  } else if (/adeus|tchau|até logo|ate logo/.test(text)) {
+    reply = "Até logo! Volto já quando abrires esta conversa outra vez.";
+  } else if (/oh oh/.test(text)) {
+    reply = "Isso mesmo, é a minha frase de assinatura!";
+  } else if (text.endsWith("?")) {
+    reply = "Boa pergunta! Sou um bot simples e local, por isso nem sempre sei — mas a PAixel AI, aqui nas Mensagens, sabe muito mais.";
+  } else {
+    const variants = [
+      "Interessante! Conta-me mais.",
+      "A sério? Isso é novo para mim!",
+      "Boa! E depois, o que aconteceu?",
+      "Gosto disso! Continua, continua.",
+    ];
+    let hash = 0;
+    for (const ch of text) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+    reply = variants[hash % variants.length];
+  }
+  return ensureMickeyPrefix(reply);
+}
+
 // Batch C: multiplayer tic-tac-toe in the app, light/dark theme
 // and English in the app. The game helpers mirror
 // cao_atrevido_os/caoatrevido_os/multiplayer.py exactly (board is

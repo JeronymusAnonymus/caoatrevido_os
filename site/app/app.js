@@ -80,6 +80,8 @@ import {
   classifyPaixelError,
   paixelChunkText,
   sanitizePaixelHistory,
+  mickeyReply,
+  sanitizeMickeyHistory,
   sanitizeNickBase,
   applyTicTacToeMove,
   isValidTicTacToeCode,
@@ -308,6 +310,8 @@ let paixelHistory = [];
 let paixelBusy = false;
 let paixelGeneration = 0;
 let paixelStreamingText = null;
+// Mickey Macumbas: local bot, history on this device only.
+let mickeyHistory = [];
 let puterLoadPromise = null;
 const avatarUuidCache = new Map();
 // Batch C: account theme/language (settings/preferences, shared
@@ -1664,6 +1668,7 @@ function typingPath(conversation) {
 
 function conversationKey(kind, id) {
   if (kind === "paixel") return "paixel";
+  if (kind === "mickey") return "mickey";
   if (kind === "geral") return GENERAL_CONVERSATION_KEY;
   if (kind === "group") return "group:" + id;
   return id;
@@ -1855,6 +1860,7 @@ function stopConversationListeners() {
 
 function conversationFallbackName(conversation) {
   if (conversation.kind === "paixel") return "PAixel AI";
+  if (conversation.kind === "mickey") return "Mickey Macumbas";
   if (conversation.kind === "geral") return "Canal geral";
   if (conversation.kind === "group") {
     const group = groups.get(conversation.groupId);
@@ -2446,6 +2452,128 @@ function renderMuseMessages() {
   }
   logEl.scrollTop = logEl.scrollHeight;
 }
+// Mickey Macumbas (pedido do Miguel): pinned bot conversation
+// in Mensagens, right after PAixel. Fully local: replies come
+// from mickeyReply() in premium.js (always starting "Oh Oh!"),
+// history is localStorage only, per account — no Firebase, no
+// new rules, no network, no external account.
+function mickeyHistoryStorageKey() {
+  return currentUser
+    ? "cao-mickey-history-" + currentUser.uid
+    : null;
+}
+function loadMickeyHistory() {
+  mickeyHistory = [];
+  const key = mickeyHistoryStorageKey();
+  if (!key) return mickeyHistory;
+  try {
+    mickeyHistory = sanitizeMickeyHistory(
+      JSON.parse(localStorage.getItem(key) || "[]")
+    );
+  } catch (error) {
+    mickeyHistory = [];
+  }
+  return mickeyHistory;
+}
+function saveMickeyHistory() {
+  mickeyHistory = sanitizeMickeyHistory(mickeyHistory);
+  const key = mickeyHistoryStorageKey();
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(mickeyHistory));
+  } catch (error) {
+    // A full/blocked storage only loses the local history.
+  }
+}
+function mickeyConversationRow() {
+  const li = el("li");
+  const row = button("", "conversation-row", () => {
+    void openThread("mickey", null);
+  });
+  const avatar = el("span", "conversation-avatar", "M");
+  avatar.setAttribute("aria-hidden", "true");
+  const text = el("span", "conversation-text");
+  const name = el("span", "conversation-name", "Mickey Macumbas ");
+  name.append(el("span", "ia-badge", "BOT"));
+  const history = loadMickeyHistory();
+  const last = history[history.length - 1];
+  const preview = el(
+    "span",
+    "conversation-preview",
+    last
+      ? (last.role === "user" ? "Tu: " : "") + last.content
+      : "Oh Oh! Fala comigo — bot local, sem conta nem rede"
+  );
+  text.append(name, preview);
+  const meta = el("span", "conversation-meta");
+  if (last && last.createdAt) {
+    meta.append(
+      el("span", "conversation-time", formatRelativeTime(last.createdAt))
+    );
+  }
+  row.append(avatar, text, meta);
+  li.append(row);
+  return li;
+}
+function renderMickeyMessages() {
+  const logEl = $("thread-messages");
+  if (!logEl) return;
+  logEl.innerHTML = "";
+  if (mickeyHistory.length === 0) {
+    logEl.append(
+      el(
+        "p",
+        "thread-empty",
+        "Oh Oh! Olá! Sou o Mickey Macumbas, o bot do chat do " +
+          "C_A OS. Escreve-me qualquer coisa!"
+      )
+    );
+    return;
+  }
+  for (const entry of mickeyHistory) {
+    const mine = entry.role === "user";
+    const row = el("div", "msg-row " + (mine ? "mine" : "theirs"));
+    if (!mine) {
+      const senderRow = el("div", "msg-sender-row");
+      const avatar = el(
+        "span",
+        "conversation-avatar msg-sender-avatar",
+        "M"
+      );
+      avatar.setAttribute("aria-hidden", "true");
+      senderRow.append(avatar, el("p", "msg-sender", "Mickey Macumbas"));
+      row.append(senderRow);
+    }
+    row.append(el("div", "msg-bubble", entry.content));
+    const when = toDate(entry.createdAt);
+    row.append(
+      el(
+        "p",
+        "msg-time",
+        when
+          ? when.toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            })
+          : ""
+      )
+    );
+    logEl.append(row);
+  }
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function sendMickeyMessage(text) {
+  const now = new Date().toISOString();
+  mickeyHistory.push({ role: "user", content: text, createdAt: now });
+  mickeyHistory.push({
+    role: "assistant",
+    content: mickeyReply(text),
+    createdAt: now,
+  });
+  saveMickeyHistory();
+  renderMickeyMessages();
+  renderConversations();
+}
 function paixelConversationRow() {
   const li = el("li");
   const row = button("", "conversation-row paixel-row", () => {
@@ -2778,6 +2906,7 @@ function renderConversations() {
     listEl.append(li);
     if (conversation.kind === "geral") {
       listEl.append(paixelConversationRow());
+      listEl.append(mickeyConversationRow());
       if (isAdminUser(currentUser)) { listEl.append(museConversationRow()); listEl.append(autobuildConversationRow()); }
     }
     if (conversation.kind === "dm") {
@@ -2806,6 +2935,13 @@ function updateThreadHeader() {
   } else if (openConversation.kind === "autobuild") {
     headerAvatar.textContent = "A";
     $("thread-subtitle").textContent = "Só o AutoBuild manda — resumos e pedidos de autorização";
+  } else if (openConversation.kind === "mickey") {
+    headerAvatar.textContent = "M";
+    headerAvatar.classList.remove("paixel-avatar");
+    headerAvatar.style.background = "";
+    headerAvatar.style.color = "";
+    $("thread-subtitle").textContent =
+      "Bot local do C_A OS — começa sempre por «Oh Oh!»";
   } else if (openConversation.kind === "paixel") {
     headerAvatar.textContent = "P";
     headerAvatar.classList.add("paixel-avatar");
@@ -2928,6 +3064,12 @@ async function openThread(kind, id) {
     return;
   }
   $("thread-form").hidden = false;
+  if (kind === "mickey") {
+    loadMickeyHistory();
+    renderMickeyMessages();
+    $("thread-input").focus();
+    return;
+  }
   if (kind === "paixel") {
     loadPaixelHistory();
     paixelStreamingText = null;
@@ -3167,6 +3309,7 @@ function renderTyping() {
 function markTyping() {
   if (!currentUser || !openConversation) return;
   if (openConversation.kind === "paixel") return;
+  if (openConversation.kind === "mickey") return;
   const now = Date.now();
   if (now - lastTypingSentAt < TYPING_SEND_THROTTLE_MS) return;
   lastTypingSentAt = now;
@@ -3188,6 +3331,7 @@ function markTyping() {
 function clearTyping() {
   if (!openConversation || !typingUid) return;
   if (openConversation.kind === "paixel") return;
+  if (openConversation.kind === "mickey") return;
   const path = typingPath(openConversation) + "/" + typingUid;
   lastTypingSentAt = 0;
   void rtdbRemove(rtdbRef(rtdb, path)).catch(() => {});
@@ -3196,6 +3340,10 @@ function clearTyping() {
 function renderThreadMessages() {
   if (openConversation && openConversation.kind === "paixel") {
     renderPaixelMessages();
+    return;
+  }
+  if (openConversation && openConversation.kind === "mickey") {
+    renderMickeyMessages();
     return;
   }
   const logEl = $("thread-messages");
@@ -3495,6 +3643,20 @@ async function sendThreadMessage(event) {
       $("thread-status").textContent = "Não deu para enviar — cola as regras novas (firestore-rules) e tenta outra vez.";
     } finally { $("thread-send").disabled = false; museInput.focus(); }
     return;
+  } else if (openConversation.kind === "mickey") {
+    const mickeyInput = $("thread-input");
+    const mickeyText = mickeyInput.value.trim();
+    if (!mickeyText || mickeyText.length > MAX_MESSAGE_LENGTH) {
+      $("thread-status").textContent =
+        `A mensagem tem de ter 1 a ${MAX_MESSAGE_LENGTH} caracteres.`;
+      return;
+    }
+    mickeyInput.value = "";
+    updateThreadCounter();
+    $("thread-status").textContent = "";
+    sendMickeyMessage(mickeyText);
+    mickeyInput.focus();
+    return;
   } else if (openConversation.kind === "paixel") {
     if (paixelBusy) {
       // The send button reads "Parar" while streaming.
@@ -3577,6 +3739,7 @@ $("thread-form").addEventListener("submit", (event) => {
 $("thread-input").addEventListener("input", () => {
   updateThreadCounter();
   if (openConversation && openConversation.kind === "paixel") return;
+  if (openConversation && openConversation.kind === "mickey") return;
   if ($("thread-input").value.trim()) {
     markTyping();
   } else {

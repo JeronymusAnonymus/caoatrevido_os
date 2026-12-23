@@ -1,7 +1,7 @@
 {
- "build": 73,
+ "build": 74,
  "channel": "stable",
- "description": "AutoBuild sem Puter: o workflow nao precisa de conta Puter nem de IA - a fila offline cresceu de 3 para 28 ideias de risco baixo (wiki, temas, apps isoladas) e escolhe a primeira ainda nao aplicada. A causa de nunca publicar era outra: o workflow no GitHub ainda estava em dry_run com push desligado; workflow corrigido preparado em txt para o Miguel colar por cima de .github/workflows/autobuild-trigger.yml (dry_run desligado, push so risco baixo com testes verdes, limite 1/dia). PAixel/Puter fica opcional e manual.",
+ "description": "Bot Mickey Macumbas nas Mensagens da app: conversa fixada depois da PAixel AI, respostas locais em portugues que comecam sempre por Oh Oh! (prefixo forcado no codigo, tambem ajuda/erros), historico so neste aparelho por conta - sem Firebase, sem regras novas, sem conta externa nem rede. Service worker v35: fecha e reabre a app para atualizar.",
  "min_version": "0.1",
- "version": "27.12.4"
+ "version": "27.12.5"
 }

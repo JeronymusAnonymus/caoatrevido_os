@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.4",
-  "build": 73
+  "versao": "27.12.5",
+  "build": 74
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.5",
+   "build": 74,
+   "titulo": "Versão 27.12.5 — Mickey Macumbas",
+   "descricao": "Bot Mickey Macumbas nas Mensagens da app: conversa fixada depois da PAixel AI, respostas locais em portugues que comecam sempre por Oh Oh! (prefixo forcado no codigo, tambem ajuda/erros), historico so neste aparelho por conta - sem Firebase, sem regras novas, sem conta externa nem rede. Service worker v35: fecha e reabre a app para atualizar.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.4",
    "build": 73,
@@ -342,6 +349,6 @@
    "texto": "Primeira ISO arrancável com terminal C_A OS (base Debian 13)."
   }
  ],
- "versao": "27.12.4",
- "build": 73
+ "versao": "27.12.5",
+ "build": 74
 }
