@@ -1,9 +1,9 @@
 {
- "build": 90,
+ "build": 91,
  "channel": "stable",
- "description": "Definicoes vazias + dock vazia, causa real encontrada: Canvas.lift() no Tkinter e tag_raise e rebentava sem argumento - a dock morria antes de desenhar as celulas e, como window() chamava _rebuild_dock, as Definicoes (e qualquer app) abriam vazias. Corrigido para tk.Misc.lift nos canvas da dock/desktop, window() isolado de falhas da dock e open_app com aviso em vez de janela vazia silenciosa. Reproduzido e provado em Xvfb: dock com botoes e Definicoes com conteudo; falta confirmar no PC real.",
+ "description": "C_A Launcher 2.0.0 como aplicacao nativa normal, sem HTML: janela Tkinter propria com botoes pequenos (Inicio/Versoes/Servidores/Mods/Definicoes, JOGAR), sem browser, sem Chromium --app e sem servidor local. O cao-launcher passa a instalar native/gui.py e abre-o direto; o binario Linux tambem abre a mesma janela. Jogo original Mojang (download oficial SHA1, Fabric, otimizacao por defeito); conta Microsoft so no launcher oficial. Provado em Xvfb (janela real + binario compilado a abrir a janela); falta confirmar no PC real.",
  "min_version": "0.1",
- "version": "27.12.21",
+ "version": "27.12.22",
  "hardware_requirements": {
   "arch": [
    "x86_64",

@@ -6,11 +6,10 @@ JeronymusAnonymus/C_A-Launcher. Como o binario nativo nao esta numa
 Release, o primeiro clique instala-o aqui: descarrega o runtime Bun
 oficial (SHA-256 verificado contra o SHASUMS256.txt da release) e o
 codigo do Launcher (clone git do repo, integridade do git),
-para ~/.local/share/cao/ca-launcher. Depois abre como APLICACAO:
-janela propria do C_A Launcher (Chromium em modo --app, sem abas
-nem barra de endereco, perfil/classe proprios), servida localmente
-em 127.0.0.1:47615 - nao e uma pagina web no browser. Ao fechar a
-janela, o servidor local termina. Java 21 ja vem na imagem.
+para ~/.local/share/cao/ca-launcher. Depois abre como APLICACAO
+NATIVA normal (Launcher 2.0.0): janela Tkinter propria, botoes
+pequenos, sem HTML, sem browser e sem servidor local. Java 21 ja
+vem na imagem.
 Login Microsoft so no launcher oficial: nunca pede a password.
 """
 
@@ -32,7 +31,7 @@ from pathlib import Path, PurePosixPath
 BUN_RELEASE = "https://github.com/oven-sh/bun/releases/latest/download"
 MANAGED_FILES = (
     "native/launcher.ts",
-    "native/ui.ts",
+    "native/gui.py",
     "native/ca-hud-jar.ts",
     "package.json",
 )
@@ -235,45 +234,19 @@ class CaLauncher:
                  [str(self.binary_path)] + list(args))
 
     def open_app(self):
-        """Janela de aplicacao nativa (27.12.20): servidor local
-        --no-open + Chromium --app (sem UI de browser)."""
+        """Janela nativa (27.12.22 / Launcher 2.0.0): Tkinter direto,
+        sem HTML, sem Chromium, sem servidor local."""
         bun = self.bun()
         if not bun:
             raise LauncherError("Bun nao instalado. Corre: cao-launcher instalar")
-        chromium = shutil.which("chromium") or shutil.which("chromium-browser")
-        if not chromium:
-            return self.run([])
-        server = subprocess.Popen(
-            [bun, str(self.source_dir / "native" / "launcher.ts"),
-             "--no-open"])
-        try:
-            url = "http://127.0.0.1:47615/"
-            for _ in range(100):
-                if server.poll() is not None:
-                    raise LauncherError("O C_A Launcher terminou ao arrancar.")
-                try:
-                    urllib.request.urlopen(url, timeout=1).read(64)
-                    break
-                except Exception:
-                    time.sleep(0.2)
-            profile = self.root / "app-profile"
-            profile.mkdir(parents=True, exist_ok=True)
-            win = subprocess.Popen([
-                chromium, "--app=" + url,
-                "--class=C_A-Launcher", "--name=C_A Launcher",
-                "--user-data-dir=" + str(profile),
-                "--no-first-run", "--disable-dev-shm-usage",
-                "--password-store=gnome-libsecret",
-                "--window-size=1180,780"])
-            win.wait()
-            return 0
-        finally:
-            if server.poll() is None:
-                server.terminate()
-                try:
-                    server.wait(timeout=5)
-                except Exception:
-                    server.kill()
+        gui = self.source_dir / "native" / "gui.py"
+        if not gui.is_file():
+            raise LauncherError("Falta gui.py do Launcher. Corre: cao-launcher atualizar")
+        env = dict(os.environ)
+        env["CA_LAUNCHER_ENGINE"] = json.dumps(
+            [bun, str(self.source_dir / "native" / "launcher.ts")])
+        sys.stdout.flush()
+        os.execve(sys.executable, [sys.executable, str(gui)], env)
 
     def run(self, args):
         bun = self.bun()
@@ -312,7 +285,7 @@ def main(argv=None):
                 launcher.install_binary()
             except LauncherError as error:
                 print("Binario indisponivel (" + str(error) + "); "
-                      "a instalar janela de aplicacao.")
+                      "a instalar janela nativa.")
                 launcher.ensure()
             print("Pronto. Abre com: cao-launcher")
             return 0
@@ -322,7 +295,7 @@ def main(argv=None):
                 return launcher.open_binary(args[1:])
             except LauncherError as error:
                 print("Binario indisponivel (" + str(error) + "); "
-                      "a abrir janela de aplicacao.")
+                      "a abrir janela nativa.")
             launcher.ensure()
             if args[1:]:
                 launcher.run(args[1:])

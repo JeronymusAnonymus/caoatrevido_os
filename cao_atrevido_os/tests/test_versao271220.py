@@ -15,10 +15,11 @@ class T(unittest.TestCase):
         # etiquetas com contraste do tema, nao branco fixo
         self.assertIn("fg=TEXT", SHELL)
     def test_launcher_native_app(self):
-        self.assertIn('"--app=" + url', LAUNCHER)
-        self.assertIn('"--no-open"', LAUNCHER)
+        # 27.12.22: janela nativa Tkinter, sem Chromium --app/HTML
+        self.assertIn("native/gui.py", LAUNCHER)
+        self.assertNotIn("--app=", LAUNCHER)
         self.assertIn("C_A-Launcher", LAUNCHER)
-        self.assertIn("janela de aplicacao", LAUNCHER)
+        self.assertIn("janela nativa", LAUNCHER)
         self.assertIn("C_A-Launcher-linux-x64", LAUNCHER)
         self.assertIn("install_binary", LAUNCHER)
         self.assertIn("open_binary", LAUNCHER)
