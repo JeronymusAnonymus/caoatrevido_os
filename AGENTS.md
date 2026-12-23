@@ -1684,7 +1684,7 @@ do destinatário (45s).
   base64, PNG fora do git para snapshot só-texto); sem texto
   grande no desktop. Armadilha: permissões 660 do overlay impediam
   leitura — build normaliza `usr/share/cao` + `python3-pil.imagetk`.
-- **Apps úteis:** Chromium, Pixlet-Go (janela de app da Pixlet),
+- **Apps úteis:** Chromium, Pixlet-Go (browser criado em Python pelo Miguel, nao e um site; cao-pixlet-go instala/lanca qt_browser.py),
   Lunar Client (dock; 1.º clique descarrega AppImage oficial via
   `cao-lunar`, conta Minecraft necessária), Terminal/Desktop C_A,
   Ficheiros, Notas, Loja, Calculadora, Relógio, Definições, Ajuda;

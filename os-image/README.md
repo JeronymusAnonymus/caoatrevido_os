@@ -294,8 +294,10 @@ no Desktop/Terminal C_A, como antes.
   pacotes reais dos repositórios Debian (`apt`); qualquer pacote
   Debian serve (`cao-loja procurar <texto>`). Flatpak é opcional:
   `cao-loja flatpak` instala a base + Flathub. **Chromium e
-  Pixlet-Go vêm built-in** (dock/Launchpad; Pixlet-Go abre a
-  Pixlet em janela de app). O Google Chrome proprietário foi
+  Pixlet-Go vêm built-in** (dock/Launchpad; Pixlet-Go é o
+  browser criado em Python pelo Miguel — não é um site: o
+  `cao-pixlet-go` instala/atualiza o código de MCAI14/Pixlet-Go
+  num venv isolado com hashes verificados e lança `qt_browser.py`). O Google Chrome proprietário foi
   tentado no build (`.deb` oficial da Google): se o download
   funcionar na máquina de build, entra e passa a browser
   predefinido; se falhar, fica o Chromium — nunca chamamos Chrome

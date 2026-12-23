@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.1",
-  "build": 70
+  "versao": "27.12.2",
+  "build": 71
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.2",
+   "build": 71,
+   "titulo": "Versão 27.12.2 — Pixlet-Go é browser Python",
+   "descricao": "Correcao Pixlet-Go: e o browser criado em Python pelo Miguel, nao um site. O icone Pixlet-Go do OS Linux deixou de abrir pixlet.netlify.app no Chromium e passa a lancar o browser Python verdadeiro: novo comando cao-pixlet-go (abrir/atualizar/estado/ajuda) instala/atualiza o codigo de MCAI14/Pixlet-Go num venv isolado em ~/.local/share/cao/pixlet-go, verifica hashes Git e lanca qt_browser.py, com progresso visivel no primeiro clique. A conta/site Pixlet (ligacao Premium/PAixel) e outra coisa e fica como esta. Limite honesto: primeiro clique descarrega dependencias Python grandes (PySide6/Chromium) e precisa de rede; confirmado em testes/VM, falta confirmar no OptiPlex.",
+   "canal": "stable"
+  },
   {
    "versao": "27.12.1",
    "build": 70,

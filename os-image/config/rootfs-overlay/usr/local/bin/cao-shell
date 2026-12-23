@@ -2422,10 +2422,15 @@ class Shell:
             self.app_loja()
 
     def app_pixlet(self):
-        # Pixlet-Go: abre a Pixlet no Chromium (janela de app própria).
-        subprocess.Popen(["chromium", "--no-first-run",
-                          "--disable-dev-shm-usage",
-                          "--app=https://pixlet.netlify.app/"])
+        # Pixlet-Go: browser criado em Python pelo Miguel (nao e um
+        # site). cao-pixlet-go instala/atualiza num venv isolado e
+        # lanca qt_browser.py; xterm mostra o progresso do 1.o clique.
+        import shutil
+        if shutil.which("xterm"):
+            subprocess.Popen(["xterm", "-T", "Pixlet-Go (browser Python)",
+                              "-e", "cao-pixlet-go", "abrir"])
+        else:
+            subprocess.Popen(["cao-pixlet-go", "abrir"])
 
     def _xterm_args(self):
         """Argumentos xterm do tema (fase 22: cao-terminal).

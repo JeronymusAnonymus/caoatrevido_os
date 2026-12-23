@@ -1,7 +1,7 @@
 {
- "build": 70,
+ "build": 71,
  "channel": "stable",
- "description": "Instalador do C_A OS para Windows e Mac (installer-app/, binario unico sem Python nem dependencias): descarrega a ISO oficial com progresso, verifica o SHA-256 e compara com o digest do GitHub quando existe, cria a pen de arranque com seguranca (so pens removiveis, nunca o disco do sistema, confirmacao escrita APAGAR, verificacao por leitura da pen no fim) e mostra o guia dual boot (backup, BitLocker, reduzir volume, Secure Boot, menu de arranque por marca, Mac Intel Option). Limites honestos: binarios nao assinados (SmartScreen/Gatekeeper avisam), escrever na pen pede administrador/password, ISO amd64 nao arranca em Mac Apple Silicon, e a ISO atual pode ser anterior a versao mais recente (o C_A Update atualiza depois de instalar).",
+ "description": "Correcao Pixlet-Go: e o browser criado em Python pelo Miguel, nao um site. O icone Pixlet-Go do OS Linux deixou de abrir pixlet.netlify.app no Chromium e passa a lancar o browser Python verdadeiro: novo comando cao-pixlet-go (abrir/atualizar/estado/ajuda) instala/atualiza o codigo de MCAI14/Pixlet-Go num venv isolado em ~/.local/share/cao/pixlet-go, verifica hashes Git e lanca qt_browser.py, com progresso visivel no primeiro clique. A conta/site Pixlet (ligacao Premium/PAixel) e outra coisa e fica como esta. Limite honesto: primeiro clique descarrega dependencias Python grandes (PySide6/Chromium) e precisa de rede; confirmado em testes/VM, falta confirmar no OptiPlex.",
  "min_version": "0.1",
- "version": "27.12.1"
+ "version": "27.12.2"
 }

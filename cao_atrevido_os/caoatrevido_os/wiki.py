@@ -68,7 +68,8 @@ GUIDE_PAGES = {
     ),
     "pixlet-go": (
         "Browser Pixlet-Go",
-        "O Pixlet-Go é instalado separadamente em data/apps/pixlet_go, com um "
+        "O Pixlet-Go é o browser criado em Python pelo Miguel (não é um site). "
+        "É instalado separadamente em data/apps/pixlet_go, com um "
         "ambiente Python isolado. O primeiro uso pode descarregar dependências "
         "grandes. Usa pixlet-go para abrir, pixlet-go update para atualizar apenas "
         "o browser, ou update_check para atualizar C_A OS e o Pixlet-Go. As "
