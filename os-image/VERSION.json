@@ -1,9 +1,9 @@
 {
- "build": 86,
+ "build": 87,
  "channel": "stable",
- "description": "Dock arranjada a serio (foto real do OptiPlex): etiquetas curtas que cabem na celula sem se sobreporem (Chrome/Pixlet/Launcher/Apps/Calc.), largura da dock calculada com TODAS as apps. Apps a correr aparecem na dock ate serem fechadas - internas abertas pelo Launchpad fora das fixas e externas (Minecraft/Lunar/Chromium) - e clicar na dock ou no Launchpad RESTAURA/foca a janela aberta (minimizada incluida) em vez de abrir outra copia; Launchpad mostra selo aberta/minimizada. Provado em testes, falta confirmar no OptiPlex.",
+ "description": "Boot corrigido (evidencia real OptiPlex): apos LUKS o bootlogo ficava minutos e o desktop nao arrancava, e Esc mostrava corrupcao/caixas. Causas: Plymouth vivo a segurar o DRM impedia o X (27.12.11) e o glifo unicode da seta nao existe na fonte do initramfs. Agora o Plymouth fecha ANTES do X com --retain-splash (liberta o DRM, mantem imagem ate ao primeiro desenho, sem preto), loading ASCII |/-\\ sem Rotate, fonte de consola (console-setup/kbd) para os detalhes do Esc lerem-se, e watchdog de 45s mata X/shell presos sem desenho e tenta modo seguro/recuperacao em vez de ficar preso. Provado em testes, falta confirmar no OptiPlex.",
  "min_version": "0.1",
- "version": "27.12.17",
+ "version": "27.12.18",
  "hardware_requirements": {
   "arch": [
    "x86_64",

@@ -34,16 +34,14 @@ fun display_question_callback(prompt, entry) {
 Plymouth.SetDisplayQuestionFunction(display_question_callback);
 fun display_normal_callback() { show_line("A arrancar..."); }
 Plymouth.SetDisplayNormalFunction(display_normal_callback);
-# Seta de loading (27.12.9): seta circular dourada a rodar por
-# baixo da cabeca, para se ver que esta a arrancar e nao crashou.
-# Frames pre-renderizados uma vez (36 angulos); o refresh so troca
-# a imagem, sem rodar nada a cada frame. Sem ficheiro binario novo:
-# a seta e texto renderizado pelo Plymouth e rodado com Rotate().
-spinner_base = Image.Text("↻", 0.95, 0.75, 0.25, "Sans 40");
+# Loading ASCII (27.12.18): o glifo unicode da seta nao existe
+# na fonte do initramfs e aparecia como caixas/corrupcao, tambem
+# ao premir Esc (detalhes). Frames ASCII simples, sem Rotate.
 spinner_frames = [];
-for (i = 0; i < 36; i++) {
-    spinner_frames[i] = spinner_base.Rotate(i * 0.174533);
-}
+spinner_frames[0] = Image.Text("|", 0.95, 0.75, 0.25, "Sans 40");
+spinner_frames[1] = Image.Text("/", 0.95, 0.75, 0.25, "Sans 40");
+spinner_frames[2] = Image.Text("-", 0.95, 0.75, 0.25, "Sans 40");
+spinner_frames[3] = Image.Text("\\", 0.95, 0.75, 0.25, "Sans 40");
 spinner_sprite = Sprite(spinner_frames[0]);
 spinner_sprite.SetX(Window.GetWidth() / 2 - spinner_frames[0].GetWidth() / 2);
 spinner_sprite.SetY(Window.GetHeight() / 2 + logo.GetHeight() / 2 + 24);
@@ -51,9 +49,9 @@ spinner_index = 0;
 spinner_tick = 0;
 fun refresh_callback() {
     spinner_tick++;
-    if (spinner_tick >= 2) {
+    if (spinner_tick >= 4) {
         spinner_tick = 0;
-        spinner_index = (spinner_index + 1) % 36;
+        spinner_index = (spinner_index + 1) % 4;
         spinner_sprite.SetImage(spinner_frames[spinner_index]);
         spinner_sprite.SetX(Window.GetWidth() / 2 - spinner_frames[spinner_index].GetWidth() / 2);
     }

@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.12.17",
-  "build": 86
+  "versao": "27.12.18",
+  "build": 87
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.18",
+   "build": 87,
+   "titulo": "Versao 27.12.18 - Boot/Plymouth corrigido",
+   "descricao": "Boot corrigido (evidencia real OptiPlex): apos LUKS o bootlogo ficava minutos e o desktop nao arrancava, e Esc mostrava corrupcao/caixas. Causas: Plymouth vivo a segurar o DRM impedia o X (27.12.11) e o glifo unicode da seta nao existe na fonte do initramfs. Agora o Plymouth fecha ANTES do X com --retain-splash (liberta o DRM, mantem imagem ate ao primeiro desenho, sem preto), loading ASCII |/-\\ sem Rotate, fonte de consola (console-setup/kbd) para os detalhes do Esc lerem-se, e watchdog de 45s mata X/shell presos sem desenho e tenta modo seguro/recuperacao em vez de ficar preso. Provado em testes, falta confirmar no OptiPlex."
+  },
   {
    "versao": "27.12.17",
    "build": 86,
@@ -212,6 +218,6 @@
    "texto": "Backlog: Simon e Reflexo offline na app (cache v32) + acessibilidade no OS (texto, contraste, cursor, reduzir movimento)."
   }
  ],
- "versao": "27.12.17",
+ "versao": "27.12.18",
  "build": 86
 }

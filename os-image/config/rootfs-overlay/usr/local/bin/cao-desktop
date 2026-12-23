@@ -25,8 +25,9 @@ PLY_WD=$!
 tentar() {
     # $1 = normal|seguro ; watchdog X 60s por tentativa
     rm -f /tmp/cao-grafico-ok
-    ( sleep 60; if [ ! -e /tmp/.X0-lock ]; then
-        log "X nao arrancou em 60s ($1) - watchdog mata startx"
+    ( sleep 45; if [ ! -e /tmp/cao-grafico-ok ]; then
+        log "desktop nao desenhou em 45s ($1) - watchdog mata X preso"
+        pkill -f "cao-shell" 2>/dev/null || true
         pkill -f "startx" 2>/dev/null || true; pkill Xorg 2>/dev/null || true
       fi ) &
     WD=$!
@@ -58,11 +59,13 @@ EOF
     return 1
 }
 
-# 27.12.11: NAO fechar o Plymouth antes do X (era ecra preto
-# ate ao rato). Quem fecha e o shell apos o primeiro desenho
-# (plymouth quit --retain-splash), ou a recuperacao se falhar.
+# 27.12.18 (evidencia OptiPlex): Plymouth vivo a segurar o DRM
+# impedia o X/desktop de arrancar apos LUKS. Fechar ANTES do X
+# com --retain-splash: liberta o DRM e mantem a imagem no
+# framebuffer ate ao primeiro desenho (sem preto, sem prender).
 if [ "${CAO_SAFE_DESKTOP:-}" = "1" ]; then ORDEM="seguro"; else ORDEM="normal seguro"; fi
 for MODO in $ORDEM; do
+    plymouth_fora
     if tentar "$MODO"; then kill "$PLY_WD" 2>/dev/null || true; exit 0; fi
     log "grafico falhou ($MODO)"
     command -v cao-recuperar >/dev/null 2>&1 && cao-recuperar falha "grafico-$MODO" >/dev/null 2>&1 || true
