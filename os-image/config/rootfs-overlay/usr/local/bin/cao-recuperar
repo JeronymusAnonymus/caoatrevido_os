@@ -135,7 +135,9 @@ def menu(input_fn=input, runner=None):
         log(f"menu recuperacao: escolha={escolha}")
         if escolha=="1":
             env=dict(os.environ, CAO_SAFE_DESKTOP="1")
-            return subprocess.run(["cao-desktop"], env=env).returncode
+            rc=subprocess.run(["cao-desktop"], env=env).returncode
+            if rc==0: sucesso()  # 27.12.32: nao ficar preso em recuperacao
+            return rc
         if escolha=="2":
             r=runner(["cao"]); return getattr(r,"returncode",0)
         if escolha=="3": reparar()

@@ -151,11 +151,20 @@ EOF
 if [ "${CAO_SAFE_DESKTOP:-}" = "1" ]; then ORDEM="seguro"; else ORDEM="normal seguro"; fi
 for MODO in $ORDEM; do
     plymouth_fora
-    if tentar "$MODO"; then kill "$PLY_WD" 2>/dev/null || true; exit 0; fi
+    if tentar "$MODO"; then
+        kill "$PLY_WD" 2>/dev/null || true
+        # 27.12.32: sucesso limpa o contador de falhas. Sem isto
+        # o contador so subia e o arranque ficava preso para
+        # sempre no menu de recuperacao (bug 25 dez).
+        command -v cao-recuperar >/dev/null 2>&1 && cao-recuperar sucesso >/dev/null 2>&1 || true
+        exit 0
+    fi
     log "grafico falhou ($MODO)"
-    command -v cao-recuperar >/dev/null 2>&1 && cao-recuperar falha "grafico-$MODO" >/dev/null 2>&1 || true
     plymouth quit 2>/dev/null || true
 done
+# Uma so falha contada por arranque (antes normal+seguro contava
+# 2 de uma vez e saltava logo para recuperacao permanente).
+command -v cao-recuperar >/dev/null 2>&1 && cao-recuperar falha "grafico" >/dev/null 2>&1 || true
 kill "$PLY_WD" 2>/dev/null || true
 log "grafico falhou normal+seguro - menu de recuperacao imediato"
 # 27.12: opcoes de crash aparecem SOZINHAS, sem Enter: fecha splash,

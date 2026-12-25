@@ -1046,6 +1046,14 @@ class Shell:
             self.root.config(cursor="left_ptr")
             self.root.update_idletasks(); self.root.update()
             Path("/tmp/cao-grafico-ok").touch()
+            # 27.12.32: desktop desenhou = arranque bom; limpa ja
+            # o contador de falhas para o proximo arranque ir
+            # direto ao desktop (nunca preso em recuperacao).
+            try:
+                subprocess.run(["cao-recuperar", "sucesso"],
+                               capture_output=True, timeout=5)
+            except Exception:
+                pass
             subprocess.run(["plymouth", "quit", "--retain-splash"],
                            capture_output=True, timeout=5)
         except Exception:

@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.31",
-  "build": 100
+  "versao": "27.12.32",
+  "build": 101
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.32",
+   "build": 101,
+   "titulo": "Versao 27.12.32 - Arranque ja nao fica preso em recuperacao: desktop direto",
+   "descricao": "Correcao do arranque preso em recuperacao: o contador de falhas do cao-recuperar so subia (normal+seguro contava 2 falhas num so arranque) e ninguem chamava o sucesso para o limpar, por isso a partir de 2 falhas todos os arranques iam diretos ao menu de recuperacao/terminal e o desktop nunca arrancava sozinho - era preciso sair do ecra de boot com ESC para o terminal, sempre. Agora: o arranque tenta SEMPRE o desktop primeiro (modo seguro se ja houve falhas) e o menu de recuperacao so aparece se o grafico falhar mesmo nesse arranque; quando o desktop desenha (shell) ou a sessao grafica termina bem (cao-desktop, menu opcao 1), o contador de falhas e limpo; e conta-se uma so falha por arranque. Instalacoes ja presas desbloqueiam sozinhas no primeiro arranque apos atualizar. Provado em simulacao com contador a 5 falhas (desktop arranca na mesma e contador limpa) e testes; falta confirmar no PC real.",
+   "canal": "stable",
+   "tag": "stable"
+  },
   {
    "versao": "27.12.31",
    "build": 100,
