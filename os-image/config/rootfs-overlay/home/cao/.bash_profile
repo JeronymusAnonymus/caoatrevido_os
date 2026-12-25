@@ -8,10 +8,10 @@ if [ -z "$CAO_STARTED" ]; then
         /dev/tty1)
             export CAO_STARTED=1
             if grep -q 'cao.mode=terminal' /proc/cmdline 2>/dev/null; then
-                plymouth quit 2>/dev/null || true
+                sudo -n plymouth quit 2>/dev/null || plymouth quit 2>/dev/null || true
                 cao
             elif grep -q 'cao.mode=recovery' /proc/cmdline 2>/dev/null; then
-                plymouth quit 2>/dev/null || true
+                sudo -n plymouth quit 2>/dev/null || plymouth quit 2>/dev/null || true
                 cao-recuperar menu || cao
             else
                 # Fase 41: bootlogo fica no ecra ate ao grafico. Fase 48 autocura: contador de falhas decide
@@ -31,7 +31,7 @@ if [ -z "$CAO_STARTED" ]; then
                     CAO_SAFE_DESKTOP=1 cao-desktop >/tmp/cao-desktop.log 2>&1
                 fi
                 if [ $? -ne 0 ]; then
-                    plymouth quit 2>/dev/null || true
+                    sudo -n plymouth quit 2>/dev/null || plymouth quit 2>/dev/null || true
                     chvt 1 2>/dev/null || true
                     echo "O grafico nao arrancou nem em modo seguro."
                     cao-recuperar menu || cao

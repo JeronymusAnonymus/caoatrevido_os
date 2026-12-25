@@ -1,9 +1,9 @@
 {
- "build": 108,
+ "build": 109,
  "channel": "stable",
- "description": "Loja sem apt lock preso + Discord real do Flathub. Causa do lock: cada clique em Instalar na Loja lançava outro apt-get — o primeiro segurava o lock do dpkg (e podia ficar pendurado numa pergunta escondida de conffile/needrestart que ninguém via na janela) e os outros, incluindo o terminal, ficavam em 'Waiting for cache lock' sem fim. Agora: uma só instalação de cada vez (trava na Loja e botões desativados enquanto instala), espera pelo lock limitada a 3 minutos com aviso claro de quem o segura, sem perguntas escondidas, e apt-get update só quando as listas têm mais de 6 horas. Discord: deixou de ser web/Chromium — é a app real do Flathub (com.discordapp.Discord) na Loja e com cao-loja discord; o remoto flathub é adicionado sozinho (antes falhava com 'No remote refs found for flathub'), preparar o Flathub já não toca no apt se o flatpak existir, e o C_A Update garante flatpak + remoto Flathub também em instalações antigas. Provado em simulação com apt/flatpak falsos e testes; falta confirmar no PC real.",
+ "description": "Arranque direto ao desktop: causa raiz da recuperação eterna encontrada. O socket de comando do Plymouth é só de root, por isso 'plymouth --ping/quit' como utilizador cao falhava sempre em silêncio: o Plymouth nunca fechava, ficava a segurar o DRM/VT, o startx falhava em todas as tentativas (normal e seguro) e todos os arranques caíam no menu de recuperação — manual com ESC/Ctrl+Alt+F3/startx funcionava porque entretanto o Plymouth já tinha saído. Agora o cao-desktop deteta o Plymouth pelo processo, fecha-o com sudo -n (o cao tem NOPASSWD), espera ele sair mesmo antes do startx e regista o resultado no log em vez de esconder o erro; o mesmo no .bash_profile e no shell. O C_A Update passa também a sincronizar /etc/sudoers.d/cao (0440) para instalações antigas. Provado em simulação (plymouth falso que só fecha com sudo: antes startx falhava sempre, agora fecha e arranca) e testes; falta confirmar no PC real.",
  "min_version": "0.1",
- "version": "27.12.39",
+ "version": "27.12.40",
  "hardware_requirements": {
   "arch": [
    "x86_64",

@@ -1227,7 +1227,7 @@ class Shell:
                                capture_output=True, timeout=5)
             except Exception:
                 pass
-            subprocess.run(["plymouth", "quit", "--retain-splash"],
+            subprocess.run(["sudo", "-n", "plymouth", "quit", "--retain-splash"],
                            capture_output=True, timeout=5)
         except Exception:
             pass

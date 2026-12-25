@@ -19,24 +19,48 @@ XINITRC="${CAO_XINITRC:-/home/cao/.xinitrc}"
 log() { echo "$(date '+%F %T') cao-desktop: $*" >>"$LOG" 2>/dev/null; echo "cao-desktop: $*" >&2; }
 if [ -n "${DISPLAY:-}" ]; then exec python3 main.py "$@"; fi
 
+# 27.12.40 CAUSA RAIZ da recuperacao eterna: o socket de
+# comando do Plymouth e so de root. "plymouth ping/quit" como
+# utilizador cao falha SEMPRE em silencio (2>/dev/null), por
+# isso plymouth_fora() nem entrava: o Plymouth ficava vivo a
+# segurar o DRM master + VT, o startx falhava em TODAS as
+# tentativas (normal/seguro) e caia no menu de recuperacao em
+# todos os arranques. Manual (ESC/Ctrl+Alt+F3/startx) funcionava
+# porque entretanto o Plymouth ja tinha saido. O cao tem
+# NOPASSWD (/etc/sudoers.d/cao): fechar com sudo -n, detectar
+# vivo pelo processo (pgrep nao precisa de permissao) e
+# REGISTAR o resultado em vez de o esconder.
+plymouth_vivo() { pgrep -x plymouthd >/dev/null 2>&1; }
+plymouth_fechar() {
+    # $1 = --retain-splash ou vazio
+    if sudo -n plymouth quit $1 >>"$LOG" 2>&1; then
+        log "Plymouth fechado (sudo plymouth quit $1)"
+        return 0
+    fi
+    if plymouth quit $1 >>"$LOG" 2>&1; then
+        log "Plymouth fechado (plymouth quit $1)"
+        return 0
+    fi
+    log "AVISO: nao consegui fechar o Plymouth (sudo e direto falharam)"
+    return 1
+}
 plymouth_fora() {
-    if command -v plymouth >/dev/null 2>&1 && plymouth --ping 2>/dev/null; then
-        plymouth quit --retain-splash 2>/dev/null || plymouth quit 2>/dev/null || true
-        # 27.12.34: ESPERAR o Plymouth sair mesmo (largar DRM/VT)
-        # antes do startx. Antes era corrida: quit e startx logo
-        # a seguir, X batia no DRM/VT ainda ocupado e falhava
-        # normal+seguro -> menu de recuperacao (foto 25 dez).
+    if plymouth_vivo; then
+        plymouth_fechar --retain-splash || plymouth_fechar ""
         N=0
-        while plymouth --ping 2>/dev/null && [ "$N" -lt 30 ]; do
+        while plymouth_vivo && [ "$N" -lt 30 ]; do
             sleep 0.2; N=$((N + 1))
         done
-        if plymouth --ping 2>/dev/null; then
-            log "Plymouth ainda vivo apos 6s - a forcar quit"
-            plymouth quit 2>/dev/null || true
+        if plymouth_vivo; then
+            log "Plymouth ainda vivo apos 6s - a forcar quit sem retain"
+            plymouth_fechar ""
             sleep 1
         fi
+        if plymouth_vivo; then
+            log "AVISO: Plymouth continua vivo - X pode falhar no DRM"
+        fi
     fi
-    chvt 1 2>/dev/null || true
+    sudo -n chvt 1 2>/dev/null || chvt 1 2>/dev/null || true
 }
 
 x_vivo() { pgrep -x Xorg >/dev/null 2>&1; }
@@ -113,7 +137,7 @@ diagnostico_x() {
 # a serio para o terminal/menu aparecer (nunca ecra preso).
 ( sleep "${CAO_PLY_WATCHDOG_SEG:-180}"; if [ ! -e "$X_LOCK" ] && ! pgrep -f "startx|Xorg|cao-shell" >/dev/null 2>&1; then
     log "plymouth timeout sem X nem desktop a tentar - a fechar splash"
-    plymouth quit 2>/dev/null || true
+    plymouth_fechar "" || true
     command -v cao-recuperar >/dev/null 2>&1 && cao-recuperar falha plymouth-timeout >/dev/null 2>&1 || true
   fi ) &
 PLY_WD=$!
@@ -188,7 +212,7 @@ for MODO in $ORDEM; do
     fi
     log "grafico falhou ($MODO) - auto-reparar e tentar outra vez"
     autoreparar "grafico falhou ($MODO)"
-    plymouth quit 2>/dev/null || true
+    plymouth_fechar "" || true
 done
 # Uma so falha contada por arranque (antes normal+seguro contava
 # 2 de uma vez e saltava logo para recuperacao permanente).
@@ -197,7 +221,7 @@ pkill -P "$PLY_WD" 2>/dev/null || true; kill "$PLY_WD" 2>/dev/null || true
 log "grafico falhou normal+seguro - menu de recuperacao imediato"
 # 27.12: opcoes de crash aparecem SOZINHAS, sem Enter: fecha splash,
 # muda para tty1, limpa e abre o menu ligado ao tty1 ja.
-plymouth quit 2>/dev/null || true
+plymouth_fechar "" || true
 if [ -z "${CAO_SEM_MENU_CRASH:-}" ] && command -v cao-recuperar >/dev/null 2>&1 && [ -w /dev/tty1 ]; then
     chvt 1 2>/dev/null || true
     printf '\033[2J\033[H=== O grafico do C_A OS falhou ===\nOpcoes de recuperacao (sem precisares de Enter):\n\n' >/dev/tty1 2>/dev/null || true

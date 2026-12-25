@@ -13,7 +13,7 @@ class T(unittest.TestCase):
         self.assertIn('ORDEM="seguro normal seguro"', desk)
         self.assertIn('ORDEM="normal seguro normal seguro"', desk)
         # espera Plymouth sair (DRM/VT) antes do startx
-        self.assertIn("while plymouth --ping", desk)
+        self.assertIn("while plymouth_vivo", desk)  # 27.12.40: ping como user falha sempre
         # erro exato visivel no ecra de recuperacao
         self.assertIn("ultimas linhas do arranque grafico", desk)
 

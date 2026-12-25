@@ -107,11 +107,11 @@ class T(unittest.TestCase):
 
     def test_versao(self):
         v = json.loads((R / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.12.39", 108))
-        self.assertIn("Discord", v["description"])
+        self.assertGreaterEqual(v["build"], 108)  # 27.12.40+ por cima
+        self.assertTrue(any("Discord" in u["descricao"] for u in json.loads((R / "site/updates.json").read_text())["atualizacoes"]))
         d = json.loads((R / "site/updates.json").read_text())
-        self.assertEqual(d["atual"], {"versao": "27.12.39", "build": 108})
-        self.assertEqual(d["atualizacoes"][0]["versao"], "27.12.39")
+        self.assertGreaterEqual(d["atual"]["build"], 108)
+        self.assertTrue(any(u["versao"] == "27.12.39" for u in d["atualizacoes"]))
         for f in ("site/atualizacoes.html",
                   "os-image/config/rootfs-overlay/usr/share/cao/"
                   "atualizacoes.html"):

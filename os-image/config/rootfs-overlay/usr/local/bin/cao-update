@@ -446,6 +446,17 @@ def sync_overlay(overlay, dest_root=Path("/")):
             shutil.copy2(src, dst)
             dst.chmod(0o644)
             copied.append(rel)
+    # 27.12.40: sudoers do cao (NOPASSWD) tem de chegar por
+    # update: e ele que permite fechar o Plymouth (socket so
+    # de root) antes do startx. Sem isto o boot cai sempre na
+    # recuperacao. Modo 0440 obrigatorio para o sudo aceitar.
+    sudoers_src = overlay / "etc/sudoers.d/cao"
+    if sudoers_src.exists():
+        dst = dest_root / "etc/sudoers.d/cao"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(sudoers_src, dst)
+        dst.chmod(0o440)
+        copied.append("etc/sudoers.d/cao")
     # Bootlogo do tema: gerado/copiado do /opt (nunca binário no
     # snapshot); sem ele o script Plymouth usa só texto.
     logo_src = dest_root / "opt/cao-os/bootlogo.png"
