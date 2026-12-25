@@ -9,7 +9,10 @@ class Fase50(unittest.TestCase):
     def test_loja(self):
         m=load("cao-loja-real")
         self.assertIn("vlc",m.CATALOGO)
-        self.assertEqual(m.comando("instalar","vlc"),["sudo","apt-get","install","-y","vlc"])
+        cmd=m.comando("instalar","vlc")
+        self.assertEqual(cmd[:4],["sudo","apt-get","install","-y"])
+        self.assertEqual(cmd[-1],"vlc")
+        self.assertIn("DPkg::Lock::Timeout=180"," ".join(cmd))
         self.assertEqual(m.main(["instalar","vlc"]),0)
         self.assertEqual(m.main(["instalar","inexistente"]),2)
 

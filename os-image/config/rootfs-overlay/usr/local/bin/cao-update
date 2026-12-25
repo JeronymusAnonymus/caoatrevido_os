@@ -499,8 +499,8 @@ def ensure_graphics_drivers(runner=None, installed=None):
     print("A instalar drivers de video em falta: " +
           ", ".join(missing) + "...")
     runner(["apt-get", "update"])
-    proc = runner(["apt-get", "install", "-y",
-                   "--no-install-recommends"] + missing)
+    proc = runner(["apt-get", "install", "-y"] + APT_OPTS +
+                   ["--no-install-recommends"] + missing)
     if getattr(proc, "returncode", 1) != 0:
         return ["drivers de video nao instalados (" +
                 ", ".join(missing) + "); tenta: sudo apt install " +
@@ -520,7 +520,11 @@ REMOTE_PACKAGES = ("x11vnc", "tigervnc-viewer", "avahi-utils",
                    # também em instalações antigas (a ISO já
                    # os trazia; sem isto o Shield dizia que
                    # faltava o ufw).
-                   "ufw", "clamav")
+                   "ufw", "clamav",
+                   # 27.12.39: flatpak garantido (a ISO ja o
+                   # trazia) para o Discord/Flathub funcionar
+                   # tambem em instalacoes antigas.
+                   "flatpak")
 
 
 def ensure_remote_packages(runner=None, installed=None):
@@ -544,12 +548,36 @@ def ensure_remote_packages(runner=None, installed=None):
     print("A instalar remoto/Ethernet em falta: " +
           ", ".join(missing) + "...")
     runner(["apt-get", "update"])
-    proc = runner(["apt-get", "install", "-y",
-                   "--no-install-recommends"] + missing)
+    proc = runner(["apt-get", "install", "-y"] + APT_OPTS +
+                   ["--no-install-recommends"] + missing)
     if getattr(proc, "returncode", 1) != 0:
         return ["remoto/Ethernet nao instalado (" +
                 ", ".join(missing) + "); tenta: sudo apt install " +
                 " ".join(missing)]
+    return []
+
+
+FLATHUB_URL = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+
+
+def ensure_flathub(runner=None, which=None):
+    """Remoto Flathub presente (27.12.39).
+
+    O flatpak vinha na ISO mas SEM o remoto flathub: instalar o
+    Discord falhava com "No remote refs found for 'flathub'" e a
+    Loja prendia no apt lock a tentar resolver a mao. O update
+    adiciona o remoto (sistema); falha = aviso honesto.
+    """
+    which = which or shutil.which
+    if not which("flatpak"):
+        return []
+    runner = runner or (lambda cmd: subprocess.run(
+        cmd, capture_output=True, text=True))
+    proc = runner(["flatpak", "remote-add", "--if-not-exists",
+                   "flathub", FLATHUB_URL])
+    if getattr(proc, "returncode", 1) != 0:
+        return ["remoto Flathub nao adicionado; tenta: "
+                "cao-loja flatpak"]
     return []
 
 
@@ -872,6 +900,8 @@ def apply(remote):
         print("AVISO video: " + aviso)
     for aviso in ensure_remote_packages():
         print("AVISO remoto: " + aviso)
+    for aviso in ensure_flathub():
+        print("AVISO flathub: " + aviso)
     for aviso in ensure_google_chrome():
         print("AVISO browser: " + aviso)
     for aviso in ensure_boot_splash():

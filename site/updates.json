@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.38",
-  "build": 107
+  "versao": "27.12.39",
+  "build": 108
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.39",
+   "build": 108,
+   "titulo": "Versao 27.12.39 - Loja sem apt lock preso + Discord real (Flathub)",
+   "descricao": "Loja sem apt lock preso + Discord real do Flathub. Causa do lock: cada clique em Instalar na Loja lançava outro apt-get — o primeiro segurava o lock do dpkg (e podia ficar pendurado numa pergunta escondida de conffile/needrestart que ninguém via na janela) e os outros, incluindo o terminal, ficavam em 'Waiting for cache lock' sem fim. Agora: uma só instalação de cada vez (trava na Loja e botões desativados enquanto instala), espera pelo lock limitada a 3 minutos com aviso claro de quem o segura, sem perguntas escondidas, e apt-get update só quando as listas têm mais de 6 horas. Discord: deixou de ser web/Chromium — é a app real do Flathub (com.discordapp.Discord) na Loja e com cao-loja discord; o remoto flathub é adicionado sozinho (antes falhava com 'No remote refs found for flathub'), preparar o Flathub já não toca no apt se o flatpak existir, e o C_A Update garante flatpak + remoto Flathub também em instalações antigas. Provado em simulação com apt/flatpak falsos e testes; falta confirmar no PC real.",
+   "canal": "stable",
+   "tag": "stable"
+  },
   {
    "versao": "27.12.38",
    "build": 107,

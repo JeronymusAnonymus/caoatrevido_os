@@ -3574,7 +3574,23 @@ class Shell:
         output = tk.Text(body, bg="black", fg="#d6ffd6", height=9,
                          font=("DejaVu Sans Mono", 10),
                          borderwidth=0)
+        estado_loja = {"ocupada": False, "botoes": []}
         def run_cmd(cmd, titulo, ao_terminar=None):
+            # 27.12.39: uma operação de cada vez. Antes cada clique
+            # em Instalar lançava outro apt-get: o primeiro segurava
+            # o lock do dpkg e os outros ficavam em "Waiting for
+            # cache lock" para sempre (e prendiam o terminal também).
+            if estado_loja["ocupada"]:
+                output.insert("end", "Já há uma instalação a decorrer — "
+                              "espera que ela termine.\n")
+                output.see("end")
+                return
+            estado_loja["ocupada"] = True
+            for b in estado_loja["botoes"]:
+                try:
+                    b.config(state="disabled")
+                except Exception:
+                    pass
             output.delete("1.0", "end")
             output.insert("end", titulo + "\n")
             def worker():
@@ -3593,6 +3609,12 @@ class Shell:
                     self.root.after(0, lambda: output.insert(
                         "end", f"Erro: {exc}\n"))
                 def fim(rc=rc):
+                    estado_loja["ocupada"] = False
+                    for b in estado_loja["botoes"]:
+                        try:
+                            b.config(state="normal")
+                        except Exception:
+                            pass
                     output.insert("end", f"\nTerminou (código {rc}).\n")
                     if ao_terminar:
                         ao_terminar(rc)
@@ -3610,7 +3632,15 @@ class Shell:
                     output.insert("end", "Abre o Launchpad: a app "
                                          "nova está lá com o ícone "
                                          "dela.\n")
-            run_cmd(["sudo", "cao-loja", "instalar", pkg],
+            if pkg == "discord":
+                # Discord real do Flathub; o cao-loja adiciona o
+                # remoto flathub e instala o flatpak se faltar.
+                cmd = ["cao-loja", "discord"]
+            elif pkg == "flatpak":
+                cmd = ["cao-loja", "flatpak"]
+            else:
+                cmd = ["sudo", "cao-loja", "instalar", pkg]
+            run_cmd(cmd,
                     f"A instalar {pkg}… (aparece no Launchpad)",
                     ao_terminar=depois)
         def procurar():
@@ -3627,14 +3657,16 @@ class Shell:
                 ("Procurar", procurar, False),
                 ("Verificar atualizações",
                  verificar_atualizacoes, True)):
-            tk.Button(controls, text=label, command=cmd,
+            botao = tk.Button(controls, text=label, command=cmd,
                       bg=self.accent if accent else "#3a3a41",
                       fg="white" if accent else TEXT,
                       borderwidth=0, padx=13, pady=7,
-                      font=("DejaVu Sans", 11)).pack(
-                          side="left", padx=(8, 0))
+                      font=("DejaVu Sans", 11))
+            botao.pack(side="left", padx=(8, 0))
+            estado_loja["botoes"].append(botao)
         search.bind("<Return>", lambda _e: procurar())
         curated = [
+            ("discord", "Discord — conversa e voz (app real, Flathub)"),
             ("firefox-esr", "Firefox ESR — navegador"),
             ("chromium", "Chromium — navegador"),
             ("vlc", "VLC — vídeo e música"),
@@ -3653,10 +3685,11 @@ class Shell:
             tk.Label(row, text=desc, bg=GLASS_CARD, fg=TEXT,
                      font=("DejaVu Sans", 11)).pack(
                          side="left", padx=10, pady=5)
-            tk.Button(row, text="Instalar", bg=self.accent,
+            botao = tk.Button(row, text="Instalar", bg=self.accent,
                       fg="white", borderwidth=0, padx=12,
-                      command=lambda p=pkg: install(p)).pack(
-                          side="right", padx=8)
+                      command=lambda p=pkg: install(p))
+            botao.pack(side="right", padx=8)
+            estado_loja["botoes"].append(botao)
         output.pack(fill="both", expand=True, padx=12, pady=8)
         output.insert("end", "Verificar atualizações mostra o que "
                              "há para apt/Flatpak/C_A OS sem "

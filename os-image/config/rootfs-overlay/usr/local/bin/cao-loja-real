@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""Fase 50 Loja real: catalogo fechado apt, estado real, instalar/remover com confirmacao."""
+"""Fase 50 Loja real: catalogo fechado apt + Flathub (Discord),
+estado real, instalar/remover com confirmacao.
+
+27.12.39: o Discord deixou de ser "Discord (web)" via Chromium —
+é a app real do Flathub (com.discordapp.Discord), instalada pelo
+cao-loja discord, que adiciona o remoto flathub sozinho. Os
+comandos apt levam espera limitada pelo lock do dpkg e sem
+perguntas escondidas, para a Loja não ficar pendurada a segurar
+o lock (o bug do "Waiting for cache lock" sem fim).
+"""
 import os,pathlib,shutil,subprocess,sys
 CATALOGO={
  "chromium":("Chromium","chromium"),"firefox":("Firefox","firefox-esr"),
@@ -8,17 +17,36 @@ CATALOGO={
  "obs":("OBS Studio","obs-studio"),"kdenlive":("Kdenlive","kdenlive"),
  "audacity":("Audacity","audacity"),"code":("VS Code (code-oss)","code-oss"),
  "steam":("Steam","steam-installer"),"lutris":("Lutris","lutris"),
- "telegram":("Telegram","telegram-desktop"),"discord":("Discord (web)","chromium"),
+ "telegram":("Telegram","telegram-desktop"),
 }
+FLATPAK_CATALOGO={
+ "discord":("Discord (Flathub)","com.discordapp.Discord"),
+}
+APT_OPTS=["-o","DPkg::Lock::Timeout=180",
+ "-o","Dpkg::Options::=--force-confold",
+ "-o","Dpkg::Options::=--force-confdef"]
 def instalado(pkg):
     r=subprocess.run(["dpkg-query","-W","-f=${Status}",pkg],capture_output=True,text=True)
     return "install ok installed" in r.stdout
+def flatpak_instalado(app_id):
+    if not shutil.which("flatpak"): return False
+    r=subprocess.run(["flatpak","list","--app","--columns=application"],
+                     capture_output=True,text=True)
+    return app_id in (r.stdout or "").split()
 def estado():
-    return [(k,v[0],v[1],instalado(v[1])) for k,v in CATALOGO.items()]
+    linhas=[(k,v[0],v[1],instalado(v[1])) for k,v in CATALOGO.items()]
+    linhas+=[(k,v[0],v[1],flatpak_instalado(v[1]))
+             for k,v in FLATPAK_CATALOGO.items()]
+    return linhas
 def comando(acao,chave):
+    if chave in FLATPAK_CATALOGO:
+        # cao-loja trata do remoto flathub + flatpak em falta.
+        return ["cao-loja","discord"] if acao=="instalar" \
+            else ["cao-loja","remover","discord"]
     if chave not in CATALOGO: raise KeyError(chave)
     pkg=CATALOGO[chave][1]
-    return ["sudo","apt-get","install","-y",pkg] if acao=="instalar" else ["sudo","apt-get","remove","-y",pkg]
+    verbo="install" if acao=="instalar" else "remove"
+    return ["sudo","apt-get",verbo,"-y"]+APT_OPTS+[pkg]
 DIRS=[pathlib.Path.home()/".local/share/applications",
  pathlib.Path.home()/".local/share/flatpak/exports/share/applications",
  pathlib.Path("/var/lib/flatpak/exports/share/applications"),
@@ -61,7 +89,7 @@ def main(argv=None):
         print("Apps no Launchpad (Debian/Flatpak):")
         for n in launchpad_apps(): print("  ★",n)
     elif cmd=="atualizar-lista":
-        c=["sudo","apt-get","update"]; print(" ".join(c))
+        c=["sudo","apt-get","update"]+APT_OPTS; print(" ".join(c))
         if "--confirmar" in a: return subprocess.run(c).returncode
         print("Previa apenas; junta --confirmar")
     else: print("cao-loja-real listar | instalar|remover app [--confirmar] | launchpad | atualizar-lista [--confirmar]")

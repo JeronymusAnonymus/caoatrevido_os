@@ -1,8 +1,10 @@
 #!/bin/sh
-# cao-loja — instalar apps de terceiros (repositórios Debian, apt).
+# cao-loja — instalar apps de terceiros (repositórios Debian, apt,
+# e Flathub para apps como o Discord).
 # Uso:
 #   cao-loja                  lista apps recomendadas
 #   cao-loja instalar <pkg>   instala (pede sudo se preciso)
+#   cao-loja discord          Discord real do Flathub (flatpak)
 #   cao-loja procurar <txt>   procura nos repositórios
 #   cao-loja remover|info <pkg>
 #   cao-loja instaladas       apps no Launchpad
@@ -12,7 +14,30 @@
 #                             C_A OS) sem instalar nada; sem
 #                             --atualizar-listas usa as listas
 #                             apt da ultima atualizacao
+#
+# 27.12.39 — fim do apt lock preso da Loja:
+#  * uma só instalação de cada vez (flock): clicar outra vez ou
+#    abrir outra Loja já não lança um segundo apt-get a esperar
+#    pelo lock para sempre;
+#  * espera pelo lock do dpkg limitada (DPkg::Lock::Timeout) e
+#    sem perguntas escondidas (conffile/needrestart), que na
+#    janela da Loja ninguém via e o apt ficava pendurado a
+#    segurar o lock;
+#  * apt-get update só quando as listas têm mais de 6 horas
+#    (antes corria sempre, lento e a segurar locks);
+#  * Discord é flatpak do Flathub: o remoto flathub é adicionado
+#    sozinho (antes: "No remote refs found for 'flathub'") e,
+#    se o flatpak já existir, preparar o Flathub não toca no apt.
 set -eu
+export DEBIAN_FRONTEND=noninteractive
+export NEEDRESTART_MODE=a
+export UCF_FORCE_CONFFOLD=1
+export APT_LISTCHANGES_FRONTEND=none
+# Espera limitada pelo lock + nunca bloquear à espera de resposta.
+APT_OPTS="-o DPkg::Lock::Timeout=180 -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
+FLATHUB_URL="https://dl.flathub.org/repo/flathub.flatpakrepo"
+DISCORD_ID="com.discordapp.Discord"
+
 # Apps instaladas que vao aparecer no Launchpad (nomes .desktop).
 launchpad_apps() {
   for d in "$HOME/.local/share/applications" \
@@ -28,15 +53,114 @@ launchpad_apps() {
     done
   done | sort -u
 }
+anunciar_novas() {
+  # $1 = lista de antes; anuncia o que entrou no Launchpad.
+  depois=$(launchpad_apps)
+  if [ -n "$1" ]; then
+    novas=$(printf '%s\n' "$depois" | grep -vxF "$1" || true)
+  else
+    novas="$depois"
+  fi
+  if [ -n "$novas" ]; then
+    echo "Adicionada ao Launchpad:"
+    printf '%s\n' "$novas" | sed 's/^/  ★ /'
+  else
+    echo "Sem icone .desktop novo (ferramenta de terminal?): usa-a no Terminal C_A."
+  fi
+}
 validar_pkg() {
   case "$1" in
     ''|*[!a-z0-9+.:-]*) echo "Nome de pacote invalido: $1" >&2; exit 2 ;;
   esac
 }
+trava_loja() {
+  # Uma só operação apt da Loja de cada vez. Sem isto, cada clique
+  # em Instalar lançava outro apt-get: o primeiro segurava o lock
+  # do dpkg e os outros (e o terminal) ficavam em "Waiting for
+  # cache lock" sem fim à vista.
+  lock="${CAO_LOJA_LOCK:-/tmp/cao-loja.lock}"
+  exec 9>"$lock"
+  if command -v flock >/dev/null 2>&1; then
+    if ! flock -n 9; then
+      echo "Já há uma instalação da Loja a decorrer. Espera que ela termine — não é preciso clicar outra vez nem matar processos." >&2
+      exit 3
+    fi
+  fi
+  # Quem segura o lock do dpkg (update, outra loja...)? Avisar e
+  # deixar o DPkg::Lock::Timeout esperar no máximo 3 minutos.
+  if command -v fuser >/dev/null 2>&1; then
+    dono=$(fuser /var/lib/dpkg/lock-frontend 2>/dev/null || true)
+    if [ -n "$dono" ]; then
+      echo "O apt está ocupado (processo$dono — provavelmente um update ou outra instalação). A esperar até 3 minutos que ele termine; não mates o processo a meio, pode partir o dpkg."
+    fi
+  fi
+}
+listas_frescas() {
+  # Listas apt com menos de 6 horas chegam para instalar.
+  find /var/lib/apt/lists -maxdepth 1 -name '*_Packages*' \
+       -mmin -360 2>/dev/null | grep -q .
+}
+apt_update() {
+  # Falhar o update (sem rede) não mata a instalação se já houver
+  # listas: tenta-se com as que existem e o apt diz a verdade.
+  # shellcheck disable=SC2086
+  if ! apt-get update $APT_OPTS; then
+    echo "Aviso: não consegui atualizar as listas apt (sem rede?). A tentar com as listas atuais." >&2
+    return 1
+  fi
+}
+apt_instalar() {
+  # $1 = pacote. Update só se as listas estiverem velhas; se a
+  # instalação falhar sem update prévio, atualiza e tenta 1 vez.
+  pkg="$1"
+  atualizou=0
+  if listas_frescas; then
+    echo "Listas apt recentes — sem apt-get update (mais rápido, sem segurar o lock)."
+  else
+    apt_update && atualizou=1 || true
+  fi
+  # shellcheck disable=SC2086
+  if apt-get install -y $APT_OPTS "$pkg"; then
+    return 0
+  fi
+  if [ "$atualizou" -eq 0 ]; then
+    echo "A instalação falhou com listas antigas — a atualizar as listas e tentar outra vez..."
+    apt_update || true
+    # shellcheck disable=SC2086
+    apt-get install -y $APT_OPTS "$pkg" && return 0
+  fi
+  echo "Não consegui instalar $pkg. Se foi o lock do apt, espera que o update/instalação atual termine e tenta outra vez — não mates processos apt/dpkg a meio." >&2
+  return 1
+}
+preparar_flathub_utilizador() {
+  flatpak remote-add --user --if-not-exists flathub "$FLATHUB_URL"
+}
+instalar_discord() {
+  # Discord real (não é pacote Debian): flatpak do Flathub, na
+  # conta do utilizador — sem sudo para a app.
+  if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+    exec sudo -u "$SUDO_USER" cao-loja discord
+  fi
+  if ! command -v flatpak >/dev/null 2>&1; then
+    echo "O Flatpak ainda não está instalado — a instalá-lo primeiro (precisa de sudo)..."
+    sudo cao-loja flatpak
+  fi
+  antes=$(launchpad_apps)
+  if [ "$(id -u)" -eq 0 ]; then
+    flatpak remote-add --if-not-exists flathub "$FLATHUB_URL"
+    flatpak install -y flathub "$DISCORD_ID"
+  else
+    preparar_flathub_utilizador
+    flatpak install --user -y flathub "$DISCORD_ID"
+  fi
+  echo "Instalado: Discord (Flathub)"
+  anunciar_novas "$antes"
+}
 cmd="${1:-lista}"
 case "$cmd" in
   lista)
     echo "Apps recomendadas (cao-loja instalar <nome>):"
+    echo "  discord            Discord real (Flathub): cao-loja discord"
     echo "  firefox-esr        navegador"
     echo "  chromium           navegador"
     echo "  vlc                vídeo e música"
@@ -50,34 +174,54 @@ case "$cmd" in
     echo "Qualquer pacote Debian serve: cao-loja procurar <texto>"
     echo "Verificar atualizacoes (sem instalar): cao-loja atualizacoes"
     ;;
+  discord)
+    instalar_discord
+    ;;
   instalar)
     pkg="${2:?Uso: cao-loja instalar <pacote>}"
+    if [ "$pkg" = "discord" ]; then
+      instalar_discord
+      exit 0
+    fi
     validar_pkg "$pkg"
     if [ "$(id -u)" -ne 0 ]; then exec sudo cao-loja instalar "$pkg"; fi
-    export DEBIAN_FRONTEND=noninteractive
+    trava_loja
     antes=$(launchpad_apps)
-    apt-get update
-    apt-get install -y "$pkg"
-    depois=$(launchpad_apps)
-    novas=$(printf '%s\n' "$depois" | grep -vxF "$antes" || true)
+    apt_instalar "$pkg"
     echo "Instalado: $pkg"
-    if [ -n "$novas" ]; then
-      echo "Adicionada ao Launchpad:"
-      printf '%s\n' "$novas" | sed 's/^/  ★ /'
-    else
-      echo "Sem icone .desktop novo (ferramenta de terminal?): usa-a no Terminal C_A."
-    fi
+    anunciar_novas "$antes"
     ;;
   remover)
     pkg="${2:?Uso: cao-loja remover <pacote>}"
+    if [ "$pkg" = "discord" ]; then
+      if command -v flatpak >/dev/null 2>&1; then
+        flatpak uninstall --user -y "$DISCORD_ID" 2>/dev/null \
+          || flatpak uninstall -y "$DISCORD_ID"
+      fi
+      echo "Removido: Discord (sai do Launchpad automaticamente)"
+      exit 0
+    fi
     validar_pkg "$pkg"
     if [ "$(id -u)" -ne 0 ]; then exec sudo cao-loja remover "$pkg"; fi
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get remove -y "$pkg"
+    trava_loja
+    # shellcheck disable=SC2086
+    apt-get remove -y $APT_OPTS "$pkg"
     echo "Removido: $pkg (sai do Launchpad automaticamente)"
     ;;
   info)
     pkg="${2:?Uso: cao-loja info <pacote>}"
+    if [ "$pkg" = "discord" ]; then
+      echo "Discord — app real do Flathub ($DISCORD_ID)"
+      echo "Instalar: cao-loja discord"
+      if command -v flatpak >/dev/null 2>&1 && \
+         flatpak list --app --columns=application 2>/dev/null \
+           | grep -qx "$DISCORD_ID"; then
+        echo "Estado: instalado"
+      else
+        echo "Estado: nao instalado"
+      fi
+      exit 0
+    fi
     validar_pkg "$pkg"
     apt-cache show "$pkg" | sed -n '1,12p'
     if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed'; then
@@ -94,18 +238,29 @@ case "$cmd" in
     apt-cache search "${2:?Uso: cao-loja procurar <texto>}" | head -40
     ;;
   flatpak)
+    if command -v flatpak >/dev/null 2>&1; then
+      # O flatpak já existe: só falta (talvez) o remoto Flathub.
+      # Não tocar no apt — era aqui que o lock prendia tudo.
+      if [ "$(id -u)" -eq 0 ]; then
+        flatpak remote-add --if-not-exists flathub "$FLATHUB_URL"
+      else
+        preparar_flathub_utilizador
+      fi
+      echo "Flatpak + Flathub prontos. Ex.: cao-loja discord"
+      exit 0
+    fi
     if [ "$(id -u)" -ne 0 ]; then exec sudo cao-loja flatpak; fi
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update
-    apt-get install -y flatpak
-    flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-    echo "Flatpak pronto. Ex.: flatpak install flathub org.mozilla.firefox"
+    trava_loja
+    apt_instalar flatpak
+    flatpak remote-add --if-not-exists flathub "$FLATHUB_URL"
+    echo "Flatpak pronto. Ex.: cao-loja discord"
     ;;
   atualizacoes)
     # Fase 23: centro de software - verificar, nao instalar.
     if [ "${2:-}" = "--atualizar-listas" ]; then
       echo "A atualizar as listas apt (precisa de rede/sudo)..."
-      if [ "$(id -u)" -ne 0 ]; then sudo apt-get update; else apt-get update; fi
+      # shellcheck disable=SC2086
+      if [ "$(id -u)" -ne 0 ]; then sudo apt-get update $APT_OPTS; else apt-get update $APT_OPTS; fi
     elif [ -n "${2:-}" ]; then
       echo "Uso: cao-loja atualizacoes [--atualizar-listas]" >&2; exit 2
     fi
@@ -144,7 +299,7 @@ case "$cmd" in
     echo "So verificacao: nada foi instalado. Instalar: Definições > C_A Update, ou sudo apt upgrade."
     ;;
   *)
-    echo "Uso: cao-loja [lista|instalar|remover|info <pkg>|procurar <txt>|instaladas|flatpak|atualizacoes [--atualizar-listas]]" >&2
+    echo "Uso: cao-loja [lista|instalar|remover|info <pkg>|discord|procurar <txt>|instaladas|flatpak|atualizacoes [--atualizar-listas]]" >&2
     exit 2
     ;;
 esac
