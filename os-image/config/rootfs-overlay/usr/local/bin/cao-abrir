@@ -435,7 +435,8 @@ def abrir(p, sim=False):
         url = p.read_text(errors="ignore")
         m = re.search(r"https?://\S+", url)
         target = m.group(0) if p.suffix == ".url" and m else str(p.resolve())
-        browser = shutil.which("chromium") or shutil.which("google-chrome")
+        browser = (shutil.which("google-chrome-stable") or shutil.which("google-chrome")
+                   or shutil.which("chromium"))  # Chrome real primeiro (27.12.35)
         return run([browser, target] if browser else ["xdg-open", target])
     cmds = {"imagem": ["xdg-open"], "pdf": ["xdg-open"],
             "audio": ["xdg-open"], "video": ["xdg-open"],

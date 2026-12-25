@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Chromium
-Comment=Navegador Chromium do C_A OS
+Name=Google Chrome
+Comment=Navegador do C_A OS (Google Chrome real; Chromium so fallback)
 Exec=cao-chromium %U
-Icon=chromium
+Icon=google-chrome
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;

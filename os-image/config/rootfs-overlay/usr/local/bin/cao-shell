@@ -598,7 +598,7 @@ def dock_layout(screen_w, n_apps, n_extra=1):
             "label_chars": max(5, cell // 7)}
 
 
-DOCK_SHORT = {"Chromium": "Chrome", "Pixlet-Go": "Pixlet",
+DOCK_SHORT = {"Google Chrome": "Chrome", "Pixlet-Go": "Pixlet",
               "C_A Launcher": "Launcher", "Lunar Client": "Lunar",
               "Terminal C_A": "Terminal", "Desktop C_A": "Desktop",
               "Editor de captura": "Editor", "C_A Shield": "Shield",
@@ -628,7 +628,7 @@ ESSENTIAL_DOCK = [
     ("ficheiros", "▤", "Ficheiros"),
     ("definicoes", "⚙", "Definições"),
     ("terminal", "⌨", "Terminal C_A"),
-    ("chrome", "◎", "Chromium"),
+    ("chrome", "◎", "Google Chrome"),
     ("pixlet", "✦", "Pixlet-Go"),
     ("calauncher", "⛏", "C_A Launcher"),
     ("launchpad", "▦", "Launchpad"),
@@ -639,32 +639,171 @@ DOCK_FAVOURITES = ["lunar", "loja", "notas", "calculadora",
                    "musica", "video", "captura", "tempo",
                    "monitor", "jogos", "wiki", "ajuda"]
 
+# 27.12.35: dock so com o que interessa por defeito. Extensoes,
+# picom/openbox, definicoes do sistema e afins nao sao apps para
+# a dock (continuam no Launchpad e podem ser fixadas a mao).
+DOCK_JUNK = ("openbox", "picom", "compositor", "extension",
+             "extens", "settings", "definic", "preferences",
+             "preferenc", "software sources", "fontes de software",
+             "web store", "loja virtual", "chrome apps",
+             "input method", "metodo de entrada", "printer",
+             "impressora", "bluetooth", "network", "rede",
+             "volume", "sound", "som", "display", "ecra",
+             "keyboard", "teclado", "mouse", "rato", "power",
+             "energia", "accessibility", "acessibilidade",
+             "users", "utilizadores", "about", "acerca",
+             "help", "ajuda do", "manual", "driver", "firmware",
+             "update", "atualizac", "package", "pacote",
+             "terminal emulator", "xterm", "uxterm", "font",
+             "fonte", "color", "cor", "screensaver", "protecao de ecra")
+DOCK_INTERESTING = ("discord", "spotify", "steam", "minecraft",
+                    "lunar", "telegram", "whatsapp", "zoom",
+                    "teams", "slack", "obs", "gimp", "blender",
+                    "inkscape", "kdenlive", "audacity", "vlc",
+                    "libreoffice", "writer", "calc", "impress",
+                    "code", "visual studio", "firefox", "brave",
+                    "opera", "vivaldi", "edge", "thunderbird",
+                    "signal", "element", "roblox", "fortnite",
+                    "prism", "multimc", "modrinth", "curseforge",
+                    "heroic", "lutris", "bottles", "anydesk",
+                    "teamviewer", "notion", "obsidian", "capcut",
+                    "davinci", "premiere", "photoshop")
+DOCK_INTERESTING_CATS = ("game", "audiovideo", "graphics",
+                         "office", "network", "development",
+                         "education", "science")
+RECENT_DAYS = 7
+RECENT_MAX = 3
 
-def dock_pinned(apps_list, safe=False, cap=24):
-    """Fixas da dock (27.12.33): essenciais + apps INSTALADAS
-    (ext:, Debian/Flatpak/AppImage - antes ficavam atras de ~70
-    apps internas e nunca cabiam no limite de 15, por isso nao
-    apareciam na dock) + favoritas, ate cap. A dock encolhe os
-    icones para caber (dock_layout). Seguro: so essenciais."""
+
+def browser_choice(which=None):
+    """Browser real primeiro (27.12.35): Google Chrome instalado
+    ganha; Chromium e so o fallback e chama-se Chromium, nunca
+    Chrome. Devolve (kind, nome, comando) ou None."""
+    if which is None:
+        import shutil as _sh
+        which = _sh.which
+    for cmd in ("google-chrome-stable", "google-chrome"):
+        path = which(cmd)
+        if path:
+            return ("chrome", "Google Chrome", path)
+    for cmd in ("chromium", "chromium-browser"):
+        path = which(cmd)
+        if path:
+            return ("chromium", "Chromium", path)
+    return None
+
+
+def is_browser_duplicate(name, exec_cmd="", desktop_id=""):
+    """Entradas .desktop do browser que duplicam a app interna
+    (Google Chrome / Chromium / cao-chromium): fora da lista,
+    a app interna e a unica entrada e abre o browser real."""
+    did = (desktop_id or "").lower()
+    if did in ("google-chrome.desktop", "google-chrome-stable.desktop",
+               "chromium.desktop", "chromium-browser.desktop",
+               "cao-chromium.desktop", "cao-chrome.desktop"):
+        return True
+    low = (name or "").strip().lower()
+    return low in ("google chrome", "chrome", "chromium",
+                   "chromium web browser")
+
+
+def dock_interesting(name, exec_cmd="", categories=""):
+    """App instalada merece dock por defeito? (27.12.35)"""
+    hay = f"{name} {exec_cmd}".lower()
+    # interessantes primeiro: Discord contem "cor", etc.
+    if any(k in hay for k in DOCK_INTERESTING):
+        return True
+    if any(j in hay for j in DOCK_JUNK):
+        return False
+    cats = (categories or "").lower()
+    if "system" in cats or "settings" in cats:
+        return False
+    return any(c in cats for c in DOCK_INTERESTING_CATS)
+
+
+def dock_canonical_key(app_id, name=""):
+    """Chave anti-duplicado da dock: Chrome/Chromium/Web Store
+    sao um so icone (o browser interno)."""
+    low = f"{app_id} {name}".lower()
+    if app_id == "chrome" or "google-chrome" in low or \
+            "chromium" in low or "web store" in low or \
+            "loja virtual" in low:
+        return "browser"
+    return str(app_id)
+
+
+def dock_recent_ids(recent, pinned_ids, running_ids, now=None,
+                    days=RECENT_DAYS, cap=RECENT_MAX):
+    """Recentes da dock (27.12.35): usados ha pouco, nao fixos
+    nem abertos; desaparecem apos `days` sem uso. Puro."""
+    now = time.time() if now is None else now
+    out = []
+    for item in (recent or []):
+        try:
+            app_id, ts = item.get("id"), float(item.get("ts", 0))
+        except Exception:
+            continue
+        if not app_id or app_id in pinned_ids or \
+                app_id in running_ids or app_id == "launchpad":
+            continue
+        if now - ts > days * 86400:
+            continue
+        if app_id not in out:
+            out.append(app_id)
+        if len(out) >= cap:
+            break
+    return out
+
+
+def dock_pinned(apps_list, safe=False, cap=18, pinned_ids=None,
+                interesting_ids=None):
+    """Fixas da dock (27.12.35).
+
+    - pinned_ids (escolha do utilizador, clique direito Fixar/
+      Remover): manda exatamente essa lista (Launchpad fica
+      sempre, para nunca ficar sem forma de abrir apps).
+    - Sem escolha: essenciais + favoritas + apps instaladas
+      REALMENTE interessantes (interesting_ids; sem ele, nenhuma
+      ext entra so por estar instalada) ate cap.
+    - Nunca duplicados: Chrome/Chromium/Web Store = 1 icone.
+    Seguro: so essenciais."""
     by_id = {a[0]: a for a in (apps_list or [])}
-    pinned = [by_id.get(a[0], a) for a in ESSENTIAL_DOCK]
+    essentials = []
+    for a in ESSENTIAL_DOCK:
+        app = by_id.get(a[0], a)
+        if a[0] == "chrome" and a[0] not in by_id:
+            choice = browser_choice()
+            app = ("chrome", "◎",
+                   choice[1] if choice else "Chromium")
+        essentials.append(app)
     if safe:
-        return pinned
-    seen = {a[0] for a in pinned}
+        return essentials
+    pinned, seen, keys = [], set(), set()
 
     def add(a):
-        if a and a[0] not in seen and len(pinned) < cap:
-            pinned.append(a); seen.add(a[0])
+        if not a or a[0] in seen or len(pinned) >= cap:
+            return
+        key = dock_canonical_key(a[0], a[2])
+        if key in keys:
+            return
+        pinned.append(a); seen.add(a[0]); keys.add(key)
 
-    for a in (apps_list or []):
-        if str(a[0]).startswith("ext:"):
-            add(a)
+    if pinned_ids is not None:
+        cap = max(cap, len(pinned_ids) + 1)  # fixada nunca fica fora
+        for app_id in pinned_ids:
+            add(by_id.get(app_id))
+        add(by_id.get("launchpad",
+                      ("launchpad", "▦", "Launchpad")))
+        return pinned
+    for a in essentials:
+        add(a)
+    # interessantes instaladas antes das favoritas internas,
+    # senao a dock enche e o Discord nunca cabe
+    for app_id in (interesting_ids or []):
+        add(by_id.get(app_id))
     for app_id in DOCK_FAVOURITES:
         add(by_id.get(app_id))
-    for a in (apps_list or []):
-        add(a)
     return pinned
-
 
 def trash_count(trash_dir=None):
     """Quantos itens estao no lixo (puro/testavel)."""
@@ -1768,8 +1907,10 @@ class Shell:
 
     # ---------- apps ----------
     def apps(self, unfiltered=False):
+        _browser = browser_choice()
         base = [
-            ("chrome", "◎", "Chromium"),
+            ("chrome", "◎",
+             _browser[1] if _browser else "Chromium"),
             ("pixlet", "✦", "Pixlet-Go"),
             ("calauncher", "⛏", "C_A Launcher"),
             ("lunar", "☾", "Lunar Client"),
@@ -1958,8 +2099,8 @@ class Shell:
                 if try_exec and not (shutil.which(try_exec)
                                      or Path(try_exec).exists()):
                     continue  # binario nao instalado: nao mostrar
-                if "chrome" in name.lower():
-                    continue  # Chromium ja tem app propria na dock
+                if is_browser_duplicate(name, exec_cmd, desktop_id):
+                    continue  # 27.12.35: um so browser (app interna)
                 app_id = "ext:" + desktop_id
                 self._ext_apps[app_id] = {
                     "name": name, "exec": exec_cmd,
@@ -1967,6 +2108,9 @@ class Shell:
                     "terminal": entry.get("Terminal", "").lower() == "true",
                     "path": entry.get("Path") or None,
                     "comment": entry.get("Comment[pt]") or entry.get("Comment", ""),
+                    "categories": entry.get("Categories", ""),
+                    "interesting": dock_interesting(
+                        name, exec_cmd, entry.get("Categories", "")),
                 }
                 found.append((app_id, "◆", name))
         found.sort(key=lambda a: a[2].lower())
@@ -2394,6 +2538,73 @@ class Shell:
                             names.get(key, self._win_titles.get(key, key))))
         return out[:8]
 
+    # ---------- dock: fixar/desafixar/recentes (27.12.35) ----------
+    def _dock_state(self):
+        pinned = self.cfg.get("dock_pinned_ids")
+        if not isinstance(pinned, list):
+            pinned = None
+        recent = self.cfg.get("dock_recent")
+        if not isinstance(recent, list):
+            recent = []
+        return pinned, recent
+
+    def _dock_is_pinned(self, app_id, all_apps):
+        pinned_ids, _recent = self._dock_state()
+        if pinned_ids is not None:
+            return app_id in pinned_ids
+        interesting = [i for i, info in
+                       getattr(self, "_ext_apps", {}).items()
+                       if info.get("interesting")]
+        return app_id in {a[0] for a in dock_pinned(
+            all_apps, interesting_ids=interesting)}
+
+    def _dock_toggle_pin(self, app_id):
+        """Clique direito: Fixar na dock / Remover da dock.
+        Funciona com a app aberta ou fechada; fica guardado."""
+        if app_id == "launchpad":
+            return
+        all_apps = self.apps()
+        pinned_ids, _recent = self._dock_state()
+        if pinned_ids is None:
+            interesting = [i for i, info in
+                           getattr(self, "_ext_apps", {}).items()
+                           if info.get("interesting")]
+            pinned_ids = [a[0] for a in dock_pinned(
+                all_apps, interesting_ids=interesting)]
+        if app_id in pinned_ids:
+            pinned_ids = [a for a in pinned_ids if a != app_id]
+            msg = "Removida da dock. Continua no Launchpad" \
+                  " e nos recentes enquanto a usares."
+        else:
+            pinned_ids.append(app_id)
+            msg = "Fixada na dock."
+        self.cfg["dock_pinned_ids"] = pinned_ids
+        save_config(self.cfg)
+        nome = next((n for i, _g, n in all_apps if i == app_id),
+                    app_id)
+        self.notify("Dock", f"{nome}: {msg}", "launchpad")
+        self._dock_sig = None
+        self._rebuild_dock()
+
+    def _dock_note_recent(self, app_id):
+        if app_id == "launchpad":
+            return
+        _pinned, recent = self._dock_state()
+        recent = [{"id": app_id, "ts": time.time()}] + [
+            r for r in recent
+            if isinstance(r, dict) and r.get("id") != app_id]
+        self.cfg["dock_recent"] = recent[:12]
+        save_config(self.cfg)
+
+    def _dock_forget_recent(self, app_id):
+        _pinned, recent = self._dock_state()
+        self.cfg["dock_recent"] = [
+            r for r in recent
+            if not (isinstance(r, dict) and r.get("id") == app_id)]
+        save_config(self.cfg)
+        self._dock_sig = None
+        self._rebuild_dock()
+
     def _rebuild_dock(self):
         """Dock dinamica: fixas + apps a correr (internas fora das
         fixas e externas) ate serem fechadas; largura calculada
@@ -2404,12 +2615,42 @@ class Shell:
         except Exception as exc:
             self._dock_log(exc)
             all_apps = []
-        pinned = dock_pinned(all_apps, safe=safe)
+        pinned_ids_cfg, recent_cfg = self._dock_state()
+        interesting = [i for i, info in
+                       getattr(self, "_ext_apps", {}).items()
+                       if info.get("interesting")]
+        pinned = dock_pinned(all_apps, safe=safe,
+                             pinned_ids=pinned_ids_cfg,
+                             interesting_ids=interesting)
         pinned_ids = {a for a, _g, _n in pinned}
         running = self._running_internal(pinned_ids)
-        ext = list(getattr(self, "_ext_wins", []) or [])[:6]
+        running_ids = {a for a, _g, _n in running}
+        by_id = {a[0]: a for a in all_apps}
+        recent = [by_id[i] for i in dock_recent_ids(
+            recent_cfg, pinned_ids, running_ids) if i in by_id] \
+            if not safe else []
+        # Janelas externas: 1 icone por app e nunca duplicar um
+        # icone ja na dock (Chrome aberto = ponto no Chrome).
+        dock_keys = {dock_canonical_key(a, n)
+                     for a, _g, n in pinned + running + recent}
+        ext, ext_keys = [], set()
+        for w in getattr(self, "_ext_wins", []) or []:
+            key = dock_canonical_key(
+                "", f"{w['title']} {w['cls']}")
+            if key == "browser":
+                if "browser" in dock_keys:
+                    continue
+            else:
+                key = (w["cls"] or w["title"]).lower()
+                if key in ext_keys:
+                    continue
+            ext_keys.add(key)
+            ext.append(w)
+            if len(ext) >= 6:
+                break
         sig = (tuple(a for a, _g, _n in pinned),
                tuple(a for a, _g, _n in running),
+               tuple(a for a, _g, _n in recent),
                tuple(w["xid"] for w in ext))
         if sig == getattr(self, "_dock_sig", None) and \
                 getattr(self, "_dock_cv", None) is not None:
@@ -2421,7 +2662,7 @@ class Shell:
                 self._dock_cv.destroy()
             except Exception:
                 pass
-        total = len(pinned) + len(running) + len(ext)
+        total = len(pinned) + len(running) + len(recent) + len(ext)
         lay = dock_layout(self.W, total)
         self._dock_lay = lay
         dock_cv, dock = self._rounded(
@@ -2430,7 +2671,7 @@ class Shell:
         tk.Misc.lift(dock_cv)
         self._dock_cv = dock_cv
         self.dock_buttons = {}
-        for app_id, icon, name in pinned + running:
+        for app_id, icon, name in pinned + running + recent:
             try:
                 self._dock_cell(dock, lay, app_id, icon, name)
             except Exception as exc:
@@ -2851,6 +3092,7 @@ class Shell:
             self._speak(nome)
         nome=next((n for i,_g,n in self.apps(unfiltered=True)
                    if i==app_id),app_id)
+        self._dock_note_recent(app_id)
         # Restore: app ja aberta (dock/Launchpad) volta a frente,
         # nao abre outra copia. Internas e externas.
         if app_id != "launchpad" and self.restore_window(app_id):
@@ -2872,8 +3114,8 @@ class Shell:
                             + str(exc)[:120])
 
     def app_chrome(self):
-        import shutil
-        if shutil.which("chromium"):
+        # 27.12.35: Chrome REAL primeiro; Chromium so fallback.
+        if browser_choice():
             subprocess.Popen(["cao-chromium"])
         else:
             self.app_loja()
@@ -11564,6 +11806,23 @@ class Shell:
         menu.add_command(label="Fechar janela",
                          command=lambda: _ext_action(
                              "close", w["xid"]))
+        if app_id != "launchpad":
+            try:
+                is_pinned = self._dock_is_pinned(app_id, self.apps())
+            except Exception:
+                is_pinned = False
+            menu.add_separator()
+            menu.add_command(
+                label=("Remover da dock" if is_pinned
+                       else "Fixar na dock"),
+                command=lambda a=app_id: self._dock_toggle_pin(a))
+            _p, recent_cfg = self._dock_state()
+            if any(isinstance(r, dict) and r.get("id") == app_id
+                   for r in recent_cfg):
+                menu.add_command(
+                    label="Remover dos recentes",
+                    command=lambda a=app_id:
+                    self._dock_forget_recent(a))
         menu.add_command(label="Ver todas as janelas",
                          command=self.window_overview)
         menu.tk_popup(event.x_root, event.y_root - 60)
@@ -11690,7 +11949,11 @@ class Shell:
             if dot is None:
                 continue
             win = self.windows.get(app_id)
-            if win is None or not win.winfo_exists():
+            if app_id == "chrome" and any(
+                    "chrom" in f"{w['title']} {w['cls']}".lower()
+                    for w in getattr(self, "_ext_wins", []) or []):
+                dot.config(text="●", fg=self.accent)
+            elif win is None or not win.winfo_exists():
                 dot.config(text=" ", fg=MUTED)
             elif win.state() == "withdrawn":
                 dot.config(text="○", fg=MUTED)
@@ -11796,6 +12059,8 @@ class Shell:
                     close()
                     self.open_app(a)
                 cell.bind("<Button-1>", launch)
+                cell.bind("<Button-3>", lambda e, a=app_id, n=name:
+                          self._dock_menu(e, a, n))
                 for child in cell.winfo_children():
                     child.bind("<Button-1>", launch)
         def launch_first(_event=None):

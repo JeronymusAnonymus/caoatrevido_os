@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.34",
-  "build": 103
+  "versao": "27.12.35",
+  "build": 104
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.35",
+   "build": 104,
+   "titulo": "Versao 27.12.35 - Dock fixar/desafixar + recentes, so interessantes, um so Chrome (real)",
+   "descricao": "Dock a serio: clique direito num icone (dock ou Launchpad) Fixar na dock / Remover da dock, com a app aberta ou fechada, guardado na config do utilizador; apps abertas nao fixas ficam na dock enquanto correm e depois como RECENTES (ate 3), que desaparecem apos 7 dias sem uso (clique direito Remover dos recentes). Por defeito a dock so traz essenciais, favoritas e apps instaladas realmente interessantes (Discord, Spotify, Steam, LibreOffice, VS Code, jogos, etc.) - extensoes, picom, Openbox, definicoes do sistema e afins ficam fora da dock (continuam no Launchpad e podem ser fixadas a mao). Chrome/Chromium arranjado: havia tres icones (Chrome que abria Chromium, Chromium e Chrome Web Store) e so pelo login Microsoft do Launcher se chegava ao Chrome real. Agora ha UM so icone de browser: abre o Google Chrome REAL primeiro (cao-chromium e cao-abrir preferem google-chrome-stable; o update instala o .deb oficial da Google se faltar) e o Chromium e so fallback, chamado Chromium, nunca Chrome. Entradas .desktop duplicadas do browser saem da lista e uma janela de browser aberta acende o ponto do icone unico em vez de criar outro. Provado em Xvfb/testes; falta confirmar no PC real.",
+   "canal": "stable",
+   "tag": "stable"
+  },
   {
    "versao": "27.12.34",
    "build": 103,

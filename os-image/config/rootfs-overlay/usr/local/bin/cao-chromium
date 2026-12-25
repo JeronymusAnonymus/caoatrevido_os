@@ -1,10 +1,18 @@
 #!/bin/sh
-# cao-chromium: entrada unica do Chromium no C_A OS (27.12.13).
-# Sessao fica iniciada: perfil persistente + cofre gnome-libsecret
-# (sem keyring o Chromium nao guarda cookies de sessao).
-# Passkeys: Linux nao tem autenticador de plataforma; nao insistir,
-# cair para palavra-passe (chave USB/telemovel continua a funcionar).
-exec chromium --no-first-run --disable-dev-shm-usage \
-  --password-store=gnome-libsecret \
-  --disable-features=WebAuthenticationConditionalUI \
-  "$@"
+# cao-chromium: entrada unica do browser no C_A OS (27.12.13,
+# 27.12.35). Google Chrome REAL primeiro se estiver instalado;
+# Chromium (Debian) e so o fallback. Sessao fica iniciada:
+# perfil persistente + cofre gnome-libsecret (sem keyring o
+# browser nao guarda cookies de sessao). Passkeys: Linux nao tem
+# autenticador de plataforma; cair para palavra-passe (chave
+# USB/telemovel continua a funcionar).
+for browser in google-chrome-stable google-chrome chromium chromium-browser; do
+  if command -v "$browser" >/dev/null 2>&1; then
+    exec "$browser" --no-first-run --disable-dev-shm-usage \
+      --password-store=gnome-libsecret \
+      --disable-features=WebAuthenticationConditionalUI \
+      "$@"
+  fi
+done
+echo "Nenhum browser instalado (Google Chrome/Chromium)." >&2
+exit 1

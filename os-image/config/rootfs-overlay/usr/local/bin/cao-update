@@ -548,6 +548,42 @@ def ensure_remote_packages(runner=None, installed=None):
     return []
 
 
+def ensure_google_chrome(runner=None, which=None, opener=None):
+    """Google Chrome REAL em instalacoes antigas (27.12.35).
+
+    A ISO instala o .deb oficial da Google no build, mas
+    instalacoes antigas so tinham Chromium e a dock chamava-lhe
+    Chrome (foto/reclamacao do Miguel: so chegava ao Chrome real
+    pelo login Microsoft do Launcher). Se faltar, descarrega o
+    .deb oficial e instala; falha = aviso honesto, nao desfaz
+    o update e o Chromium continua como fallback."""
+    which = which or shutil.which
+    if which("google-chrome-stable") or which("google-chrome"):
+        return []
+    runner = runner or (lambda cmd: subprocess.run(
+        cmd, capture_output=True, text=True))
+    print("A instalar o Google Chrome real (.deb oficial)...")
+    deb = Path(tempfile.gettempdir()) / "google-chrome.deb"
+    try:
+        opener = opener or urllib.request.urlopen
+        with opener("https://dl.google.com/linux/direct/"
+                    "google-chrome-stable_current_amd64.deb",
+                    timeout=120) as resp, open(deb, "wb") as fh:
+            shutil.copyfileobj(resp, fh)
+    except Exception as exc:
+        return [f"Google Chrome nao descarregado ({exc}); "
+                "o Chromium continua como fallback"]
+    proc = runner(["apt-get", "install", "-y", str(deb)])
+    try:
+        deb.unlink(missing_ok=True)
+    except Exception:
+        pass
+    if getattr(proc, "returncode", 1) != 0:
+        return ["Google Chrome nao instalado; tenta outra vez "
+                "com rede (cao-update aplicar)"]
+    return []
+
+
 def ensure_boot_splash(dest_root=Path("/"), runner=None):
     """Bootlogo sempre: quiet splash no GRUB + tema Plymouth cao.
 
@@ -831,6 +867,8 @@ def apply(remote):
         print("AVISO video: " + aviso)
     for aviso in ensure_remote_packages():
         print("AVISO remoto: " + aviso)
+    for aviso in ensure_google_chrome():
+        print("AVISO browser: " + aviso)
     for aviso in ensure_boot_splash():
         print("AVISO boot: " + aviso)
     for aviso in ensure_cao_kernel():
