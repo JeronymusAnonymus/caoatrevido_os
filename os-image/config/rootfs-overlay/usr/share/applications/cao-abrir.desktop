@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Abrir/Instalar com C_A OS
-Comment=Abre ou instala ficheiros (.appimage, .deb, .exe, imagens, PDF…)
+Comment=Instala qualquer executavel com autorizacao (.appimage, .deb, .rpm, .exe, binarios, imagens, PDF…)
 Exec=cao-abrir %f
 Icon=cao-cao
 Terminal=false
 Categories=Utility;
-MimeType=application/vnd.appimage;application/x-deb;application/vnd.debian.binary-package;application/x-msdownload;application/x-msi;application/java-archive;application/zip;application/x-tar;application/gzip;application/pdf;image/png;image/jpeg;image/gif;image/webp;audio/mpeg;audio/ogg;audio/wav;video/mp4;video/webm;text/plain;text/html;
+MimeType=application/vnd.appimage;application/x-deb;application/vnd.debian.binary-package;application/x-rpm;application/x-redhat-package-manager;application/vnd.snap;application/vnd.flatpak;application/vnd.flatpak.ref;application/x-msdownload;application/x-msi;application/x-ms-dos-executable;application/x-executable;application/x-sharedlib;application/x-shellscript;application/x-desktop;application/java-archive;application/zip;application/x-7z-compressed;application/x-tar;application/gzip;application/x-xz;application/x-bzip2;application/pdf;image/png;image/jpeg;image/gif;image/webp;audio/mpeg;audio/ogg;audio/wav;video/mp4;video/webm;text/plain;text/html;

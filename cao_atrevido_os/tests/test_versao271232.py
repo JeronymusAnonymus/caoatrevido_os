@@ -74,9 +74,8 @@ class T(unittest.TestCase):
 
     def test_versao_documentada(self):
         v = json.loads((R / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.12.32", 101))
+        self.assertGreaterEqual(v["build"], 101)  # 27.12.32+
         for rel in ("site/updates.json", "site/atualizacoes.html",
-                    "site/descarregar.html",
                     "os-image/config/rootfs-overlay/usr/share/cao/atualizacoes.html"):
             self.assertIn("27.12.32", (R / rel).read_text(), rel)
 

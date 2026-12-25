@@ -428,6 +428,7 @@ def sync_overlay(overlay, dest_root=Path("/")):
                 "usr/share/applications/cao-launcher.desktop",
                 "usr/share/applications/cao-chromium.desktop",
                 "usr/share/applications/cao-abrir.desktop",
+                "etc/xdg/mimeapps.list",
                 "usr/share/cao/idiomas.json",
                 "usr/share/cao/kernel/boot.S",
                 "usr/share/cao/kernel/kernel.c",

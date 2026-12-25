@@ -1,9 +1,9 @@
 {
- "build": 101,
+ "build": 102,
  "channel": "stable",
- "description": "Correcao do arranque preso em recuperacao: o contador de falhas do cao-recuperar so subia (normal+seguro contava 2 falhas num so arranque) e ninguem chamava o sucesso para o limpar, por isso a partir de 2 falhas todos os arranques iam diretos ao menu de recuperacao/terminal e o desktop nunca arrancava sozinho - era preciso sair do ecra de boot com ESC para o terminal, sempre. Agora: o arranque tenta SEMPRE o desktop primeiro (modo seguro se ja houve falhas) e o menu de recuperacao so aparece se o grafico falhar mesmo nesse arranque; quando o desktop desenha (shell) ou a sessao grafica termina bem (cao-desktop, menu opcao 1), o contador de falhas e limpo; e conta-se uma so falha por arranque. Instalacoes ja presas desbloqueiam sozinhas no primeiro arranque apos atualizar. Provado em simulacao com contador a 5 falhas (desktop arranca na mesma e contador limpa) e testes; falta confirmar no PC real.",
+ "description": "Notificacoes com botao X: o aviso emergente, o centro de notificacoes (sino da barra) e cada cartao tem ✕ para fechar/apagar; Escape fecha sempre (bind global) e clicar outra vez no sino tambem fecha. Dock arranjada: o lixo abre a pasta do lixo (nao a Home), mostra quantos itens tem, clique direito Esvaziar o lixo com confirmacao; as apps INSTALADAS (Debian/Flatpak/AppImage) passam a aparecer na dock com o icone real - antes ficavam atras das apps internas e nunca cabiam no limite - e a dock leva ate 24 apps encolhendo os icones. Instalador de qualquer executavel estilo Windows: abrir um ficheiro descarregado pelo Chrome (Transferencias) abre o cao-abrir, que mostra o pedido de autorizacao - ficheiro, origem, editor desconhecido/sem assinatura, SHA-256 e permissoes - antes de instalar/executar. Novos tipos: .rpm (alien), .snap, .flatpak, .bat/.cmd/.com (Wine), .run/.elf/binarios sem extensao (deteccao ELF/PE/shebang), .desktop, .7z/.tar.bz2; .deb pede a password de administrador numa janela visivel (pkexec/xterm). Login novo: boot -> bloqueio (wallpaper nitido) -> inicio de sessao com o MESMO wallpaper com blur, cara do utilizador (foto associada/iniciais) e utilizadores do PC; os widgets/desktop so arrancam depois de iniciar sessao. Provado em Xvfb/testes; falta confirmar no PC real.",
  "min_version": "0.1",
- "version": "27.12.32",
+ "version": "27.12.33",
  "hardware_requirements": {
   "arch": [
    "x86_64",

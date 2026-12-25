@@ -1,138 +1,467 @@
 #!/usr/bin/env python3
-"""cao-abrir - abrir/instalar ficheiros no C_A OS.
+"""cao-abrir - abrir/instalar ficheiros no C_A OS (27.12.33).
 
 Uso: cao-abrir FICHEIRO [--sim] | cao-abrir --instalar FICHEIRO [--sim]
      cao-abrir --tipo FICHEIRO
-Instala: .appimage .deb .flatpakref .tar.gz/.tgz/.zip (apps).
-Abre: imagens, PDF, audio, video, texto/codigo, Office, html,
-.jar, .exe/.msi via Wine (se existir), .sh/binarios com confirmacao.
-Nada descarregado executa sem confirmacao (exceto --sim explicito).
+
+Qualquer executavel/instalador descarregado (ex.: pelo Chrome,
+Transferencias -> abrir) cai aqui e mostra o pedido de
+autorizacao estilo Windows: o que e, de onde veio, editor
+(desconhecido/sem assinatura), SHA-256 e as permissoes que vai
+usar. Nada executa/instala sem o utilizador autorizar
+(exceto --sim explicito, para scripts/testes).
+
+Instala: .appimage .deb .rpm(alien) .flatpakref .flatpak .snap
+         .tar.gz/.tgz/.tar.xz/.tar.bz2/.zip/.7z (apps), .desktop,
+         binarios Linux (.run/.elf/.bin/sem extensao ELF, .sh).
+Abre: .exe/.msi/.bat/.cmd via Wine, .jar, imagens, PDF, audio,
+      video, texto/codigo, Office, html.
 """
-import mimetypes, os, re, shutil, subprocess, sys, tarfile, zipfile
+import hashlib, mimetypes, os, re, shutil, subprocess, sys
+import tarfile, zipfile
 from pathlib import Path
-APPS = Path.home()/"Applications"
-DESKTOP_DIR = Path.home()/".local"/"share"/"applications"
-INSTALL_EXT = {".appimage",".deb",".flatpakref"}
-ARCHIVE_EXT = (".tar.gz",".tgz",".tar.xz",".zip")
+
+APPS = Path.home() / "Applications"
+DESKTOP_DIR = Path.home() / ".local" / "share" / "applications"
+INSTALL_EXT = {".appimage", ".deb", ".flatpakref", ".flatpak",
+               ".rpm", ".snap"}
+ARCHIVE_EXT = (".tar.gz", ".tgz", ".tar.xz", ".tar.bz2", ".tbz2",
+               ".zip", ".7z")
+WINDOWS_EXT = {".exe", ".msi", ".bat", ".cmd", ".com"}
+EXEC_EXT = {".sh", ".bin", ".run", ".elf"}
+
+
 def suffix(p):
-    n=p.name.lower()
+    n = p.name.lower()
     for e in ARCHIVE_EXT:
-        if n.endswith(e): return e
+        if n.endswith(e):
+            return e
     return p.suffix.lower()
+
+
+def _magic(p):
+    """Primeiros bytes: ELF, PE/MZ (Windows) ou shebang."""
+    try:
+        with open(p, "rb") as fh:
+            head = fh.read(4)
+    except Exception:
+        return ""
+    if head.startswith(b"\x7fELF"):
+        return "elf"
+    if head.startswith(b"MZ"):
+        return "pe"
+    if head.startswith(b"#!"):
+        return "shebang"
+    return ""
+
+
 def tipo(p):
-    e=suffix(p); mime=mimetypes.guess_type(p.name)[0] or ""
-    if e in INSTALL_EXT or e in ARCHIVE_EXT: return "instalar"
-    if e in (".exe",".msi"): return "windows"
-    if e==".jar": return "java"
-    if e in (".sh",".bin") or (p.is_file() and os.access(p,os.X_OK) and not mime): return "executavel"
-    if mime.startswith("image/"): return "imagem"
-    if mime=="application/pdf": return "pdf"
-    if mime.startswith("audio/"): return "audio"
-    if mime.startswith("video/"): return "video"
-    if e in (".html",".htm",".url"): return "web"
-    if e in (".doc",".docx",".odt",".xls",".xlsx",".ods",".ppt",".pptx",".odp"): return "office"
-    if mime.startswith("text/") or e in (".md",".py",".js",".json",".csv",".log"): return "texto"
-    if p.is_dir(): return "pasta"
+    p = Path(p)
+    e = suffix(p)
+    mime = mimetypes.guess_type(p.name)[0] or ""
+    if e in INSTALL_EXT or e in ARCHIVE_EXT:
+        return "instalar"
+    if e in WINDOWS_EXT:
+        return "windows"
+    if e == ".jar":
+        return "java"
+    if e == ".desktop":
+        return "atalho"
+    if e in EXEC_EXT:
+        return "executavel"
+    if p.is_file():
+        magic = _magic(p)
+        if magic == "elf" or magic == "shebang":
+            return "executavel"
+        if magic == "pe":
+            return "windows"
+        if os.access(p, os.X_OK) and not mime:
+            return "executavel"
+    if mime.startswith("image/"):
+        return "imagem"
+    if mime == "application/pdf":
+        return "pdf"
+    if mime.startswith("audio/"):
+        return "audio"
+    if mime.startswith("video/"):
+        return "video"
+    if e in (".html", ".htm", ".url"):
+        return "web"
+    if e in (".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods",
+             ".ppt", ".pptx", ".odp"):
+        return "office"
+    if mime.startswith("text/") or e in (".md", ".py", ".js",
+                                         ".json", ".csv", ".log"):
+        return "texto"
+    if p.is_dir():
+        return "pasta"
     return "desconhecido"
+
+
+def permissoes(p):
+    """O que a app vai poder fazer (mostrado na autorizacao)."""
+    e, t = suffix(p), tipo(p)
+    if e in (".deb", ".rpm", ".snap"):
+        return ["Alterar o sistema inteiro (instalar pacotes)",
+                "Pede a palavra-passe de administrador",
+                "Pode correr scripts de instalacao como root"]
+    if e in (".flatpakref", ".flatpak"):
+        return ["Instalar so para a tua conta (sem administrador)",
+                "A app corre isolada (Flatpak), permissoes dela"]
+    if t == "windows":
+        return ["Correr dentro do Wine (ambiente Windows simulado)",
+                "Acede aos teus ficheiros atraves do Wine"]
+    if t == "java":
+        return ["Correr com Java, com acesso aos teus ficheiros"]
+    if t == "atalho":
+        return ["Adicionar um atalho ao Launchpad",
+                "O atalho corre o comando mostrado acima"]
+    return ["Instalar so para a tua conta (~/Applications)",
+            "Correr com acesso aos teus ficheiros e rede"]
+
+
+def _origem(p):
+    try:
+        parent = p.resolve().parent
+    except Exception:
+        parent = p.parent
+    if parent.name.lower() in ("downloads", "transferências",
+                               "transferencias"):
+        return f"{parent} (descarregado, ex.: pelo Chrome)"
+    return str(parent)
+
+
+def _sha256(p):
+    try:
+        h = hashlib.sha256()
+        with open(p, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except Exception:
+        return ""
+
+
+def _tamanho(p):
+    try:
+        n = p.stat().st_size
+    except Exception:
+        return "?"
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def autorizar(p, sim=False, acao=None):
+    """Pedido de autorizacao estilo Windows (UAC). True = autorizado."""
+    if sim:
+        return True
+    t = tipo(p)
+    acao = acao or ("Instalar" if t in ("instalar", "atalho",
+                                        "executavel") else "Executar")
+    linhas = [
+        f"Ficheiro: {p.name}  ({_tamanho(p)})",
+        f"Origem: {_origem(p)}",
+        "Editor: desconhecido (sem assinatura verificada)",
+        f"SHA-256: {_sha256(p)[:32]}…",
+        "",
+        "Permissoes que vai usar:",
+    ] + ["  • " + x for x in permissoes(p)] + [
+        "",
+        "So autoriza se confias em quem te deu este ficheiro.",
+    ]
+    if os.environ.get("DISPLAY"):
+        try:
+            import tkinter as tk
+            root = tk.Tk()
+            root.withdraw()
+            win = tk.Toplevel(root)
+            win.title("C_A OS — autorização")
+            win.configure(bg="#1c1c20")
+            win.attributes("-topmost", True)
+            result = {"ok": False}
+
+            def close(ok):
+                result["ok"] = ok
+                win.destroy()
+                root.destroy()
+
+            tk.Label(win, text="🛡", bg="#1c1c20", fg="#ffb020",
+                     font=("DejaVu Sans", 40)).pack(pady=(22, 2))
+            tk.Label(win, text="Queres permitir que esta app "
+                               "faça alterações?",
+                     bg="#1c1c20", fg="white", wraplength=480,
+                     justify="center",
+                     font=("DejaVu Sans", 17, "bold")).pack(padx=28)
+            tk.Label(win, text="\n".join(linhas), bg="#1c1c20",
+                     fg="#d8d8e2", justify="left", anchor="w",
+                     font=("DejaVu Sans", 11)).pack(
+                         padx=28, pady=16, anchor="w")
+            row = tk.Frame(win, bg="#1c1c20")
+            row.pack(pady=(4, 24))
+            tk.Button(row, text="Cancelar", bg="#3a3a40", fg="white",
+                      borderwidth=0, padx=22, pady=10,
+                      font=("DejaVu Sans", 12, "bold"),
+                      command=lambda: close(False)).pack(
+                          side="left", padx=8)
+            tk.Button(row, text=acao, bg="#ff7a1a", fg="white",
+                      borderwidth=0, padx=22, pady=10,
+                      font=("DejaVu Sans", 12, "bold"),
+                      command=lambda: close(True)).pack(
+                          side="left", padx=8)
+            win.bind("<Escape>", lambda e: close(False))
+            win.protocol("WM_DELETE_WINDOW", lambda: close(False))
+            win.update_idletasks()
+            w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+            win.geometry(f"+{(win.winfo_screenwidth() - w) // 2}"
+                         f"+{(win.winfo_screenheight() - h) // 2}")
+            win.focus_force()
+            root.mainloop()
+            return result["ok"]
+        except Exception:
+            pass
+    print("\n".join(linhas))
+    try:
+        return input(f"{acao} {p.name}? [s/N] ").strip().lower() in (
+            "s", "sim", "y", "yes")
+    except EOFError:
+        return False
+
+
 def confirmar(msg, sim):
-    if sim: return True
+    if sim:
+        return True
     if os.environ.get("DISPLAY"):
         try:
             import tkinter as tk
             from tkinter import messagebox
-            r=tk.Tk(); r.withdraw()
-            ok=messagebox.askyesno("C_A OS — abrir ficheiro", msg)
+            r = tk.Tk(); r.withdraw()
+            ok = messagebox.askyesno("C_A OS — abrir ficheiro", msg)
             r.destroy(); return ok
-        except Exception: pass
-    try: return input(msg+" [s/N] ").strip().lower() in ("s","sim","y","yes")
-    except EOFError: return False
-def run(cmd): subprocess.Popen(cmd); return 0
+        except Exception:
+            pass
+    try:
+        return input(msg + " [s/N] ").strip().lower() in (
+            "s", "sim", "y", "yes")
+    except EOFError:
+        return False
+
+
+def run(cmd):
+    subprocess.Popen(cmd)
+    return 0
+
+
+def _admin(cmd):
+    """Comando de administrador com pedido de password visivel:
+    pkexec, senao xterm+sudo, senao sudo no terminal atual."""
+    if shutil.which("pkexec"):
+        return subprocess.run(["pkexec"] + cmd).returncode
+    if os.environ.get("DISPLAY") and shutil.which("xterm"):
+        line = " ".join(_quote(c) for c in ["sudo"] + cmd)
+        return subprocess.run(
+            ["xterm", "-title", "C_A OS — instalar", "-e", "bash",
+             "-c", line + "; echo; read -p 'Enter para fechar '"]
+        ).returncode
+    return subprocess.run(["sudo"] + cmd).returncode
+
+
+def _quote(s):
+    return "'" + str(s).replace("'", "'\\''") + "'"
+
+
 def desktop_entry(name, exec_cmd, icon="cao-cao"):
-    DESKTOP_DIR.mkdir(parents=True,exist_ok=True)
-    slug=re.sub(r"[^a-z0-9]+","-",name.lower()).strip("-") or "app"
-    p=DESKTOP_DIR/f"cao-{slug}.desktop"
+    DESKTOP_DIR.mkdir(parents=True, exist_ok=True)
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "app"
+    p = DESKTOP_DIR / f"cao-{slug}.desktop"
     p.write_text("[Desktop Entry]\nType=Application\n"
-        f"Name={name}\nExec={exec_cmd}\nIcon={icon}\nTerminal=false\n"
-        "Categories=Utility;\n")
+                 f"Name={name}\nExec={exec_cmd}\nIcon={icon}\n"
+                 "Terminal=false\nCategories=Utility;\n")
     if shutil.which("update-desktop-database"):
-        subprocess.run(["update-desktop-database",str(DESKTOP_DIR)],
+        subprocess.run(["update-desktop-database", str(DESKTOP_DIR)],
                        capture_output=True)
     return p
+
+
+def _extract(p, dest):
+    e = suffix(p)
+    dest.mkdir(parents=True, exist_ok=True)
+    if e == ".zip":
+        with zipfile.ZipFile(p) as z:
+            for m in z.namelist():
+                if m.startswith("/") or ".." in Path(m).parts:
+                    raise SystemExit("Zip inseguro recusado.")
+            z.extractall(dest)
+    elif e == ".7z":
+        if not shutil.which("7z"):
+            print("Falta o 7z para abrir .7z: "
+                  "sudo apt install p7zip-full")
+            return False
+        listing = subprocess.run(["7z", "l", "-slt", str(p)],
+                                 capture_output=True, text=True)
+        for line in listing.stdout.splitlines():
+            if line.startswith("Path = "):
+                m = line[7:].strip()
+                if m.startswith("/") or ".." in Path(m).parts:
+                    raise SystemExit("Arquivo inseguro recusado.")
+        return subprocess.run(
+            ["7z", "x", "-y", f"-o{dest}", str(p)]).returncode == 0
+    else:
+        with tarfile.open(p) as tf:
+            for m in tf.getmembers():
+                if m.name.startswith("/") or ".." in Path(m.name).parts:
+                    raise SystemExit("Arquivo inseguro recusado.")
+            tf.extractall(dest)
+    return True
+
+
 def instalar(p, sim):
-    e=suffix(p); APPS.mkdir(parents=True,exist_ok=True)
-    if not confirmar(f"Instalar {p.name}? Só instala se confias na origem.", sim):
-        print("Cancelado."); return 1
-    if e==".appimage":
-        dest=APPS/p.name; shutil.copy2(p,dest); dest.chmod(0o755)
+    e = suffix(p)
+    APPS.mkdir(parents=True, exist_ok=True)
+    if not autorizar(p, sim, "Instalar"):
+        print("Cancelado.")
+        return 1
+    if e == ".appimage":
+        dest = APPS / p.name
+        shutil.copy2(p, dest); dest.chmod(0o755)
         desktop_entry(p.stem, f'"{dest}"')
-        print(f"Instalado: {dest} (Launchpad)"); return run([str(dest)])
-    if e==".deb":
-        print("A instalar .deb (pede password sudo)…")
-        return subprocess.run(["sudo","apt","install","-y",str(p.resolve())]).returncode
-    if e==".flatpakref":
-        if not shutil.which("flatpak"):
-            print("Flatpak nao esta instalado. Instala na Loja e tenta outra vez."); return 1
-        return subprocess.run(["flatpak","install","--user","-y",str(p)]).returncode
-    if e in ARCHIVE_EXT:
-        dest=APPS/re.sub(r"[^A-Za-z0-9._-]+","-",p.name)
-        for x in ARCHIVE_EXT: dest=Path(str(dest).removesuffix(x))
-        dest.mkdir(parents=True,exist_ok=True)
-        if e==".zip":
-            with zipfile.ZipFile(p) as z:
-                for m in z.namelist():
-                    if m.startswith("/") or ".." in Path(m).parts: raise SystemExit("Zip inseguro recusado.")
-                z.extractall(dest)
-        else:
-            with tarfile.open(p) as t:
-                for m in t.getmembers():
-                    if m.name.startswith("/") or ".." in Path(m.name).parts: raise SystemExit("Arquivo inseguro recusado.")
-                t.extractall(dest)
-        exe=None
-        for f in dest.rglob("*"):
-            if f.suffix==".desktop":
-                shutil.copy2(f,DESKTOP_DIR/f.name); exe=f; break
-            if f.is_file() and os.access(f,os.X_OK) and exe is None: exe=f
-        if exe and exe.suffix!=".desktop":
-            desktop_entry(dest.name, f'"{exe}"')
-        print(f"Extraido para {dest}"); return 0
-    print("Nao sei instalar",e); return 2
-def abrir(p, sim=False):
-    if not p.exists(): print("Nao existe:",p); return 2
-    t=tipo(p)
-    if t=="instalar": return instalar(p,sim)
-    if t=="windows":
-        if shutil.which("wine"):
-            if confirmar(f"Abrir {p.name} com Wine? Nem todos os .exe funcionam.",sim):
-                return run(["wine",str(p)])
+        print(f"Instalado: {dest} (Launchpad)")
+        return run([str(dest)])
+    if e == ".deb":
+        print("A instalar .deb (pede autorizacao de administrador)…")
+        return _admin(["apt", "install", "-y", str(p.resolve())])
+    if e == ".rpm":
+        if shutil.which("alien"):
+            print("A converter/instalar .rpm com alien…")
+            return _admin(["alien", "-i", str(p.resolve())])
+        print("O C_A OS e Debian: .rpm nao instala direto. "
+              "Instala o alien (sudo apt install alien) e tenta "
+              "outra vez, ou procura a versao .deb/AppImage.")
+        return 1
+    if e == ".snap":
+        if not shutil.which("snap"):
+            print("Snap nao esta instalado neste sistema. "
+                  "Procura a versao .deb/AppImage/Flatpak.")
             return 1
-        print("Wine nao esta instalado: .exe/.msi nao correm sem ele. "
-              "Instala Wine na Loja/terminal (sudo apt install wine) e tenta outra vez.")
+        return _admin(["snap", "install", "--dangerous",
+                       str(p.resolve())])
+    if e in (".flatpakref", ".flatpak"):
+        if not shutil.which("flatpak"):
+            print("Flatpak nao esta instalado. Instala na Loja "
+                  "e tenta outra vez.")
+            return 1
+        return subprocess.run(
+            ["flatpak", "install", "--user", "-y", str(p)]).returncode
+    if e in ARCHIVE_EXT:
+        dest = APPS / re.sub(r"[^A-Za-z0-9._-]+", "-", p.name)
+        for x in ARCHIVE_EXT:
+            dest = Path(str(dest).removesuffix(x))
+        if not _extract(p, dest):
+            return 1
+        exe = None
+        for f in dest.rglob("*"):
+            if f.suffix == ".desktop":
+                DESKTOP_DIR.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, DESKTOP_DIR / f.name)
+                exe = f
+                break
+            if f.is_file() and os.access(f, os.X_OK) and exe is None:
+                exe = f
+        if exe and exe.suffix != ".desktop":
+            desktop_entry(dest.name, f'"{exe}"')
+        print(f"Extraido para {dest} (Launchpad)")
+        return 0
+    print("Nao sei instalar", e)
+    return 2
+
+
+def _instalar_executavel(p, sim):
+    """Binario/script Linux: instala em ~/Applications + Launchpad."""
+    if not autorizar(p, sim, "Instalar e executar"):
         return 1
-    if t=="java":
-        if confirmar(f"Executar {p.name} com Java?",sim): return run(["java","-jar",str(p)])
+    APPS.mkdir(parents=True, exist_ok=True)
+    dest = APPS / p.name
+    if not dest.exists() or p.resolve() != dest.resolve():
+        shutil.copy2(p, dest)
+    dest.chmod(0o755)
+    cmd = f'bash "{dest}"' if suffix(p) == ".sh" else f'"{dest}"'
+    desktop_entry(p.stem or p.name, cmd)
+    print(f"Instalado: {dest} (Launchpad)")
+    return run(["bash", str(dest)] if suffix(p) == ".sh"
+               else [str(dest)])
+
+
+def abrir(p, sim=False):
+    if not p.exists():
+        print("Nao existe:", p)
+        return 2
+    t = tipo(p)
+    if t == "instalar":
+        return instalar(p, sim)
+    if t == "executavel":
+        return _instalar_executavel(p, sim)
+    if t == "atalho":
+        exec_line = ""
+        for line in p.read_text(errors="ignore").splitlines():
+            if line.startswith("Exec="):
+                exec_line = line[5:].strip()
+                break
+        print("Comando do atalho:", exec_line or "(sem Exec)")
+        if not autorizar(p, sim, "Adicionar ao Launchpad"):
+            return 1
+        DESKTOP_DIR.mkdir(parents=True, exist_ok=True)
+        dest = DESKTOP_DIR / p.name
+        shutil.copy2(p, dest)
+        dest.chmod(0o755)
+        print(f"Atalho adicionado: {dest}")
+        return 0
+    if t == "windows":
+        if not autorizar(p, sim, "Executar com Wine"):
+            return 1
+        if shutil.which("wine"):
+            if suffix(p) in (".bat", ".cmd"):
+                return run(["wine", "cmd", "/c", str(p)])
+            return run(["wine", str(p)])
+        print("Wine nao esta instalado: .exe/.msi nao correm sem "
+              "ele. Instala Wine na Loja/terminal "
+              "(sudo apt install wine) e tenta outra vez.")
         return 1
-    if t=="executavel":
-        if confirmar(f"Executar {p.name}? So se confias na origem.",sim):
-            p.chmod(p.stat().st_mode|0o111); return run([str(p.resolve())])
+    if t == "java":
+        if autorizar(p, sim, "Executar com Java"):
+            return run(["java", "-jar", str(p)])
         return 1
-    if t=="web":
-        url=p.read_text(errors="ignore")
-        m=re.search(r"https?://\S+",url)
-        target=m.group(0) if p.suffix==".url" and m else str(p.resolve())
-        browser=shutil.which("chromium") or shutil.which("google-chrome")
-        return run([browser,target] if browser else ["xdg-open",target])
-    cmds={"imagem":["xdg-open"],"pdf":["xdg-open"],"audio":["xdg-open"],
-          "video":["xdg-open"],"office":["xdg-open"],"pasta":["xdg-open"]}
-    if t=="texto":
-        ed=shutil.which("gedit") or shutil.which("mousepad")
-        return run([ed,str(p)] if ed else ["xterm","-e","nano",str(p)])
-    if t in cmds: return run(cmds[t]+[str(p)])
+    if t == "web":
+        url = p.read_text(errors="ignore")
+        m = re.search(r"https?://\S+", url)
+        target = m.group(0) if p.suffix == ".url" and m else str(p.resolve())
+        browser = shutil.which("chromium") or shutil.which("google-chrome")
+        return run([browser, target] if browser else ["xdg-open", target])
+    cmds = {"imagem": ["xdg-open"], "pdf": ["xdg-open"],
+            "audio": ["xdg-open"], "video": ["xdg-open"],
+            "office": ["xdg-open"], "pasta": ["xdg-open"]}
+    if t == "texto":
+        ed = shutil.which("gedit") or shutil.which("mousepad")
+        return run([ed, str(p)] if ed else ["xterm", "-e", "nano", str(p)])
+    if t in cmds:
+        return run(cmds[t] + [str(p)])
     print(f"Tipo desconhecido ({p.suffix}). A tentar xdg-open…")
-    return run(["xdg-open",str(p)])
+    return run(["xdg-open", str(p)])
+
+
 def main(a):
-    sim="--sim" in a; a=[x for x in a if x!="--sim"]
-    if not a or a[0] in ("ajuda","--help"): print(__doc__); return 0
-    if a[0]=="--tipo": print(tipo(Path(a[1]))); return 0
-    if a[0]=="--instalar": return instalar(Path(a[1]).expanduser(),sim)
-    return abrir(Path(a[0]).expanduser(),sim)
-if __name__=="__main__": sys.exit(main(sys.argv[1:]))
+    sim = "--sim" in a
+    a = [x for x in a if x != "--sim"]
+    if not a or a[0] in ("ajuda", "--help"):
+        print(__doc__)
+        return 0
+    if a[0] == "--tipo":
+        print(tipo(Path(a[1])))
+        return 0
+    if a[0] == "--instalar":
+        return instalar(Path(a[1]).expanduser(), sim)
+    return abrir(Path(a[0]).expanduser(), sim)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

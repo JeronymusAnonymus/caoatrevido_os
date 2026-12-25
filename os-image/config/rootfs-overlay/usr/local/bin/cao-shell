@@ -582,14 +582,17 @@ def dock_layout(screen_w, n_apps, n_extra=1):
     fixa (sem deslocar nada). Devolve dict testavel sem ecra."""
     n = max(1, n_apps) + max(0, n_extra)  # + lixo
     avail = max(320, screen_w - 48)
+    # 27.12.33: largura REAL das celulas (padx=1 de cada lado =
+    # +2/celula, separador ~14, margens) - antes subestimava e
+    # o lixo ficava cortado na ponta direita da dock.
     for icon in (44, 40, 36, 32, 28, 24, 20):
         cell = icon + 14
-        width = n * cell + 36  # separador + margens
+        width = n * (cell + 2) + 52
         if width <= avail:
             break
     else:
         icon, cell = 20, 34
-        width = min(avail, n * cell + 36)
+        width = min(avail, n * (cell + 2) + 52)
     return {"icon": icon, "cell": cell, "width": width,
             "height": icon + 58, "hover": icon + 12,
             "label_chars": max(5, cell // 7)}
@@ -631,20 +634,45 @@ ESSENTIAL_DOCK = [
     ("launchpad", "▦", "Launchpad"),
 ]
 
-def dock_pinned(apps_list, safe=False):
-    """Fixas da dock: essenciais garantidos + resto ate 15.
-    Em desktop seguro/recovery so os essenciais (sempre)."""
+DOCK_FAVOURITES = ["lunar", "loja", "notas", "calculadora",
+                   "shield", "mensagens", "mail", "calendario",
+                   "musica", "video", "captura", "tempo",
+                   "monitor", "jogos", "wiki", "ajuda"]
+
+
+def dock_pinned(apps_list, safe=False, cap=24):
+    """Fixas da dock (27.12.33): essenciais + apps INSTALADAS
+    (ext:, Debian/Flatpak/AppImage - antes ficavam atras de ~70
+    apps internas e nunca cabiam no limite de 15, por isso nao
+    apareciam na dock) + favoritas, ate cap. A dock encolhe os
+    icones para caber (dock_layout). Seguro: so essenciais."""
     by_id = {a[0]: a for a in (apps_list or [])}
     pinned = [by_id.get(a[0], a) for a in ESSENTIAL_DOCK]
     if safe:
         return pinned
     seen = {a[0] for a in pinned}
-    for a in (apps_list or []):
-        if len(pinned) >= 15:
-            break
-        if a[0] not in seen:
+
+    def add(a):
+        if a and a[0] not in seen and len(pinned) < cap:
             pinned.append(a); seen.add(a[0])
+
+    for a in (apps_list or []):
+        if str(a[0]).startswith("ext:"):
+            add(a)
+    for app_id in DOCK_FAVOURITES:
+        add(by_id.get(app_id))
+    for a in (apps_list or []):
+        add(a)
     return pinned
+
+
+def trash_count(trash_dir=None):
+    """Quantos itens estao no lixo (puro/testavel)."""
+    files = Path(trash_dir or HOME / ".local" / "share" / "Trash") / "files"
+    try:
+        return sum(1 for _ in files.iterdir())
+    except Exception:
+        return 0
 
 # ---------- janelas externas X11/EWMH (fase 42) ----------
 # Apps de fora do shell (Minecraft/Lunar/Chromium/xterm...) sao
@@ -2346,7 +2374,7 @@ class Shell:
             lab = tk.Label(cell, text=dock_short_label(
                 name, lay["label_chars"]), bg=GLASS, fg=TEXT,
                 font=("DejaVu Sans", 8, "bold"),
-                width=lay["label_chars"], wraplength=lay["cell"] - 2)
+                width=lay["label_chars"])
             lab.pack(pady=(1, 0))
             for w in (b, lab, cell):
                 w.bind("<Button-1>",
@@ -2415,14 +2443,78 @@ class Shell:
                          height=lay["height"] - 26)
         tcell.pack(side="left", padx=1, pady=1)
         tcell.pack_propagate(False)
-        trash = self._icon_label(tcell, "lixo", "♻", lay["icon"], GLASS)
+        n_lixo = trash_count()
+        trash = self._icon_label(tcell, "lixo", "🗑", lay["icon"], GLASS)
         trash.pack()
-        tk.Label(tcell, text="Lixo", bg=GLASS, fg=TEXT,
-                 font=("DejaVu Sans", 8, "bold"),
-                 width=lay["label_chars"],
-                 wraplength=lay["cell"] - 2).pack(pady=(1, 0))
-        trash.bind("<Button-1>", lambda e: self.open_app("ficheiros"))
+        tlab = tk.Label(
+            tcell, text="Lixo" + (f" ({n_lixo})" if n_lixo else ""),
+            bg=GLASS, fg=TEXT, font=("DejaVu Sans", 8, "bold"),
+            width=lay["label_chars"])
+        tlab.pack(pady=(1, 0))
+        for widget in (trash, tlab, tcell):
+            widget.bind("<Button-1>", lambda e: self._open_trash())
+            widget.bind("<Button-3>",
+                        lambda e: self._trash_menu(e))
         self._refresh_dock_dots()
+
+    def _open_trash(self):
+        """Lixo da dock abre a pasta do lixo (nao a Home)."""
+        folder = HOME / ".local" / "share" / "Trash" / "files"
+        folder.mkdir(parents=True, exist_ok=True)
+        if self.restore_window("ficheiros"):
+            pass
+        self.app_ficheiros(str(folder))
+
+    def _trash_menu(self, event):
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label="Abrir o lixo",
+                         command=self._open_trash)
+        menu.add_command(label="Esvaziar o lixo…",
+                         command=self._empty_trash)
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _empty_trash(self):
+        n = trash_count()
+        if not n:
+            self.notify("Lixo", "O lixo ja esta vazio.", "ficheiros")
+            return
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.geometry(f"420x190+{(self.W - 420) // 2}+{(self.H - 190) // 2}")
+        win.configure(bg=GLASS)
+        tk.Label(win, text=f"Esvaziar o lixo ({n} item(ns))?",
+                 bg=GLASS, fg=TEXT,
+                 font=("DejaVu Sans", 15, "bold")).pack(pady=(26, 8))
+        tk.Label(win, text="Apaga para sempre. Nao da para recuperar.",
+                 bg=GLASS, fg=MUTED).pack()
+        row = tk.Frame(win, bg=GLASS)
+        row.pack(pady=22)
+
+        def empty():
+            base = HOME / ".local" / "share" / "Trash"
+            for sub in ("files", "info"):
+                folder = base / sub
+                try:
+                    for item in folder.iterdir():
+                        if item.is_dir() and not item.is_symlink():
+                            shutil.rmtree(item, ignore_errors=True)
+                        else:
+                            item.unlink(missing_ok=True)
+                except Exception:
+                    pass
+            win.destroy()
+            self.notify("Lixo", "Lixo esvaziado.", "ficheiros")
+            self._dock_sig = None
+            self._rebuild_dock()
+
+        tk.Button(row, text="Cancelar", bg=GLASS_LIGHT, fg=TEXT,
+                  borderwidth=0, padx=18, pady=9,
+                  command=win.destroy).pack(side="left", padx=8)
+        tk.Button(row, text="Esvaziar", bg="#c0392b", fg="white",
+                  borderwidth=0, padx=18, pady=9,
+                  command=empty).pack(side="left", padx=8)
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.focus_force()
 
     def _dock_cell(self, dock, lay, app_id, icon, name):
         icon_id = self._app_icon_id(app_id)
@@ -2431,30 +2523,37 @@ class Shell:
         cell.pack(side="left", padx=1, pady=1)
         cell.pack_propagate(False)
         b = self._icon_label(cell, icon_id, icon, lay["icon"], GLASS)
+        if str(app_id).startswith("ext:"):
+            real = self._ext_icon_image(app_id, lay["icon"])
+            if real is not None:
+                b.config(image=real, text="")
         b.pack()
         lab = tk.Label(cell,
                        text=dock_short_label(name, lay["label_chars"]),
                        bg=GLASS, fg=TEXT,
                        font=("DejaVu Sans", 8, "bold"),
-                       width=lay["label_chars"],
-                       wraplength=lay["cell"] - 2, anchor="center")
+                       width=lay["label_chars"], anchor="center")
         lab.pack(pady=(1, 0))
         for widget in (b, lab, cell):
             widget.bind("<Button-1>",
                         lambda e, a=app_id: self.open_app(a))
             widget.bind("<Button-3>", lambda e, a=app_id, n=name:
                         self._dock_menu(e, a, n))
-        def dock_hover(_e, btn=b, iid=icon_id):
+        def dock_hover(_e, btn=b, iid=icon_id, aid=app_id):
             if self.cfg.get("reduced_motion"):
                 btn.config(bg=self.accent)
                 return
-            big = self._icon_image(iid, lay["hover"])
+            big = (self._ext_icon_image(aid, lay["hover"])
+                   if str(aid).startswith("ext:")
+                   else self._icon_image(iid, lay["hover"]))
             if big is not None:
                 btn.config(image=big)
             else:
                 btn.config(font=("DejaVu Sans", 30), bg=self.accent)
-        def dock_leave(_e, btn=b, iid=icon_id):
-            small = self._icon_image(iid, lay["icon"])
+        def dock_leave(_e, btn=b, iid=icon_id, aid=app_id):
+            small = (self._ext_icon_image(aid, lay["icon"])
+                     if str(aid).startswith("ext:")
+                     else self._icon_image(iid, lay["icon"]))
             if small is not None:
                 btn.config(image=small, bg=GLASS)
             else:
@@ -2481,7 +2580,7 @@ class Shell:
             text=dock_short_label(_ext_label(w["title"], w["cls"]),
                                   lay["label_chars"]),
             bg=GLASS, fg=TEXT, font=("DejaVu Sans", 8, "bold"),
-            width=lay["label_chars"], wraplength=lay["cell"] - 2,
+            width=lay["label_chars"],
             anchor="center")
         lab.pack(pady=(1, 0))
         dot = tk.Label(
@@ -11044,19 +11143,38 @@ class Shell:
             # Avisos desligados / Nao incomodar / Foco (fase 16):
             # fica só no centro de notificações, sem toast.
             return
+        old = getattr(self, "_toast", None)
+        if old is not None:
+            try:
+                if old.winfo_exists():
+                    old.destroy()
+            except Exception:
+                pass
         toast = tk.Toplevel(self.root)
+        self._toast = toast
         toast.overrideredirect(True)
-        toast.geometry(f"360x86+{self.W - 380}+46")
+        toast.geometry(f"360x92+{self.W - 380}+46")
         toast.configure(bg=GLASS)
-        tk.Label(toast, text=title, bg=GLASS, fg=TEXT, anchor="w",
+        head = tk.Frame(toast, bg=GLASS)
+        head.pack(fill="x", padx=14, pady=(10, 2))
+        tk.Label(head, text=title, bg=GLASS, fg=TEXT, anchor="w",
                  font=("DejaVu Sans", 12, "bold")).pack(
-                     fill="x", padx=14, pady=(10, 2))
-        tk.Label(toast, text=body, bg=GLASS, fg=MUTED, anchor="w",
-                 wraplength=330, justify="left",
-                 font=("DejaVu Sans", 10)).pack(fill="x", padx=14)
-        toast.bind("<Button-1>", lambda e: (
-            toast.destroy(), app and self.open_app(app)))
-        toast.after(6000, lambda: toast.winfo_exists() and toast.destroy())
+                     side="left", fill="x", expand=True)
+        # 27.12.33: botao X para fechar a notificacao (pedido do
+        # Miguel: Escape nao fechava as notificacoes da barra).
+        tk.Button(head, text="✕", bg=GLASS_LIGHT, fg=TEXT,
+                  borderwidth=0, padx=9, pady=2,
+                  font=("DejaVu Sans", 12, "bold"),
+                  command=toast.destroy).pack(side="right")
+        body_lab = tk.Label(toast, text=body, bg=GLASS, fg=MUTED,
+                            anchor="w", wraplength=330, justify="left",
+                            font=("DejaVu Sans", 10))
+        body_lab.pack(fill="x", padx=14)
+        for widget in (toast, head, body_lab):
+            widget.bind("<Button-1>", lambda e: (
+                toast.destroy(), app and self.open_app(app)))
+        toast.bind("<Escape>", lambda e: toast.destroy())
+        toast.after(8000, lambda: toast.winfo_exists() and toast.destroy())
 
     def _refresh_bell(self):
         if not hasattr(self, "bell_label"):
@@ -11084,19 +11202,51 @@ class Shell:
                                 top.get("body", ""), top.get("app"))
         self.root.after(15000, self._poll_notifications)
 
+    def _close_notifications(self, _event=None):
+        for attr in ("_notif_win", "_toast"):
+            win = getattr(self, attr, None)
+            if win is not None:
+                try:
+                    if win.winfo_exists():
+                        win.destroy()
+                except Exception:
+                    pass
+                setattr(self, attr, None)
+
     def notifications_centre(self):
+        # Clicar outra vez no sino fecha; Escape fecha sempre
+        # (bind_all: o foco pode estar noutra janela/widget).
+        existing = getattr(self, "_notif_win", None)
+        if existing is not None:
+            try:
+                if existing.winfo_exists():
+                    existing.destroy()
+                    self._notif_win = None
+                    return
+            except Exception:
+                pass
+        if not getattr(self, "_notif_esc_bound", False):
+            self._notif_esc_bound = True
+            self.root.bind_all("<Escape>",
+                               self._close_notifications, add="+")
         win = tk.Toplevel(self.root)
+        self._notif_win = win
         win.overrideredirect(True)
         win.geometry(f"380x{self.H - 120}+{self.W - 396}+42")
         win.configure(bg=GLASS)
         unread = sum(1 for i in self._load_notifications()
                      if not i.get("read"))
-        tk.Label(win, text=f"Notificações ({unread} por ler)",
+        head = tk.Frame(win, bg=GLASS)
+        head.pack(fill="x", padx=16, pady=(14, 2))
+        tk.Label(head, text=f"Notificações ({unread} por ler)",
                  bg=GLASS, fg=TEXT,
-                 font=("DejaVu Sans", 16, "bold")).pack(
-                     anchor="w", padx=16, pady=(14, 2))
-        tk.Label(win, text="Clica num cartão para abrir a app. "
-                           "Escape fecha.",
+                 font=("DejaVu Sans", 16, "bold")).pack(side="left")
+        tk.Button(head, text="✕", bg=GLASS_LIGHT, fg=TEXT,
+                  borderwidth=0, padx=11, pady=3,
+                  font=("DejaVu Sans", 13, "bold"),
+                  command=lambda: self._close_notifications()).pack(
+                      side="right")
+        tk.Label(win, text="✕ apaga · Escape fecha",
                  bg=GLASS, fg=MUTED).pack(anchor="w", padx=16,
                                            pady=(0, 10))
         items = self._load_notifications()
@@ -11111,10 +11261,26 @@ class Shell:
             card.pack(fill="x", padx=14, pady=5)
             when = time.strftime("%d %b %H:%M",
                                  time.localtime(item.get("time", 0)))
-            tk.Label(card, text=item.get("title", ""), bg=GLASS,
+            chead = tk.Frame(card, bg=GLASS_LIGHT)
+            chead.pack(fill="x", padx=12, pady=(8, 0))
+            tk.Label(chead, text=item.get("title", ""), bg=GLASS_LIGHT,
                      fg=TEXT, anchor="w",
                      font=("DejaVu Sans", 12, "bold")).pack(
-                         fill="x", padx=12, pady=(8, 0))
+                         side="left", fill="x", expand=True)
+
+            def dismiss(card=card, item=item):
+                own = [i for i in self._load_notifications()
+                       if i.get("source") != "cao"
+                       and not (i.get("time") == item.get("time")
+                                and i.get("title") == item.get("title"))]
+                self._save_notifications(own)
+                self._refresh_bell()
+                card.destroy()
+
+            tk.Button(chead, text="✕", bg=GLASS, fg=TEXT,
+                      borderwidth=0, padx=8, pady=1,
+                      font=("DejaVu Sans", 11, "bold"),
+                      command=dismiss).pack(side="right")
             tk.Label(card, text=f"{item.get('body', '')}  ·  {when}",
                      bg=GLASS_LIGHT, fg=MUTED, anchor="w", wraplength=330,
                      justify="left").pack(fill="x", padx=12, pady=(0, 8))
@@ -12085,10 +12251,18 @@ def _telefone_confiavel():
         return False
 
 
+def _start_desktop_widgets(self):
+    """27.12.33: o desktop (widgets/Ask PAixel) so arranca
+    depois de iniciar sessao - boot -> lock -> login -> desktop."""
+    if getattr(self, "_widgets_started", False):
+        return
+    self._widgets_started = True
+    self.root.after(400, self._desktop_widget)
+    self.root.after(900, self._desktop_widgets_fase10)
+
+
 def _fase7_start(self):
     self._boot_splash()
-    self.root.after(2500, self._desktop_widget)
-    self.root.after(3000, self._desktop_widgets_fase10)
     self.root.after(4000, self._check_security_alert)
 
 
@@ -12240,76 +12414,177 @@ def hacked_warning(self, alert):
               pady=11).pack(side="left", padx=8)
 
 
+def _blurred_login_wallpaper(cfg, width, height):
+    """Wallpaper do login: o MESMO do bloqueio/desktop, com blur
+    (27.12.33, pedido do Miguel) e ligeiramente escurecido para
+    o texto ler. Devolve imagem PIL ou None."""
+    try:
+        from PIL import Image, ImageEnhance, ImageFilter
+        img = Image.open(_lock_wallpaper_path(cfg)).convert("RGB")
+        scale = max(width / img.width, height / img.height)
+        img = img.resize((round(img.width * scale),
+                          round(img.height * scale)), Image.LANCZOS)
+        left = (img.width - width) // 2
+        top = (img.height - height) // 2
+        img = img.crop((left, top, left + width, top + height))
+        # blur a serio: encolhe, desfoca, volta ao tamanho
+        small = img.resize((max(1, width // 8), max(1, height // 8)),
+                           Image.LANCZOS)
+        img = small.resize((width, height), Image.BICUBIC).filter(
+            ImageFilter.GaussianBlur(14))
+        return ImageEnhance.Brightness(img).enhance(0.72)
+    except Exception:
+        return None
+
+
+def _user_avatar_path(cfg, user=None):
+    """Cara associada ao utilizador: foto guardada no perfil,
+    ~/.face, AccountsService, ou o icone C_A para o Miguel."""
+    for key in ("avatar", "profile_photo", "avatar_path"):
+        chosen = (cfg or {}).get(key)
+        if chosen and Path(chosen).is_file():
+            return Path(chosen)
+    home = Path.home()
+    candidates = [home / ".config" / "cao" / "avatar.png",
+                  home / ".config" / "cao" / "avatar.jpg",
+                  home / ".face", home / ".face.icon"]
+    if user:
+        candidates.append(Path("/var/lib/AccountsService/icons") / user)
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    if is_admin():
+        cao_icon = ICON_DIR / "cao.png"
+        if cao_icon.is_file():
+            return cao_icon
+    return None
+
+
+def _avatar_photo(cfg, size=112, user=None):
+    """Avatar circular (PIL->PhotoImage) ou None p/ iniciais."""
+    path = _user_avatar_path(cfg, user)
+    if not path:
+        return None
+    try:
+        from PIL import Image, ImageDraw, ImageTk
+        img = Image.open(path).convert("RGBA")
+        scale = max(size / img.width, size / img.height)
+        img = img.resize((round(img.width * scale),
+                          round(img.height * scale)), Image.LANCZOS)
+        left = (img.width - size) // 2
+        top = (img.height - size) // 2
+        img = img.crop((left, top, left + size, top + size))
+        mask = Image.new("L", (size, size), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, size, size), fill=255)
+        img.putalpha(mask)
+        return ImageTk.PhotoImage(img)
+    except Exception:
+        return None
+
+
 def login_screen_fase7(self, login=False):
+    """Inicio de sessao (27.12.33): wallpaper com blur + cara do
+    utilizador. Boot -> bloqueio (wallpaper nitido) -> login
+    (mesmo wallpaper desfocado) -> so entao o desktop."""
     win = tk.Toplevel(self.root)
     win.attributes("-fullscreen", True)
+    win.geometry("%dx%d+0+0" % (self.W, self.H))
     win.configure(bg=self.bg_dark)
+    win.lift()
     win.grab_set()
-    tk.Label(win, text=time.strftime("%H:%M"), bg=self.bg_dark, fg="white",
-             font=("DejaVu Sans", 64, "bold")).pack(pady=(70, 2))
-    tk.Label(win, text=time.strftime("%A, %d de %B"), bg=self.bg_dark,
-             fg=MUTED, font=("DejaVu Sans", 15)).pack()
-    tk.Label(win, text="Local Profile", bg=self.bg_dark, fg=MUTED,
-             font=("DejaVu Sans", 13)).pack(pady=(44, 2))
-    self._icon_label(win, "def-contas", "☺", 84, self.bg_dark, 54,
-                     cursor="").pack()
-    name_row = tk.Frame(win, bg=self.bg_dark)
-    name_row.pack(pady=6)
-    tk.Label(name_row, text=local_profile_name(self.cfg),
-             bg=self.bg_dark, fg="white",
-             font=("DejaVu Sans", 20, "bold")).pack(side="left", padx=6)
+    canvas = tk.Canvas(win, width=self.W, height=self.H,
+                       highlightthickness=0, bg=self.bg_dark)
+    canvas.place(x=0, y=0)
+    blurred = _blurred_login_wallpaper(self.cfg, self.W, self.H)
+    if blurred is not None:
+        try:
+            from PIL import ImageTk
+            win._login_img = ImageTk.PhotoImage(blurred)
+            canvas.create_image(0, 0, anchor="nw", image=win._login_img)
+        except Exception:
+            pass
+    cx = self.W // 2
+    y = max(40, self.H // 2 - 330)
+    canvas.create_text(cx, y, anchor="center", fill="white",
+                       font=("DejaVu Sans", 56, "bold"),
+                       text=time.strftime("%H:%M"))
+    canvas.create_text(cx, y + 52, anchor="center", fill="#e8e8ee",
+                       font=("DejaVu Sans", 15), text=_pt_date())
+    # Cara do utilizador (foto associada ou iniciais)
+    avatar = _avatar_photo(self.cfg, 112,
+                           os.environ.get("USER") or None)
+    ay = y + 150
+    if avatar is not None:
+        win._avatar_img = avatar
+        canvas.create_image(cx, ay, anchor="center", image=avatar)
+    else:
+        canvas.create_oval(cx - 56, ay - 56, cx + 56, ay + 56,
+                           fill=self.accent, outline="white", width=3)
+        initials = "".join(w[0] for w in
+                           local_profile_name(self.cfg).split()[:2]).upper()
+        canvas.create_text(cx, ay, anchor="center", fill="white",
+                           font=("DejaVu Sans", 40, "bold"),
+                           text=initials or "☺")
+    name = local_profile_name(self.cfg)
     if is_admin():
-        tk.Label(name_row, text=" Tag: ADMIN ", bg=self.accent,
-                 fg="white", font=("DejaVu Sans", 11, "bold")).pack(
-                     side="left")
-    # Fase 40: seletor de utilizador (contas reais deste PC).
-    # A sessao grafica e da conta que fez login na consola;
-    # escolher outra conta explica a troca (logout + login).
+        name += "  ·  ADMIN"
+    canvas.create_text(cx, ay + 88, anchor="center", fill="white",
+                       font=("DejaVu Sans", 22, "bold"), text=name)
+    canvas.create_text(cx, ay + 116, anchor="center", fill="#d8d8e2",
+                       font=("DejaVu Sans", 12), text="Local Profile")
     _users = human_users()
     _current = os.environ.get("USER") or ""
+    wy = ay + 150
     if len(_users) > 1:
-        chooser = tk.Frame(win, bg=self.bg_dark)
-        chooser.pack(pady=(2, 4))
-        tk.Label(chooser, text="Utilizador:", bg=self.bg_dark,
-                 fg=MUTED, font=("DejaVu Sans", 11)).pack(side="left",
-                                                           padx=4)
+        chooser = tk.Frame(win, bg=GLASS)
+        chooser.place(relx=0.5, y=wy, anchor="center")
         for _u in _users:
             _sel = (_u == _current)
             tk.Label(chooser, text=("● " if _sel else "○ ") + _u,
                      bg=self.accent if _sel else GLASS_LIGHT,
                      fg="white", font=("DejaVu Sans", 12, "bold"),
                      padx=12, pady=5).pack(side="left", padx=3)
+        wy += 52
     mode = {"pin": bool(self.cfg.get("pin_hash"))}
     entry = tk.Entry(win, show="●", font=("DejaVu Sans", 18),
                      justify="center", bg=GLASS_LIGHT, fg=TEXT,
                      insertbackground=TEXT, borderwidth=0, width=20)
-    entry.pack(ipady=11, pady=8)
+    entry.place(relx=0.5, y=wy + 24, anchor="center", height=48)
     entry.focus_force()
-    msg = tk.Label(win, text="", bg=self.bg_dark, fg=MUTED,
-                   font=("DejaVu Sans", 11), wraplength=640,
-                   justify="center")
-    msg.pack(pady=6)
-    usb_msg = tk.Label(win, text="", bg=self.bg_dark, fg=self.accent_soft,
-                       font=("DejaVu Sans", 12, "bold"))
-    usb_msg.pack(pady=2)
+    msg_id = canvas.create_text(cx, wy + 72, anchor="center",
+                                fill="#e8e8ee", width=680,
+                                font=("DejaVu Sans", 11), text="")
+    usb_id = canvas.create_text(cx, wy + 98, anchor="center",
+                                fill=self.accent_soft,
+                                font=("DejaVu Sans", 12, "bold"), text="")
+
+    def set_msg(text, fill="#e8e8ee"):
+        if win.winfo_exists():
+            canvas.itemconfig(msg_id, text=text, fill=fill)
+
     def describe():
         if mode["pin"]:
-            msg.config(text="Escreve o PIN e prime Enter.")
+            set_msg("Escreve o PIN e prime Enter.")
         else:
-            msg.config(text="Palavra-passe de bloqueio "
-                            "(Definições → Contas; omissão: cao).")
+            set_msg("Palavra-passe de bloqueio "
+                    "(Definições → Contas; omissão: cao).")
         if self.cfg.get("usb_key_hash"):
-            usb_msg.config(text="Insere a tua chave USB para entrar…")
+            canvas.itemconfig(usb_id,
+                              text="Insere a tua chave USB para entrar…")
     describe()
+
     def succeed():
         self._som("desbloquear")
         if win.winfo_exists():
             win.grab_release()
             win.destroy()
+        # Desktop so depois de iniciar sessao.
+        self._start_desktop_widgets()
         if login and needs_first_setup(self.cfg):
             self.app_config_inicial()
         elif login and journey_should_show(self.cfg):
             self.app_assistente(intro=True)
+
     def unlock(_e=None):
         given = entry.get()
         if mode["pin"]:
@@ -12322,32 +12597,39 @@ def login_screen_fase7(self, login=False):
         if ok:
             succeed()
         else:
-            msg.config(text=("PIN errado. Tenta outra vez." if mode["pin"]
-                             else "Palavra-passe errada. Tenta outra vez."),
-                       fg="#ff8a80")
+            set_msg("PIN errado. Tenta outra vez." if mode["pin"]
+                    else "Palavra-passe errada. Tenta outra vez.",
+                    "#ff8a80")
             entry.delete(0, "end"); self._som("erro")
+
     entry.bind("<Return>", unlock)
     tk.Button(win, text="Entrar →", bg=self.accent, fg="white",
-              borderwidth=0, padx=24, pady=10, command=unlock).pack(pady=6)
+              borderwidth=0, padx=24, pady=10,
+              command=unlock).place(relx=0.5, y=wy + 138,
+                                    anchor="center")
+
     def forgot():
-        # Forgot?: cai para a palavra-passe (nunca fica sem saída).
         mode["pin"] = False
         entry.delete(0, "end")
         describe()
-        msg.config(text="Sem PIN: usa a palavra-passe de bloqueio. "
-                        "Podes definir um PIN novo em Definições → Contas.",
-                   fg=MUTED)
-    tk.Button(win, text="Forgot?", bg=self.bg_dark, fg=MUTED,
-              borderwidth=0, command=forgot).pack()
+        set_msg("Sem PIN: usa a palavra-passe de bloqueio. "
+                "Podes definir um PIN novo em Definições → Contas.")
+
+    tk.Button(win, text="Forgot?", bg=GLASS, fg="white",
+              borderwidth=0, command=forgot).place(
+                  relx=0.5, y=wy + 182, anchor="center")
+
     def poll_usb():
         if not win.winfo_exists():
             return
         if _find_usb_key(self.cfg):
-            usb_msg.config(text="Chave USB reconhecida. Bem-vindo!")
+            canvas.itemconfig(usb_id,
+                              text="Chave USB reconhecida. Bem-vindo!")
             win.after(700, succeed)
             return
         if _telefone_confiavel():
-            usb_msg.config(text="Telefone confiavel ligado. Bem-vindo!")
+            canvas.itemconfig(
+                usb_id, text="Telefone confiavel ligado. Bem-vindo!")
             win.after(700, succeed)
             return
         win.after(1200, poll_usb)
@@ -12477,6 +12759,7 @@ def lock_screen_fase7(self, login=False):
             state["sliding"] = True
             win.grab_release()
             win.destroy()
+            self._start_desktop_widgets()
             if login and not self.cfg.get("assistant_intro_done"):
                 self.app_assistente(intro=True)
             return
@@ -13156,6 +13439,7 @@ def app_noter(self):
 
 
 Shell._fase7_start = _fase7_start
+Shell._start_desktop_widgets = _start_desktop_widgets
 
 def app_autobuild(self):
     """C_A AutoBuild: o OS propõe melhorias a si mesmo (fase 8).
