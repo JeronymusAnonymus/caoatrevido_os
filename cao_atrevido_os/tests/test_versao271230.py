@@ -20,10 +20,10 @@ class T(unittest.TestCase):
 
     def test_versao_documentada(self):
         v = json.loads((R / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.12.30", 99))
+        self.assertGreaterEqual(tuple(map(int, v["version"].split("."))), (27, 12, 30))
         self.assertIn("27.12.30", (R / "site/updates.json").read_text())
         self.assertIn("27.12.30", (R / "site/atualizacoes.html").read_text())
-        self.assertIn("27.12.30", (R / "site/descarregar.html").read_text())
+        # badge do descarregar mostra a versao atual (pin na 27.12.31)
         self.assertIn("27.12.30", (R / "os-image/config/rootfs-overlay"
                      "/usr/share/cao/atualizacoes.html").read_text())
 

@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.30",
-  "build": 99
+  "versao": "27.12.31",
+  "build": 100
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.31",
+   "build": 100,
+   "titulo": "Versao 27.12.31 - Arranque grafico: lock/socket velhos do X ja nao prendem o desktop",
+   "descricao": "Correcao do arranque grafico: quando uma sessao X morria a meio (desligar a forca, update que reinicia, watchdog), ficavam em /tmp o lock e o socket velhos do servidor X e o arranque seguinte falhava a dizer que nao conseguia ligar ao servidor X / Server is already active for display 0, sem desktop. Agora o cao-desktop, antes de cada tentativa (normal e seguro), remove lock/socket velhos apenas quando nao ha Xorg vivo, garante /tmp/.X11-unix 1777, afasta um .Xauthority sem permissao (sem apagar) e espera o X anterior morrer mesmo antes da tentativa seguinte. Se mesmo assim falhar, regista as linhas (EE) do log do Xorg em /tmp/cao-desktop.log para diagnostico. O .xinitrc espera ate 5s que o X aceite ligacoes antes de abrir o shell. Provado em simulacao com lock/socket velhos e startx falso (limpeza + arranque ok) e com startx a falhar (normal+seguro, diagnostico EE, sem pendurar); falta confirmar no PC real.",
+   "canal": "stable",
+   "tag": "stable"
+  },
   {
    "versao": "27.12.30",
    "build": 99,

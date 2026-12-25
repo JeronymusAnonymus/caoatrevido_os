@@ -2,6 +2,20 @@
 # Sessão gráfica C_A OS: Openbox por baixo do shell do C_A
 # (dock/menus/Launchpad estilo Tahoe). Sair do shell termina o X.
 export LANG=pt_PT.UTF-8
+# 27.12.31: esperar o servidor X aceitar ligacoes antes de
+# abrir janelas. Sem isto, numa maquina lenta o shell podia
+# arrancar antes de o X estar pronto e morrer com "nao
+# consegue ligar ao servidor X". Max ~5s; se mesmo assim nao
+# responder, regista e continua (o supervisor do shell trata).
+if command -v xset >/dev/null 2>&1; then
+    CAO_X_ESPERA=0
+    while ! xset q >/dev/null 2>&1 && [ "$CAO_X_ESPERA" -lt 25 ]; do
+        sleep 0.2; CAO_X_ESPERA=$((CAO_X_ESPERA + 1))
+    done
+    if ! xset q >/dev/null 2>&1; then
+        echo "$(date '+%F %T') xinitrc: X nao respondeu em 5s (DISPLAY=${DISPLAY:-?})" >>/tmp/cao-shell.log 2>/dev/null || true
+    fi
+fi
 xsetroot -solid "#2a1206" 2>/dev/null || true
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 if [ ! -d "$XDG_RUNTIME_DIR" ]; then

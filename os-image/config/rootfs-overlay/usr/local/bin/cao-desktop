@@ -2,9 +2,20 @@
 # Sessao grafica com autocura (fase 48, watchdog fase 43 mantido): normal -> seguro
 # (driver generico) -> erro para o menu de recuperacao.
 # Plymouth tem timeout: nunca segura o ecra para sempre.
+# 27.12.31: lock/socket/Xauthority velhos de uma sessao X que
+# morreu a meio (desligar a forca, update que reinicia, watchdog
+# que mata o X) faziam o arranque seguinte falhar com "nao
+# consegue ligar ao servidor X" / "Server is already active for
+# display 0" - /tmp nao e limpo entre arranques. Agora limpa-se
+# o que esta morto antes de cada tentativa (nunca com X vivo).
 set -u
 cd /opt/cao-os 2>/dev/null || cd "$HOME" || exit 1
 LOG="${CAO_BOOT_LOG:-/tmp/cao-desktop.log}"
+GRAFICO_OK="${CAO_GRAFICO_OK:-/tmp/cao-grafico-ok}"
+X_LOCK="${CAO_X_LOCK:-/tmp/.X0-lock}"
+X_SOCKDIR="${CAO_X_SOCKDIR:-/tmp/.X11-unix}"
+X_SOCK="${CAO_X_SOCK:-$X_SOCKDIR/X0}"
+XINITRC="${CAO_XINITRC:-/home/cao/.xinitrc}"
 log() { echo "$(date '+%F %T') cao-desktop: $*" >>"$LOG" 2>/dev/null; echo "cao-desktop: $*" >&2; }
 if [ -n "${DISPLAY:-}" ]; then exec python3 main.py "$@"; fi
 
@@ -13,22 +24,94 @@ plymouth_fora() {
         plymouth quit --retain-splash 2>/dev/null || plymouth quit 2>/dev/null || true
     fi
 }
-# Timeout do Plymouth: se em 45s o X nao subiu, fecha o splash
+
+x_vivo() { pgrep -x Xorg >/dev/null 2>&1; }
+
+# Espera o X anterior morrer mesmo antes da tentativa seguinte:
+# sem isto a tentativa "seguro" batia no servidor ainda a fechar
+# ("already active" / "unable to connect to X server").
+esperar_x_morto() {
+    N=0
+    while x_vivo && [ "$N" -lt 50 ]; do sleep 0.2; N=$((N + 1)); done
+    if x_vivo; then log "Xorg anterior ainda vivo apos 10s"; fi
+}
+
+limpar_x_velho() {
+    if x_vivo; then
+        log "Xorg vivo: lock/socket nao sao tocados"
+        return 0
+    fi
+    if [ -e "$X_LOCK" ]; then
+        PID=$(tr -dc '0-9' <"$X_LOCK" 2>/dev/null || true)
+        if [ -n "$PID" ] && [ -d "/proc/$PID" ] && \
+           [ "$(cat "/proc/$PID/comm" 2>/dev/null)" = "Xorg" ]; then
+            log "lock do X pertence a Xorg vivo (pid $PID): nao limpo"
+            return 0
+        fi
+        if rm -f "$X_LOCK" 2>/dev/null; then
+            log "lock velho do X removido (pid ${PID:-?} ja nao e Xorg)"
+        else
+            log "AVISO: nao consegui remover lock velho $X_LOCK"
+        fi
+    fi
+    # Socket sem servidor: cliente liga e recebe recusado.
+    if [ -e "$X_SOCK" ] && rm -f "$X_SOCK" 2>/dev/null; then
+        log "socket velho do X removido ($X_SOCK)"
+    fi
+    # O diretorio dos sockets tem de existir e ser 1777; se uma
+    # sessao anterior o deixou com dono/permissoes erradas, os
+    # clientes nao conseguem ligar ao servidor.
+    mkdir -p "$X_SOCKDIR" 2>/dev/null || true
+    chmod 1777 "$X_SOCKDIR" 2>/dev/null || \
+        log "AVISO: sem permissao para chmod 1777 em $X_SOCKDIR (dono pode ser outro)"
+    # .Xauthority de outra conta (ex.: criado por root num sudo
+    # antigo): o xauth nao consegue escrever e a sessao morre com
+    # erro de autorizacao/ligacao. Afasta (nao apaga) e o startx
+    # cria um novo do utilizador.
+    if [ -e "$HOME/.Xauthority" ] && { [ ! -r "$HOME/.Xauthority" ] || [ ! -w "$HOME/.Xauthority" ]; }; then
+        VELHO="$HOME/.Xauthority.velho-$(date +%s)"
+        if mv "$HOME/.Xauthority" "$VELHO" 2>/dev/null; then
+            log ".Xauthority sem permissao afastado para $VELHO"
+        else
+            log "AVISO: .Xauthority sem permissao e nao deu para afastar"
+        fi
+    fi
+    if [ ! -w "$HOME" ]; then
+        log "AVISO: HOME nao e gravavel ($HOME) - sessao X pode falhar"
+    fi
+}
+
+# Diagnostico honesto apos falha: linhas (EE) do log do Xorg para
+# o log de arranque e para o ecra, em vez de so "nao ligou".
+diagnostico_x() {
+    for XL in "$HOME/.local/share/xorg/Xorg.0.log" /var/log/Xorg.0.log; do
+        if [ -r "$XL" ]; then
+            log "erros do Xorg em $XL:"
+            grep -E '\(EE\)' "$XL" 2>/dev/null | tail -5 | \
+                while IFS= read -r LINHA; do log "  $LINHA"; done
+            return 0
+        fi
+    done
+    log "sem log do Xorg legivel para diagnostico"
+}
+
+# Timeout do Plymouth: se em 180s o X nao subiu, fecha o splash
 # a serio para o terminal/menu aparecer (nunca ecra preso).
-( sleep 180; if [ ! -e /tmp/.X0-lock ] && ! pgrep -f "startx|Xorg|cao-shell" >/dev/null 2>&1; then
-    log "plymouth timeout 180s sem X nem desktop a tentar - a fechar splash"
+( sleep "${CAO_PLY_WATCHDOG_SEG:-180}"; if [ ! -e "$X_LOCK" ] && ! pgrep -f "startx|Xorg|cao-shell" >/dev/null 2>&1; then
+    log "plymouth timeout sem X nem desktop a tentar - a fechar splash"
     plymouth quit 2>/dev/null || true
     command -v cao-recuperar >/dev/null 2>&1 && cao-recuperar falha plymouth-timeout >/dev/null 2>&1 || true
   fi ) &
 PLY_WD=$!
 
 tentar() {
-    # $1 = normal|seguro ; watchdog X 60s por tentativa
-    rm -f /tmp/cao-grafico-ok
-    ( sleep 45; if [ ! -e /tmp/cao-grafico-ok ]; then
-        log "desktop nao desenhou em 45s ($1) - watchdog mata X preso"
+    # $1 = normal|seguro ; watchdog X 45s por tentativa
+    rm -f "$GRAFICO_OK"
+    limpar_x_velho
+    ( sleep "${CAO_WATCHDOG_SEG:-45}"; if [ ! -e "$GRAFICO_OK" ]; then
+        log "desktop nao desenhou a tempo ($1) - watchdog mata X preso"
         pkill -f "cao-shell" 2>/dev/null || true
-        pkill -f "startx" 2>/dev/null || true; pkill Xorg 2>/dev/null || true
+        pkill -f "startx" 2>/dev/null || true; pkill -x Xorg 2>/dev/null || true
       fi ) &
     WD=$!
     INICIO=$(date +%s)
@@ -46,16 +129,18 @@ Section "Screen"
     DefaultDepth 24
 EndSection
 EOF
-        CAO_SAFE_DESKTOP=1 startx /home/cao/.xinitrc -- :0 vt1 -nolisten tcp -config "$CONF"
+        CAO_SAFE_DESKTOP=1 startx "$XINITRC" -- :0 vt1 -nolisten tcp -config "$CONF"
     else
-        startx /home/cao/.xinitrc -- :0 vt1 -nolisten tcp
+        startx "$XINITRC" -- :0 vt1 -nolisten tcp
     fi
     rc=$?; kill "$WD" 2>/dev/null || true
     DUR=$(( $(date +%s) - INICIO ))
-    log "tentativa $1 rc=$rc duracao=${DUR}s grafico_ok=$([ -e /tmp/cao-grafico-ok ] && echo sim || echo nao)"
+    log "tentativa $1 rc=$rc duracao=${DUR}s grafico_ok=$([ -e "$GRAFICO_OK" ] && echo sim || echo nao)"
     # Sessao que viveu >20s ou marcou grafico OK = sucesso,
     # mesmo que o utilizador saia com erro depois.
-    if [ -e /tmp/cao-grafico-ok ] || [ "$DUR" -gt 20 ]; then return 0; fi
+    if [ -e "$GRAFICO_OK" ] || [ "$DUR" -gt 20 ]; then return 0; fi
+    esperar_x_morto
+    diagnostico_x
     return 1
 }
 
