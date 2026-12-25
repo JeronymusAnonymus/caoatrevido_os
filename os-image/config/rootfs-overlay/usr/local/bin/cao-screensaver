@@ -108,6 +108,22 @@ def run():
     return 0
 
 
+def run_terminal(seconds=None):
+    """Screensaver sem ambiente grafico: C_A a saltar no terminal."""
+    import shutil,time
+    w,h=shutil.get_terminal_size((80,24)); x,y,vx,vy=2,2,1,1; label="C_A"
+    start=time.time()
+    try:
+        print("\033[?25l\033[2J",end="")
+        while seconds is None or time.time()-start<seconds:
+            x,y,vx,vy,hit=bounce(x,y,vx,vy,w,h,len(label))
+            if y>=h-1: y,vy=h-2,-abs(vy)
+            print(f"\033[H\033[2J\033[{y+1};{x+1}H{label}",end="",flush=True)
+            time.sleep(0.08)
+    except KeyboardInterrupt: pass
+    finally: print("\033[?25h\033[H\033[2J",end="")
+    return 0
+
 def main(argv):
     cfg = load_cfg()
     cmd = argv[0] if argv else "agora"
@@ -125,9 +141,11 @@ def main(argv):
         save_cfg(cfg)
         print(f"Screensaver apos {cfg['minutes']} min de inatividade")
         return 0
+    if cmd in ("--screensaver","terminal","--terminal"):
+        return run_terminal(float(argv[1]) if len(argv)>1 else None)
     if cmd == "agora":
-        return run()
-    print("Uso: cao-screensaver [agora|ligar|desligar|estado|minutos N]")
+        return run() if os.environ.get("DISPLAY") else run_terminal()
+    print("Uso: cao-screensaver [agora|--screensaver|ligar|desligar|estado|minutos N]")
     return 2
 
 

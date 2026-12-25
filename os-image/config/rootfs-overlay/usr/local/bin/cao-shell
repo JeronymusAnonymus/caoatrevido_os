@@ -627,7 +627,6 @@ def dock_hot_corner(x, y, screen_w, screen_h, corner=28):
 ESSENTIAL_DOCK = [
     ("ficheiros", "▤", "Ficheiros"),
     ("definicoes", "⚙", "Definições"),
-    ("terminal", "⌨", "Terminal C_A"),
     ("chrome", "◎", "Google Chrome"),
     ("pixlet", "✦", "Pixlet-Go"),
     ("calauncher", "⛏", "C_A Launcher"),
@@ -673,6 +672,13 @@ DOCK_INTERESTING_CATS = ("game", "audiovideo", "graphics",
                          "education", "science")
 RECENT_DAYS = 7
 RECENT_MAX = 3
+SIMPLE_APPS = ["chrome","pixlet","calauncher","ficheiros","notas","calculadora","relogio","tempo","calendario","mensagens","mail","musica","video","imagem","definicoes","ajuda","launchpad"]
+def simple_mode_enabled(home=None):
+    try:
+        cfg=json.loads(((home or HOME)/".config/cao/simples.json").read_text())
+        return bool(cfg.get("enabled"))
+    except Exception: return False
+def secret_terminal_query(q): return q.strip().lower()=="cao-secret-terminal"
 
 
 def browser_choice(which=None):
@@ -1308,7 +1314,6 @@ class Shell:
                           ("<Control-Alt-m>", "Barra de menus"),
                           ("<Control-Alt-c>", "Central de Controlo"),
                           ("<Control-Alt-n>", "Notificacoes"),
-                          ("<Control-Alt-t>", "Terminal"),
                           ("<Control-Alt-w>", "Widgets"),
                           ("<Control-Alt-s>", "Shield"),
                           ("<Control-Alt-l>", "Lock/Login"),
@@ -1915,7 +1920,6 @@ class Shell:
             ("calauncher", "⛏", "C_A Launcher"),
             ("lunar", "☾", "Lunar Client"),
             ("tlauncher", "T", "TLauncher"),
-            ("terminal", "⌨", "Terminal C_A"),
             ("desktop", "▣", "Desktop C_A"),
             ("ficheiros", "▤", "Ficheiros"),
             ("notas", "✎", "Notas"),
@@ -1987,7 +1991,9 @@ class Shell:
             # Só o Cao_Atrevido vê o AutoBuild (dock/Launchpad/
             # Spotlight passam todos por apps()).
             base.insert(14, ("autobuild", "⬢", "AutoBuild"))
-        todas = base + self._third_party_apps()
+        todas = [a for a in base + self._third_party_apps() if a[0]!="terminal" and "terminal" not in a[2].lower()]
+        if simple_mode_enabled():
+            keep=set(SIMPLE_APPS); todas=[a for a in todas if a[0] in keep]
         if unfiltered:
             return todas
         # Fase 19: allowlist parental esconde o resto da dock/
@@ -4548,6 +4554,15 @@ class Shell:
         # ----- Acessibilidade -----
         def show_acessibilidade():
             self._settings_title(content, "Acessibilidade")
+            _simples = card("Modo simples (para o avô)",
+                "Poucas apps essenciais, sem terminal nem confusão. "
+                "Letra e ícones grandes no Launchpad/dock.")
+            def _toggle_simples():
+                subprocess.run(["cao-simples", "alternar"], capture_output=True)
+                self.app_definicoes("acessibilidade")
+            card_button(_simples,
+                "Desligar modo simples" if simple_mode_enabled() else "Ligar modo simples",
+                _toggle_simples, accent=True)
             acess = _acess_load()
             status = tk.Label(content, text="", bg=GLASS_BG,
                               fg=MUTED, wraplength=640,
@@ -5189,7 +5204,7 @@ class Shell:
             ver = self._release_info()
             hero = tk.Frame(content, bg=GLASS_CARD)
             hero.pack(fill="x", padx=18, pady=(4, 10))
-            tk.Label(hero, text="⬇", bg=self.accent, fg="white",
+            tk.Label(hero, text="27", bg=self.accent, fg="white",
                      font=("DejaVu Sans", 30, "bold"),
                      width=3, height=2).pack(side="left", padx=16, pady=14)
             col = tk.Frame(hero, bg=GLASS_CARD); col.pack(side="left", pady=10)
@@ -5291,6 +5306,12 @@ class Shell:
                     "/usr/share/cao/atualizacoes.html"
                     if Path("/usr/share/cao/atualizacoes.html").exists()
                     else "https://jeronymusanonymus.github.io/caoatrevido_os/atualizacoes.html"])
+                ).pack(side="left", padx=(0, 8))
+            tk.Button(botoes, text="Ajuda no site (atualizacoes.html)",
+                borderwidth=0, padx=14, pady=8, bg=GLASS_LIGHT, fg=TEXT,
+                font=("DejaVu Sans", 11),
+                command=lambda: subprocess.Popen(["xdg-open",
+                    "https://jeronymusanonymus.github.io/caoatrevido_os/atualizacoes.html"])
                 ).pack(side="left", padx=(0, 8))
             mostrar = {"on": False}
             def alternar():
@@ -5944,7 +5965,6 @@ class Shell:
             ("backup", "Backup e foco", show_backup_foco),
             ("firewall", "Firewall e VPN", show_firewall),
             ("bateria", "Energia e bateria", show_bateria),
-            ("terminal", "Terminal e touchpad", show_terminal),
             ("update", "C_A Update", show_update),
             ("tools", "C_A Tools", show_tools),
         ]
@@ -12133,8 +12153,6 @@ class Shell:
              lambda: self.open_app("voz")),
             ("calendario", "Calendário (eventos e .ics)",
              lambda: self.open_app("calendario")),
-            ("terminal-temas", "Temas do terminal (Definições)",
-             lambda: self.app_definicoes("terminal")),
             ("touchpad", "Touchpad e gestos (Definições)",
              lambda: self.app_definicoes("terminal")),
             ("tempo", "Tempo — previsão Open-Meteo (opcional)",
@@ -12215,6 +12233,9 @@ class Shell:
             return f"{value:.10g}" if isinstance(value, float) else str(value)
         def refresh(_e=None):
             raw = entry.get()
+            if secret_terminal_query(raw):
+                results.delete(0, "end"); self._spot=[("secret",None)]
+                results.insert("end", "Abrir"); return
             query = fold(raw.strip())
             results.delete(0, "end")
             self._spot = []
@@ -12247,6 +12268,8 @@ class Shell:
                 return
             kind, target = self._spot[idx]
             win.destroy()
+            if kind == "secret":
+                self.app_terminal(); return
             if kind == "calc":
                 self.root.clipboard_clear()
                 self.root.clipboard_append(target)

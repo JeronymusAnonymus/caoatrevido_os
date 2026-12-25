@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+import json,sys
+from pathlib import Path
+CFG=Path.home()/".config/cao/simples.json"
+def load():
+ try: return bool(json.loads(CFG.read_text()).get("enabled"))
+ except Exception: return False
+def save(v):
+ CFG.parent.mkdir(parents=True,exist_ok=True);CFG.write_text(json.dumps({"enabled":v}))
+a=sys.argv[1] if len(sys.argv)>1 else "estado"
+if a=="ligar": save(True)
+elif a=="desligar": save(False)
+elif a=="alternar": save(not load())
+elif a!="estado": print("Uso: cao-simples [ligar|desligar|alternar|estado]");raise SystemExit(2)
+print("Modo simples:", "ligado" if load() else "desligado")
