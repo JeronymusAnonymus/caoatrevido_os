@@ -535,7 +535,13 @@ REMOTE_PACKAGES = ("x11vnc", "tigervnc-viewer", "avahi-utils",
                    # 27.12.39: flatpak garantido (a ISO ja o
                    # trazia) para o Discord/Flathub funcionar
                    # tambem em instalacoes antigas.
-                   "flatpak")
+                   "flatpak",
+                   # 27.12.41: som/chamadas garantidos em
+                   # instalacoes antigas (Discord sem audio na
+                   # chamada): PipeWire completo + pactl.
+                   "pipewire", "wireplumber", "pipewire-pulse",
+                   "pipewire-alsa", "pulseaudio-utils",
+                   "alsa-utils", "pavucontrol", "rtkit")
 
 
 def ensure_remote_packages(runner=None, installed=None):

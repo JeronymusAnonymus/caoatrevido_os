@@ -43,11 +43,24 @@ if command -v gnome-keyring-daemon >/dev/null 2>&1; then
     eval "$(gnome-keyring-daemon --start --components=secrets,pkcs11 2>/dev/null)"
     export GNOME_KEYRING_CONTROL SSH_AUTH_SOCK
 fi
-systemctl --user start pipewire wireplumber pipewire-pulse 2>/dev/null || {
+# 27.12.41: som/chamadas. Portal incluido (permissao de microfone
+# das apps Flatpak) e socket PulseAudio explicito: sem isto o
+# Discord abria mas a chamada ficava sem audio mesmo com o device
+# certo escolhido dentro dele.
+systemctl --user start pipewire wireplumber pipewire-pulse xdg-desktop-portal 2>/dev/null || {
     pipewire >/tmp/cao-pipewire.log 2>&1 &
     wireplumber >/tmp/cao-wireplumber.log 2>&1 &
     pipewire-pulse >/tmp/cao-pipewire-pulse.log 2>&1 &
+    xdg-desktop-portal >/tmp/cao-portal.log 2>&1 &
 }
+CAO_AUDIO_ESPERA=0
+while [ ! -S "$XDG_RUNTIME_DIR/pulse/native" ] && [ "$CAO_AUDIO_ESPERA" -lt 15 ]; do
+    sleep 0.2; CAO_AUDIO_ESPERA=$((CAO_AUDIO_ESPERA + 1))
+done
+if [ -S "$XDG_RUNTIME_DIR/pulse/native" ]; then
+    export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
+fi
+cao-audio preparar-sessao >/tmp/cao-audio.log 2>&1 || true
 # Teclado PT por defeito; escolha PT/US guardada em
 # ~/.config/cao-shell.json (Definições > Hora e idioma).
 CAO_KB="pt"

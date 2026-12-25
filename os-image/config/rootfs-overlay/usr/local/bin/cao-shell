@@ -4936,6 +4936,8 @@ class Shell:
                        .get("ligado") else "ligar"]))
             action("Testar som de boas-vindas",
                    lambda: self._som("boas-vindas"))
+            action("Reparar chamada Discord (audio)",
+                   lambda: subprocess.Popen(["cao-audio", "discord"]))
             if shutil.which("pavucontrol"):
                 action("Misturador de som (pavucontrol)",
                        lambda: subprocess.Popen(["pavucontrol"]))

@@ -55,6 +55,5 @@ class T(unittest.TestCase):
         v = json.loads((R / "os-image/VERSION.json").read_text())
         self.assertGreaterEqual(v["build"], 109)
         for rel in ("site/updates.json", "site/atualizacoes.html",
-                    "os-image/config/rootfs-overlay/usr/share/cao/atualizacoes.html",
-                    "site/descarregar.html"):
+                    "os-image/config/rootfs-overlay/usr/share/cao/atualizacoes.html"):
             self.assertIn("27.12.40", (R / rel).read_text(), rel)

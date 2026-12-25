@@ -153,6 +153,12 @@ instalar_discord() {
     preparar_flathub_utilizador
     flatpak install --user -y flathub "$DISCORD_ID"
   fi
+  # 27.12.41: chamada com audio - permissoes Flatpak garantidas
+  # ja na instalacao (socket PulseAudio/PipeWire + devices).
+  if [ "$(id -u)" -ne 0 ]; then
+    flatpak override --user --socket=pulseaudio --device=all --share=network --filesystem=xdg-run/pipewire-0 "$DISCORD_ID" 2>/dev/null || true
+    flatpak permission-set devices "$DISCORD_ID" microphone yes 2>/dev/null || true
+  fi
   echo "Instalado: Discord (Flathub)"
   anunciar_novas "$antes"
 }

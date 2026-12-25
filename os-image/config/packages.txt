@@ -69,6 +69,7 @@ pipewire-pulse
 pipewire-alsa
 alsa-utils
 pavucontrol
+rtkit
 scrot
 x11-xserver-utils
 x11-xkb-utils

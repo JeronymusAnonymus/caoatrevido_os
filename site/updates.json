@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.40",
-  "build": 109
+  "versao": "27.12.41",
+  "build": 110
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.41",
+   "build": 110,
+   "titulo": "Versao 27.12.41 - Chamada Discord com audio (PipeWire/portal/microfone)",
+   "descricao": "Chamada do Discord com audio. O Discord (Flatpak) abria e o device certo estava escolhido, mas a chamada nao funcionava: o manifesto ja pede pulseaudio+devices, por isso a falha estava na sessao - portal de permissoes (xdg-desktop-portal) nao arrancava com a sessao grafica, o socket PulseAudio nao era anunciado (PULSE_SERVER), a fonte predefinida podia ser um monitor (som do sistema em vez do microfone) e entrada/saida podiam estar silenciadas. Agora a sessao arranca PipeWire+WirePlumber+pipewire-pulse+portal, espera o socket e anuncia-o, e corre cao-audio preparar-sessao (corrige monitor->microfone sem mexer num microfone ja escolhido, desilencia). Novo comando cao-audio estado|discord: reinicia o som, garante permissoes do Flatpak do Discord (socket pulseaudio, devices, microfone no portal), desilencia e poe o microfone a 100%; botao em Definicoes > Som: Reparar chamada Discord. A Loja aplica as permissoes ja ao instalar o Discord e o C_A Update garante PipeWire completo+pactl+rtkit em instalacoes antigas. Provado em simulacao com pactl/flatpak falsos e testes; falta confirmar na chamada real - depois de atualizar, fecha o Discord por completo e abre outra vez (se continuar, desligar Krisp/cancelamento de eco nas definicoes de voz do Discord).",
+   "canal": "stable",
+   "tag": "stable"
+  },
   {
    "versao": "27.12.40",
    "build": 109,
