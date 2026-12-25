@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.33",
-  "build": 102
+  "versao": "27.12.34",
+  "build": 103
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.34",
+   "build": 103,
+   "titulo": "Versao 27.12.34 - Arranque: recuperacao apos update corrigida (seguro sem -config, Plymouth espera, cookie X)",
+   "descricao": "Correcao do arranque preso em recuperacao DEPOIS do update (foto do Miguel 25 dez: o grafico falhava e caia sempre no menu). Causas: (1) a tentativa segura usava startx -config /tmp/..., que o Xorg recusa a utilizador nao-root - falhava sempre logo a nascer; e como apos falhas o arranque forcava SO o modo seguro, nunca mais saia da recuperacao. Seguro agora e GL por software sem config, e a ordem e seguro->normal (ou normal->seguro->normal), com pausa entre tentativas. (2) Corrida com o Plymouth: quit e startx logo a seguir, com o DRM/VT ainda ocupado; agora espera o Plymouth sair mesmo antes do X. (3) Cookie XAUTHORITY velho fazia os clientes dizerem que nao conseguiam ligar ao servidor X com o X vivo; o .xinitrc larga o cookie se sem ele ligar. Se mesmo assim falhar, o ecra de recuperacao mostra as ultimas linhas do log com o erro exato. Provado em simulacao/testes; falta confirmar no PC real.",
+   "canal": "stable",
+   "tag": "stable"
+  },
   {
    "versao": "27.12.33",
    "build": 102,

@@ -13,7 +13,15 @@ if command -v xset >/dev/null 2>&1; then
         sleep 0.2; CAO_X_ESPERA=$((CAO_X_ESPERA + 1))
     done
     if ! xset q >/dev/null 2>&1; then
-        echo "$(date '+%F %T') xinitrc: X nao respondeu em 5s (DISPLAY=${DISPLAY:-?})" >>/tmp/cao-shell.log 2>/dev/null || true
+        # 27.12.34: cookie/XAUTHORITY velho faz TODOS os clientes
+        # dizerem "nao consegue ligar ao servidor X" com o X vivo.
+        # Se sem XAUTHORITY liga, larga o cookie velho.
+        if env -u XAUTHORITY xset q >/dev/null 2>&1; then
+            unset XAUTHORITY
+            echo "$(date '+%F %T') xinitrc: XAUTHORITY velho largado, X ligou" >>/tmp/cao-shell.log 2>/dev/null || true
+        else
+            echo "$(date '+%F %T') xinitrc: X nao respondeu em 5s (DISPLAY=${DISPLAY:-?})" >>/tmp/cao-shell.log 2>/dev/null || true
+        fi
     fi
 fi
 xsetroot -solid "#2a1206" 2>/dev/null || true

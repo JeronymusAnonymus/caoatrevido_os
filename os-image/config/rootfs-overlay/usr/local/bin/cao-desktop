@@ -22,7 +22,21 @@ if [ -n "${DISPLAY:-}" ]; then exec python3 main.py "$@"; fi
 plymouth_fora() {
     if command -v plymouth >/dev/null 2>&1 && plymouth --ping 2>/dev/null; then
         plymouth quit --retain-splash 2>/dev/null || plymouth quit 2>/dev/null || true
+        # 27.12.34: ESPERAR o Plymouth sair mesmo (largar DRM/VT)
+        # antes do startx. Antes era corrida: quit e startx logo
+        # a seguir, X batia no DRM/VT ainda ocupado e falhava
+        # normal+seguro -> menu de recuperacao (foto 25 dez).
+        N=0
+        while plymouth --ping 2>/dev/null && [ "$N" -lt 30 ]; do
+            sleep 0.2; N=$((N + 1))
+        done
+        if plymouth --ping 2>/dev/null; then
+            log "Plymouth ainda vivo apos 6s - a forcar quit"
+            plymouth quit 2>/dev/null || true
+            sleep 1
+        fi
     fi
+    chvt 1 2>/dev/null || true
 }
 
 x_vivo() { pgrep -x Xorg >/dev/null 2>&1; }
@@ -116,24 +130,18 @@ tentar() {
     WD=$!
     INICIO=$(date +%s)
     if [ "$1" = "seguro" ]; then
-        CONF=/tmp/cao-xorg-seguro.conf
-        cat >"$CONF" <<'EOF'
-Section "Device"
-    Identifier "CaoSeguro"
-    Driver "modesetting"
-    Option "AccelMethod" "none"
-EndSection
-Section "Screen"
-    Identifier "CaoEcra"
-    Device "CaoSeguro"
-    DefaultDepth 24
-EndSection
-EOF
-        CAO_SAFE_DESKTOP=1 startx "$XINITRC" -- :0 vt1 -nolisten tcp -config "$CONF"
+        # 27.12.34: SEM "-config /tmp/...": o Xorg recusa ficheiro
+        # de config a utilizador nao-root, por isso a tentativa
+        # segura falhava SEMPRE logo a nascer - e como apos falhas
+        # o arranque forcava so o modo seguro, ficava preso em
+        # recuperacao para sempre. Seguro agora = GL por software
+        # + desktop seguro, sem config.
+        CAO_SAFE_DESKTOP=1 LIBGL_ALWAYS_SOFTWARE=1 \
+            startx "$XINITRC" -- :0 vt1 -nolisten tcp >>"$LOG" 2>&1
     else
-        startx "$XINITRC" -- :0 vt1 -nolisten tcp
+        startx "$XINITRC" -- :0 vt1 -nolisten tcp >>"$LOG" 2>&1
     fi
-    rc=$?; kill "$WD" 2>/dev/null || true
+    rc=$?; pkill -P "$WD" 2>/dev/null || true; kill "$WD" 2>/dev/null || true
     DUR=$(( $(date +%s) - INICIO ))
     log "tentativa $1 rc=$rc duracao=${DUR}s grafico_ok=$([ -e "$GRAFICO_OK" ] && echo sim || echo nao)"
     # Sessao que viveu >20s ou marcou grafico OK = sucesso,
@@ -148,11 +156,18 @@ EOF
 # impedia o X/desktop de arrancar apos LUKS. Fechar ANTES do X
 # com --retain-splash: liberta o DRM e mantem a imagem no
 # framebuffer ate ao primeiro desenho (sem preto, sem prender).
-if [ "${CAO_SAFE_DESKTOP:-}" = "1" ]; then ORDEM="seguro"; else ORDEM="normal seguro"; fi
+# 27.12.34: nunca uma so tentativa nem so seguro: seguro->normal
+# (apos falhas) ou normal->seguro->normal, com pausa entre elas
+# para o DRM/VT libertar. Uma falha transitoria ja nao manda
+# direto para a recuperacao.
+if [ "${CAO_SAFE_DESKTOP:-}" = "1" ]; then ORDEM="seguro normal"; else ORDEM="normal seguro normal"; fi
+TENTATIVA_N=0
 for MODO in $ORDEM; do
+    TENTATIVA_N=$((TENTATIVA_N + 1))
+    if [ "$TENTATIVA_N" -gt 1 ]; then sleep 3; esperar_x_morto; fi
     plymouth_fora
     if tentar "$MODO"; then
-        kill "$PLY_WD" 2>/dev/null || true
+        pkill -P "$PLY_WD" 2>/dev/null || true; kill "$PLY_WD" 2>/dev/null || true
         # 27.12.32: sucesso limpa o contador de falhas. Sem isto
         # o contador so subia e o arranque ficava preso para
         # sempre no menu de recuperacao (bug 25 dez).
@@ -165,7 +180,7 @@ done
 # Uma so falha contada por arranque (antes normal+seguro contava
 # 2 de uma vez e saltava logo para recuperacao permanente).
 command -v cao-recuperar >/dev/null 2>&1 && cao-recuperar falha "grafico" >/dev/null 2>&1 || true
-kill "$PLY_WD" 2>/dev/null || true
+pkill -P "$PLY_WD" 2>/dev/null || true; kill "$PLY_WD" 2>/dev/null || true
 log "grafico falhou normal+seguro - menu de recuperacao imediato"
 # 27.12: opcoes de crash aparecem SOZINHAS, sem Enter: fecha splash,
 # muda para tty1, limpa e abre o menu ligado ao tty1 ja.
@@ -173,6 +188,14 @@ plymouth quit 2>/dev/null || true
 if [ -z "${CAO_SEM_MENU_CRASH:-}" ] && command -v cao-recuperar >/dev/null 2>&1 && [ -w /dev/tty1 ]; then
     chvt 1 2>/dev/null || true
     printf '\033[2J\033[H=== O grafico do C_A OS falhou ===\nOpcoes de recuperacao (sem precisares de Enter):\n\n' >/dev/tty1 2>/dev/null || true
+    # 27.12.34: mostrar o erro EXATO no ecra (foto = diagnostico),
+    # em vez de so o menu sem causa.
+    { echo "--- ultimas linhas do arranque grafico ---"
+      tail -12 "$LOG" 2>/dev/null
+      echo "--- shell ---"
+      tail -6 /tmp/cao-shell.log 2>/dev/null
+      echo "------------------------------------------"
+    } >/dev/tty1 2>/dev/null || true
     exec cao-recuperar menu </dev/tty1 >/dev/tty1 2>&1
 fi
 exit 1
