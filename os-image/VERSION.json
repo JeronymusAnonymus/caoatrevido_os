@@ -1,9 +1,9 @@
 {
- "build": 106,
+ "build": 107,
  "channel": "stable",
- "description": "Auto-reparação do arranque: quando algo dá erro, o OS corrige sozinho o que é seguro (lock/socket velhos do X, permissões de /tmp/.X11-unix, .Xauthority sem permissão afastado sem apagar, pastas de estado em falta, JSON corrompido afastado e recriado, ufw/ClamAV em falta) com o novo comando cao-autoreparar, tenta sempre iniciar o desktop (normal → seguro → normal → seguro, auto-reparando entre tentativas) e só depois, já no desktop, mostra nas notificações um resumo do que reparou/avisou. Textos a caber nas caixas: toast de notificação cresce com o texto e nunca sai do ecrã, centro de notificações com scroll e texto dentro das bordas do cartão, caixa de update responsiva e C_A Update nas Definições com descrição/botões dentro da coluna (botões em duas linhas). Antivírus/ufw corrigido: o Shield diz a verdade (ufw instalado/ativo/inativo, nunca 'em falta' quando existe; cao-antivirus reparar) e o C_A Update garante ufw+clamav também em instalações antigas. Provado em testes; falta confirmar no PC real.",
+ "description": "Desligar/reiniciar ignora os inibidores: quando o utilizador confirma Desligar ou Reiniciar, o C_A OS faz bypass dos inibidores das apps (loginctl/systemctl com -i, --ignore-inhibitors) em vez de cair para o terminal a pedir para escrever/fechar coisas por causa de uma app a correr. Se o utilizador quer desligar, desliga. O mesmo no reinício do C_A Update e na opção Reiniciar da recuperação. A confirmação Desligar/Reiniciar continua a aparecer antes (guarda o trabalho). Instalador leve na raiz do repositório: instalar-ca-os.bat (Windows, duplo clique) e instalar-ca-os.sh (Linux/Mac) descarregam a ISO oficial iso-latest, verificam o SHA-256 e guiam passo a passo o Rufus (Windows) ou balenaEtcher/Ventoy (Linux/Mac) para pôr a ISO numa pen — sem gravar a pen nem apagar discos sozinhos. A ISO da Release é de 18 dez, por isso depois de instalar é preciso C_A Update. O .bat ainda não foi corrido em Windows real. Provado em testes; falta confirmar no PC real.",
  "min_version": "0.1",
- "version": "27.12.37",
+ "version": "27.12.38",
  "hardware_requirements": {
   "arch": [
    "x86_64",

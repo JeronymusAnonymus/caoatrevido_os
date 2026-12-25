@@ -46,7 +46,7 @@ class T(unittest.TestCase):
         upd = (BIN / "cao-update").read_text()
         self.assertIn('"ufw", "clamav"', upd)
         v = json.loads((R / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.12.37", 106))
+        self.assertEqual((v["version"], v["build"]), ("27.12.38", 107))
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.12.37",
-  "build": 106
+  "versao": "27.12.38",
+  "build": 107
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.38",
+   "build": 107,
+   "titulo": "Versao 27.12.38 - Desligar/reiniciar ignora inibidores + instalador leve (Rufus)",
+   "descricao": "Desligar/reiniciar ignora os inibidores: quando o utilizador confirma Desligar ou Reiniciar, o C_A OS faz bypass dos inibidores das apps (loginctl/systemctl com -i, --ignore-inhibitors) em vez de cair para o terminal a pedir para escrever/fechar coisas por causa de uma app a correr. Se o utilizador quer desligar, desliga. O mesmo no reinício do C_A Update e na opção Reiniciar da recuperação. A confirmação Desligar/Reiniciar continua a aparecer antes (guarda o trabalho). Instalador leve na raiz do repositório: instalar-ca-os.bat (Windows, duplo clique) e instalar-ca-os.sh (Linux/Mac) descarregam a ISO oficial iso-latest, verificam o SHA-256 e guiam passo a passo o Rufus (Windows) ou balenaEtcher/Ventoy (Linux/Mac) para pôr a ISO numa pen — sem gravar a pen nem apagar discos sozinhos. A ISO da Release é de 18 dez, por isso depois de instalar é preciso C_A Update. O .bat ainda não foi corrido em Windows real. Provado em testes; falta confirmar no PC real."
+  },
   {
    "versao": "27.12.37",
    "build": 106,

@@ -11661,9 +11661,13 @@ class Shell:
         win.focus_force()
 
     def _power(self, action):
-        # loginctl primeiro (sessão), systemctl como reserva.
-        for cmd in (["loginctl", action], ["systemctl", action],
-                    ["sudo", "systemctl", action]):
+        # 27.12.38: bypass dos inibidores (-i). O utilizador ja confirmou
+        # Desligar/Reiniciar; uma app a correr nao o manda para o terminal
+        # a pedir para escrever/fechar coisas. Quem quer desligar, desliga.
+        # systemctl primeiro: o loginctl nao aceita -i.
+        for cmd in (["systemctl", action, "-i"],
+                    ["sudo", "systemctl", action, "-i"],
+                    ["loginctl", action]):
             try:
                 if subprocess.run(cmd, timeout=5).returncode == 0:
                     return

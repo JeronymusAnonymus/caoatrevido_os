@@ -737,7 +737,7 @@ def reboot_after_update(countdown=None, runner=None, sleep=None):
               "sudo reboot")
         return False
     subprocess.run(["sync"], check=False)
-    for cmd in (["systemctl", "reboot"], ["reboot"]):
+    for cmd in (["systemctl", "reboot", "-i"], ["reboot"]):  # -i: bypass inibidores (27.12.38)
         if shutil.which(cmd[0]):
             proc = runner(cmd)
             if getattr(proc, "returncode", 1) == 0:

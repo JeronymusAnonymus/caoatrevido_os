@@ -143,7 +143,7 @@ def menu(input_fn=input, runner=None):
         if escolha=="3": reparar()
         elif escolha=="4": rollback()
         elif escolha=="5": logs()
-        elif escolha=="6": return runner(["systemctl","reboot"]).returncode
+        elif escolha=="6": return runner(["systemctl","reboot","-i"]).returncode  # bypass inibidores
         elif escolha=="0": return 0
         else: print("Escolha invalida.")
 
