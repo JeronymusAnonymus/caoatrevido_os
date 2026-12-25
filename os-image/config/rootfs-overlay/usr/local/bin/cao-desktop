@@ -160,7 +160,19 @@ tentar() {
 # (apos falhas) ou normal->seguro->normal, com pausa entre elas
 # para o DRM/VT libertar. Uma falha transitoria ja nao manda
 # direto para a recuperacao.
-if [ "${CAO_SAFE_DESKTOP:-}" = "1" ]; then ORDEM="seguro normal"; else ORDEM="normal seguro normal"; fi
+# 27.12.37: auto-reparacao antes de tentar e apos cada falha
+# (lock/socket/cookie/JSON corrompido/ufw em falta) e MAIS uma
+# tentativa: tenta sempre iniciar o desktop; o resumo do que
+# foi reparado aparece depois nas notificacoes do desktop
+# (cao-autoreparar), sem prender ninguem no terminal. So se
+# TODAS as tentativas falharem e que aparece a recuperacao.
+autoreparar() {
+    if command -v cao-autoreparar >/dev/null 2>&1; then
+        cao-autoreparar reparar --motivo "$1" >>"$LOG" 2>&1 || true
+    fi
+}
+autoreparar "arranque"
+if [ "${CAO_SAFE_DESKTOP:-}" = "1" ]; then ORDEM="seguro normal seguro"; else ORDEM="normal seguro normal seguro"; fi
 TENTATIVA_N=0
 for MODO in $ORDEM; do
     TENTATIVA_N=$((TENTATIVA_N + 1))
@@ -174,7 +186,8 @@ for MODO in $ORDEM; do
         command -v cao-recuperar >/dev/null 2>&1 && cao-recuperar sucesso >/dev/null 2>&1 || true
         exit 0
     fi
-    log "grafico falhou ($MODO)"
+    log "grafico falhou ($MODO) - auto-reparar e tentar outra vez"
+    autoreparar "grafico falhou ($MODO)"
     plymouth quit 2>/dev/null || true
 done
 # Uma so falha contada por arranque (antes normal+seguro contava

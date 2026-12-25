@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""C_A OS — auto-reparação do arranque (27.12.37).
+
+Pedido do Miguel (25 dez): quando algo dá erro, o OS tenta
+corrigir sozinho, tenta sempre iniciar o desktop e só depois,
+já no desktop, mostra nas notificações um resumo do que
+aconteceu — em vez de prender a pessoa no terminal/recuperação.
+
+O que repara (só coisas seguras e reversíveis):
+- lock/socket velhos do X sem Xorg vivo (sessão morta a meio);
+- /tmp/.X11-unix em falta ou sem permissões 1777;
+- .Xauthority sem permissão de leitura/escrita (afastado,
+  nunca apagado);
+- pastas de estado em falta (~/.config/cao, ~/.cache/cao,
+  ~/.local/share/cao);
+- JSON de estado corrompido (config do shell, notificações):
+  afastado para .corrompido-<hora> e recriado vazio — o
+  desktop abre na mesma, sem perder o ficheiro antigo;
+- ufw/ClamAV em falta: como root tenta instalar; como
+  utilizador regista o aviso (o C_A Update instala-os, estão
+  na lista de pacotes garantidos). Se o ufw JÁ está instalado
+  diz isso mesmo — nunca diz "em falta" quando existe.
+
+Nunca bloqueia o arranque: sai sempre com código 0. O resumo
+fica em ~/.local/share/cao/autoreparacao.json e o shell mostra-o
+numa notificação ao abrir o desktop (e marca como mostrado).
+
+Uso: cao-autoreparar [reparar [--motivo TEXTO] | resumo |
+                      marcar-mostrado]
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+SUMMARY_FILE = Path(os.environ.get(
+    "CAO_AUTOREPARAR_FILE",
+    HOME / ".local" / "share" / "cao" / "autoreparacao.json"))
+X_LOCK = Path(os.environ.get("CAO_X_LOCK", "/tmp/.X0-lock"))
+X_SOCKDIR = Path(os.environ.get("CAO_X_SOCKDIR", "/tmp/.X11-unix"))
+X_SOCK = Path(os.environ.get("CAO_X_SOCK", str(X_SOCKDIR / "X0")))
+
+JSON_FILES = (
+    (HOME / ".config" / "cao-shell.json", {}),
+    (HOME / ".local" / "share" / "cao" / "notifications.json", []),
+    (HOME / ".cache" / "cao" / "notifications.json", []),
+)
+
+
+def xorg_vivo():
+    try:
+        for entry in Path("/proc").iterdir():
+            if entry.name.isdigit():
+                try:
+                    if (entry / "comm").read_text().strip() == "Xorg":
+                        return True
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return False
+
+
+def _load_summary():
+    try:
+        data = json.loads(SUMMARY_FILE.read_text())
+        if isinstance(data, dict):
+            return data
+    except Exception:
+        pass
+    return {}
+
+
+def _save_summary(reparacoes, avisos):
+    """Acumula no resumo do arranque (se ainda não foi mostrado
+    e é recente), para várias tentativas contarem uma só vez."""
+    old = _load_summary()
+    if old and not old.get("mostrado") and \
+            time.time() - float(old.get("time", 0)) < 3600:
+        for item in old.get("reparacoes", []):
+            if item not in reparacoes:
+                reparacoes.insert(0, item)
+        for item in old.get("avisos", []):
+            if item not in avisos:
+                avisos.insert(0, item)
+    data = {"time": time.time(), "reparacoes": reparacoes,
+            "avisos": avisos,
+            "mostrado": not (reparacoes or avisos)}
+    try:
+        SUMMARY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SUMMARY_FILE.write_text(json.dumps(data, ensure_ascii=False,
+                                           indent=1))
+    except OSError:
+        pass
+    return data
+
+
+def reparar(motivo=""):
+    reparacoes, avisos = [], []
+    if motivo:
+        avisos.append(f"motivo: {motivo}")
+
+    # --- X velho (só sem Xorg vivo: nunca tocar numa sessão) ---
+    if xorg_vivo():
+        pass  # sessão viva: lock/socket são dela
+    else:
+        if X_LOCK.exists():
+            try:
+                X_LOCK.unlink()
+                reparacoes.append("lock velho do X removido")
+            except OSError:
+                avisos.append("não consegui remover o lock velho do X")
+        if X_SOCK.exists():
+            try:
+                X_SOCK.unlink()
+                reparacoes.append("socket velho do X removido")
+            except OSError:
+                avisos.append("não consegui remover o socket velho do X")
+    try:
+        if not X_SOCKDIR.exists():
+            X_SOCKDIR.mkdir(parents=True)
+            reparacoes.append("pasta de sockets do X recriada")
+        if X_SOCKDIR.stat().st_mode & 0o7777 != 0o1777:
+            os.chmod(X_SOCKDIR, 0o1777)
+            reparacoes.append("permissões da pasta de sockets do X "
+                              "corrigidas (1777)")
+    except OSError:
+        avisos.append("sem permissão para corrigir /tmp/.X11-unix")
+
+    xauth = HOME / ".Xauthority"
+    if xauth.exists() and not (os.access(xauth, os.R_OK)
+                               and os.access(xauth, os.W_OK)):
+        destino = HOME / f".Xauthority.velho-{int(time.time())}"
+        try:
+            xauth.rename(destino)
+            reparacoes.append(".Xauthority sem permissão afastado "
+                              "(não apagado)")
+        except OSError:
+            avisos.append(".Xauthority sem permissão e não deu "
+                          "para afastar")
+
+    # --- pastas e JSON de estado ---
+    for pasta in (HOME / ".config" / "cao", HOME / ".cache" / "cao",
+                  HOME / ".local" / "share" / "cao"):
+        if not pasta.exists():
+            try:
+                pasta.mkdir(parents=True, exist_ok=True)
+                reparacoes.append(f"pasta de estado recriada: "
+                                  f"{pasta.name}")
+            except OSError:
+                avisos.append(f"não consegui criar {pasta}")
+    for path, vazio in JSON_FILES:
+        if not path.exists():
+            continue
+        try:
+            json.loads(path.read_text())
+        except Exception:
+            destino = path.with_name(
+                path.name + f".corrompido-{int(time.time())}")
+            try:
+                path.rename(destino)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(vazio))
+                reparacoes.append(
+                    f"{path.name} corrompido afastado e recriado")
+            except OSError:
+                avisos.append(f"{path.name} corrompido e não deu "
+                              "para recriar")
+    if not os.access(HOME, os.W_OK):
+        avisos.append("a pasta pessoal não é gravável — a sessão "
+                      "pode falhar")
+
+    # --- antivírus/firewall: dizer a verdade sobre o ufw ---
+    faltam = [p for p in ("ufw", "clamav")
+              if not shutil.which("ufw" if p == "ufw" else "clamscan")]
+    if faltam and hasattr(os, "geteuid") and os.geteuid() == 0 \
+            and shutil.which("apt-get"):
+        try:
+            subprocess.run(["apt-get", "update"], timeout=180,
+                           capture_output=True)
+            proc = subprocess.run(
+                ["apt-get", "install", "-y",
+                 "--no-install-recommends"] + faltam,
+                timeout=600, capture_output=True)
+            if proc.returncode == 0:
+                reparacoes.append("instalado em falta: "
+                                  + ", ".join(faltam))
+                faltam = []
+        except Exception:
+            pass
+    if faltam:
+        avisos.append("em falta: " + ", ".join(faltam)
+                      + " — o C_A Update instala (Definições → "
+                        "C_A Update)")
+
+    data = _save_summary(reparacoes, avisos)
+    for item in data["reparacoes"]:
+        print(f"reparado: {item}")
+    for item in data["avisos"]:
+        print(f"aviso: {item}")
+    if not data["reparacoes"] and not data["avisos"]:
+        print("nada a reparar")
+    return 0
+
+
+def resumo():
+    data = _load_summary()
+    if not data or data.get("mostrado"):
+        print("sem resumo de auto-reparação por mostrar")
+        return 0
+    partes = []
+    if data.get("reparacoes"):
+        partes.append("Reparei: " + "; ".join(data["reparacoes"]))
+    if data.get("avisos"):
+        partes.append("Avisos: " + "; ".join(data["avisos"]))
+    print(" ".join(partes) or "sem resumo")
+    return 0
+
+
+def marcar_mostrado():
+    data = _load_summary()
+    if data:
+        data["mostrado"] = True
+        try:
+            SUMMARY_FILE.parent.mkdir(parents=True, exist_ok=True)
+            SUMMARY_FILE.write_text(json.dumps(
+                data, ensure_ascii=False, indent=1))
+        except OSError:
+            pass
+    return 0
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "reparar"
+    try:
+        if cmd in ("reparar", "repair"):
+            motivo = ""
+            if "--motivo" in argv:
+                i = argv.index("--motivo")
+                motivo = " ".join(argv[i + 1:])
+            return reparar(motivo)
+        if cmd in ("resumo", "estado", "status"):
+            return resumo()
+        if cmd in ("marcar-mostrado",):
+            return marcar_mostrado()
+    except Exception as exc:  # nunca bloquear o arranque
+        print(f"auto-reparação falhou sem bloquear: {exc}")
+        return 0
+    print("Uso: cao-autoreparar [reparar [--motivo TEXTO] | "
+          "resumo | marcar-mostrado]", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

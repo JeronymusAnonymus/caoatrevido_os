@@ -1,9 +1,9 @@
 {
- "build": 105,
+ "build": 106,
  "channel": "stable",
- "description": "Terminal completamente escondido: fora da dock, Launchpad, Spotlight, Definições e atalhos; só abre escrevendo exatamente cao-secret-terminal na pesquisa (Spotlight) e Enter. Screensaver também no terminal fora do ambiente gráfico: cao-screensaver --screensaver (C_A a saltar, Ctrl+C sai). Updater com ícone líquido 27, descrição e botão Ajuda no site para atualizacoes.html. Boot mostra sempre a última linha real do arranque no canto inferior direito (update-status do Plymouth), sem voltar a A arrancar nem ficar só no cryptsetup. Modo simples para o avô (Definições > Acessibilidade ou cao-simples ligar): só apps essenciais, sem terminal/confusão. Provado em testes; falta confirmar no PC real.",
+ "description": "Auto-reparação do arranque: quando algo dá erro, o OS corrige sozinho o que é seguro (lock/socket velhos do X, permissões de /tmp/.X11-unix, .Xauthority sem permissão afastado sem apagar, pastas de estado em falta, JSON corrompido afastado e recriado, ufw/ClamAV em falta) com o novo comando cao-autoreparar, tenta sempre iniciar o desktop (normal → seguro → normal → seguro, auto-reparando entre tentativas) e só depois, já no desktop, mostra nas notificações um resumo do que reparou/avisou. Textos a caber nas caixas: toast de notificação cresce com o texto e nunca sai do ecrã, centro de notificações com scroll e texto dentro das bordas do cartão, caixa de update responsiva e C_A Update nas Definições com descrição/botões dentro da coluna (botões em duas linhas). Antivírus/ufw corrigido: o Shield diz a verdade (ufw instalado/ativo/inativo, nunca 'em falta' quando existe; cao-antivirus reparar) e o C_A Update garante ufw+clamav também em instalações antigas. Provado em testes; falta confirmar no PC real.",
  "min_version": "0.1",
- "version": "27.12.36",
+ "version": "27.12.37",
  "hardware_requirements": {
   "arch": [
    "x86_64",

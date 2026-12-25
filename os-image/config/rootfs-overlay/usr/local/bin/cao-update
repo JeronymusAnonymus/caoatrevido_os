@@ -515,7 +515,12 @@ REMOTE_PACKAGES = ("x11vnc", "tigervnc-viewer", "avahi-utils",
                    "xdg-desktop-portal",
                    "xdg-desktop-portal-gtk",
                    "fonts-noto-color-emoji", "fonts-noto-core",
-                   "console-setup", "kbd", "picom")
+                   "console-setup", "kbd", "picom",
+                   # 27.12.37: antivírus/firewall garantidos
+                   # também em instalações antigas (a ISO já
+                   # os trazia; sem isto o Shield dizia que
+                   # faltava o ufw).
+                   "ufw", "clamav")
 
 
 def ensure_remote_packages(runner=None, installed=None):
@@ -874,6 +879,9 @@ def apply(remote):
     for aviso in ensure_cao_kernel():
         print("AVISO kernel: " + aviso)
     subprocess.run(["systemctl","enable","cao-boot-watchdog.service"], check=False)
+    # ufw: servico ativo para repor regras SE o utilizador
+    # ligar a firewall (nao liga regras por ele).
+    subprocess.run(["systemctl","enable","ufw.service"], check=False)
     RELEASE_FILE.write_text(
         f"VERSION={remote.get('version')}\nBUILD={remote.get('build')}\n"
         f"CHANNEL={remote.get('channel', 'stable')}\n")

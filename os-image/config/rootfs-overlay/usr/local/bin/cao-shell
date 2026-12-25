@@ -1338,6 +1338,9 @@ class Shell:
         self._fase7_start()
         # Fase 46: update no arranque (thread, nao bloqueia).
         self.root.after(7000, self._update_boot_check)
+        # 27.12.37: resumo da auto-reparacao do arranque nas
+        # notificacoes, ja no desktop (nunca no terminal).
+        self.root.after(2500, self._boot_repair_summary)
 
     # ---------- icones exclusivos (fase 17) ----------
     def _icon_image(self, icon_id, size):
@@ -3219,6 +3222,36 @@ class Shell:
                 self.root.after(0, lambda: self._show_update_prompt(info))
         threading.Thread(target=worker, daemon=True).start()
 
+    def _boot_repair_summary(self):
+        """Mostra o que a auto-reparacao fez no arranque.
+
+        cao-autoreparar deixa o resumo em
+        ~/.local/share/cao/autoreparacao.json; aqui vira uma
+        notificacao (toast + centro) e marca-se mostrado para
+        nao repetir em cada login."""
+        path = HOME / ".local" / "share" / "cao" / "autoreparacao.json"
+        try:
+            data = json.loads(path.read_text())
+        except Exception:
+            return
+        if not isinstance(data, dict) or data.get("mostrado"):
+            return
+        reparacoes = [str(x) for x in data.get("reparacoes", [])]
+        avisos = [str(x) for x in data.get("avisos", [])]
+        if not reparacoes and not avisos:
+            return
+        partes = []
+        if reparacoes:
+            partes.append("Reparei sozinho: " + "; ".join(reparacoes) + ".")
+        if avisos:
+            partes.append("Avisos: " + "; ".join(avisos) + ".")
+        self.notify("Arranque auto-reparado", " ".join(partes))
+        data["mostrado"] = True
+        try:
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+        except Exception:
+            pass
+
     def _show_update_prompt(self, info):
         if getattr(self, "_update_prompt_win", None) is not None:
             try:
@@ -3230,19 +3263,26 @@ class Shell:
         self._update_prompt_win = win
         win.title("Atualizacao disponivel")
         win.configure(bg=GLASS)
-        win.geometry(f"520x300+{max(0, self.W // 2 - 260)}"
+        # 27.12.37: caixa a caber no ecra e texto dentro das
+        # bordas (antes 520x300 fixo cortava em ecras/janelas
+        # estreitas e com descricoes longas).
+        largura = max(320, min(560, self.W - 32))
+        win.geometry(f"{largura}x300+{max(0, (self.W - largura) // 2)}"
                      f"+{max(0, self.H // 2 - 150)}")
         win.attributes("-topmost", True)
         tk.Label(win, text="Ha um update do C_A OS",
-                 bg=GLASS, fg=TEXT,
-                 font=("DejaVu Sans", 20, "bold")).pack(pady=(26, 6))
+                 bg=GLASS, fg=TEXT, wraplength=largura - 48,
+                 justify="center",
+                 font=("DejaVu Sans", 20, "bold")).pack(
+                     padx=24, pady=(26, 6))
         tk.Label(win, text=(f"Versao {info.get('remote_version')} "
                             f"(build {info.get('remote_build')}) - "
                             f"tens a {info.get('version')} "
                             f"(build {info.get('build')}).\n"
                             "Queres atualizar agora? O PC reinicia "
                             "sozinho no fim."),
-                 bg=GLASS, fg=MUTED, wraplength=460,
+                 bg=GLASS, fg=MUTED, wraplength=largura - 48,
+                 justify="center",
                  font=("DejaVu Sans", 12)).pack(padx=24)
         row = tk.Frame(win, bg=GLASS)
         row.pack(pady=24)
@@ -5209,14 +5249,15 @@ class Shell:
                      width=3, height=2).pack(side="left", padx=16, pady=14)
             col = tk.Frame(hero, bg=GLASS_CARD); col.pack(side="left", pady=10)
             titulo = tk.Label(col, text="C_A OS", bg=GLASS_CARD, fg=TEXT,
+                              wraplength=470, justify="left",
                               font=("DejaVu Sans", 20, "bold"))
             titulo.pack(anchor="w")
             estado = tk.Label(col, bg=GLASS_CARD, fg="#b9b9c4",
                 text=f"Versão {ver.get('version')} · Build {ver.get('build')}",
-                font=("DejaVu Sans", 12), wraplength=560, justify="left")
+                font=("DejaVu Sans", 12), wraplength=470, justify="left")
             estado.pack(anchor="w")
             desc = tk.Label(content, bg=GLASS_BG, fg=TEXT, justify="left",
-                wraplength=680, font=("DejaVu Sans", 11),
+                wraplength=640, font=("DejaVu Sans", 11),
                 text=(ver.get("description") or "A verificar…"))
             desc.pack(anchor="w", padx=18, pady=4)
             barra_fundo = tk.Frame(content, bg=GLASS_LIGHT, height=10)
@@ -5224,9 +5265,10 @@ class Shell:
             barra = tk.Frame(barra_fundo, bg=self.accent, height=10, width=1)
             barra.place(x=0, y=0, relheight=1)
             etapa = tk.Label(content, text="", bg=GLASS_BG, fg="#b9b9c4",
+                             wraplength=640, justify="left",
                              font=("DejaVu Sans", 11))
             etapa.pack(anchor="w", padx=18)
-            detalhes = tk.Text(content, bg="#141418", fg="#9a9aa5", height=6,
+            detalhes = tk.Text(content, bg="#141418", fg="#9a9aa5", height=6, width=72,
                 font=("DejaVu Sans Mono", 9), borderwidth=0, wrap="word")
             botoes = tk.Frame(content, bg=GLASS_BG)
             botoes.pack(anchor="w", padx=18, pady=12)
@@ -5299,7 +5341,9 @@ class Shell:
                 borderwidth=0, padx=14, pady=8, bg=self.accent, fg="white",
                 font=("DejaVu Sans", 11, "bold"), state="disabled", command=aplicar)
             atualizar.pack(side="left", padx=(0, 8))
-            tk.Button(botoes, text="Documentação de todas as atualizações",
+            botoes2 = tk.Frame(content, bg=GLASS_BG)
+            botoes2.pack(anchor="w", padx=18, pady=(0, 12))
+            tk.Button(botoes2, text="Documentação de todas as atualizações",
                 borderwidth=0, padx=14, pady=8, bg=GLASS_LIGHT, fg=TEXT,
                 font=("DejaVu Sans", 11),
                 command=lambda: subprocess.Popen(["xdg-open",
@@ -5307,7 +5351,7 @@ class Shell:
                     if Path("/usr/share/cao/atualizacoes.html").exists()
                     else "https://jeronymusanonymus.github.io/caoatrevido_os/atualizacoes.html"])
                 ).pack(side="left", padx=(0, 8))
-            tk.Button(botoes, text="Ajuda no site (atualizacoes.html)",
+            tk.Button(botoes2, text="Ajuda no site (atualizacoes.html)",
                 borderwidth=0, padx=14, pady=8, bg=GLASS_LIGHT, fg=TEXT,
                 font=("DejaVu Sans", 11),
                 command=lambda: subprocess.Popen(["xdg-open",
@@ -11415,11 +11459,15 @@ class Shell:
         toast = tk.Toplevel(self.root)
         self._toast = toast
         toast.overrideredirect(True)
-        toast.geometry(f"360x92+{self.W - 380}+46")
+        # 27.12.37: toast cresce com o texto (antes 360x92 fixo
+        # cortava corpos longos) e nunca sai do ecra.
+        toast_w = max(300, min(420, self.W - 32))
+        toast.geometry(f"{toast_w}x92+{max(8, self.W - toast_w - 16)}+46")
         toast.configure(bg=GLASS)
         head = tk.Frame(toast, bg=GLASS)
         head.pack(fill="x", padx=14, pady=(10, 2))
         tk.Label(head, text=title, bg=GLASS, fg=TEXT, anchor="w",
+                 wraplength=toast_w - 76, justify="left",
                  font=("DejaVu Sans", 12, "bold")).pack(
                      side="left", fill="x", expand=True)
         # 27.12.33: botao X para fechar a notificacao (pedido do
@@ -11428,10 +11476,17 @@ class Shell:
                   borderwidth=0, padx=9, pady=2,
                   font=("DejaVu Sans", 12, "bold"),
                   command=toast.destroy).pack(side="right")
-        body_lab = tk.Label(toast, text=body, bg=GLASS, fg=MUTED,
-                            anchor="w", wraplength=330, justify="left",
+        body_txt = str(body or "")
+        if len(body_txt) > 600:
+            body_txt = body_txt[:600].rstrip() + "… (resto no centro de notificações)"
+        body_lab = tk.Label(toast, text=body_txt, bg=GLASS, fg=MUTED,
+                            anchor="w", wraplength=toast_w - 28,
+                            justify="left",
                             font=("DejaVu Sans", 10))
-        body_lab.pack(fill="x", padx=14)
+        body_lab.pack(fill="x", padx=14, pady=(0, 12))
+        toast.update_idletasks()
+        toast.geometry(f"{toast_w}x{max(92, body_lab.winfo_reqheight() + 58)}"
+                       f"+{max(8, self.W - toast_w - 16)}+46")
         for widget in (toast, head, body_lab):
             widget.bind("<Button-1>", lambda e: (
                 toast.destroy(), app and self.open_app(app)))
@@ -11494,7 +11549,12 @@ class Shell:
         win = tk.Toplevel(self.root)
         self._notif_win = win
         win.overrideredirect(True)
-        win.geometry(f"380x{self.H - 120}+{self.W - 396}+42")
+        # 27.12.37: largura a caber no ecra; cartoes com scroll
+        # (antes transbordavam por baixo) e texto dentro das
+        # bordas do cartao (wraplength 330 > 328 uteis cortava).
+        notif_w = max(300, min(400, self.W - 24))
+        win.geometry(f"{notif_w}x{max(240, self.H - 120)}"
+                     f"+{max(8, self.W - notif_w - 16)}+42")
         win.configure(bg=GLASS)
         unread = sum(1 for i in self._load_notifications()
                      if not i.get("read"))
@@ -11516,17 +11576,21 @@ class Shell:
             tk.Label(win, text="Sem notificações. Mensagens de amigos "
                                "aparecem aqui quando a conta C_A está "
                                "ligada no Terminal/Desktop.",
-                     bg=GLASS, fg=MUTED, wraplength=340, justify="left").pack(
-                         anchor="w", padx=16)
+                     bg=GLASS, fg=MUTED, wraplength=notif_w - 32,
+                     justify="left").pack(anchor="w", padx=16)
+        holder = tk.Frame(win, bg=GLASS)
+        holder.pack(fill="both", expand=True)
+        lista = self._scrollable(holder, GLASS)
         for item in items:
-            card = tk.Frame(win, bg=GLASS_LIGHT, cursor="hand2")
+            card = tk.Frame(lista, bg=GLASS_LIGHT, cursor="hand2")
             card.pack(fill="x", padx=14, pady=5)
             when = time.strftime("%d %b %H:%M",
                                  time.localtime(item.get("time", 0)))
             chead = tk.Frame(card, bg=GLASS_LIGHT)
             chead.pack(fill="x", padx=12, pady=(8, 0))
             tk.Label(chead, text=item.get("title", ""), bg=GLASS_LIGHT,
-                     fg=TEXT, anchor="w",
+                     fg=TEXT, anchor="w", wraplength=notif_w - 110,
+                     justify="left",
                      font=("DejaVu Sans", 12, "bold")).pack(
                          side="left", fill="x", expand=True)
 
@@ -11544,7 +11608,8 @@ class Shell:
                       font=("DejaVu Sans", 11, "bold"),
                       command=dismiss).pack(side="right")
             tk.Label(card, text=f"{item.get('body', '')}  ·  {when}",
-                     bg=GLASS_LIGHT, fg=MUTED, anchor="w", wraplength=330,
+                     bg=GLASS_LIGHT, fg=MUTED, anchor="w",
+                     wraplength=notif_w - 64,
                      justify="left").pack(fill="x", padx=12, pady=(0, 8))
             app = item.get("app")
             if app:

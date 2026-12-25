@@ -10,5 +10,5 @@ class T(unittest.TestCase):
   self.assertIn("SetUpdateStatusFunction",ply);self.assertIn("show_line(last_line)",ply)
   out=subprocess.run([sys.executable,str(R/"os-image/config/rootfs-overlay/usr/local/bin/cao-screensaver"),"--screensaver","0.2"],capture_output=True,text=True,timeout=5)
   self.assertEqual(out.returncode,0);self.assertIn("C_A",out.stdout)
-  v=json.loads((R/"os-image/VERSION.json").read_text());self.assertEqual((v["version"],v["build"]),("27.12.36",105))
+  v=json.loads((R/"os-image/VERSION.json").read_text());self.assertEqual((v["version"],v["build"]),("27.12.37",106))
 if __name__=="__main__":unittest.main()

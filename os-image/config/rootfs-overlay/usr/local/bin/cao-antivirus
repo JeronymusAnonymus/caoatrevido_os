@@ -11,7 +11,7 @@ Não é um antivírus comercial nem torna o sistema inviolável. Faz:
 - quarentena: move deteções para ~/.local/share/cao/quarantine
   (sem executar, com registo), nunca apaga sem dizer.
 
-Uso: cao-antivirus [verificar [caminho] | quarentena | estado]
+Uso: cao-antivirus [verificar [caminho] | quarentena | estado | reparar]
 """
 import hashlib
 import json
@@ -188,10 +188,36 @@ def verificar(target):
     return 1 if detections or clam else 0
 
 
+def ufw_estado():
+    """Verdade sobre o ufw: instalado != em falta, e ativo so
+    se confirmar. Ler o estado pede root; sem isso diz-se
+    "instalado, estado por confirmar", nunca "não instalado"
+    quando ele existe (reclamacao do Miguel, 25 dez)."""
+    if not shutil.which("ufw"):
+        return ("não instalado — o C_A Update instala-o "
+                "(Definições → C_A Update)")
+    for cmd in (["ufw", "status"], ["sudo", "-n", "ufw", "status"]):
+        try:
+            proc = subprocess.run(cmd, capture_output=True,
+                                  text=True, timeout=10)
+        except Exception:
+            continue
+        out = (proc.stdout + proc.stderr).lower()
+        if "status: active" in out:
+            return "instalado e ATIVO (firewall ligada)"
+        if "status: inactive" in out:
+            return ("instalado mas inativo (firewall desligada; "
+                    "liga em Definições → Firewall e VPN)")
+    return ("instalado (estado ativo/inativo precisa de admin "
+            "para confirmar)")
+
+
 def estado():
     print("C_A Shield Antivírus")
     print("  ClamAV:", "instalado" if shutil.which("clamscan")
-          else "não instalado (verificação embutida ativa)")
+          else "não instalado (o C_A Update instala-o; "
+               "verificação embutida ativa)")
+    print("  Firewall ufw:", ufw_estado())
     try:
         log = json.loads(LOG_FILE.read_text())
     except Exception:
@@ -230,7 +256,18 @@ def main(argv):
         return quarentena()
     if cmd in ("estado", "status"):
         return estado()
-    print("Uso: cao-antivirus [verificar [caminho] | quarentena | estado]",
+    if cmd in ("reparar", "repair"):
+        # Auto-reparacao partilhada (ufw/ClamAV em falta, estado
+        # corrompido) sem bloquear nada.
+        exe = shutil.which("cao-autoreparar")
+        if exe:
+            subprocess.run([exe, "reparar", "--motivo",
+                            "antivirus"], timeout=900)
+        else:
+            print("cao-autoreparar não encontrado nesta imagem; "
+                  "atualiza no C_A Update.")
+        return estado()
+    print("Uso: cao-antivirus [verificar [caminho] | quarentena | estado | reparar]",
           file=sys.stderr)
     return 2
 

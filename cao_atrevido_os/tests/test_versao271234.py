@@ -10,8 +10,8 @@ class T(unittest.TestCase):
         self.assertNotIn('-nolisten tcp -config', desk)
         self.assertIn("LIBGL_ALWAYS_SOFTWARE=1", desk)
         # nunca so seguro / uma so tentativa
-        self.assertIn('ORDEM="seguro normal"', desk)
-        self.assertIn('ORDEM="normal seguro normal"', desk)
+        self.assertIn('ORDEM="seguro normal seguro"', desk)
+        self.assertIn('ORDEM="normal seguro normal seguro"', desk)
         # espera Plymouth sair (DRM/VT) antes do startx
         self.assertIn("while plymouth --ping", desk)
         # erro exato visivel no ecra de recuperacao

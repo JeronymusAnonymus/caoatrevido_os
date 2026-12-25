@@ -1,9 +1,25 @@
 {
  "atual": {
-  "versao": "27.12.35",
-  "build": 104
+  "versao": "27.12.37",
+  "build": 106
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.37",
+   "build": 106,
+   "titulo": "Versao 27.12.37 - Auto-reparacao do arranque, textos a caber nas caixas, antivirus/ufw",
+   "descricao": "Auto-reparação do arranque: quando algo dá erro, o OS corrige sozinho o que é seguro (lock/socket velhos do X, permissões de /tmp/.X11-unix, .Xauthority sem permissão afastado sem apagar, pastas de estado em falta, JSON corrompido afastado e recriado, ufw/ClamAV em falta) com o novo comando cao-autoreparar, tenta sempre iniciar o desktop (normal → seguro → normal → seguro, auto-reparando entre tentativas) e só depois, já no desktop, mostra nas notificações um resumo do que reparou/avisou. Textos a caber nas caixas: toast de notificação cresce com o texto e nunca sai do ecrã, centro de notificações com scroll e texto dentro das bordas do cartão, caixa de update responsiva e C_A Update nas Definições com descrição/botões dentro da coluna (botões em duas linhas). Antivírus/ufw corrigido: o Shield diz a verdade (ufw instalado/ativo/inativo, nunca 'em falta' quando existe; cao-antivirus reparar) e o C_A Update garante ufw+clamav também em instalações antigas. Provado em testes; falta confirmar no PC real.",
+   "canal": "stable",
+   "tag": "stable"
+  },
+  {
+   "versao": "27.12.36",
+   "build": 105,
+   "titulo": "Versao 27.12.36 - Terminal secreto, screensaver no terminal, updater icone 27, boot ultima linha, modo simples",
+   "descricao": "Terminal completamente escondido: fora da dock, Launchpad, Spotlight, Definicoes e atalhos; so abre escrevendo exatamente cao-secret-terminal na pesquisa e Enter. Screensaver tambem no terminal fora do ambiente grafico: cao-screensaver --screensaver. Updater com icone liquido 27, descricao e botao Ajuda no site para atualizacoes.html. Boot mostra sempre a ultima linha real do arranque no canto inferior direito. Modo simples (Definicoes > Acessibilidade ou cao-simples ligar): so apps essenciais. Provado em testes; falta confirmar no PC real.",
+   "canal": "stable",
+   "tag": "stable"
+  },
   {
    "versao": "27.12.35",
    "build": 104,
