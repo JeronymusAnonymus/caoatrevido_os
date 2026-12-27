@@ -1,9 +1,9 @@
 {
- "build": 111,
+ "build": 112,
  "channel": "stable",
- "description": "Funny Features dos desenhos do Miguel. Boot logos sazonais: Christmas (20-26 dez), Halloween (25-31 out), New Year com a versao do ano (31 dez-2 jan), C_A Birthday (27 nov) e ??? (1 abr) - o splash do shell mostra a etiqueta sempre e o cao-bootlogo gera a variante Plymouth que o C_A Update poe no tema e no initramfs (entra no arranque seguinte a um update; fora das datas o logo normal fica). Spotlight Pranks inofensivos: escrever _jeb poe todas as cores a passar, procurar delete Cao32 mostra DO NOT DO THAT + DEVICE LOCKED de brincadeira (nada e apagado nem bloqueado, Esc/botao fecha) e buttons run faz o botao fugir do rato 6 vezes e depois deixa clicar. Ecra Ctrl+Alt+Del novo: Processos, Forcar paragem, Definicoes, Bloquear, Reiniciar, Desligar, Sair (Esc fecha). Loja como no desenho: C-A Apps + Debian Store, com Minecraft (C_A Launcher), Pomodoro e Lunar Client no topo. Definições > C_A Update: Atualizacao disponivel, Descarregar e atualizar, Avancado. Lock/login com wallpaper, horas e cara ja existiam e ficam. Provado com testes e geracao real das variantes; falta confirmar no PC real (Ctrl+Alt+Del e pranks no Spotlight).",
+ "description": "O update do C_A Launcher no OS dizia que deu mas as Definicoes do Launcher continuavam a dizer 2.2.6. Causa principal no Launcher (corrigida na 2.2.9): a versao mostrada estava fixa no codigo da janela e nao acompanhava as atualizacoes; agora a janela le a versao do motor ao abrir. No OS, cao-launcher atualizar passa a descarregar o binario da Release vX.Y.Z mais recente pelo feed (nunca releases/latest, que pode ser a Release do HUD e dar 404), verifica SHA-256 e confirma a versao instalada com --version antes de dizer que deu; se cair para codigo-fonte, afasta o binario antigo para nao abrir como se estivesse atualizado, e o fallback copia todos os ficheiros que o motor importa (ca-hud-jar-263, python-win). cao-launcher estado mostra a versao real do binario. Provado em testes; falta confirmar no PC real.",
  "min_version": "0.1",
- "version": "27.12.42",
+ "version": "27.12.43",
  "hardware_requirements": {
   "arch": [
    "x86_64",

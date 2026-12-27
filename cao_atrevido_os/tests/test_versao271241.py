@@ -85,9 +85,9 @@ class Test271241(unittest.TestCase):
 
     def test_versao(self):
         v = json.loads((ROOT / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.12.42", 111))
+        self.assertEqual((v["version"], v["build"]), ("27.12.43", 112))
         u = json.loads((ROOT / "site/updates.json").read_text())
-        self.assertEqual(u["atual"]["versao"], "27.12.42")
+        self.assertEqual(u["atual"]["versao"], "27.12.43")
 
 
 if __name__ == "__main__":

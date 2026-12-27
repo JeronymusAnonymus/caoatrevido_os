@@ -29,18 +29,24 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 BUN_RELEASE = "https://github.com/oven-sh/bun/releases/latest/download"
+# Todos os ficheiros que o motor importa: sem ca-hud-jar-263.ts e
+# python-win-*.ts o fallback de codigo-fonte nem arrancava (27.12.43).
 MANAGED_FILES = (
     "native/launcher.ts",
     "native/gui.py",
     "native/ca-hud-jar.ts",
+    "native/ca-hud-jar-263.ts",
+    "native/python-win-1.ts",
+    "native/python-win-2.ts",
+    "native/python-win-3.ts",
+    "native/python-win-4.ts",
     "package.json",
 )
 MAX_CODE_BYTES = 20 * 1024 * 1024
 MAX_BUN_BYTES = 200 * 1024 * 1024
-BINARY_URL = ("https://github.com/JeronymusAnonymus/C_A-Launcher/"
-              "releases/latest/download/C_A-Launcher-linux-x64")
-BINARY_SUMS_URL = ("https://github.com/JeronymusAnonymus/C_A-Launcher/"
-                   "releases/latest/download/SHA256SUMS.txt")
+RELEASES_ATOM = ("https://github.com/JeronymusAnonymus/C_A-Launcher/"
+                 "releases.atom")
+BINARY_NAME = "C_A-Launcher-linux-x64"
 MAX_BINARY_BYTES = 300 * 1024 * 1024
 TIMEOUT = 30
 
@@ -195,36 +201,77 @@ class CaLauncher:
                 return
             raise
 
+    def latest_launcher_tag(self):
+        """Maior tag vX.Y.Z do feed de releases. Nao usa
+        releases/latest: a Release do HUD (hud-v1.4.0) podia ser a
+        mais recente e o download do binario dava 404, caindo para
+        codigo-fonte com o binario antigo ainda a abrir (27.12.43)."""
+        atom = fetch(RELEASES_ATOM, MAX_CODE_BYTES).decode(
+            "utf-8", "replace")
+        tags = re.findall(r"releases/tag/(v\d+\.\d+\.\d+)", atom)
+        if not tags:
+            raise LauncherError("Sem release do Launcher no feed.")
+        return max(tags, key=lambda t: tuple(
+            int(n) for n in t[1:].split(".")))
+
+    def binary_version(self):
+        if not self.binary_path.is_file():
+            return None
+        try:
+            result = subprocess.run(
+                [str(self.binary_path), "--version"],
+                capture_output=True, text=True, timeout=30, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        version = (result.stdout or "").strip()
+        return version if re.fullmatch(r"\d+\.\d+\.\d+", version) else None
+
     def install_binary(self, print_fn=print):
-        """Binario Linux direto (27.12.20): descarrega o executavel
-        nativo da Release oficial, verifica SHA-256 se houver
-        SHA256SUMS.txt, instala e executa direto - sem Bun, sem
-        clone, sem browser. Sem Release ainda, levanta erro e o
-        chamador cai para a janela de aplicacao."""
+        """Binario Linux direto: descarrega o executavel nativo da
+        Release oficial mais recente do Launcher (tag vX.Y.Z do
+        feed, nunca releases/latest que pode ser o HUD), verifica
+        SHA-256 contra o SHA256SUMS.txt dessa Release e confirma a
+        versao instalada com --version antes de dizer que deu."""
         if platform.machine().lower() not in ("x86_64", "amd64"):
             raise LauncherError("Binario Linux so para x86_64.")
-        print_fn("A descarregar o binario Linux do C_A Launcher...")
-        blob = fetch(BINARY_URL, MAX_BINARY_BYTES)
+        tag = self.latest_launcher_tag()
+        base = ("https://github.com/JeronymusAnonymus/C_A-Launcher/"
+                "releases/download/" + tag)
+        print_fn("A descarregar o C_A Launcher " + tag[1:] +
+                 " (binario Linux)...")
+        blob = fetch(base + "/" + BINARY_NAME, MAX_BINARY_BYTES)
         if blob[:4] != b"\x7fELF":
             raise LauncherError("Download nao e um executavel Linux.")
-        try:
-            sums = fetch(BINARY_SUMS_URL, MAX_CODE_BYTES).decode(
-                "utf-8", "replace")
-        except LauncherError:
-            sums = ""
+        sums = fetch(base + "/SHA256SUMS.txt",
+                     MAX_CODE_BYTES).decode("utf-8", "replace")
+        expected = None
         for line in sums.splitlines():
             parts = line.split()
-            if len(parts) == 2 and parts[1].lstrip("*").endswith(
-                    "C_A-Launcher-linux-x64"):
-                if hashlib.sha256(blob).hexdigest() != parts[0].lower():
-                    raise LauncherError("Hash SHA-256 do binario nao corresponde.")
-                print_fn("Binario verificado (SHA-256).")
+            if len(parts) == 2 and parts[1].lstrip("*").endswith(BINARY_NAME):
+                expected = parts[0].lower()
+        if not expected or hashlib.sha256(blob).hexdigest() != expected:
+            raise LauncherError("Hash SHA-256 do binario nao corresponde.")
+        print_fn("Binario verificado (SHA-256).")
         self.binary_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.binary_path.with_suffix(".tmp")
         tmp.write_bytes(blob); tmp.chmod(0o755)
         os.replace(str(tmp), str(self.binary_path))
-        print_fn("C_A Launcher (binario Linux) instalado.")
+        version = self.binary_version()
+        if version != tag[1:]:
+            raise LauncherError(
+                "Binario instalado diz versao " + str(version) +
+                ", esperava " + tag[1:] + ".")
+        print_fn("C_A Launcher " + version + " instalado e confirmado.")
         return self.binary_path
+
+    def retire_stale_binary(self, print_fn=print):
+        """Update caiu para codigo-fonte: o binario antigo nao pode
+        continuar a abrir como se estivesse atualizado."""
+        if self.binary_path.is_file():
+            old = self.binary_path.with_suffix(".old")
+            os.replace(str(self.binary_path), str(old))
+            print_fn("Binario antigo afastado (" + old.name +
+                     "); abre a janela do codigo atualizado.")
 
     def open_binary(self, args):
         if not self.binary_path.is_file():
@@ -245,6 +292,13 @@ class CaLauncher:
         env = dict(os.environ)
         env["CA_LAUNCHER_ENGINE"] = json.dumps(
             [bun, str(self.source_dir / "native" / "launcher.ts")])
+        try:
+            pkg = json.loads((self.source_dir / "package.json").read_text(
+                encoding="utf-8"))
+            if isinstance(pkg.get("version"), str):
+                env["CA_LAUNCHER_VERSION"] = pkg["version"]
+        except (OSError, ValueError):
+            pass
         sys.stdout.flush()
         os.execve(sys.executable, [sys.executable, str(gui)], env)
 
@@ -275,8 +329,10 @@ def main(argv=None):
             return 0
         if cmd == "estado":
             meta = launcher._metadata()
+            version = launcher.binary_version()
             print("C_A Launcher:",
-                  "instalado (" + str(meta.get("commit", ""))[:7] + ")"
+                  "binario " + version if version else
+                  "codigo (" + str(meta.get("commit", ""))[:7] + ")"
                   if launcher.is_installed()
                   else "por instalar (primeiro clique descarrega)")
             return 0
@@ -287,6 +343,7 @@ def main(argv=None):
                 print("Binario indisponivel (" + str(error) + "); "
                       "a instalar janela nativa.")
                 launcher.ensure()
+                launcher.retire_stale_binary()
             print("Pronto. Abre com: cao-launcher")
             return 0
         if cmd in ("abrir", "launch"):
