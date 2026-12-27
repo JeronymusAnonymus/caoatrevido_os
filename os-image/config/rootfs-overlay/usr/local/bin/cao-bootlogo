@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""cao-bootlogo: boot logos sazonais (Funny Features).
+
+Desenho do Miguel: New Year (versao do ano), Christmas,
+Halloween, C_A Birthday (27 nov, criacao do projeto) e ???
+(1 abr). Fora dessas datas o bootlogo normal fica como esta.
+
+Uso:
+  cao-bootlogo estado            variante de hoje
+  cao-bootlogo gerar DEST [BASE] gera o PNG sazonal em DEST
+  cao-bootlogo aplicar           (root) escreve no tema Plymouth
+                                 e regenera o initramfs se mudou
+
+O C_A Update chama gerar() ao sincronizar o tema e regenera o
+initramfs no mesmo update, por isso a variante entra no
+Plymouth no arranque seguinte a um update. O splash do shell
+mostra a etiqueta sazonal sempre, mesmo sem update.
+"""
+import datetime
+import sys
+from pathlib import Path
+
+THEME_LOGO = Path("/usr/share/plymouth/themes/cao/bootlogo.png")
+BASE_CANDIDATES = (Path("/opt/cao-os/bootlogo.png"), THEME_LOGO)
+
+
+def variant_for(month, day, year):
+    if (month == 12 and day >= 31) or (month == 1 and day <= 2):
+        return ("new-year",
+                f"Feliz Ano Novo {year + 1 if month == 12 else year}")
+    if month == 12 and 20 <= day <= 26:
+        return ("christmas", "Feliz Natal")
+    if month == 10 and 25 <= day <= 31:
+        return ("halloween", "Halloween")
+    if month == 11 and day == 27:
+        return ("c-a-birthday", "C_A Birthday")
+    if month == 4 and day == 1:
+        return ("mystery", "???")
+    return None
+
+
+def variant_today():
+    hoje = datetime.date.today()
+    return variant_for(hoje.month, hoje.day, hoje.year)
+
+
+def generate(dest, base=None, variant=None):
+    """Gera o PNG sazonal. Sem variante copia o base tal e qual."""
+    from PIL import Image, ImageDraw
+    base = Path(base) if base else next(
+        (p for p in BASE_CANDIDATES if p.exists()), None)
+    if base is None or not Path(base).exists():
+        raise FileNotFoundError("bootlogo base nao encontrado")
+    variant = variant if variant is not None else variant_today()
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if not variant:
+        dest.write_bytes(Path(base).read_bytes())
+        return None
+    vid, label = variant
+    img = Image.new("RGBA", (512, 512), (0, 0, 0, 255))
+    head = Image.open(base).convert("RGBA").resize((300, 300))
+    img.alpha_composite(head, (106, 120))
+    d = ImageDraw.Draw(img)
+    if vid == "christmas":  # arvore ao lado da cabeca
+        d.polygon([(70, 300), (130, 170), (190, 300)], fill=(30, 160, 70))
+        d.polygon([(85, 230), (130, 130), (175, 230)], fill=(40, 190, 85))
+        d.rectangle([120, 300, 140, 335], fill=(120, 80, 40))
+        d.ellipse([120, 112, 140, 132], fill=(242, 193, 78))
+    elif vid == "halloween":  # abobora
+        d.ellipse([40, 300, 210, 450], fill=(230, 120, 20))
+        d.rectangle([115, 278, 135, 305], fill=(60, 140, 60))
+        d.polygon([(80, 360), (105, 360), (92, 385)], fill=(0, 0, 0))
+        d.polygon([(140, 360), (165, 360), (152, 385)], fill=(0, 0, 0))
+        d.rectangle([80, 405, 170, 425], fill=(0, 0, 0))
+    elif vid == "c-a-birthday":  # chapeu de festa
+        d.polygon([(200, 130), (256, 20), (312, 130)], fill=(191, 90, 242))
+        d.ellipse([240, 4, 272, 36], fill=(242, 193, 78))
+        for x, y, c in ((90, 90, (255, 59, 48)), (420, 80, (10, 132, 255)),
+                        (440, 300, (52, 199, 89)), (70, 380, (255, 204, 0))):
+            d.ellipse([x, y, x + 18, y + 18], fill=c)
+    elif vid == "new-year":  # fogo de artificio
+        import math
+        for cx, cy, c in ((90, 90, (255, 204, 0)), (425, 85, (255, 55, 95)),
+                           (450, 320, (10, 132, 255))):
+            for ang in range(0, 360, 30):
+                r = math.radians(ang)
+                d.line([cx, cy, cx + 55 * math.cos(r),
+                        cy + 55 * math.sin(r)], fill=c, width=5)
+    else:  # mystery ???
+        d.text((190, 30), "???", fill=(242, 193, 78))
+    d.text((256, 478), label, fill=(255, 255, 255), anchor="mm")
+    img.convert("RGB").save(dest, "PNG")
+    return variant
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "estado"
+    if cmd == "estado":
+        v = variant_today()
+        print(f"{v[0]}: {v[1]}" if v else "normal (sem variante sazonal)")
+        return 0
+    if cmd == "gerar":
+        if len(argv) < 3:
+            print("uso: cao-bootlogo gerar DEST [BASE]")
+            return 2
+        v = generate(argv[2], argv[3] if len(argv) > 3 else None)
+        print(f"gerado: {v[1] if v else 'normal'} -> {argv[2]}")
+        return 0
+    if cmd == "aplicar":
+        import hashlib
+        import subprocess
+        antes = (hashlib.sha256(THEME_LOGO.read_bytes()).hexdigest()
+                 if THEME_LOGO.exists() else "")
+        v = generate(THEME_LOGO)
+        depois = hashlib.sha256(THEME_LOGO.read_bytes()).hexdigest()
+        if antes != depois:
+            subprocess.run(["update-initramfs", "-u"], check=False)
+            print(f"bootlogo sazonal aplicado: {v[1] if v else 'normal'}")
+        else:
+            print("bootlogo ja estava certo para hoje")
+        return 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

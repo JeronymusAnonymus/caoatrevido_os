@@ -464,7 +464,24 @@ def sync_overlay(overlay, dest_root=Path("/")):
         dst = (dest_root /
                "usr/share/plymouth/themes/cao/bootlogo.png")
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(logo_src, dst)
+        # 27.12.42 Funny Features: variante sazonal do bootlogo
+        # (Natal/Halloween/Ano Novo/C_A Birthday/???) gerada pelo
+        # cao-bootlogo ja sincronizado; o initramfs e regenerado
+        # neste update, por isso entra no Plymouth no arranque
+        # seguinte. Falha = logo normal, nunca bloqueia o update.
+        gerador = dest_root / "usr/local/bin/cao-bootlogo"
+        feito = False
+        if gerador.exists():
+            try:
+                import subprocess as _sp
+                feito = _sp.run(
+                    ["python3", str(gerador), "gerar", str(dst),
+                     str(logo_src)], capture_output=True,
+                    timeout=30).returncode == 0 and dst.exists()
+            except Exception:
+                feito = False
+        if not feito:
+            shutil.copy2(logo_src, dst)
         dst.chmod(0o644)
     # .bash_profile/.xinitrc do utilizador principal: sem isto o
     # terminal aparece por cima do splash em instalações antigas.

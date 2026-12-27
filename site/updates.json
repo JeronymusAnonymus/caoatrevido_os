@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.12.41",
-  "build": 110
+  "versao": "27.12.42",
+  "build": 111
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.42",
+   "build": 111,
+   "titulo": "Versao 27.12.42 - Funny Features: boot logos sazonais, Spotlight pranks e Ctrl+Alt+Del",
+   "descricao": "Funny Features dos desenhos do Miguel. Boot logos sazonais: Christmas (20-26 dez), Halloween (25-31 out), New Year com a versao do ano (31 dez-2 jan), C_A Birthday (27 nov) e ??? (1 abr) - o splash do shell mostra a etiqueta sempre e o cao-bootlogo gera a variante Plymouth que o C_A Update poe no tema e no initramfs (entra no arranque seguinte a um update; fora das datas o logo normal fica). Spotlight Pranks inofensivos: escrever _jeb poe todas as cores a passar, procurar delete Cao32 mostra DO NOT DO THAT + DEVICE LOCKED de brincadeira (nada e apagado nem bloqueado, Esc/botao fecha) e buttons run faz o botao fugir do rato 6 vezes e depois deixa clicar. Ecra Ctrl+Alt+Del novo: Processos, Forcar paragem, Definicoes, Bloquear, Reiniciar, Desligar, Sair (Esc fecha). Loja como no desenho: C-A Apps + Debian Store, com Minecraft (C_A Launcher), Pomodoro e Lunar Client no topo. Definições > C_A Update: Atualizacao disponivel, Descarregar e atualizar, Avancado. Lock/login com wallpaper, horas e cara ja existiam e ficam. Provado com testes e geracao real das variantes; falta confirmar no PC real (Ctrl+Alt+Del e pranks no Spotlight)."
+  },
   {
    "versao": "27.12.41",
    "build": 110,

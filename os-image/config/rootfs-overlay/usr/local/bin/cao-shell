@@ -680,6 +680,31 @@ def simple_mode_enabled(home=None):
     except Exception: return False
 def secret_terminal_query(q): return q.strip().lower()=="cao-secret-terminal"
 
+def boot_logo_variant(month=None, day=None, year=None):
+    """Funny Features (desenho do Miguel): boot logos sazonais.
+    Devolve (id, etiqueta, decoracao) ou None fora das datas."""
+    import datetime as _dt
+    hoje=_dt.date.today()
+    month=month or hoje.month; day=day or hoje.day; year=year or hoje.year
+    if (month==12 and day>=31) or (month==1 and day<=2):
+        return ("new-year", f"Feliz Ano Novo {year+1 if month==12 else year}", "\U0001f386")
+    if month==12 and 20<=day<=26: return ("christmas","Feliz Natal","\U0001f384")
+    if month==10 and 25<=day<=31: return ("halloween","Halloween","\U0001f383")
+    if month==11 and day==27: return ("c-a-birthday","C_A Birthday","\U0001f382")
+    if month==4 and day==1: return ("mystery","???","???")
+    return None
+
+def spotlight_prank(query):
+    """Spotlight Pranks (desenho): brincadeiras inofensivas.
+    Nunca apaga nem bloqueia nada a serio."""
+    q=" ".join(str(query or "").strip().lower().replace("_"," ").split())
+    if q in ("jeb","jeb colour","jeb color"): return "jeb"
+    if "cao32" in q.replace(" ","") and any(w in q for w in ("delete","apagar","eliminar","remove","remover")):
+        return "delete-cao32"
+    if q in ("buttons run","botoes fogem","botões fogem","cao-secret-run","cao secret run","run buttons"):
+        return "run-buttons"
+    return None
+
 
 def browser_choice(which=None):
     """Browser real primeiro (27.12.35): Google Chrome instalado
@@ -1269,6 +1294,7 @@ class Shell:
             self.root.bind_all(_ev, self._note_activity, add="+")
         self.root.after(15000, self._screensaver_tick)
         self.root.bind("<Control-space>", lambda e: self.spotlight())
+        self.root.bind_all("<Control-Alt-Delete>", lambda e: self.ctrl_alt_del())
         self.root.bind("<Super_L>", lambda e: self.launchpad())
         self.root.bind("<Print>", lambda e: self.screenshot())
         # Fase 19: lupa / leitor de ecra basico.
@@ -3557,7 +3583,7 @@ class Shell:
                            840, 700)
         if body is None:
             return
-        self._app_header(body, "loja", "Loja — centro de software")
+        self._app_header(body, "loja", "Loja — C-A Apps + Debian Store")
         tk.Label(body, text="Instala apps reais dos repositórios "
                             "Debian (apt) e verifica atualizações "
                             "sem as instalar. Também: cao-loja "
@@ -3666,6 +3692,9 @@ class Shell:
             estado_loja["botoes"].append(botao)
         search.bind("<Return>", lambda _e: procurar())
         curated = [
+            ("@calauncher", "Minecraft — C_A Launcher (perfis e modpacks)"),
+            ("@pomodoro", "Pomodoro — foco e hábitos (app C_A)"),
+            ("@lunar", "Lunar Client — Minecraft (app C_A)"),
             ("discord", "Discord — conversa e voz (app real, Flathub)"),
             ("firefox-esr", "Firefox ESR — navegador"),
             ("chromium", "Chromium — navegador"),
@@ -3685,9 +3714,14 @@ class Shell:
             tk.Label(row, text=desc, bg=GLASS_CARD, fg=TEXT,
                      font=("DejaVu Sans", 11)).pack(
                          side="left", padx=10, pady=5)
-            botao = tk.Button(row, text="Instalar", bg=self.accent,
-                      fg="white", borderwidth=0, padx=12,
-                      command=lambda p=pkg: install(p))
+            if pkg.startswith("@"):
+                botao = tk.Button(row, text="Abrir \u2b07", bg=self.accent,
+                          fg="white", borderwidth=0, padx=12,
+                          command=lambda p=pkg[1:]: self.open_app(p))
+            else:
+                botao = tk.Button(row, text="Instalar", bg=self.accent,
+                          fg="white", borderwidth=0, padx=12,
+                          command=lambda p=pkg: install(p))
             botao.pack(side="right", padx=8)
             estado_loja["botoes"].append(botao)
         output.pack(fill="both", expand=True, padx=12, pady=8)
@@ -5328,11 +5362,11 @@ class Shell:
                         rem = data.get("remoto") or {}
                         info["remoto"] = rem
                         if data.get("update"):
-                            titulo.config(text=f"C_A OS {rem.get('version')} disponível")
+                            titulo.config(text=f"Atualização disponível: C_A OS {rem.get('version')}")
                             estado.config(text=f"Versão {rem.get('version')} · Build {rem.get('build')} — tens a {ver.get('version')} (build {ver.get('build')})")
                             desc.config(text=str(rem.get("description") or "")[:900])
                             atualizar.config(state="normal",
-                                text="Atualizar agora (reinicia no fim)")
+                                text="Descarregar e atualizar (reinicia no fim)")
                         else:
                             titulo.config(text="O teu C_A OS está atualizado")
                             estado.config(text=f"Versão {ver.get('version')} · Build {ver.get('build')} · canal {ver.get('channel','stable')}")
@@ -5397,7 +5431,7 @@ class Shell:
                 mostrar["on"] = not mostrar["on"]
                 if mostrar["on"]: detalhes.pack(fill="x", padx=18, pady=6)
                 else: detalhes.pack_forget()
-            tk.Button(content, text="Detalhes técnicos", borderwidth=0,
+            tk.Button(content, text="Avançado — detalhes técnicos", borderwidth=0,
                 bg=GLASS_BG, fg="#9a9aa5", font=("DejaVu Sans", 10),
                 command=alternar).pack(anchor="w", padx=18)
             if is_admin():
@@ -12340,6 +12374,12 @@ class Shell:
             if secret_terminal_query(raw):
                 results.delete(0, "end"); self._spot=[("secret",None)]
                 results.insert("end", "Abrir"); return
+            prank = spotlight_prank(raw)
+            if prank:
+                results.delete(0, "end"); self._spot=[("prank",prank)]
+                results.insert("end", {"jeb":"_jeb — todas as cores a passar",
+                    "delete-cao32":"DO NOT DO THAT",
+                    "run-buttons":"Buttons run from mouse"}[prank]); return
             query = fold(raw.strip())
             results.delete(0, "end")
             self._spot = []
@@ -12374,6 +12414,8 @@ class Shell:
             win.destroy()
             if kind == "secret":
                 self.app_terminal(); return
+            if kind == "prank":
+                self.spotlight_prank_overlay(target); return
             if kind == "calc":
                 self.root.clipboard_clear()
                 self.root.clipboard_append(target)
@@ -12389,6 +12431,99 @@ class Shell:
         results.bind("<Double-Button-1>", choose)
         win.bind("<Escape>", lambda e: win.destroy())
         refresh()
+
+    def spotlight_prank_overlay(self, prank):
+        """Pranks do Spotlight: so brincadeira, Esc/clique fecha,
+        nada e apagado nem bloqueado a serio."""
+        win = tk.Toplevel(self.root)
+        win.attributes("-fullscreen", True)
+        win.configure(bg="black"); win.grab_set(); win.focus_force()
+        def close(_e=None):
+            try: win.grab_release()
+            except Exception: pass
+            if win.winfo_exists(): win.destroy()
+        win.bind("<Escape>", close)
+        if prank == "jeb":
+            label = tk.Label(win, text="_jeb", bg="black", fg="white",
+                             font=("DejaVu Sans", 90, "bold"))
+            label.pack(expand=True)
+            tk.Label(win, text="todas as cores a passar · Esc para sair",
+                     bg="black", fg="white",
+                     font=("DejaVu Sans", 14)).pack(pady=30)
+            cores = ["#ff3b30","#ff9500","#ffcc00","#34c759","#0a84ff","#bf5af2","#ff375f"]
+            estado = {"i": 0}
+            def tick():
+                if not win.winfo_exists(): return
+                c = cores[estado["i"] % len(cores)]; estado["i"] += 1
+                win.configure(bg=c); label.config(bg=c)
+                for child in win.winfo_children():
+                    try: child.config(bg=c)
+                    except Exception: pass
+                win.after(220, tick)
+            tick(); win.bind("<Button-1>", close); win.after(10000, close)
+        elif prank == "delete-cao32":
+            tk.Label(win, text="DO NOT DO THAT", bg="black", fg="#ff453a",
+                     font=("DejaVu Sans", 54, "bold")).pack(pady=(140, 20))
+            tk.Label(win, text="\U0001f512  DEVICE LOCKED\nUnlock on the app",
+                     bg="black", fg="white", justify="center",
+                     font=("DejaVu Sans", 26, "bold")).pack(pady=20)
+            tk.Label(win, text="(brincadeira: nada foi apagado nem bloqueado)",
+                     bg="black", fg="#b9b9c4",
+                     font=("DejaVu Sans", 13)).pack()
+            tk.Button(win, text="Desbloquear", command=close, bg=self.accent,
+                      fg="white", borderwidth=0, padx=26, pady=12,
+                      font=("DejaVu Sans", 15, "bold")).pack(pady=36)
+        else:  # run-buttons
+            tk.Label(win, text="Buttons run from mouse", bg="black",
+                     fg="white", font=("DejaVu Sans", 30, "bold")).place(
+                         relx=0.5, rely=0.16, anchor="center")
+            estado = {"fugas": 0}
+            btn = tk.Button(win, text="Apanha-me!", bg=self.accent,
+                            fg="white", borderwidth=0, padx=24, pady=12,
+                            font=("DejaVu Sans", 15, "bold"), command=close)
+            btn.place(relx=0.5, rely=0.5, anchor="center")
+            def foge(_e=None):
+                if estado["fugas"] >= 6:
+                    btn.config(text="Ok, ganhaste — clica!")
+                    return
+                estado["fugas"] += 1
+                import random as _r
+                btn.place(relx=_r.uniform(0.12, 0.88),
+                          rely=_r.uniform(0.28, 0.86), anchor="center")
+            btn.bind("<Enter>", foge)
+
+    def ctrl_alt_del(self):
+        """Ecra Ctrl+Alt+Del (desenho): processos, forcar paragem,
+        definicoes, desligar/reiniciar, sair. Esc fecha."""
+        existing = getattr(self, "_cad_win", None)
+        if existing is not None and existing.winfo_exists():
+            existing.destroy(); self._cad_win = None; return
+        win = tk.Toplevel(self.root); self._cad_win = win
+        win.attributes("-fullscreen", True)
+        win.configure(bg=self.bg_dark); win.grab_set(); win.focus_force()
+        tk.Label(win, text="C_A OS", bg=self.bg_dark, fg="white",
+                 font=("DejaVu Sans", 40, "bold")).pack(pady=(90, 6))
+        tk.Label(win, text="Ctrl + Alt + Del", bg=self.bg_dark, fg=MUTED,
+                 font=("DejaVu Sans", 15)).pack(pady=(0, 30))
+        def close():
+            try: win.grab_release()
+            except Exception: pass
+            if win.winfo_exists(): win.destroy()
+            self._cad_win = None
+        def act(fn):
+            close(); fn()
+        for label, fn in (
+                ("Processos", lambda: self.open_app("monitor")),
+                ("Forçar paragem…", lambda: self.open_app("monitor")),
+                ("Definições", lambda: self.open_app("definicoes")),
+                ("Bloquear", self.lock_screen),
+                ("Reiniciar…", lambda: self._confirm_power("reboot", "Reiniciar")),
+                ("Desligar…", lambda: self._confirm_power("poweroff", "Desligar")),
+                ("Sair", lambda: None)):
+            tk.Button(win, text=label, command=lambda f=fn: act(f),
+                      bg=GLASS_LIGHT, fg=TEXT, borderwidth=0,
+                      font=("DejaVu Sans", 16), width=26).pack(pady=6, ipady=8)
+        win.bind("<Escape>", lambda e: close())
 
     def control_center(self):
         existing = getattr(self, "_cc_win", None)
@@ -12671,6 +12806,11 @@ def _boot_splash(self):
              font=("DejaVu Sans", 30, "bold")).pack()
     tk.Label(win, text="Starting…", bg=self.bg_dark, fg=MUTED,
              font=("DejaVu Sans", 16)).pack(pady=12)
+    _variant = boot_logo_variant()
+    if _variant:
+        tk.Label(win, text=f"{_variant[2]}  {_variant[1]}  {_variant[2]}",
+                 bg=self.bg_dark, fg="#f2c14e",
+                 font=("DejaVu Sans", 20, "bold")).pack(pady=6)
     # Fase 37: ultima linha do terminal no canto inferior direito.
     boot_line = tk.Label(win, text=last_boot_line(), bg=self.bg_dark,
                          fg=MUTED, font=("DejaVu Sans Mono", 10),
