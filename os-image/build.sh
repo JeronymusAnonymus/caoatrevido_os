@@ -73,6 +73,7 @@ chmod +x "$ROOTFS/etc/initramfs-tools/hooks/zz-cao-crypt-pt" "$ROOTFS"/usr/local
 # 4) Configuração dentro do chroot -----------------------------------------
 cp config/packages.txt "$ROOTFS/tmp/packages.txt"
 cp config/chroot-setup.sh "$ROOTFS/tmp/chroot-setup.sh"
+cp VERSION.json "$ROOTFS/tmp/VERSION.json"
 cp config/make-wallpaper.py "$ROOTFS/tmp/make-wallpaper.py"
 cp config/make-lock-wallpaper.py "$ROOTFS/tmp/make-lock-wallpaper.py"
 cp config/make-inspiration-wallpaper.py "$ROOTFS/tmp/make-inspiration-wallpaper.py"
@@ -117,7 +118,7 @@ if ! chroot "$ROOTFS" /bin/sh /tmp/chroot-setup.sh > /tmp/cao-chroot.log 2>&1; t
     exit 100
 fi
 cat /tmp/cao-chroot.log
-rm -f "$ROOTFS/tmp/chroot-setup.sh" "$ROOTFS/tmp/make-wallpaper.py" \
+rm -f "$ROOTFS/tmp/chroot-setup.sh" "$ROOTFS/tmp/VERSION.json" "$ROOTFS/tmp/make-wallpaper.py" \
       "$ROOTFS/tmp/make-lock-wallpaper.py" "$ROOTFS/tmp/make-inspiration-wallpaper.py" "$ROOTFS/tmp/make-icons.py" \
       "$ROOTFS/etc/resolv.conf.build" \
       "$ROOTFS/usr/sbin/policy-rc.d"

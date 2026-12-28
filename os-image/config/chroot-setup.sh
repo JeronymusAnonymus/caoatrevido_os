@@ -75,15 +75,30 @@ rm -f /tmp/google-chrome.deb
 rm -rf /var/lib/apt/lists/*
 
 # --- Identidade ----------------------------------------------------------
-cat > /etc/os-release <<'EOF'
-PRETTY_NAME="C_A OS 0.1 (baseado em Debian GNU/Linux 13)"
+# 27.12.44: versao real do VERSION.json (build.sh copia p/ /tmp),
+# nunca presa em 0.1. Fallback honesto se o ficheiro faltar.
+CAO_VER=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' /tmp/VERSION.json 2>/dev/null | head -1)
+CAO_BUILD=$(sed -n 's/.*"build": *\([0-9]*\).*/\1/p' /tmp/VERSION.json 2>/dev/null | head -1)
+[ -n "$CAO_VER" ] || CAO_VER="0.1"
+[ -n "$CAO_BUILD" ] || CAO_BUILD="0"
+rm -f /etc/os-release
+cat > /etc/os-release <<EOF
+PRETTY_NAME="C_A OS $CAO_VER (baseado em Debian GNU/Linux 13)"
 NAME="C_A OS"
-VERSION_ID="0.1"
-VERSION="0.1 (grafico)"
+VERSION_ID="$CAO_VER"
+VERSION="$CAO_VER (build $CAO_BUILD)"
 ID=cao-os
 ID_LIKE=debian
-HOME_URL="https://caoos.netlify.app"
+BUILD_ID="$CAO_BUILD"
+HOME_URL="https://jeronymusanonymus.github.io/caoatrevido_os/"
+SUPPORT_URL="https://jeronymusanonymus.github.io/caoatrevido_os/atualizacoes.html"
 EOF
+cat > /etc/lsb-release <<EOF
+DISTRIB_ID=C_A OS
+DISTRIB_RELEASE=$CAO_VER
+DISTRIB_DESCRIPTION="C_A OS $CAO_VER"
+EOF
+printf 'VERSION=%s\nBUILD=%s\nCHANNEL=stable\n' "$CAO_VER" "$CAO_BUILD" > /etc/cao-os-release
 echo "cao-os" > /etc/hostname
 cat > /etc/hosts <<'EOF'
 127.0.0.1 localhost

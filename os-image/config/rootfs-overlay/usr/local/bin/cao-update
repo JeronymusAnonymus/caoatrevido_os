@@ -137,6 +137,44 @@ MANIFEST_URL = ("https://raw.githubusercontent.com/JeronymusAnonymus/"
 TARBALL_URL = ("https://codeload.github.com/JeronymusAnonymus/"
                "caoatrevido_os/tar.gz/refs/heads/main")
 RELEASE_FILE = Path("/etc/cao-os-release")
+
+
+def identity_contents(version, build, channel="stable"):
+    """27.12.44: identidade C_A OS para apps (os-release/lsb).
+
+    ID_LIKE=debian mantem compatibilidade com ferramentas que
+    procuram a familia; o kernel continua Linux (uname honesto).
+    """
+    version = str(version or "0.1"); build = str(build or "")
+    os_release = (
+        f'PRETTY_NAME="C_A OS {version} (baseado em Debian GNU/Linux 13)"\n'
+        'NAME="C_A OS"\n'
+        f'VERSION_ID="{version}"\n'
+        f'VERSION="{version} (build {build})"\n'
+        'ID=cao-os\nID_LIKE=debian\n'
+        f'BUILD_ID="{build}"\n'
+        'HOME_URL="https://jeronymusanonymus.github.io/caoatrevido_os/"\n'
+        'SUPPORT_URL="https://jeronymusanonymus.github.io/caoatrevido_os/atualizacoes.html"\n')
+    lsb = ("DISTRIB_ID=C_A OS\n"
+           f"DISTRIB_RELEASE={version}\n"
+           f'DISTRIB_DESCRIPTION="C_A OS {version}"\n')
+    cao = f"VERSION={version}\nBUILD={build}\nCHANNEL={channel}\n"
+    return {"etc/os-release": os_release, "etc/lsb-release": lsb,
+            "etc/cao-os-release": cao}
+
+
+def sync_identity(version, build, channel="stable", dest_root=Path("/")):
+    """Escreve os-release/lsb/cao-os-release; devolve rels."""
+    written = []
+    for rel, content in identity_contents(version, build, channel).items():
+        dst = Path(dest_root) / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        # /etc/os-release pode ser symlink p/ ../usr/lib/os-release:
+        # escrever o ficheiro real, nunca seguir para o do Debian.
+        if dst.is_symlink():
+            dst.unlink()
+        dst.write_text(content); dst.chmod(0o644); written.append(rel)
+    return written
 CHANGELOG_URL = ("https://jeronymusanonymus.github.io/"
                  "caoatrevido_os/atualizacoes.html")
 PROGRESS = False
@@ -438,6 +476,7 @@ def sync_overlay(overlay, dest_root=Path("/")):
                 "usr/share/cao/kernel/cao-kernel.elf.b64",
                 "usr/share/cao/kernel/VERSION",
                 "etc/profile.d/cao-terminal.sh",
+                "usr/share/xsessions/cao.desktop",
                 "etc/sysctl.d/99-cao-seguranca.conf"):
         src = overlay / rel
         if src.exists():
@@ -946,9 +985,11 @@ def apply(remote):
     # ufw: servico ativo para repor regras SE o utilizador
     # ligar a firewall (nao liga regras por ele).
     subprocess.run(["systemctl","enable","ufw.service"], check=False)
-    RELEASE_FILE.write_text(
-        f"VERSION={remote.get('version')}\nBUILD={remote.get('build')}\n"
-        f"CHANNEL={remote.get('channel', 'stable')}\n")
+    # 27.12.44: identidade sincronizada a cada update, para
+    # instalacoes antigas deixarem de se apresentar como
+    # Debian/Linux generico (os-release preso em 0.1).
+    sync_identity(remote.get('version'), remote.get('build'),
+                  remote.get('channel', 'stable'))
     subprocess.run(["chown", "-R", "cao:cao", "/opt/cao-os"], check=False)
     progress(92, "Quase pronto")
     print(f"Atualizado para {remote.get('version')} "

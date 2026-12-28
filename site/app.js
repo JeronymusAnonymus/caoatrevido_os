@@ -1605,8 +1605,10 @@ function webDeviceName() {
           ? "Android"
           : /Macintosh|Mac OS/.test(ua)
             ? "Mac"
-            : /Linux/.test(ua)
-              ? "Linux"
+            : /C_A OS/.test(ua)
+                ? "C_A OS"
+                : /Linux/.test(ua)
+                  ? "Linux"
               : "";
   return system ? `${browser} · ${system}` : browser;
 }

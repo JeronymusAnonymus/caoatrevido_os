@@ -306,7 +306,24 @@ class PixletGoUpdater:
             str(self.python_executable),
             str(self.source_dir / "qt_browser.py"),
         ]
-        options: Dict[str, Any] = {"cwd": str(self.source_dir)}
+        # 27.12.44: identidade C_A OS para o browser do Miguel
+        # (qt_browser pode usar CA_OS_USER_AGENT); opt-out igual
+        # ao Chrome via cao-identidade desligar.
+        env = dict(os.environ)
+        if not (Path.home() / ".config/cao/sem-identidade-browser").exists():
+            ver = "27.12.44"
+            try:
+                for line in Path("/etc/cao-os-release").read_text().splitlines():
+                    if line.startswith("VERSION="):
+                        ver = line.split("=", 1)[1].strip() or ver
+            except OSError:
+                pass
+            env["CA_OS_USER_AGENT"] = (
+                f"Mozilla/5.0 (X11; Linux x86_64; C_A OS {ver}) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Pixlet-Go Safari/537.36")
+            env["CA_OS_VERSION"] = ver
+        options: Dict[str, Any] = {"cwd": str(self.source_dir), "env": env}
         if os.name == "nt":
             options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:

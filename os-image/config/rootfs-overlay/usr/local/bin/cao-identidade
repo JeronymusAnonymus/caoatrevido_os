@@ -1,0 +1,16 @@
+#!/bin/sh
+# cao-identidade estado|ligar|desligar (27.12.44)
+# Mostra como o sistema se apresenta as apps/sites e liga/
+# desliga o token C_A OS no User-Agent do browser.
+OPT="$HOME/.config/cao/sem-identidade-browser"
+case "${1:-estado}" in
+  estado)
+    grep -E '^(PRETTY_NAME|NAME|VERSION_ID|ID|ID_LIKE)=' /etc/os-release 2>/dev/null || echo "sem /etc/os-release"
+    echo "Desktop: ${XDG_CURRENT_DESKTOP:-?} (sessao ${DESKTOP_SESSION:-?})"
+    if [ -f "$OPT" ]; then echo "User-Agent C_A OS: desligado"; else echo "User-Agent C_A OS: ligado"; fi
+    echo "Kernel (honesto): $(uname -s) - base Debian"
+    ;;
+  desligar) mkdir -p "$(dirname "$OPT")"; : > "$OPT"; echo "Token C_A OS no browser desligado (reabre o browser)." ;;
+  ligar) rm -f "$OPT"; echo "Token C_A OS no browser ligado (reabre o browser)." ;;
+  *) echo "Uso: cao-identidade estado|ligar|desligar" >&2; exit 2 ;;
+esac

@@ -2,6 +2,10 @@
 # Sessão gráfica C_A OS: Openbox por baixo do shell do C_A
 # (dock/menus/Launchpad estilo Tahoe). Sair do shell termina o X.
 export LANG=pt_PT.UTF-8
+# 27.12.44: apps/portal detetam o desktop C_A, nao generico.
+export XDG_CURRENT_DESKTOP=C_A
+export DESKTOP_SESSION=cao
+export XDG_SESSION_DESKTOP=cao
 # 27.12.31: esperar o servidor X aceitar ligacoes antes de
 # abrir janelas. Sem isto, numa maquina lenta o shell podia
 # arrancar antes de o X estar pronto e morrer com "nao

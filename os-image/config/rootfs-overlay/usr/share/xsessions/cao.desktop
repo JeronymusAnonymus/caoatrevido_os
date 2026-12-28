@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=C_A OS
+Comment=Sessao grafica do C_A OS
+Exec=cao-desktop
+Type=Application
+DesktopNames=C_A

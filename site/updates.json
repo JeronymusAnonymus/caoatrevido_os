@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.12.43",
-  "build": 112
+  "versao": "27.12.44",
+  "build": 113
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.44",
+   "build": 113,
+   "titulo": "Versao 27.12.44 - Apps e sites detetam C_A OS",
+   "descricao": "Apps e sites passam a detetar C_A OS em vez de Linux generico. /etc/os-release e /etc/lsb-release gerados com a versao real (PRETTY_NAME C_A OS 27.12.44, ID=cao-os, ID_LIKE=debian) na ISO e sincronizados pelo cao-update em instalacoes existentes; sessao grafica define XDG_CURRENT_DESKTOP=C_A e DESKTOP_SESSION=cao com ficheiro de sessao C_A OS; Chrome/Chromium e Pixlet-Go apresentam User-Agent com token C_A OS (mantendo Linux e a versao real do Chrome para nao partir logins), desligavel com cao-identidade desligar; o site/app mostra C_A OS nos dispositivos. Honesto: o kernel continua Linux (uname diz Linux, base Debian assumida) e sites que leem so Sec-CH-UA-Platform/navigator.platform do Chrome continuam a dizer Linux sem compilar um Chromium proprio. Provado em testes; falta confirmar no PC real."
+  },
   {
    "versao": "27.12.43",
    "build": 112,

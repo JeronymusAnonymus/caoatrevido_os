@@ -1,13 +1,28 @@
 #!/bin/sh
 # cao-chromium: entrada unica do browser no C_A OS (27.12.13,
-# 27.12.35). Google Chrome REAL primeiro se estiver instalado;
-# Chromium (Debian) e so o fallback. Sessao fica iniciada:
-# perfil persistente + cofre gnome-libsecret (sem keyring o
-# browser nao guarda cookies de sessao). Passkeys: Linux nao tem
-# autenticador de plataforma; cair para palavra-passe (chave
-# USB/telemovel continua a funcionar).
+# 27.12.35, 27.12.44). Google Chrome REAL primeiro; Chromium
+# fallback. Sessao persistente + cofre gnome-libsecret.
+# 27.12.44: User-Agent com token C_A OS (mantem Linux e a
+# versao REAL do Chrome) para sites detetarem C_A OS.
+# Desligar: cao-identidade desligar (ficheiro de opt-out).
+# Se quem chama ja passou --user-agent, respeitar.
 for browser in google-chrome-stable google-chrome chromium chromium-browser; do
   if command -v "$browser" >/dev/null 2>&1; then
+    UA_ARG=""
+    case " $* " in *" --user-agent"*) UA_ARG="skip" ;; esac
+    if [ -z "$UA_ARG" ] && [ ! -f "$HOME/.config/cao/sem-identidade-browser" ]; then
+      CAO_VER=$(sed -n 's/^VERSION=//p' /etc/cao-os-release 2>/dev/null | head -1)
+      [ -n "$CAO_VER" ] || CAO_VER="27.12.44"
+      CHROME_VER=$("$browser" --version 2>/dev/null | sed -n 's/^[^0-9]*\([0-9][0-9.]*\).*/\1/p' | head -1)
+      [ -n "$CHROME_VER" ] || CHROME_VER="120.0.0.0"
+      UA_ARG="--user-agent=Mozilla/5.0 (X11; Linux x86_64; C_A OS $CAO_VER) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$CHROME_VER Safari/537.36"
+    fi
+    if [ -n "$UA_ARG" ] && [ "$UA_ARG" != "skip" ]; then
+      exec "$browser" --no-first-run --disable-dev-shm-usage \
+        --password-store=gnome-libsecret \
+        --disable-features=WebAuthenticationConditionalUI \
+        "$UA_ARG" "$@"
+    fi
     exec "$browser" --no-first-run --disable-dev-shm-usage \
       --password-store=gnome-libsecret \
       --disable-features=WebAuthenticationConditionalUI \
