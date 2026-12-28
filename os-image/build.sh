@@ -56,7 +56,10 @@ cp -r "$REPO_OS/caoatrevido_os" "$REPO_OS/assets" "$ROOTFS/opt/cao-os/"
 find "$ROOTFS/opt/cao-os" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 # 3) Overlay de configuração ----------------------------------------------
-cp -a --remove-destination config/rootfs-overlay/. "$ROOTFS/"
+cp -a --no-preserve=ownership --remove-destination config/rootfs-overlay/. "$ROOTFS/"
+# Overlay copiado como root: / /usr /etc nunca podem ficar do
+# utilizador do runner (uid 1001, avisos ufw e postinsts a falhar).
+chown 0:0 "$ROOTFS" "$ROOTFS/usr" "$ROOTFS/etc" "$ROOTFS/var" "$ROOTFS/home" 2>/dev/null || true
 # Tema Plymouth completo ANTES do apt: o overlay ja poe Theme=cao,
 # mas sem bootlogo.png o trigger do initramfs a meio do apt gera
 # com o tema incompleto e o build morre (runs ISO 23 e 27 dez).
@@ -106,7 +109,14 @@ if [ -n "${http_proxy:-}" ]; then
     proxy_host=$(echo "$http_proxy" | sed -E 's|^[a-z]+://([^@/]*@)?([^:/]+).*|\2|')
     getent hosts "$proxy_host" >> "$ROOTFS/etc/hosts" 2>/dev/null || true
 fi
-chroot "$ROOTFS" /bin/sh /tmp/chroot-setup.sh
+if ! chroot "$ROOTFS" /bin/sh /tmp/chroot-setup.sh > /tmp/cao-chroot.log 2>&1; then
+    cat /tmp/cao-chroot.log
+    echo "=== ERROS DO CHROOT (ultimas linhas com erro) ==="
+    grep -iE '^(E:|dpkg:|.*error|.*failed|.*not found|.*unable)' /tmp/cao-chroot.log | tail -n 20 || true
+    echo "=== FIM ERROS ==="
+    exit 100
+fi
+cat /tmp/cao-chroot.log
 rm -f "$ROOTFS/tmp/chroot-setup.sh" "$ROOTFS/tmp/make-wallpaper.py" \
       "$ROOTFS/tmp/make-lock-wallpaper.py" "$ROOTFS/tmp/make-inspiration-wallpaper.py" "$ROOTFS/tmp/make-icons.py" \
       "$ROOTFS/etc/resolv.conf.build" \

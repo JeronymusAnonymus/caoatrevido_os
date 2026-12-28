@@ -20,7 +20,13 @@ mkdir -p /etc/initramfs-tools
 printf 'update_initramfs=no\n' > /etc/initramfs-tools/update-initramfs.conf
 apt-get update
 # shellcheck disable=SC2046
-apt-get install -y --no-install-recommends $(grep -v '^#' /tmp/packages.txt | grep -v '^$')
+if ! apt-get install -y --no-install-recommends $(grep -v '^#' /tmp/packages.txt | grep -v '^$'); then
+    echo "ERRO apt install: a tentar dpkg --configure -a + apt -f"
+    dpkg --configure -a || true
+    apt-get install -f -y --no-install-recommends
+    # shellcheck disable=SC2046
+    apt-get install -y --no-install-recommends $(grep -v '^#' /tmp/packages.txt | grep -v '^$')
+fi
 apt-get clean
 
 # --- Wallpaper predefinido (gerado, nao commitado) -----------------------
