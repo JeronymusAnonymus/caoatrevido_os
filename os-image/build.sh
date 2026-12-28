@@ -57,6 +57,13 @@ find "$ROOTFS/opt/cao-os" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 # 3) Overlay de configuração ----------------------------------------------
 cp -a --remove-destination config/rootfs-overlay/. "$ROOTFS/"
+# Tema Plymouth completo ANTES do apt: o overlay ja poe Theme=cao,
+# mas sem bootlogo.png o trigger do initramfs a meio do apt gera
+# com o tema incompleto e o build morre (runs ISO 23 e 27 dez).
+mkdir -p "$ROOTFS/usr/share/plymouth/themes/cao"
+cp "$REPO_OS/bootlogo.png" "$ROOTFS/usr/share/plymouth/themes/cao/bootlogo.png"
+chmod 644 "$ROOTFS/usr/share/plymouth/themes/cao/bootlogo.png"
+test -s "$ROOTFS/usr/share/plymouth/themes/cao/bootlogo.png"
 # Fase 40: todos os cao* executaveis, sem lista fixa.
 chmod +x "$ROOTFS/etc/initramfs-tools/hooks/zz-cao-crypt-pt" "$ROOTFS"/usr/local/bin/cao "$ROOTFS"/usr/local/bin/cao-* "$ROOTFS/home/cao/.xinitrc"
 

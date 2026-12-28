@@ -12,6 +12,12 @@ cat > /etc/apt/sources.list <<EOF
 deb http://deb.debian.org/debian trixie main contrib non-free-firmware
 deb http://deb.debian.org/debian-security trixie-security main contrib non-free-firmware
 EOF
+# Adiar a geracao do initramfs durante o apt: o trigger a meio da
+# instalacao (tema Plymouth ainda a montar) matava o build da ISO
+# (runs 23 e 27 dez, exit 100). Gera-se uma so vez no fim, com tudo
+# instalado. O ficheiro e removido antes do update-initramfs final.
+mkdir -p /etc/initramfs-tools
+printf 'update_initramfs=no\n' > /etc/initramfs-tools/update-initramfs.conf
 apt-get update
 # shellcheck disable=SC2046
 apt-get install -y --no-install-recommends $(grep -v '^#' /tmp/packages.txt | grep -v '^$')
@@ -171,7 +177,10 @@ ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
 # --- Initramfs com live-boot ---------------------------------------------
 # Regenerar DEPOIS de o live-boot estar instalado, para os hooks
 # entrarem na initrd (sem isto a imagem não arranca como live).
+# Remover o adiamento do apt: agora gera mesmo, uma so vez.
+rm -f /etc/initramfs-tools/update-initramfs.conf
 update-initramfs -u
+test -s /boot/initrd.img-$(ls /lib/modules | sort -V | tail -1)
 
 # --- Limpeza -------------------------------------------------------------
 # machine-id vazio: o systemd gera um novo em cada arranque.

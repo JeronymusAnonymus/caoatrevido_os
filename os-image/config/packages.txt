@@ -194,3 +194,6 @@ gnome-keyring
 libsecret-1-0
 xdg-desktop-portal
 xdg-desktop-portal-gtk
+
+# ISO fix 28 dez: sem o aviso "No zstd" no initramfs/squashfs
+zstd
