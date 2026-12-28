@@ -1,2 +1,2 @@
-pedido: 2026-12-28 21:32 Europe/Lisbon
-motivo: ISO nova correcao ownership overlay + diagnostico chroot (urgente Miguel)
+pedido: 2026-12-28 21:35 Europe/Lisbon
+motivo: ISO correcao conffile update-initramfs.conf force-confold

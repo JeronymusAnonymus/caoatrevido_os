@@ -20,12 +20,12 @@ mkdir -p /etc/initramfs-tools
 printf 'update_initramfs=no\n' > /etc/initramfs-tools/update-initramfs.conf
 apt-get update
 # shellcheck disable=SC2046
-if ! apt-get install -y --no-install-recommends $(grep -v '^#' /tmp/packages.txt | grep -v '^$'); then
+if ! apt-get install -y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $(grep -v '^#' /tmp/packages.txt | grep -v '^$'); then
     echo "ERRO apt install: a tentar dpkg --configure -a + apt -f"
     dpkg --configure -a || true
-    apt-get install -f -y --no-install-recommends
+    apt-get install -f -y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
     # shellcheck disable=SC2046
-    apt-get install -y --no-install-recommends $(grep -v '^#' /tmp/packages.txt | grep -v '^$')
+    apt-get install -y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $(grep -v '^#' /tmp/packages.txt | grep -v '^$')
 fi
 apt-get clean
 
@@ -58,9 +58,9 @@ chmod 644 /usr/share/icons/hicolor/256x256/apps/cao-*.png
 # da Google (licença própria), ao contrário do resto Debian — dito
 # no README. Se o download falhar, build continua sem Chrome.
 # Chromium (Debian) built-in; Google Chrome .deb como alternativa.
-apt-get install -y --no-install-recommends chromium || \
+apt-get install -y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold chromium || \
     echo "AVISO: Chromium nao instalado (rede/build)." >&2
-if apt-get install -y --no-install-recommends wget >/dev/null 2>&1 && \
+if apt-get install -y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold wget >/dev/null 2>&1 && \
    wget -q -O /tmp/google-chrome.deb \
      https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && \
    apt-get install -y /tmp/google-chrome.deb; then
