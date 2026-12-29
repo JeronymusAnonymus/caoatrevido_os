@@ -88,9 +88,9 @@
       <span class="dl-badge">Versão 27.12.45 · build 114</span>
       <h2>C_A OS Linux — ISO arrancável grátis</h2>
       <p>Testa em modo live ou instala no disco: dual-boot, partição à
-      escolha ou apagar tudo. <strong>Novo na 27.6: discos não-GPT
-      (MBR/BIOS antigo) também instalam</strong> — apagar mantendo MBR,
-      dual-boot no espaço livre ou numa partição escolhida.</p>
+      escolha ou apagar tudo. <strong>Novo na 27.12.45: arranca com Secure Boot
+      ligado</strong> (shim Microsoft + GRUB Debian assinados) e apps/sites
+      detetam C_A OS. Discos GPT e MBR/BIOS antigo instalam.</p>
       <p><a class="button button-primary" href="https://github.com/JeronymusAnonymus/caoatrevido_os/releases/download/iso-latest/cao-os-0.1-amd64.iso">⬇ Descarregar ISO (amd64)</a>
       <a class="button" href="atualizacoes.html">O que mudou →</a>
       <a class="button" href="vm.html">Testar no browser</a></p>
@@ -117,7 +117,7 @@ sudo apt install ca-launcher</pre>
         <li><strong>Dual-boot</strong> — só no espaço livre, sem tocar no Windows/Linux</li>
         <li><strong>Partição à escolha</strong> — formata só essa partição</li>
         <li><strong>Apagar tudo</strong> — disco inteiro para o C_A OS</li>
-        <li>Encriptação LUKS2 opcional (palavra-passe no arranque)</li>
+        <li>Encriptação LUKS opcional (palavra-passe no arranque)</li>
       </ul></article>
       <article class="dl-card"><h3>Depois de instalar</h3><ul>
         <li><strong>Definições → C_A Update</strong>: versão, build, descrição e documentação de todas as atualizações</li>
@@ -156,7 +156,7 @@ sudo apt install ca-launcher</pre>
     <p><strong>C_A OS</strong> · feito pela C_A Studios</p>
     <nav aria-label="Ligações do rodapé">
       <a href="https://github.com/JeronymusAnonymus/caoatrevido_os">GitHub — C_A OS</a>
-      <a href="https://caoos.netlify.app">caoos.netlify.app</a>
+      <a href="https://github.com/JeronymusAnonymus/C_A-Launcher">C_A Launcher</a>
       <a href="https://github.com/JeronymusAnonymus">C_A Studios</a>
     </nav>
     <p class="footer-note" data-i18n="footer_note">As palavras-passe nunca são mostradas neste site.
@@ -164,5 +164,5 @@ sudo apt install ca-launcher</pre>
   </footer>
   <script type="module" src="app.js"></script>
   <script src="help-chat.js" defer></script>
-<p><a href="atualizacoes.html">Documentação de todas as atualizações →</a></p><section><h2>27.12.36 · build 105</h2><p>Terminal completamente escondido: fora da dock, Launchpad, Spotlight, Definições e atalhos; só abre escrevendo exatamente cao-secret-terminal na pesquisa (Spotlight) e Enter. Screensaver também no terminal fora do ambiente gráfico: cao-screensaver --screensaver (C_A a saltar, Ctrl+C sai). Updater com ícone líquido 27, descrição e botão Ajuda no site para atualizacoes.html. Boot mostra sempre a última linha real do arranque no canto inferior direito (update-status do Plymouth), sem voltar a A arrancar nem ficar só no cryptsetup. Modo simples para o avô (Definições > Acessibilidade ou cao-simples ligar): só apps essenciais, sem terminal/confusão. Provado em testes; falta confirmar no PC real.</p></section></body>
+</body>
 </html>

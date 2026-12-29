@@ -1,19 +1,29 @@
-# caoatrevido_os
+# C_A OS
 
-The C_A OS repository, from the C_A Studios.
+A free, bootable Linux operating system by **C_A Studios**
+(Cao_Atrevido), honestly based on **Debian 13**.
+
+- **Current version: 27.12.45 build 114** — ISO boots with
+  **Secure Boot on** (Microsoft-signed shim + Debian-signed GRUB).
+- **Website / download:** https://jeronymusanonymus.github.io/caoatrevido_os/
+- **ISO:** https://github.com/JeronymusAnonymus/caoatrevido_os/releases/download/iso-latest/cao-os-0.1-amd64.iso
+- **C_A Launcher** (Minecraft, 3.0.10 + HUD 1.7.0):
+  https://github.com/JeronymusAnonymus/C_A-Launcher
 
 ## Layout
 
-- **`cao_atrevido_os/` — the OS.** The Python Tkinter desktop
-  simulation: `main.py`, the `caoatrevido_os/` package, `tests/`,
-  `firebase_config.json`, `SECURITY.md` and the OS `README.md`.
-  Everything about running, testing and checking the OS is in
-  `cao_atrevido_os/README.md`; start there.
-- **`site/` — the website.** The C_A Shield site (account, devices,
-  linked accounts, Premium), published to
-  https://caoos.netlify.app. Static pages, no build step. See
-  `site/README.md`.
+- **`os-image/` — the Linux OS.** ISO build recipe, rootfs overlay
+  (desktop shell, `cao-*` commands, installer, updater) and
+  `VERSION.json`. The ISO itself is built by GitHub Actions and
+  published to the `iso-latest` release; it is not in this repo.
+- **`site/` — the website and web app** (account, C_A Shield,
+  Mensagens, store, wiki, download), published to GitHub Pages.
+- **`cao_atrevido_os/` — archived.** The old Python Tkinter desktop
+  simulation, archived on 18 Dec 2026 in favour of the real Linux
+  OS. Kept for history; not the current system.
+- **`kernel/` — C_A Kernel 0.2**, an experimental custom kernel
+  beside Debian (proven in QEMU; Debian remains the default).
 
-`netlify.toml` at the root deploys `site/` to Netlify on every push
-to `main`. `firebase.json` and `functions/` hold an old Firebase
-Functions draft that is not used and must not be deployed.
+Every update, old ones included, is documented on the site
+(`site/atualizacoes.html` / `site/updates.json`) and in the OS
+(Definições → C_A Update).
