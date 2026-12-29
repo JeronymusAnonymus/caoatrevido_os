@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="google-site-verification" content="01OrxBj6PclSLbr9jpZpAUqi0kHqDouIcUbw0Z1KZQk" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="Wiki do C_A OS: guias de utilização, instalação, segurança e resolução de erros. A mesma wiki do terminal do sistema." />
+  <meta name="description" content="Wiki do C_A OS estilo YouTube: vídeos reais, 200 guias e 3.000 artigos gerados por PC, pesquisa, histórico e comentários locais." />
   <title>Wiki do C_A OS — Guias e ajuda</title>
   <script>
     // Account theme before first paint (Batch C): cached
@@ -89,6 +89,11 @@
       <p class="honest-note">A wiki é mantida pelo Miguel (Cao_Atrevido) —
       só ele pode adicionar ou alterar páginas e vídeos. Se encontrares um
       erro ou informação desatualizada, reporta-o na página do guia.</p>
+      <p class="honest-note">📚 Catálogo gigante, honesto: <strong>7 vídeos reais</strong> +
+      <strong>200 guias</strong> e <strong>3.000 artigos por PC específico</strong> gerados por
+      combinação de modelos revistos (não escritos/testados um a um) +
+      <strong>10.000.000 combinações de roteiro de vídeo</strong> que podes gerar em baixo
+      (combinações, não vídeos gravados). Procura pelo teu PC ou tema.</p>
       <p id="wiki-error" class="error" role="status" hidden></p>
 
       <div class="wiki-searchbar">
@@ -107,6 +112,9 @@
         <button type="button" class="wiki-chip" data-chip="instalacao">💾 Instalação</button>
         <button type="button" class="wiki-chip" data-chip="conta">🔐 Conta e 2FA</button>
         <button type="button" class="wiki-chip" data-chip="problemas">🛠 Problemas</button>
+        <button type="button" class="wiki-chip" data-chip="artigos">🖥 Artigos (3.000)</button>
+        <button type="button" class="wiki-chip" data-chip="pcs">💻 Por PC</button>
+        <button type="button" class="wiki-chip" data-chip="roteiros">🎬 Roteiros (10M)</button>
       </div>
 
       <div id="wiki-browse">
@@ -148,6 +156,59 @@
             </form>
           </section>
         </article>
+
+        <section aria-label="Catálogo de guias e artigos gerados" id="wiki-catalogo">
+          <h3 class="wiki-shelf-title">📚 Catálogo gigante — 200 guias + 3.000 artigos por PC</h3>
+          <p class="meta" id="wiki-cat-count" role="status"></p>
+          <div id="wiki-cat-grid" class="wiki-grid"></div>
+          <p><button type="button" id="wiki-cat-more" class="button">Carregar mais</button></p>
+          <article id="wiki-cat-detail" hidden>
+            <button type="button" id="wiki-cat-back" class="wiki-text-btn">← Voltar ao catálogo</button>
+            <h3 id="wiki-cat-title"></h3>
+            <p id="wiki-cat-meta" class="meta"></p>
+            <div class="wiki-watch-actions">
+              <button type="button" id="wiki-cat-like" class="wiki-pill-btn" aria-pressed="false">👍 <span id="wiki-cat-like-label">Gosto</span></button>
+              <button type="button" id="wiki-cat-share" class="wiki-pill-btn">↗ Partilhar</button>
+            </div>
+            <p id="wiki-cat-share-status" class="meta" role="status"></p>
+            <div id="wiki-cat-body" class="wiki-body"></div>
+            <h4>Relacionados</h4>
+            <div id="wiki-cat-related"></div>
+            <section aria-label="Comentários do artigo" class="wiki-comments">
+              <h4><span id="wiki-cat-comments-count">0</span> comentários</h4>
+              <p class="meta">Guardados só neste aparelho — ainda não são públicos.</p>
+              <form id="wiki-cat-comment-form">
+                <div class="wiki-comment-fields">
+                  <input id="wiki-cat-comment-name" type="text" maxlength="40" placeholder="O teu nome (opcional)" autocomplete="name" />
+                  <textarea id="wiki-cat-comment-text" required maxlength="500" placeholder="Adiciona um comentário…"></textarea>
+                  <div class="wiki-comment-actions"><button type="submit" class="button button-primary">Comentar</button></div>
+                </div>
+              </form>
+              <ul id="wiki-cat-comments-list"></ul>
+            </section>
+          </article>
+        </section>
+
+        <section aria-label="Roteiros de vídeo gerados" id="wiki-roteiros">
+          <h3 class="wiki-shelf-title">🎬 Roteiros de vídeo — 10.000.000 combinações</h3>
+          <div class="wiki-publish-card">
+            <p>200 guias × 50 PCs × 10 idiomas × 5 níveis × 4 formatos × 5 durações =
+            <strong>10.000.000 combinações de roteiro</strong>. Honesto: são roteiros gerados
+            na hora, <strong>não</strong> 10 milhões de vídeos gravados — os vídeos reais são os
+            da grelha em cima. Escolhe a combinação, gera o roteiro, grava e propõe em
+            «Publicar os teus vídeos».</p>
+            <div class="wiki-rot-grid">
+              <label>Tema<select id="wiki-rot-tema"></select></label>
+              <label>PC<select id="wiki-rot-pc"></select></label>
+              <label>Idioma<select id="wiki-rot-idioma"></select></label>
+              <label>Nível<select id="wiki-rot-nivel"></select></label>
+              <label>Formato<select id="wiki-rot-formato"></select></label>
+              <label>Duração<select id="wiki-rot-duracao"></select></label>
+            </div>
+            <p><button type="button" id="wiki-rot-gerar" class="button button-primary">Gerar roteiro</button></p>
+            <pre id="wiki-rot-output" class="wiki-rot-output" hidden></pre>
+          </div>
+        </section>
 
         <section id="publicar-video" aria-label="Publicar os teus vídeos">
           <h3 class="wiki-shelf-title">🎬 Publicar os teus vídeos na Wiki</h3>
@@ -244,6 +305,11 @@
     (function () {
       "use strict";
       var VIDEOS = [
+        { id: "instalar-windows-mac", title: "Install C_A OS on Windows & Mac (EN)",
+          file: "wiki-videos/instalar-windows-mac.txt",
+          cat: "instalacao", emoji: "🪟", hue: 210,
+          desc: "English simulation with mouse clicks: Windows no-USB installer, admin/UAC and BitLocker warnings, Mac Intel Etcher + Option key. Labelled simulation, not a real recording.",
+          tags: "install windows mac english simulation admin uac bitlocker etcher" },
         { id: "instalar", title: "Instalar o C_A OS", file: "wiki-videos/instalar.txt",
           cat: "instalacao", emoji: "💾", hue: 24,
           desc: "Descarregar a ISO, preparar a pen USB e instalar no disco, passo a passo.",
@@ -400,7 +466,7 @@
         if (q) {
           note.hidden = false;
           note.textContent = "Resultados para “" + search.value.trim() + "”: " +
-            shown + (shown === 1 ? " vídeo" : " vídeos") + " e os guias abaixo.";
+            shown + (shown === 1 ? " vídeo" : " vídeos") + ", guias e catálogo abaixo.";
         } else note.hidden = true;
       }
       search.addEventListener("input", applyFilter);
@@ -600,6 +666,7 @@
     })();
   </script>
 
+  <script src="wiki-catalogo.js" defer></script>
   <footer class="site-footer">
     <p><strong>C_A OS</strong> · feito pela C_A Studios</p>
     <nav aria-label="Ligações do rodapé">

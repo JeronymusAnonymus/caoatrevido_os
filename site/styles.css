@@ -990,3 +990,14 @@ dd { margin: 0 0 0.5rem; color: var(--muted); }
   .wiki-watch-layout { grid-template-columns: 1fr; }
   .wiki-upnext-card .wiki-thumb-sm { flex-basis: 130px; width: 130px; }
 }
+
+/* Wiki catálogo gigante gerado (200 guias + 3.000 artigos + roteiros) */
+#wiki-cat-detail { border: 1px solid var(--border); border-radius: 16px; background: var(--surface); padding: 1.2rem 1.3rem; margin-top: 1.6rem; }
+#wiki-cat-body li { margin: 0.55rem 0; line-height: 1.55; }
+#wiki-cat-related { display: grid; gap: 0.6rem; margin-bottom: 1rem; }
+#wiki-cat-comment-form { display: flex; gap: 0.7rem; align-items: start; margin: 0.9rem 0 1.2rem; }
+#wiki-cat-comments-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 1rem; }
+.wiki-rot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.8rem; }
+.wiki-rot-grid label { display: flex; flex-direction: column; gap: 0.35rem; font-weight: 800; }
+.wiki-rot-grid select { padding: 0.55rem; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); max-width: 100%; }
+.wiki-rot-output { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-soft, var(--surface)); border: 1px solid var(--border); border-radius: 12px; padding: 1rem; line-height: 1.55; }
