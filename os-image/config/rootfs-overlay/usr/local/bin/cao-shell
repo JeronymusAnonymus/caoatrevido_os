@@ -615,7 +615,8 @@ DOCK_SHORT = {"Google Chrome": "Chrome", "Pixlet-Go": "Pixlet",
               "Microsoft Outlook": "Outlook",
               "Microsoft OneDrive": "OneDrive",
               "Microsoft Solitaire": "Solitaire",
-              "Microsoft 365": "365"}
+              "Microsoft 365": "365",
+              "QVET Clínica": "QVET"}
 
 def dock_short_label(name, chars):
     """Etiqueta curta que CABE na celula (foto 23 dez: etiquetas
@@ -803,10 +804,15 @@ MS_APPS = {
                   "https://zone.msn.com/"),
 }
 # Fixadas na barra de tarefas do modo Windows, por ordem.
+# 27.12.47: QVET (gestao de clinica veterinaria na nuvem,
+# Go QVET oficial) fixado ao lado do Office/Solitaire: e o
+# programa de trabalho da clinica, abre em janela de app
+# via cao-qvet (sessao guardada, sem guardar palavra-passe).
+QVET_URL = "https://go.qvet.net/"
 WINDOWS_TASKBAR = ["ficheiros", "chrome", "msword", "msexcel",
-                   "mspowerpoint", "msoutlook", "solitaire",
-                   "definicoes"]
-WINDOWS_DESKTOP_ICONS = ["ficheiros", "msword", "msexcel",
+                   "mspowerpoint", "msoutlook", "qvet",
+                   "solitaire", "definicoes"]
+WINDOWS_DESKTOP_ICONS = ["ficheiros", "qvet", "msword", "msexcel",
                          "solitaire", "chrome", "definicoes"]
 
 def secret_terminal_query(q): return q.strip().lower()=="cao-secret-terminal"
@@ -2177,6 +2183,7 @@ class Shell:
             ("msonedrive", "☁", "Microsoft OneDrive"),
             ("msoffice", "▦", "Microsoft 365"),
             ("solitaire", "♠", "Microsoft Solitaire"),
+            ("qvet", "\U0001F43E", "QVET Clínica"),
             ("ajuda", "?", "Ajuda"),
         ]
         if is_admin():
@@ -3392,6 +3399,14 @@ class Shell:
 
     def app_solitaire(self):
         self._open_ms_app("solitaire")
+
+    def app_qvet(self):
+        # QVET da clinica (27.12.47): cao-qvet abre o Go QVET
+        # oficial em janela de app; login fica no browser.
+        try:
+            subprocess.Popen(["cao-qvet", "abrir"])
+        except Exception as exc:
+            self.notify("QVET", f"Não consegui abrir: {exc}")
 
     def app_calauncher(self):
         # C_A Launcher integrado (27.12.14): cao-launcher instala

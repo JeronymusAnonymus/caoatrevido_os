@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.12.46",
-  "build": 115
+  "versao": "27.12.47",
+  "build": 116
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.47",
+   "build": 116,
+   "titulo": "Versao 27.12.47 - Suporte QVET (clinica veterinaria) no Modo Como o Windows",
+   "descricao": "Suporte QVET (o QVETWS da clinica) no Modo Como o Windows. O QVET e o programa de gestao de clinicas veterinarias na nuvem (Go QVET), nao um programa Windows instalado: nova app QVET Clinica fixada na barra de tarefas e no ambiente de trabalho, ao lado do Office e do Solitaire da Microsoft, que abre o acesso oficial go.qvet.net em janela de app (sem separadores), com a sessao guardada no perfil do browser. Comando cao-qvet estado|abrir|url: se a clinica tiver endereco proprio, cao-qvet url https://clinica.qvet.net guarda-o (validado: so HTTPS em qvet.net ou subdominio qvet.net, para nao abrir sites falsos) e cao-qvet url predefinido repoe o oficial; o C_A OS nunca guarda a palavra-passe do QVET. Imprimir receitas/faturas usa o CUPS ja incluido (Definicoes > Impressoras). Precisa de internet e da conta QVET da clinica; os dados ficam no QVET, nao no C_A OS. Provado em testes (URL oficial, validacao de endereco, app fixada); falta confirmar com o login real da clinica e a impressora dela. A ISO atual ainda e a 27.12.45; o QVET entra pelo C_A Update e na ISO no proximo trigger."
+  },
   {
    "versao": "27.12.46",
    "build": 115,
