@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.12.50",
-  "build": 119
+  "versao": "27.12.51",
+  "build": 120
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.51",
+   "build": 120,
+   "titulo": "Versao 27.12.51 - Loja com pesquisa e categorias, ligar contas corrigido e ecossistema",
+   "descricao": "Site e Loja mais uteis para qualquer pessoa: a Loja de aplicacoes do site passa a ter pesquisa sem acentos (escrever 'orcamento' encontra Orcamento), categorias com botoes (Produtividade, Jogos, Educacao, Matematica, Financas, Criatividade, Programacao, Utilitarios, Minecraft e Saude), ordenacao por relevancia ou nome A-Z/Z-A, contagem de resultados, estado vazio com botao para limpar e selo Gratis com a categoria em cada cartao - os botoes de instalar remotamente, os pedidos pendentes e o 'Ja adicionada' ficam como estavam. Ligar contas corrigido: ligar USC/Pixlet sem nome Minecraft ou sem premium Pixlet ja nao e recusado pelas regras (os campos opcionais vazios deixam de ser enviados como null). Nova seccao Ecossistema na pagina da conta e na pagina inicial: Loja com instalacao remota, Pixlet, Pixpixelgram e PixelCloud com a mesma conta C_A (Pixlet e USC sao contas proprias ligadas e verificadas) e Pixel Corporation. Provado em testes; falta confirmar no PC real e com conta real. A ISO atual ainda e a 27.12.45; entra pelo C_A Update (guarda e fecha o trabalho antes: reinicia no fim) e na ISO no proximo trigger."
+  },
   {
    "versao": "27.12.50",
    "build": 119,

@@ -83,7 +83,9 @@
       Instalam-se dentro do C_A OS com
       <code>appstore install &lt;id&gt;</code> — por exemplo,
       <code>appstore install calculator</code> — ou a partir daqui,
-      com o botão «Instalar no meu C_A OS» em cada aplicação.</p>
+      com o botão «Instalar no meu C_A OS» em cada aplicação. Todas
+      são grátis: procura pelo nome (sem acentos também funciona),
+      filtra por categoria ou ordena por nome.</p>
       <p class="honest-note" id="remote-install-note">A instalação
       remota põe o pedido na tua conta: a aplicação aparece no
       C_A OS na próxima vez que ele arrancar ou sincronizar. Precisas
@@ -96,6 +98,22 @@
       o cartão diz «Já adicionada» e em que dispositivos; se tens
       mais do que um dispositivo, podes escolher em qual instalar —
       e se já estiver em todos, não há botão de instalação.</p>
+      <div class="store-controls">
+        <label class="store-search-label">
+          <span data-i18n="store_search_label">Procurar na Loja</span>
+          <input type="search" id="apps-search" data-i18n-placeholder="store_search_placeholder" placeholder="Procurar aplicações… (sem acentos também funciona)" autocomplete="off" />
+        </label>
+        <label class="store-sort-label">
+          <span data-i18n="store_sort_label">Ordenar</span>
+          <select id="apps-sort">
+            <option value="relevancia" data-i18n="store_sort_relevance">Relevância</option>
+            <option value="az" data-i18n="store_sort_az">Nome A–Z</option>
+            <option value="za" data-i18n="store_sort_za">Nome Z–A</option>
+          </select>
+        </label>
+      </div>
+      <div id="apps-categories" class="wiki-chips" role="group" aria-label="Categorias"></div>
+      <p id="apps-count" class="store-count" role="status"></p>
       <div id="apps-list" class="apps-grid" data-repo="https://github.com/JeronymusAnonymus/ca-os-appstore/tree/main/apps"></div>
     </section>
 

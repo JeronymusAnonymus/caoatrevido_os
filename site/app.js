@@ -209,6 +209,190 @@ const STORE_APPS = [
   { id: "quiz_bandeiras", name: "Quiz de bandeiras", description: "Adivinha o país pelas cores da bandeira." },
 ];
 
+// Store categories (27.12.51), Microsoft Store style: every app in
+// STORE_APPS belongs to exactly one category. The labels live in
+// lang.js (store_cat_<id>); an app missing here would fall back to
+// "utilitarios" instead of disappearing.
+const STORE_CATEGORIES = [
+  {
+    id: "todas",
+    apps: [],
+  },
+  {
+    id: "produtividade",
+    apps: [
+      "calendar", "tasks", "pomodoro", "paixel", "notas_rapidas",
+      "lista_compras", "diario",
+    ],
+  },
+  {
+    id: "jogos",
+    apps: [
+      "games", "memory", "snake", "dados", "cara_coroa", "roleta",
+      "forca", "adivinha", "reacao", "campo_minado", "grelha2048",
+      "sudoku",
+    ],
+  },
+  {
+    id: "educacao",
+    apps: [
+      "morse", "tabuada", "flashcards", "quiz_mat", "capitais",
+      "media_notas", "silabas", "quiz_bandeiras",
+    ],
+  },
+  {
+    id: "matematica",
+    apps: [
+      "calculator", "romano", "percentagens", "regra_tres",
+      "geometria", "pitagoras", "equacao2", "primos", "fatorial",
+      "mdc_mmc", "fracoes",
+    ],
+  },
+  {
+    id: "financas",
+    apps: [
+      "despesas", "orcamento", "moedas", "gorjeta", "desconto",
+      "combustivel",
+    ],
+  },
+  {
+    id: "criatividade",
+    apps: [
+      "colors", "images", "nomes", "lorem", "desenho", "piano",
+      "metronomo",
+    ],
+  },
+  {
+    id: "programacao",
+    apps: [
+      "codepode", "bases", "binario", "uuid", "json_format",
+      "regex", "markdown", "hash_texto", "base64",
+    ],
+  },
+  {
+    id: "utilitarios",
+    apps: [
+      "timer", "stopwatch", "converter", "text_stats", "random",
+      "system", "passwords", "idade", "datas", "fuso",
+      "frase_passe", "maiusculas", "inverter", "codigo_barras",
+      "ip_local", "disco", "velocidade", "temperatura",
+      "tempo_viagem", "bateria", "conversor_tempo",
+    ],
+  },
+  {
+    id: "minecraft",
+    apps: ["nether_coords", "encantamentos", "receitas_mc"],
+  },
+  {
+    id: "saude",
+    apps: ["habitos", "imc", "agua", "calorias", "sono"],
+  },
+];
+const APP_CATEGORY = {};
+for (const category of STORE_CATEGORIES) {
+  for (const appId of category.apps) APP_CATEGORY[appId] = category.id;
+}
+
+function appCategoryId(appInfo) {
+  return APP_CATEGORY[appInfo.id] || "utilitarios";
+}
+
+function storeCategoryLabel(categoryId) {
+  return tSite(`store_cat_${categoryId}`, currentLanguage);
+}
+
+// Accent-insensitive search: "orcamento" finds "Orçamento".
+function normalizeStoreText(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+let storeSearch = "";
+let storeCategory = "todas";
+let storeSort = "relevancia";
+
+function visibleStoreApps() {
+  const words = normalizeStoreText(storeSearch)
+    .split(/\s+/)
+    .filter(Boolean);
+  const scored = [];
+  STORE_APPS.forEach((appInfo, index) => {
+    const categoryId = appCategoryId(appInfo);
+    if (storeCategory !== "todas" && categoryId !== storeCategory) {
+      return;
+    }
+    const name = normalizeStoreText(appInfo.name);
+    const haystack = normalizeStoreText(
+      `${appInfo.name} ${appInfo.description} ${appInfo.id} ` +
+        storeCategoryLabel(categoryId)
+    );
+    if (!words.every((word) => haystack.includes(word))) return;
+    let score = 0;
+    for (const word of words) {
+      if (name.startsWith(word)) score += 3;
+      else if (name.includes(word)) score += 2;
+      else score += 1;
+    }
+    scored.push({ appInfo, index, score });
+  });
+  if (storeSort === "az" || storeSort === "za") {
+    const direction = storeSort === "az" ? 1 : -1;
+    scored.sort(
+      (a, b) =>
+        direction *
+        a.appInfo.name.localeCompare(b.appInfo.name, "pt", {
+          sensitivity: "base",
+        })
+    );
+  } else {
+    // Relevance: best score first, catalogue order as tie-break.
+    scored.sort((a, b) => b.score - a.score || a.index - b.index);
+  }
+  return scored.map((entry) => entry.appInfo);
+}
+
+function clearStoreFilters() {
+  storeSearch = "";
+  storeCategory = "todas";
+  const searchEl = $("apps-search");
+  if (searchEl) searchEl.value = "";
+  renderStoreChips();
+  renderAllAppGrids();
+}
+
+// Category chips on aplicacoes.html (the landing grid has no
+// controls and always shows the whole catalogue).
+function renderStoreChips() {
+  const wrap = $("apps-categories");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  for (const category of STORE_CATEGORIES) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className =
+      "wiki-chip" + (storeCategory === category.id ? " is-active" : "");
+    chip.setAttribute(
+      "aria-pressed",
+      storeCategory === category.id ? "true" : "false"
+    );
+    const count =
+      category.id === "todas"
+        ? STORE_APPS.length
+        : STORE_APPS.filter(
+            (appInfo) => appCategoryId(appInfo) === category.id
+          ).length;
+    chip.textContent = `${storeCategoryLabel(category.id)} (${count})`;
+    chip.addEventListener("click", () => {
+      storeCategory = category.id;
+      renderStoreChips();
+      renderAllAppGrids();
+    });
+    wrap.appendChild(chip);
+  }
+}
+
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
@@ -464,7 +648,36 @@ function renderApps(container) {
   if (!container) return;
   container.innerHTML = "";
   const repoBase = container.dataset.repo || "";
-  for (const appInfo of STORE_APPS) {
+  // Only the store page (aplicacoes.html) has search/category
+  // controls; other grids (the landing page) show everything.
+  const isStorePage = Boolean($("apps-search"));
+  const visible = isStorePage ? visibleStoreApps() : STORE_APPS;
+  if (isStorePage) {
+    const countEl = $("apps-count");
+    if (countEl) {
+      countEl.textContent = tSite(
+        visible.length === 1 ? "store_count_one" : "store_count",
+        currentLanguage,
+        { count: visible.length, total: STORE_APPS.length }
+      );
+    }
+  }
+  if (visible.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "apps-empty";
+    const message = document.createElement("p");
+    message.textContent = tSite("store_empty", currentLanguage);
+    empty.appendChild(message);
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = "button";
+    clear.textContent = tSite("store_clear", currentLanguage);
+    clear.addEventListener("click", clearStoreFilters);
+    empty.appendChild(clear);
+    container.appendChild(empty);
+    return;
+  }
+  for (const appInfo of visible) {
     const card = document.createElement("article");
     card.className = "app-card";
 
@@ -481,6 +694,20 @@ function renderApps(container) {
     const description = document.createElement("p");
     description.textContent = appInfo.description;
     card.appendChild(description);
+
+    const meta = document.createElement("p");
+    meta.className = "app-meta";
+    const categoryLabel = document.createElement("span");
+    categoryLabel.className = "app-category";
+    categoryLabel.textContent = storeCategoryLabel(
+      appCategoryId(appInfo)
+    );
+    meta.appendChild(categoryLabel);
+    const freeBadge = document.createElement("span");
+    freeBadge.className = "badge badge-free";
+    freeBadge.textContent = tSite("store_free", currentLanguage);
+    meta.appendChild(freeBadge);
+    card.appendChild(meta);
 
     const install = document.createElement("p");
     install.className = "app-install";
@@ -1375,13 +1602,27 @@ async function linkAccount(provider) {
       } finally {
         await signOut(uscAuth);
       }
-      await setDoc(doc(db, "users", currentUser.uid, "linkedAccounts", "usc"), {
+      // Optional fields are only written when they hold a value
+      // the Firestore rules accept (validLinkedAccount): a null
+      // minecraftName / premiumUntil is refused, so an account
+      // without one simply omits the field instead of failing
+      // the whole link.
+      const uscFields = {
         uid: credential.user.uid,
-        email: credential.user.email || email,
-        minecraftName,
         verified: true,
         linkedAt: serverTimestamp(),
-      });
+      };
+      const uscEmail = credential.user.email || email;
+      if (typeof uscEmail === "string" && uscEmail) {
+        uscFields.email = uscEmail;
+      }
+      if (isValidMinecraftName(minecraftName) && minecraftName) {
+        uscFields.minecraftName = minecraftName;
+      }
+      await setDoc(
+        doc(db, "users", currentUser.uid, "linkedAccounts", "usc"),
+        uscFields
+      );
     } else {
       const credential = await signInWithEmailAndPassword(pixletAuth, email, password);
       let points = 0;
@@ -1398,14 +1639,34 @@ async function linkAccount(provider) {
       } finally {
         await signOut(pixletAuth);
       }
-      await setDoc(doc(db, "users", currentUser.uid, "linkedAccounts", "pixlet"), {
+      // Same rule as the USC link above: optional fields are
+      // omitted when empty, and numbers are written as integers
+      // (the rules refuse null and non-integer values).
+      const pixletFields = {
         uid: credential.user.uid,
-        email: credential.user.email || email,
-        points,
-        premiumUntil,
         verified: true,
         linkedAt: serverTimestamp(),
-      });
+      };
+      const pixletEmail = credential.user.email || email;
+      if (typeof pixletEmail === "string" && pixletEmail) {
+        pixletFields.email = pixletEmail;
+      }
+      if (typeof points === "number" && Number.isFinite(points)) {
+        pixletFields.points = Math.trunc(points);
+      }
+      const premiumMs =
+        typeof premiumUntil === "number"
+          ? premiumUntil
+          : premiumUntil && typeof premiumUntil.toMillis === "function"
+            ? premiumUntil.toMillis()
+            : null;
+      if (typeof premiumMs === "number" && Number.isFinite(premiumMs)) {
+        pixletFields.premiumUntil = Math.trunc(premiumMs);
+      }
+      await setDoc(
+        doc(db, "users", currentUser.uid, "linkedAccounts", "pixlet"),
+        pixletFields
+      );
     }
     await refreshPremiumGrant();
   } catch (error) {
@@ -2112,6 +2373,9 @@ function setSiteLanguage(code) {
   currentLanguage = applyLanguage(code);
   const select = $("language-select");
   if (select) select.value = currentLanguage;
+  // Dynamic store labels (chips, category, "Grátis", count).
+  renderStoreChips();
+  renderAllAppGrids();
 }
 
 // Account theme (Batch C): dark/light/auto in the same
@@ -3663,6 +3927,17 @@ on("download-button", "click", async () => {
     }
   }
 });
+
+// Store search/sort controls (aplicacoes.html only; guarded).
+on("apps-search", "input", (event) => {
+  storeSearch = event.target.value;
+  renderAllAppGrids();
+});
+on("apps-sort", "change", (event) => {
+  storeSort = event.target.value;
+  renderAllAppGrids();
+});
+renderStoreChips();
 
 // The public pages show the same App Store catalogue without sign-in.
 renderAllAppGrids();

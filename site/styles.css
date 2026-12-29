@@ -592,6 +592,52 @@ dd { margin: 0 0 0.5rem; color: var(--muted); }
 .report-item { border-top: 1px solid var(--border); padding: 0.5rem 0; }
 .report-item p { margin: 0.25rem 0; }
 
+/* ---------- Store search, categories, sort (27.12.51) ---------- */
+
+.store-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: end;
+  margin-top: 1.25rem;
+}
+.store-controls label { margin: 0; font-weight: 600; }
+.store-search-label { flex: 1 1 16rem; max-width: 26rem; }
+.store-sort-label select {
+  display: block;
+  margin-top: 0.3rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.store-count { color: var(--muted); margin: 0.6rem 0 0; }
+.app-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+}
+.app-category { color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+.badge-free { background: var(--ok); color: #fff; }
+.apps-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 2rem 1rem;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--muted);
+}
+.apps-empty .button { margin-top: 0.75rem; }
+
+/* ---------- Ecosystem cards (conta/index, 27.12.51) ---------- */
+
+.ecosystem-grid { margin-top: 1rem; }
+.ecosystem-grid .card { display: flex; flex-direction: column; gap: 0.35rem; }
+.ecosystem-grid .card .button { margin-top: auto; align-self: flex-start; }
+
 /* ---------- Remote install ---------- */
 
 .app-remote-status { color: var(--muted); font-size: 0.9rem; }
