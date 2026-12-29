@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PixelCloud
+GenericName=Nuvem de ficheiros do C_A OS
+Comment=Os teus ficheiros na nuvem, com a tua conta C_A OS (5 MB por ficheiro, 25 MB no total)
+Exec=cao-pixelcloud abrir
+Icon=folder-remote
+Terminal=false
+Categories=Network;FileTransfer;
+StartupWMClass=mcai14.github.io

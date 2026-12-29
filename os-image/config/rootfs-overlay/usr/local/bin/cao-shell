@@ -571,7 +571,8 @@ def _apply_icon_theme(pil, theme):
 
 
 
-def dock_layout(screen_w, n_apps, n_extra=1, simple=False):
+def dock_layout(screen_w, n_apps, n_extra=1, simple=False,
+                n_separators=0):
     """Geometria responsiva da dock (27.12.3).
 
     Antes: largura fixa = ecra inteiro, 15 icones de 42px + labels
@@ -592,17 +593,18 @@ def dock_layout(screen_w, n_apps, n_extra=1, simple=False):
     pad = 24 if simple else 14
     for icon in sizes:
         cell = icon + pad
-        width = n * (cell + 2) + 52
+        width = n * (cell + 2) + 52 + 16 * max(0, n_separators)
         if width <= avail:
             break
     else:
         icon = sizes[-1]; cell = icon + pad
-        width = min(avail, n * (cell + 2) + 52)
+        width = min(avail, n * (cell + 2) + 52
+                    + 16 * max(0, n_separators))
     return {"icon": icon, "cell": cell, "width": width,
             "height": icon + (68 if simple else 58),
             "hover": icon + 12,
             "label_chars": max(5, cell // (6 if simple else 7)),
-            "label_font": 10 if simple else 8}
+            "label_font": 11 if simple else 9}
 
 
 DOCK_SHORT = {"Google Chrome": "Chrome", "Pixlet-Go": "Pixlet",
@@ -635,11 +637,23 @@ def dock_hot_corner(x, y, screen_w, screen_h, corner=28):
     return x <= corner or x >= screen_w - corner
 
 
+def dock_groups(pinned, running, recent, external):
+    """Grupos da dock (27.12.50), estilo Mac e claro para quem
+    comeca: fixas | a correr/recentes/externas | Lixo (o Lixo
+    e desenhado a parte, sempre no fim). Devolve so grupos com
+    conteudo, por ordem, para os separadores cairem entre
+    grupos reais e nunca sobrarem separadores orfaos. Puro."""
+    groups = [("fixas", list(pinned or [])),
+              ("a-correr", list(running or []) + list(recent or [])
+               + list(external or []))]
+    return [(nome, itens) for nome, itens in groups if itens]
+
+
 # 27.12.20: dock NUNCA vazia (foto real: desktop seguro/recovery
 # com a barra da dock sem icones). Essenciais sempre presentes,
 # mesmo em modo seguro ou se apps() falhar.
 ESSENTIAL_DOCK = [
-    ("ficheiros", "▤", "Ficheiros"),
+    ("ficheiros", "▤", "Explorador"),
     ("definicoes", "⚙", "Definições"),
     ("chrome", "◎", "Google Chrome"),
     ("pixlet", "✦", "Pixlet-Go"),
@@ -647,7 +661,7 @@ ESSENTIAL_DOCK = [
     ("launchpad", "▦", "Launchpad"),
 ]
 
-DOCK_FAVOURITES = ["pixpixelgram", "lunar", "loja", "notas", "calculadora",
+DOCK_FAVOURITES = ["pixelcloud", "pixpixelgram", "lunar", "loja", "notas", "calculadora",
                    "shield", "mensagens", "mail", "calendario",
                    "musica", "video", "captura", "tempo",
                    "monitor", "jogos", "wiki", "ajuda"]
@@ -686,7 +700,7 @@ DOCK_INTERESTING_CATS = ("game", "audiovideo", "graphics",
                          "education", "science")
 RECENT_DAYS = 7
 RECENT_MAX = 3
-SIMPLE_APPS = ["iniciofacil","chrome","pixlet","pixpixelgram","calauncher","ficheiros","notas","calculadora","relogio","tempo","calendario","mensagens","mail","musica","video","imagem","definicoes","ajuda","launchpad"]
+SIMPLE_APPS = ["iniciofacil","chrome","pixlet","pixpixelgram","pixelcloud","calauncher","ficheiros","notas","calculadora","relogio","tempo","calendario","mensagens","mail","musica","video","imagem","definicoes","ajuda","lixo","launchpad"]
 def simple_mode_enabled(home=None):
     try:
         cfg=json.loads(((home or HOME)/".config/cao/simples.json").read_text())
@@ -699,7 +713,8 @@ EASY_HOME = [
     ("mensagens", "\U0001F4AC", "Mensagens", "Falar com a familia"),
     ("pixpixelgram", "\U0001F4F8", "Pixpixelgram", "Ver fotos e amigos"),
     ("imagem", "\U0001F5BC", "Fotos", "Ver as tuas fotografias"),
-    ("ficheiros", "\U0001F4C1", "Os meus ficheiros", "Documentos e downloads"),
+    ("ficheiros", "\U0001F4C1", "Explorador", "Documentos e downloads"),
+    ("pixelcloud", "\u2601", "PixelCloud", "Os teus ficheiros na nuvem"),
     ("notas", "\U0001F4DD", "Notas", "Escrever um recado"),
     ("mail", "\u2709", "Correio", "Ler e enviar emails"),
     ("tempo", "\u2600", "Tempo", "Vai chover hoje?"),
@@ -981,6 +996,89 @@ def trash_count(trash_dir=None):
         return sum(1 for _ in files.iterdir())
     except Exception:
         return 0
+
+def trash_items(trash_dir=None):
+    """Itens do Lixo com origem/tamanho (27.12.50). Le os
+    .trashinfo (Path= original) para o Restaurar saber para
+    onde voltar. Puro/testavel; nunca apaga nada."""
+    base = Path(trash_dir or HOME / ".local" / "share" / "Trash")
+    files, info = base / "files", base / "info"
+    out = []
+    try:
+        entries = sorted(files.iterdir(), key=lambda q: q.name.lower())
+    except Exception:
+        entries = []
+    for entry in entries:
+        original, deleted = "", ""
+        try:
+            for line in (info / (entry.name + ".trashinfo")) \
+                    .read_text(errors="ignore").splitlines():
+                if line.startswith("Path="):
+                    original = line[5:].strip()
+                elif line.startswith("DeletionDate="):
+                    deleted = line[13:].strip()
+        except Exception:
+            pass
+        try:
+            size = entry.stat().st_size if entry.is_file() else sum(
+                q.stat().st_size for q in entry.rglob("*")
+                if q.is_file())
+        except Exception:
+            size = 0
+        out.append({"name": entry.name, "path": entry,
+                    "original": original, "deleted": deleted,
+                    "size": size, "is_dir": entry.is_dir()})
+    return out
+
+
+def trash_restore(item, trash_dir=None):
+    """Restaura um item do Lixo para a origem (ou ~/Desktop se
+    a origem se perdeu). Nunca sobrescreve: se ja existir algo
+    com esse nome, guarda ao lado com sufixo. Devolve destino."""
+    base = Path(trash_dir or HOME / ".local" / "share" / "Trash")
+    src = Path(item["path"]) if isinstance(item, dict) else Path(item)
+    original = (item.get("original") if isinstance(item, dict)
+                else "") or ""
+    dest = Path(original) if original else HOME / "Desktop" / src.name
+    if not dest.parent.is_dir():
+        dest = HOME / "Desktop" / src.name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    target, n = dest, 1
+    while target.exists():
+        target = dest.with_name(f"{dest.stem}-{n}{dest.suffix}")
+        n += 1
+    shutil.move(str(src), str(target))
+    try:
+        (base / "info" / (src.name + ".trashinfo")) \
+            .unlink(missing_ok=True)
+    except Exception:
+        pass
+    return target
+
+
+def trash_empty(trash_dir=None):
+    """Esvazia o Lixo de vez. Devolve quantos itens apagou.
+    So chamar depois de confirmacao visivel do utilizador."""
+    base = Path(trash_dir or HOME / ".local" / "share" / "Trash")
+    n = 0
+    for sub in ("files", "info"):
+        folder = base / sub
+        try:
+            items = list(folder.iterdir())
+        except Exception:
+            items = []
+        for item in items:
+            try:
+                if item.is_dir() and not item.is_symlink():
+                    shutil.rmtree(item)
+                else:
+                    item.unlink()
+                if sub == "files":
+                    n += 1
+            except Exception:
+                pass
+    return n
+
 
 # ---------- janelas externas X11/EWMH (fase 42) ----------
 # Apps de fora do shell (Minecraft/Lunar/Chromium/xterm...) sao
@@ -1478,7 +1576,7 @@ class Shell:
                            add="+")
         # Fase 11: cada area do OS abre o seu menu de funcionalidades
         for seq, area in [("<Control-Alt-d>", "Definicoes"),
-                          ("<Control-Alt-e>", "Explorer"),
+                          ("<Control-Alt-e>", "Explorador"),
                           ("<Control-Alt-k>", "Dock"),
                           ("<Control-Alt-m>", "Barra de menus"),
                           ("<Control-Alt-c>", "Central de Controlo"),
@@ -1776,7 +1874,7 @@ class Shell:
         logo.bind("<Button-1>", lambda e: self.power_menu())
         logo.bind("<Button-3>",
                   lambda e: self._feature_menu(e, "Barra de menus"))
-        for label, cmd in [("Ficheiro", lambda: self.open_app("ficheiros")),
+        for label, cmd in [("Explorador", lambda: self.open_app("ficheiros")),
                            ("Editar", lambda: self.open_app("noter")),
                            ("Ver", self.launchpad),
                            ("Ajuda", lambda: self.open_app("ajuda")),
@@ -2109,11 +2207,12 @@ class Shell:
              _browser[1] if _browser else "Chromium"),
             ("pixlet", "✦", "Pixlet-Go"),
             ("pixpixelgram", "\U0001F4F8", "Pixpixelgram"),
+            ("pixelcloud", "☁", "PixelCloud"),
             ("calauncher", "⛏", "C_A Launcher"),
             ("lunar", "☾", "Lunar Client"),
             ("tlauncher", "T", "TLauncher"),
             ("desktop", "▣", "Desktop C_A"),
-            ("ficheiros", "▤", "Ficheiros"),
+            ("ficheiros", "▤", "Explorador"),
             ("notas", "✎", "Notas"),
             ("loja", "⬇", "Loja"),
             ("launchpad", "▦", "Launchpad"),
@@ -2130,7 +2229,6 @@ class Shell:
             ("mensagens", "☰", "Mensagens"),
             ("encrypter", "⚿", "Encrypter"),
             ("noter", "▤", "Noter"),
-            ("explorer", "◎", "Explorer"),
             ("memorias", "◷", "Memórias"),
             ("personalizacao", "◐", "Personalisation"),
             ("clipboard", "▭", "Área de transferência"),
@@ -2174,7 +2272,7 @@ class Shell:
             ("centro", "✦", "Centro Fase 47"),
             ("energia", "⚡", "Energia e Performance"),
             ("lojareal", "🛒", "Loja Real"),
-            ("ficheirospro", "🗂", "Ficheiros Pro"),
+            ("ficheirospro", "🗂", "Explorador Pro"),
             ("definicoes", "⚙", "Definições"),
             ("funcionalidades", "✦", "Funcionalidades"),
             ("iniciofacil", "\U0001F3E0", "Início Fácil"),
@@ -2187,6 +2285,7 @@ class Shell:
             ("solitaire", "♠", "Microsoft Solitaire"),
             ("qvet", "\U0001F43E", "QVET Clínica"),
             ("ajuda", "?", "Ajuda"),
+            ("lixo", "🗑", "Lixo"),
         ]
         if is_admin():
             # Só o Cao_Atrevido vê o AutoBuild (dock/Launchpad/
@@ -2871,7 +2970,7 @@ class Shell:
         sig = (tuple(a for a, _g, _n in pinned),
                tuple(a for a, _g, _n in running),
                tuple(a for a, _g, _n in recent),
-               tuple(w["xid"] for w in ext))
+               tuple(w["xid"] for w in ext), trash_count())
         if sig == getattr(self, "_dock_sig", None) and \
                 getattr(self, "_dock_cv", None) is not None:
             self._refresh_dock_dots()
@@ -2883,7 +2982,13 @@ class Shell:
             except Exception:
                 pass
         total = len(pinned) + len(running) + len(recent) + len(ext)
-        lay = dock_layout(self.W, total, simple=simple_mode_enabled())
+        # 27.12.50: grupos equilibrados fixas | a correr | Lixo,
+        # pill centrada (Liquid Glass), separador so entre
+        # grupos com conteudo; largura conta os separadores.
+        grupos = dock_groups(pinned, running, recent, ext)
+        lay = dock_layout(self.W, total,
+                          simple=simple_mode_enabled(),
+                          n_separators=max(0, len(grupos)))
         if _win_mode:
             # Barra de tarefas: celulas largas, nomes inteiros.
             lay = dict(lay, icon=34, cell=76, height=64,
@@ -2920,15 +3025,22 @@ class Shell:
             _net = tk.Label(dock, text=self._net_text(), bg=GLASS,
                             fg=MUTED, font=("DejaVu Sans", 10))
             _net.pack(side="right", padx=6, pady=20)
-        for app_id, icon, name in pinned + running + recent:
-            try:
-                self._dock_cell(dock, lay, app_id, icon, name)
-            except Exception as exc:
-                self._dock_log(exc)
-        for w in ext:
-            self._ext_cell(dock, lay, w)
-        sep = tk.Label(dock, text="│", bg=GLASS, fg=MUTED)
-        sep.pack(side="left", padx=2)
+        def _sep():
+            tk.Label(dock, text="│", bg=GLASS, fg=MUTED,
+                     font=("DejaVu Sans", 16)).pack(
+                         side="left", padx=4, pady=10)
+        for gi, (_gnome, itens) in enumerate(grupos):
+            if gi:
+                _sep()
+            for item in itens:
+                try:
+                    if isinstance(item, dict):  # janela externa
+                        self._ext_cell(dock, lay, item)
+                    else:
+                        self._dock_cell(dock, lay, *item)
+                except Exception as exc:
+                    self._dock_log(exc)
+        _sep()  # Lixo sempre separado, no fim, como no Mac
         tcell = tk.Frame(dock, bg=GLASS, width=lay["cell"],
                          height=lay["height"] - 26)
         tcell.pack(side="left", padx=1, pady=1)
@@ -2949,54 +3061,129 @@ class Shell:
         self._refresh_dock_dots()
 
     def _open_trash(self):
-        """Lixo da dock abre a pasta do lixo (nao a Home)."""
-        folder = HOME / ".local" / "share" / "Trash" / "files"
-        folder.mkdir(parents=True, exist_ok=True)
-        if self.restore_window("ficheiros"):
-            pass
-        self.app_ficheiros(str(folder))
+        """Janela propria do Lixo (27.12.50): lista o que foi
+        apagado, de onde veio, tamanho; Restaurar volta a
+        origem (sem sobrescrever) e Esvaziar pede confirmacao.
+        Nada aqui apaga sem o utilizador confirmar."""
+        (HOME / ".local" / "share" / "Trash" / "files").mkdir(
+            parents=True, exist_ok=True)
+        body = self.window("lixo", "Lixo", 760, 520)
+        if body is None:
+            return
+        tk.Label(body, text="🗑  Lixo", bg=GLASS_BG, fg=TEXT,
+                 font=("DejaVu Sans", 20, "bold")).pack(
+                     anchor="w", padx=16, pady=(14, 2))
+        info = tk.Label(body, text="", bg=GLASS_BG, fg=MUTED,
+                        font=("DejaVu Sans", 12), wraplength=700,
+                        justify="left")
+        info.pack(anchor="w", padx=16, pady=(0, 8))
+        listing = self._file_tree(body)
+        listing.pack(fill="both", expand=True, padx=16, pady=4)
+        estado = {"items": []}
+        bar = tk.Frame(body, bg=GLASS_BG)
+        bar.pack(fill="x", padx=16, pady=(6, 14))
+
+        def refresh():
+            estado["items"] = trash_items()
+            listing.delete(*listing.get_children())
+            total = sum(i["size"] for i in estado["items"])
+            for idx, item in enumerate(estado["items"]):
+                origem = item["original"] or "origem desconhecida"
+                listing.insert(
+                    "", "end", iid=str(idx),
+                    text=f" {item['name']}   ·   "
+                         f"{self._fmt_size(item['size'])}   ·   "
+                         f"veio de {origem}")
+            if estado["items"]:
+                info.config(
+                    text=f"{len(estado['items'])} item(ns), "
+                         f"{self._fmt_size(total)} no total. "
+                         "Escolhe um e carrega em Restaurar para "
+                         "o pores de volta onde estava.")
+            else:
+                info.config(
+                    text="O Lixo está vazio. O que apagares no "
+                         "Explorador vem para aqui primeiro e "
+                         "podes restaurá-lo.")
+
+        def selected():
+            sel = listing.selection()
+            if not sel:
+                return None
+            idx = int(sel[0])
+            return (estado["items"][idx]
+                    if idx < len(estado["items"]) else None)
+
+        def restaurar():
+            item = selected()
+            if item is None:
+                self.notify("Lixo", "Escolhe primeiro um item "
+                            "da lista para restaurar.")
+                return
+            try:
+                destino = trash_restore(item)
+            except Exception as exc:
+                self.notify("Lixo", f"Não consegui restaurar "
+                            f"{item['name']}: {exc}")
+                return
+            self.notify("Lixo", f"Restaurado: {destino}")
+            refresh()
+            self._dock_sig = None
+            self._rebuild_dock()
+
+        def esvaziar():
+            if not estado["items"]:
+                self.notify("Lixo", "O Lixo já está vazio.")
+                return
+            self._empty_trash(ao_terminar=refresh)
+
+        for label, cmd, bg, fg in (
+                ("↩ Restaurar o escolhido", restaurar,
+                 self.accent, "white"),
+                ("Atualizar", refresh, GLASS_LIGHT, TEXT),
+                ("Esvaziar o Lixo…", esvaziar, "#c0392b", "white")):
+            tk.Button(bar, text=label, command=cmd, bg=bg, fg=fg,
+                      borderwidth=0, padx=16, pady=9,
+                      font=("DejaVu Sans", 12, "bold")).pack(
+                          side="left", padx=(0, 10))
+        listing.bind("<Double-Button-1>", lambda e: restaurar())
+        refresh()
 
     def _trash_menu(self, event):
         menu = tk.Menu(self.root, tearoff=0)
-        menu.add_command(label="Abrir o lixo",
+        menu.add_command(label="Abrir o Lixo",
                          command=self._open_trash)
-        menu.add_command(label="Esvaziar o lixo…",
+        menu.add_command(label="Esvaziar o Lixo…",
                          command=self._empty_trash)
         menu.tk_popup(event.x_root, event.y_root)
 
-    def _empty_trash(self):
+    def _empty_trash(self, ao_terminar=None):
         n = trash_count()
         if not n:
-            self.notify("Lixo", "O lixo ja esta vazio.", "ficheiros")
+            self.notify("Lixo", "O Lixo já está vazio.", "lixo")
             return
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)
         win.geometry(f"420x190+{(self.W - 420) // 2}+{(self.H - 190) // 2}")
         win.configure(bg=GLASS)
-        tk.Label(win, text=f"Esvaziar o lixo ({n} item(ns))?",
+        tk.Label(win, text=f"Esvaziar o Lixo ({n} item(ns))?",
                  bg=GLASS, fg=TEXT,
                  font=("DejaVu Sans", 15, "bold")).pack(pady=(26, 8))
-        tk.Label(win, text="Apaga para sempre. Nao da para recuperar.",
+        tk.Label(win, text="Apaga para sempre e não dá para recuperar. "
+                 "Se tiveres dúvidas, carrega em Cancelar.",
                  bg=GLASS, fg=MUTED).pack()
         row = tk.Frame(win, bg=GLASS)
         row.pack(pady=22)
 
         def empty():
-            base = HOME / ".local" / "share" / "Trash"
-            for sub in ("files", "info"):
-                folder = base / sub
-                try:
-                    for item in folder.iterdir():
-                        if item.is_dir() and not item.is_symlink():
-                            shutil.rmtree(item, ignore_errors=True)
-                        else:
-                            item.unlink(missing_ok=True)
-                except Exception:
-                    pass
+            apagados = trash_empty()
             win.destroy()
-            self.notify("Lixo", "Lixo esvaziado.", "ficheiros")
+            self.notify("Lixo", f"Lixo esvaziado "
+                        f"({apagados} item(ns) apagados).", "lixo")
             self._dock_sig = None
             self._rebuild_dock()
+            if ao_terminar is not None:
+                ao_terminar()
 
         tk.Button(row, text="Cancelar", bg=GLASS_LIGHT, fg=TEXT,
                   borderwidth=0, padx=18, pady=9,
@@ -3434,6 +3621,21 @@ class Shell:
             self.notify("Pixpixelgram",
                         f"Não consegui abrir: {exc}")
 
+    def app_pixelcloud(self):
+        # PixelCloud (27.12.50): a cloud do C_A OS (mesma conta,
+        # 5 MB/ficheiro, 25 MB/conta) em janela de app + pasta
+        # local ~/PixelCloud. Sem sincronizacao escondida: o
+        # envio faz-se na janela (cao-pixelcloud estado explica).
+        try:
+            subprocess.Popen(["cao-pixelcloud", "abrir"])
+        except Exception as exc:
+            self.notify("PixelCloud",
+                        f"Não consegui abrir: {exc}. "
+                        "Os ficheiros locais ficam em ~/PixelCloud.")
+
+    def app_lixo(self):
+        self._open_trash()
+
     def app_pixlet(self):
         # Pixlet-Go: browser criado em Python pelo Miguel (nao e um
         # site). cao-pixlet-go instala/atualiza num venv isolado e
@@ -3608,13 +3810,46 @@ class Shell:
         subprocess.Popen(["python3", "main.py"], cwd="/opt/cao-os")
 
     def app_ficheiros(self, path=None):
-        body = self.window("ficheiros", "Ficheiros", 840, 560)
+        body = self.window("ficheiros", "Explorador", 900, 580)
         if body is None:
             return
         current = {"path": Path(path or HOME), "entries": []}
         path_label = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT, anchor="w",
                               font=("DejaVu Sans", 12, "bold"))
         path_label.pack(fill="x", padx=12, pady=(10, 4))
+        # Locais (27.12.50): os sitios do dia a dia num clique,
+        # incluindo PixelCloud e Lixo - sem andar a adivinhar
+        # caminhos. PixelCloud cria a pasta local se faltar.
+        places = tk.Frame(body, bg=GLASS_BG)
+        places.pack(fill="x", padx=12, pady=(2, 2))
+        def _ir_para(pasta, criar=False):
+            pasta = Path(pasta)
+            if criar:
+                pasta.mkdir(parents=True, exist_ok=True)
+            if not pasta.is_dir():
+                self.notify("Explorador",
+                            f"A pasta {pasta} ainda não existe.")
+                return
+            current["path"] = pasta
+            search.delete(0, "end")
+            refresh()
+        for _nome, _pasta, _criar in (
+                ("🏠 Início", HOME, False),
+                ("📄 Documentos", HOME / "Documentos", True),
+                ("🖼 Imagens", HOME / "Imagens", True),
+                ("☁ PixelCloud", HOME / "PixelCloud", True),
+                ("🗑 Lixo", HOME / ".local" / "share" / "Trash"
+                 / "files", True)):
+            tk.Button(places, text=_nome, bg=GLASS_LIGHT, fg=TEXT,
+                      borderwidth=0, padx=12, pady=7,
+                      font=("DejaVu Sans", 11, "bold"),
+                      command=lambda q=_pasta, c=_criar:
+                      _ir_para(q, c)).pack(side="left", padx=(0, 8))
+        tk.Button(places, text="Abrir a PixelCloud", bg=self.accent,
+                  fg="white", borderwidth=0, padx=12, pady=7,
+                  font=("DejaVu Sans", 11, "bold"),
+                  command=lambda: self.open_app("pixelcloud")).pack(
+                      side="left", padx=(4, 0))
         search_row = tk.Frame(body, bg=GLASS_BG)
         search_row.pack(fill="x", padx=12, pady=4)
         tk.Label(search_row, text="⌕", bg=GLASS_BG, fg=MUTED,
@@ -3675,7 +3910,7 @@ class Shell:
         def valid_name(name):
             name = name.strip()
             if not name or "/" in name or name in (".", ".."):
-                self.notify("Ficheiros", "Nome inválido.")
+                self.notify("Explorador", "Nome inválido.")
                 return None
             return name
 
@@ -3688,7 +3923,7 @@ class Shell:
                     (current["path"] / name).mkdir()
                     refresh()
                 except Exception as exc:
-                    self.notify("Ficheiros", f"Não consegui criar a pasta: {exc}")
+                    self.notify("Explorador", f"Não consegui criar a pasta: {exc}")
             self._prompt_dialog("Nova pasta", "Nome da pasta:", "", False, done)
 
         def novo_ficheiro():
@@ -3698,13 +3933,13 @@ class Shell:
                     return
                 target = current["path"] / name
                 if target.exists():
-                    self.notify("Ficheiros", "Já existe um item com esse nome.")
+                    self.notify("Explorador", "Já existe um item com esse nome.")
                     return
                 try:
                     target.touch()
                     refresh()
                 except Exception as exc:
-                    self.notify("Ficheiros",
+                    self.notify("Explorador",
                                 f"Não consegui criar o ficheiro: {exc}")
             self._prompt_dialog("Novo ficheiro", "Nome do ficheiro:", "",
                                 False, done)
@@ -3712,7 +3947,7 @@ class Shell:
         def renomear():
             entry = selected()
             if entry is None:
-                self.notify("Ficheiros", "Escolhe primeiro um item.")
+                self.notify("Explorador", "Escolhe primeiro um item.")
                 return
             def done(name):
                 name = valid_name(name)
@@ -3720,39 +3955,40 @@ class Shell:
                     return
                 target = entry.parent / name
                 if target.exists():
-                    self.notify("Ficheiros", "Já existe um item com esse nome.")
+                    self.notify("Explorador", "Já existe um item com esse nome.")
                     return
                 try:
                     entry.rename(target)
                     refresh()
                 except Exception as exc:
-                    self.notify("Ficheiros", f"Não consegui renomear: {exc}")
+                    self.notify("Explorador", f"Não consegui renomear: {exc}")
             self._prompt_dialog("Renomear", "Novo nome:", entry.name,
                                 False, done)
 
         def apagar():
             entry = selected()
             if entry is None:
-                self.notify("Ficheiros", "Escolhe primeiro um item.")
+                self.notify("Explorador", "Escolhe primeiro um item.")
                 return
-            trash = HOME / ".local" / "share" / "Trash" / "files"
             try:
-                trash.mkdir(parents=True, exist_ok=True)
-                target = trash / entry.name
-                if target.exists():
-                    target = trash / (
-                        f"{entry.stem}-{time.strftime('%Y%m%d%H%M%S')}"
-                        f"{entry.suffix}")
-                shutil.move(str(entry), str(target))
-                self.notify("Movido para o lixo", entry.name, "ficheiros")
+                # desktop_trash guarda a origem (.trashinfo):
+                # o Lixo consegue restaurar para o sitio certo.
+                desktop_trash(entry)
+                self.notify("Movido para o Lixo",
+                            f"{entry.name} - abre o Lixo na dock "
+                            "para restaurar se foi engano.",
+                            "lixo")
                 refresh()
+                self._dock_sig = None
+                self._rebuild_dock()
             except Exception as exc:
-                self.notify("Ficheiros", f"Não consegui apagar: {exc}")
+                self.notify("Explorador",
+                            f"Não consegui mover para o Lixo: {exc}")
 
         for label, cmd in [("Nova pasta", nova_pasta),
                            ("Novo ficheiro", novo_ficheiro),
                            ("Renomear", renomear),
-                           ("Apagar", apagar),
+                           ("Mover para o Lixo", apagar),
                            ("Captura de ecrã", self.screenshot)]:
             tk.Button(toolbar, text=label, command=cmd, bg=GLASS_LIGHT, fg=TEXT,
                       borderwidth=0, padx=12, pady=6,
@@ -3848,11 +4084,11 @@ class Shell:
                            840, 700)
         if body is None:
             return
-        self._app_header(body, "loja", "Loja — C-A Apps + Debian Store")
-        tk.Label(body, text="Instala apps reais dos repositórios "
-                            "Debian (apt) e verifica atualizações "
-                            "sem as instalar. Também: cao-loja "
-                            "no terminal.",
+        self._app_header(body, "loja", "Loja do C_A OS")
+        tk.Label(body, text="Instala apps reais para o C_A OS "
+                            "e verifica atualizações sem as "
+                            "instalar. As apps instaladas aparecem "
+                            "no Launchpad.",
                  bg=GLASS_BG, fg=MUTED, wraplength=790,
                  justify="left").pack(anchor="w", padx=12, pady=8)
         controls = tk.Frame(body, bg=GLASS_BG)
@@ -4278,7 +4514,7 @@ class Shell:
                          "(cao-bateria)")
             card_button(frame, "Abrir", lambda: show("bateria"))
             frame = card("C_A Update",
-                         "Atualizações do C_A OS e patches do Debian")
+                         "Atualizações do C_A OS e patches de segurança")
             card_button(frame, "Abrir", lambda: show("update"))
 
         # ----- Bluetooth e dispositivos (fase 18: audio) -----
@@ -5587,7 +5823,7 @@ class Shell:
             card_button(frame, "Copiar", copiar, accent=True)
             frame = card("C_A Update",
                          "Verificar atualizações do C_A OS "
-                         "e patches do Debian")
+                         "e patches de segurança")
             card_button(frame, "Abrir",
                         lambda: show("update"))
             frame = card("Jogos",
@@ -5742,7 +5978,7 @@ class Shell:
                             lambda: canal_admin("stable"))
             note("Tal como no macOS: verificar, ler o que muda na "
                  "documentação, atualizar com barra de progresso e "
-                 "reiniciar no fim. Patches de segurança Debian "
+                 "reiniciar no fim. Patches de segurança do sistema "
                  "entram no mesmo update.")
             verificar()
 
@@ -10874,7 +11110,7 @@ class Shell:
         bar = tk.Frame(body, bg=GLASS_BG); bar.pack(fill="x", padx=16, pady=8)
         for rotulo, fn in (
                 ("Estado", lambda: run(["cao-telefone", "estado"])),
-                ("Ficheiros", lambda: run(["cao-telefone", "ficheiros"])),
+                ("Ficheiros do telefone", lambda: run(["cao-telefone", "ficheiros"])),
                 ("Desmontar", lambda: run(["cao-telefone", "desmontar"])),
                 ("Tether ligar", lambda: run(["cao-telefone", "tether", "ligar"])),
                 ("Login registar", lambda: run(["cao-telefone", "login", "registar"])),
@@ -11183,9 +11419,9 @@ class Shell:
 
     def app_ficheirospro(self):
         """Fase 49: Ficheiros Pro."""
-        body = self.window("ficheirospro", "Ficheiros Pro", 960, 640)
+        body = self.window("ficheirospro", "Explorador Pro", 960, 640)
         if body is None: return
-        self._app_header(body, "ficheirospro", "Ficheiros Pro")
+        self._app_header(body, "ficheirospro", "Explorador Pro")
         out = tk.Label(body, text="", bg=GLASS_BG, fg=TEXT, justify="left",
                        anchor="nw", wraplength=880, font=("DejaVu Sans Mono", 12))
         def run(args):
@@ -11818,12 +12054,15 @@ class Shell:
             "• Dock em baixo: apps principais (passa o rato para ampliar).\n"
             "• Launchpad: todas as apps, incluindo terceiros instalados.\n"
             "• Spotlight (⌕ ou Ctrl+Espaço): procurar apps e ficheiros.\n"
-            "• Loja: instalar apps reais do Debian (apt). No terminal: cao-loja.\n"
+            "• Loja: instalar apps reais para o C_A OS.\n"
+            "• Explorador: os teus ficheiros; PixelCloud: a tua nuvem.\n"
+            "• Lixo: o que apagas pode ser restaurado de la.\n"
             "• Terminal C_A: a tua conta, amigos, chat e Shield.\n"
             "• Sair: Definições → Sair, ou fecha a sessão; voltas à consola.\n"
             "• Arranque só terminal: entrada \"terminal\" no GRUB.\n\n"
-            "Isto não é macOS — é o C_A OS sobre Debian, com aspeto "
-            "inspirado no macOS Tahoe (Liquid Glass)."
+            "Isto não é macOS — é o C_A OS, com aspeto "
+            "inspirado no macOS Tahoe (Liquid Glass). "
+            "Detalhes tecnicos honestos em Definicoes -> Sobre."
         )
         tk.Label(body, text=text, bg=GLASS_BG, fg=TEXT, justify="left",
                  font=("DejaVu Sans", 12), wraplength=580).pack(
@@ -14175,7 +14414,7 @@ def app_wiki(self):
          "regista uma pen como chave de início de sessão. Quem tiver "
          "a pen entra — revoga em Contas se a perderes."),
         ("Atualizações", "Definições → Updater: versão/build/descrição "
-         "do C_A OS + patches do sistema Debian."),
+         "do C_A OS + patches de seguranca do sistema."),
         ("Segurança", "C_A Shield: antivírus, quarentena e avisos. "
          "Nenhum sistema é inviolável — mantém o sistema atualizado."),
     ]
@@ -14561,18 +14800,20 @@ def _cao_places():
         ("lunar-client", HOME / ".lunarclient"),
         ("Documentos", HOME / "Documentos"),
         ("Imagens", HOME / "Imagens"),
+        ("PixelCloud", HOME / "PixelCloud"),
+        ("Lixo", HOME / ".local" / "share" / "Trash" / "files"),
     ]
 
 
 def app_explorer(self):
-    body = self.window("explorer", "Explorer", 900, 580)
+    body = self.window("explorer", "Explorador", 900, 580)
     if body is None:
         return
     for _name, place in _cao_places():
         if str(place).startswith(str(HOME)):
             place.mkdir(parents=True, exist_ok=True)
     current = {"path": HOME, "entries": []}
-    self._app_header(body, "explorer", "Explorer", padx=14,
+    self._app_header(body, "explorer", "Explorador", padx=14,
                      pady=(12, 4))
     search_row = tk.Frame(body, bg=GLASS_BG)
     search_row.pack(fill="x", padx=14, pady=4)
@@ -14639,10 +14880,10 @@ def app_explorer(self):
             if url.startswith("https://"):
                 self._open_url(url)
             else:
-                self.notify("Explorer", "URL inválido (só https).")
+                self.notify("Explorador", "URL inválido (só https).")
         elif suffix == ".caosys":
             # Ficheiro de sistema C_A: mostra, nunca executa.
-            self.notify("Explorer",
+            self.notify("Explorador",
                         entry.read_text(errors="ignore")[:200]
                         or "Ficheiro de sistema C_A.")
         elif suffix == ".caonote":
@@ -14701,10 +14942,10 @@ def app_explorer(self):
         path = current["path"] / f"novo-{stamp}{ext}"
         try:
             path.write_text(content)
-            self.notify("Explorer", f"Criado {path.name}.")
+            self.notify("Explorador", f"Criado {path.name}.")
             refresh()
         except Exception as exc:
-            self.notify("Explorer", f"Erro: {exc}")
+            self.notify("Explorador", f"Erro: {exc}")
     for label, ext, content in (
             ("+ Nota .caonote", ".caonote", "Nova nota C_A\n"),
             ("+ Link .caourl", ".caourl",
@@ -14988,8 +15229,8 @@ def _build_feature_catalog():
         ("large_cursor", "Cursor grande"),
         ("sticky_keys", "Teclas fixas"),
         ("screen_reader_hints", "Dicas de leitura de ecra"),
-        ("explorer_hidden", "Explorer mostra ocultos"),
-        ("explorer_preview", "Explorer pre-visualizacao"),
+        ("explorer_hidden", "Explorador mostra ocultos"),
+        ("explorer_preview", "Explorador pre-visualizacao"),
         ("memories_weekly_prompt", "Lembrete semanal de memorias"),
         ("feedback_reports", "Relatorios de feedback"),
         ("mail_notifications", "Notificacoes de mail"),
@@ -15018,7 +15259,7 @@ def _build_feature_catalog():
                    "Transferencias", "Desktop"]:
         for ext, label in [(".caonote", "nota C_A"), (".caourl", "link C_A"),
                            (".txt", "texto"), (".md", "markdown")]:
-            add("Ficheiros", f"Criar {label} em {folder}",
+            add("Explorador", f"Criar {label} em {folder}",
                 "create_file", f"{folder}|{ext}")
     for fmt in ["md", "txt", "json"]:
         add("Memorias", f"Exportar memorias (.{fmt})",
@@ -15101,8 +15342,8 @@ def _build_feature_catalog():
       "ordenar por nome","ordenar por data","ordenar por tamanho",
       "ver como lista","ver como grelha","propriedades"]:
         for folder in ["Documentos","Desktop","Imagens"]:
-            add("Ficheiros", f"Explorer ({folder}): {act}", "cfg_set",
-                f"explorer_last|{folder}:{act}", area="Explorer")
+            add("Explorador", f"Explorador ({folder}): {act}", "cfg_set",
+                f"explorer_last|{folder}:{act}", area="Explorador")
     # Desktop clique direito
     for act in ["novo .caonote","novo .caourl","nova pasta","wallpaper torre",
       "wallpaper ola","wallpaper gradiente","widgets ligados",
@@ -15144,7 +15385,7 @@ def _build_feature_catalog():
         add("Terminal", f"Terminal: {cmd}", "clipboard", cmd, area="Terminal")
     # Atalhos de teclado
     for key, act in [("Ctrl+Alt+T","terminal"),("Ctrl+Alt+L","bloquear"),
-      ("Super+D","desktop"),("Super+E","explorer"),("Super+S","definicoes"),
+      ("Super+D","desktop"),("Super+E","ficheiros"),("Super+S","definicoes"),
       ("Super+N","notificacoes"),("Super+C","controlo"),("Alt+F4","fechar"),
       ("Super+Seta cima","maximizar"),("Super+Seta baixo","minimizar"),
       ("Ctrl+Shift+S","captura area"),("Super+R","gravar"),
@@ -15209,7 +15450,7 @@ def _build_feature_catalog():
         return "".join(c if c.isalnum() else "_" for c in text.lower())
     targets = (
         [(a, "Apps") for a in apps] +
-        [(f, "Explorer") for f in
+        [(f, "Explorador") for f in
          ["Documentos", "Desktop", "Imagens", "Transferencias",
           "Musica", "Videos", "Documentos/Noter", "Users",
           "Applications", "minecraft"]] +
@@ -15233,7 +15474,7 @@ def _build_feature_catalog():
         "verificar updates", "backup automatico", "limpar cache",
         "registar erros", "dicas de ajuda"]
     contexts = [("Terminal", "Terminal"), ("Desktop", "Desktop"),
-                ("Dock", "Dock"), ("Explorer", "Explorer"),
+                ("Dock", "Dock"), ("Explorador", "Explorador"),
                 ("Definicoes", "Definicoes"),
                 ("Menu", "Barra de menus"),
                 ("Controlo", "Central de Controlo"),
@@ -15335,7 +15576,7 @@ def _run_feature(self, feat):
         content = ("https://jeronymusanonymus.github.io/caoatrevido_os/\n"
                    if ext == ".caourl" else "Nova nota C_A\n")
         path.write_text(content)
-        self.notify("Explorer", f"Criado {path.name} em {folder}.")
+        self.notify("Explorador", f"Criado {path.name} em {folder}.")
     elif kind in ("export_memories", "export_week"):
         text = _export_memories_text(kind == "export_week")
         out_dir = HOME / "Documentos"

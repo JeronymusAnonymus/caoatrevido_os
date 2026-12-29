@@ -48,7 +48,7 @@ class Test271242(unittest.TestCase):
                        "DEVICE LOCKED", "Buttons run from mouse",
                        "todas as cores a passar",
                        "<Control-Alt-Delete>", "def ctrl_alt_del",
-                       "Forçar paragem", "C-A Apps + Debian Store",
+                       "Forçar paragem", "Loja do C_A OS",
                        "Atualização disponível",
                        "Descarregar e atualizar", "Avançado"):
             self.assertIn(trecho, s)
@@ -62,9 +62,9 @@ class Test271242(unittest.TestCase):
 
     def test_versao(self):
         v = json.loads((ROOT / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.12.47", 116))
+        self.assertEqual((v["version"], v["build"]), ("27.12.50", 119))
         u = json.loads((ROOT / "site/updates.json").read_text())
-        self.assertEqual(u["atual"]["versao"], "27.12.47")
+        self.assertEqual(u["atual"]["versao"], "27.12.50")
 
 
 if __name__ == "__main__":
