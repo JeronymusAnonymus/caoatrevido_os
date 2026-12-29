@@ -75,118 +75,529 @@
     </div>
   </header>
 
-  <main>
-    <section class="section" aria-label="Wiki do C_A OS">
-      <h2>Wiki do C_A OS</h2>
-      <p class="section-lead">Guias de utilização, problemas de arranque e recuperação e erros do C_A OS —
-      a mesma wiki que o sistema mostra no terminal, atualizada ao
-      mesmo tempo nos dois lados.</p>
+  <main class="wiki-main">
+    <section class="section wiki-yt" aria-label="Wiki do C_A OS">
+      <div class="wiki-yt-top">
+        <div>
+          <h2>Wiki do C_A OS</h2>
+          <p class="section-lead">Vídeos e guias passo a passo — instalação,
+          conta, arranque e resolução de problemas. A mesma wiki que o
+          sistema mostra, atualizada ao mesmo tempo nos dois lados.</p>
+        </div>
+        <a class="button button-primary wiki-publish-btn" href="#publicar-video">＋ Publicar vídeo</a>
+      </div>
       <p class="honest-note">A wiki é mantida pelo Miguel (Cao_Atrevido) —
-      só ele pode adicionar ou alterar páginas. Se encontrares um erro
-      ou informação desatualizada, reporta-o em baixo.</p>
+      só ele pode adicionar ou alterar páginas e vídeos. Se encontrares um
+      erro ou informação desatualizada, reporta-o na página do guia.</p>
       <p id="wiki-error" class="error" role="status" hidden></p>
 
-      <label for="wiki-search">Procurar na wiki</label>
-      <input id="wiki-search" class="wiki-search" type="search"
-        placeholder="Ex.: instalar, recovery mode, ecrã preto, CAO26x00007"
-        autocomplete="off" />
+      <div class="wiki-searchbar">
+        <label class="sr-only" for="wiki-search">Procurar na wiki</label>
+        <input id="wiki-search" class="wiki-search" type="search"
+          placeholder="Procurar vídeos e guias…  ( / )"
+          autocomplete="off" />
+        <span class="wiki-search-icon" aria-hidden="true">🔍</span>
+      </div>
+      <p id="wiki-results-note" class="meta" role="status" hidden></p>
 
-      <ul id="wiki-list" aria-label="Páginas da wiki"></ul>
+      <div class="wiki-chips" role="tablist" aria-label="Categorias da wiki">
+        <button type="button" class="wiki-chip is-active" data-chip="todos">Todos</button>
+        <button type="button" class="wiki-chip" data-chip="videos">▶ Vídeos</button>
+        <button type="button" class="wiki-chip" data-chip="guias">📄 Guias</button>
+        <button type="button" class="wiki-chip" data-chip="instalacao">💾 Instalação</button>
+        <button type="button" class="wiki-chip" data-chip="conta">🔐 Conta e 2FA</button>
+        <button type="button" class="wiki-chip" data-chip="problemas">🛠 Problemas</button>
+      </div>
 
-      <article id="wiki-detail" hidden>
-        <h3 id="wiki-detail-title"></h3>
-        <p id="wiki-detail-meta" class="meta"></p>
-        <div id="wiki-detail-body" class="wiki-body"></div>
-
-        <section id="wiki-report" aria-label="Reportar problema">
-          <h4>Reportar problema nesta página</h4>
-          <p id="wiki-report-signin">Entra na tua conta para reportares
-          um problema nesta página.</p>
-          <form id="wiki-report-form" hidden>
-            <label for="report-message">O que está errado ou desatualizado?</label>
-            <textarea id="report-message" required minlength="10" maxlength="1000"
-              placeholder="Ex.: o passo 2 já não funciona na versão atual…"></textarea>
-            <button class="button button-primary" type="submit">Enviar report</button>
-            <p id="wiki-report-status" role="status"></p>
-          </form>
+      <div id="wiki-browse">
+        <section id="wiki-history" aria-label="Histórico" hidden>
+          <div class="wiki-shelf-head">
+            <h3>🕘 Histórico — continuar onde ficaste</h3>
+            <button type="button" id="wiki-history-clear" class="wiki-text-btn">Limpar histórico</button>
+          </div>
+          <div id="wiki-history-row" class="wiki-history-row"></div>
         </section>
-      </article>
 
-      <section aria-label="Vídeos tutoriais">
-        <h3>Vídeos tutoriais</h3>
-        <p class="section-lead">Guias em vídeo, passo a passo, para
-        resolver os problemas mais comuns. Prime ▶ num vídeo para o
-        carregar e ver aqui mesmo.</p>
-        <div class="wiki-videos">
-          <figure>
-            <video controls preload="none" playsinline data-video="wiki-videos/instalar.txt" aria-label="Instalar o C_A OS"></video>
-            <figcaption><strong>Instalar o C_A OS</strong> — descarregar a ISO, pen USB e instalar no disco.</figcaption>
-          </figure>
-          <figure>
-            <video controls preload="none" playsinline data-video="wiki-videos/vm-browser.txt" aria-label="Experimentar na VM do browser"></video>
-            <figcaption><strong>Experimentar na VM do browser</strong> — arrancar o C_A OS sem instalar nada.</figcaption>
-          </figure>
-          <figure>
-            <video controls preload="none" playsinline data-video="wiki-videos/login-2fa.txt" aria-label="Entrar e aprovar o 2FA"></video>
-            <figcaption><strong>Entrar e aprovar o 2FA</strong> — PIN, chave USB, telemóvel e aprovação com 1 toque.</figcaption>
-          </figure>
-          <figure>
-            <video controls preload="none" playsinline data-video="wiki-videos/app-login.txt" aria-label="A app não entra"></video>
-            <figcaption><strong>A app não entra?</strong> — fechar e reabrir, cache e o que verificar.</figcaption>
-          </figure>
-          <figure>
-            <video controls preload="none" playsinline data-video="wiki-videos/updater.txt" aria-label="Atualizar e destravar o Updater"></video>
-            <figcaption><strong>Atualizar e destravar o Updater</strong> — Definições → Updater e recuperação se ficar preso.</figcaption>
-          </figure>
-          <figure>
-            <video controls preload="none" playsinline data-video="wiki-videos/teclado.txt" aria-label="Teclado sem @"></video>
-            <figcaption><strong>Teclado sem @?</strong> — mudar o layout para português (PT/US).</figcaption>
-          </figure>
+        <section aria-label="Vídeos tutoriais">
+          <h3 class="wiki-shelf-title">▶ Vídeos tutoriais</h3>
+          <div id="wiki-video-grid" class="wiki-grid"></div>
+          <p id="wiki-videos-empty" class="meta" hidden>Nenhum vídeo corresponde à procura.</p>
+        </section>
+
+        <section aria-label="Guias da wiki" id="wiki-guides">
+          <h3 class="wiki-shelf-title">📄 Guias</h3>
+          <ul id="wiki-list" class="wiki-grid" aria-label="Páginas da wiki"></ul>
+        </section>
+
+        <article id="wiki-detail" hidden>
+          <button type="button" id="wiki-detail-back" class="wiki-text-btn">← Voltar aos guias</button>
+          <h3 id="wiki-detail-title"></h3>
+          <p id="wiki-detail-meta" class="meta"></p>
+          <div id="wiki-detail-body" class="wiki-body"></div>
+
+          <section id="wiki-report" aria-label="Reportar problema">
+            <h4>Reportar problema nesta página</h4>
+            <p id="wiki-report-signin">Entra na tua conta para reportares
+            um problema nesta página.</p>
+            <form id="wiki-report-form" hidden>
+              <label for="report-message">O que está errado ou desatualizado?</label>
+              <textarea id="report-message" required minlength="10" maxlength="1000"
+                placeholder="Ex.: o passo 2 já não funciona na versão atual…"></textarea>
+              <button class="button button-primary" type="submit">Enviar report</button>
+              <p id="wiki-report-status" role="status"></p>
+            </form>
+          </section>
+        </article>
+
+        <section id="publicar-video" aria-label="Publicar os teus vídeos">
+          <h3 class="wiki-shelf-title">🎬 Publicar os teus vídeos na Wiki</h3>
+          <div class="wiki-publish-card">
+            <p><strong>Queres ver um tutorial teu aqui?</strong> Por segurança,
+            só o Miguel publica vídeos e páginas na Wiki — ninguém faz upload
+            direto para o site. Mas podes propor o teu vídeo em 1 minuto:</p>
+            <ol>
+              <li>Grava o ecrã a fazer os passos (telemóvel ou PC), na
+              horizontal, e diz em voz alta o que estás a carregar.</li>
+              <li>Avisa quando é preciso <strong>admin</strong>, palavra-passe
+              ou apagar alguma coisa — nunca mostres palavras-passe nem códigos.</li>
+              <li>Escreve o título e uma frase de descrição aqui em baixo e
+              prime <strong>Copiar sugestão</strong>.</li>
+              <li>Envia a sugestão (e o vídeo) ao Miguel. Se for aprovado, ele
+              publica e o vídeo aparece nesta grelha para toda a gente.</li>
+            </ol>
+            <label for="wiki-suggest-title">Título do vídeo</label>
+            <input id="wiki-suggest-title" type="text" maxlength="90"
+              placeholder="Ex.: Instalar o C_A OS no Windows, passo a passo" />
+            <label for="wiki-suggest-desc">O que o vídeo mostra</label>
+            <textarea id="wiki-suggest-desc" maxlength="500"
+              placeholder="Ex.: descarregar, preparar, reiniciar e instalar; aviso de admin no passo 2…"></textarea>
+            <button type="button" id="wiki-suggest-copy" class="button button-primary">Copiar sugestão</button>
+            <p id="wiki-suggest-status" class="meta" role="status"></p>
+            <details>
+              <summary>Para o Miguel / Muse: como o vídeo entra no site</summary>
+              <p>O vídeo (MP4 curto, idealmente &lt; 8 MB) é guardado como texto
+              base64 em <code>site/wiki-videos/&lt;nome&gt;.txt</code> e
+              adiciona-se uma entrada ao array <code>VIDEOS</code> no fim de
+              <code>site/wiki.html</code> (id, título, descrição, ficheiro,
+              categoria, emoji e cor). A miniatura é gerada por CSS e o
+              player carrega o vídeo só quando alguém prime ▶.</p>
+            </details>
+          </div>
+        </section>
+      </div>
+
+      <section id="wiki-watch" aria-label="Ver vídeo" hidden>
+        <button type="button" id="wiki-watch-back" class="wiki-text-btn">← Voltar</button>
+        <div class="wiki-watch-layout">
+          <div class="wiki-watch-main">
+            <div class="wiki-player">
+              <video id="wiki-player-video" controls playsinline preload="none"></video>
+              <button type="button" id="wiki-player-bigplay" class="wiki-bigplay" aria-label="Reproduzir vídeo">▶</button>
+              <p id="wiki-player-status" class="wiki-player-status" role="status" hidden></p>
+            </div>
+            <h3 id="wiki-watch-title"></h3>
+            <div class="wiki-watch-meta">
+              <span class="wiki-avatar" aria-hidden="true">C_A</span>
+              <span class="wiki-channel"><strong>C_A Studios</strong><small>Wiki do C_A OS</small></span>
+              <span class="wiki-watch-actions">
+                <button type="button" id="wiki-like" class="wiki-pill-btn" aria-pressed="false">👍 <span id="wiki-like-label">Gosto</span></button>
+                <button type="button" id="wiki-share" class="wiki-pill-btn">↗ Partilhar</button>
+              </span>
+            </div>
+            <p id="wiki-share-status" class="meta" role="status"></p>
+            <div class="wiki-desc"><p id="wiki-watch-desc"></p></div>
+
+            <section aria-label="Comentários" class="wiki-comments">
+              <h4><span id="wiki-comments-count">0</span> comentários</h4>
+              <p class="meta">Os comentários ficam guardados só neste
+              aparelho — ainda não são públicos nem vistos por outras pessoas.
+              Para falar com o Miguel, usa o report num guia ou as Mensagens da app.</p>
+              <form id="wiki-comment-form">
+                <span class="wiki-avatar wiki-avatar-sm" aria-hidden="true">🙂</span>
+                <div class="wiki-comment-fields">
+                  <input id="wiki-comment-name" type="text" maxlength="40"
+                    placeholder="O teu nome (opcional)" autocomplete="name" />
+                  <textarea id="wiki-comment-text" required maxlength="500"
+                    placeholder="Adiciona um comentário…"></textarea>
+                  <div class="wiki-comment-actions">
+                    <button type="submit" class="button button-primary">Comentar</button>
+                  </div>
+                </div>
+              </form>
+              <ul id="wiki-comments-list"></ul>
+            </section>
+          </div>
+          <aside class="wiki-upnext" aria-label="A seguir">
+            <h4>A seguir</h4>
+            <div id="wiki-upnext-list"></div>
+          </aside>
         </div>
       </section>
     </section>
   </main>
   <script>
-    // Tutorial videos are stored as base64 text (the publish route is
-    // text-only). A <video> with no src never fires "play", so load when
-    // the video scrolls near the viewport or is clicked, then play.
-    document.querySelectorAll("video[data-video]").forEach(function (video) {
-      var loading = false;
-      function load(autoplay) {
-        if (video.src) { if (autoplay) video.play(); return; }
-        if (loading) return;
-        loading = true;
-        fetch(video.dataset.video)
-          .then(function (r) {
-            if (!r.ok) throw new Error(r.status);
-            return r.text();
-          })
-          .then(function (b64) {
-            var bin = atob(b64.replace(/\s+/g, ""));
-            var bytes = new Uint8Array(bin.length);
-            for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            video.src = URL.createObjectURL(
-              new Blob([bytes], { type: "video/mp4" }));
-            video.preload = "metadata";
-            if (autoplay) video.play();
-          })
-          .catch(function () {
-            loading = false;
-            video.title = "Não foi possível carregar o vídeo. Prime outra vez.";
-          });
+    // Wiki estilo YouTube: grelha de vídeos + player com "A seguir",
+    // pesquisa, histórico local (com retomar), comentários locais e
+    // ajuda para publicar vídeos. Os vídeos vivem como base64 em
+    // wiki-videos/*.txt (rota de publicação é só texto) e só são
+    // descarregados quando alguém prime play.
+    (function () {
+      "use strict";
+      var VIDEOS = [
+        { id: "instalar", title: "Instalar o C_A OS", file: "wiki-videos/instalar.txt",
+          cat: "instalacao", emoji: "💾", hue: 24,
+          desc: "Descarregar a ISO, preparar a pen USB e instalar no disco, passo a passo.",
+          tags: "instalar iso pen usb disco boot" },
+        { id: "vm-browser", title: "Experimentar na VM do browser", file: "wiki-videos/vm-browser.txt",
+          cat: "instalacao", emoji: "🌐", hue: 205,
+          desc: "Arrancar o C_A OS no browser, sem instalar nada no PC.",
+          tags: "vm browser experimentar virtual testar" },
+        { id: "login-2fa", title: "Entrar e aprovar o 2FA", file: "wiki-videos/login-2fa.txt",
+          cat: "conta", emoji: "🔐", hue: 265,
+          desc: "PIN, chave USB, telemóvel e aprovação com 1 toque.",
+          tags: "login entrar 2fa pin chave telemovel conta" },
+        { id: "app-login", title: "A app não entra?", file: "wiki-videos/app-login.txt",
+          cat: "problemas", emoji: "📱", hue: 340,
+          desc: "Fechar e reabrir, limpar a cache e o que verificar quando a app não entra.",
+          tags: "app login entra cache problema conta" },
+        { id: "updater", title: "Atualizar e destravar o Updater", file: "wiki-videos/updater.txt",
+          cat: "problemas", emoji: "⬆️", hue: 150,
+          desc: "Definições → Updater, e como recuperar se a atualização ficar presa.",
+          tags: "atualizar update updater preso recovery" },
+        { id: "teclado", title: "Teclado sem @?", file: "wiki-videos/teclado.txt",
+          cat: "problemas", emoji: "⌨️", hue: 45,
+          desc: "Mudar o layout do teclado para português (PT/US) e voltar a ter o @.",
+          tags: "teclado arroba layout portugues pt us" }
+      ];
+      var $ = function (id) { return document.getElementById(id); };
+      function store(key, fallback) {
+        try { var v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; }
+        catch (e) { return fallback; }
       }
-      video.addEventListener("click", function () { load(true); });
-      if ("IntersectionObserver" in window) {
-        var io = new IntersectionObserver(function (entries) {
-          entries.forEach(function (e) {
-            if (e.isIntersecting) { load(false); io.disconnect(); }
-          });
-        }, { rootMargin: "300px" });
-        io.observe(video);
-      } else {
-        load(false);
+      function save(key, value) {
+        try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
       }
-    });
+      function esc(s) {
+        return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+      }
+      function ago(ts) {
+        var s = Math.max(1, Math.round((Date.now() - ts) / 1000));
+        if (s < 60) return "agora mesmo";
+        var m = Math.round(s / 60); if (m < 60) return "há " + m + " min";
+        var h = Math.round(m / 60); if (h < 24) return "há " + h + " h";
+        var d = Math.round(h / 24); return d === 1 ? "ontem" : "há " + d + " dias";
+      }
+
+      var grid = $("wiki-video-grid"), browse = $("wiki-browse"), watch = $("wiki-watch");
+      var player = $("wiki-player-video"), bigPlay = $("wiki-player-bigplay");
+      var playerStatus = $("wiki-player-status");
+      var current = null, chip = "todos", blobCache = {};
+
+      function thumb(v, cls) {
+        return '<span class="wiki-thumb ' + (cls || "") + '" style="--hue:' + v.hue + '">' +
+          '<span class="wiki-thumb-emoji" aria-hidden="true">' + v.emoji + "</span>" +
+          '<span class="wiki-thumb-title">' + esc(v.title) + "</span>" +
+          '<span class="wiki-thumb-play" aria-hidden="true">▶</span>' +
+          '<span class="wiki-thumb-badge">Vídeo</span></span>';
+      }
+      function card(v) {
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "wiki-card"; b.dataset.videoId = v.id;
+        b.setAttribute("aria-label", "Ver vídeo: " + v.title);
+        b.innerHTML = thumb(v) +
+          '<span class="wiki-card-meta"><span class="wiki-avatar wiki-avatar-sm" aria-hidden="true">C_A</span>' +
+          '<span class="wiki-card-text"><strong>' + esc(v.title) + "</strong>" +
+          "<small>C_A Studios · Wiki</small><small>" + esc(v.desc) + "</small></span></span>";
+        b.addEventListener("click", function () { openWatch(v.id, true); });
+        return b;
+      }
+      VIDEOS.forEach(function (v) { grid.appendChild(card(v)); });
+
+      // ---------- Histórico ----------
+      function hist() { return store("cao-wiki-history", []); }
+      function pushHistory(entry) {
+        var h = hist().filter(function (e) { return !(e.type === entry.type && e.id === entry.id); });
+        h.unshift(entry); save("cao-wiki-history", h.slice(0, 12)); renderHistory();
+      }
+      function renderHistory() {
+        var h = hist(), box = $("wiki-history"), row = $("wiki-history-row");
+        box.hidden = h.length === 0; row.innerHTML = "";
+        h.forEach(function (e) {
+          var b = document.createElement("button");
+          b.type = "button"; b.className = "wiki-history-card";
+          if (e.type === "video") {
+            var v = VIDEOS.find(function (x) { return x.id === e.id; });
+            if (!v) return;
+            var pct = e.duration ? Math.min(100, Math.round(100 * (e.at || 0) / e.duration)) : 0;
+            b.innerHTML = thumb(v, "wiki-thumb-sm") +
+              '<span class="wiki-history-bar"><span style="width:' + pct + '%"></span></span>' +
+              "<strong>" + esc(v.title) + "</strong><small>▶ Vídeo · " + ago(e.ts) +
+              (e.at > 5 ? " · retomar em " + Math.floor(e.at / 60) + ":" +
+                String(Math.floor(e.at % 60)).padStart(2, "0") : "") + "</small>";
+            b.addEventListener("click", function () { openWatch(v.id, true); });
+          } else {
+            b.innerHTML = '<span class="wiki-thumb wiki-thumb-sm wiki-thumb-doc">' +
+              '<span class="wiki-thumb-emoji" aria-hidden="true">📄</span></span>' +
+              "<strong>" + esc(e.title || e.id) + "</strong><small>📄 Guia · " + ago(e.ts) + "</small>";
+            b.addEventListener("click", function () {
+              location.href = "wiki.html?page=" + encodeURIComponent(e.id);
+            });
+          }
+          row.appendChild(b);
+        });
+        if (!row.children.length) box.hidden = true;
+      }
+      $("wiki-history-clear").addEventListener("click", function () {
+        save("cao-wiki-history", []); renderHistory();
+      });
+      renderHistory();
+      // Guias abertos (app.js trata do detalhe; aqui só registamos).
+      document.addEventListener("click", function (ev) {
+        var a = ev.target.closest && ev.target.closest("#wiki-list a");
+        if (a) {
+          var m = /[?&]page=([^&]+)/.exec(a.getAttribute("href") || "");
+          if (m) pushHistory({ type: "page", id: decodeURIComponent(m[1]),
+            title: a.textContent.trim(), ts: Date.now() });
+        }
+      });
+      var pageParam = new URLSearchParams(location.search).get("page");
+      if (pageParam) setTimeout(function () {
+        var t = $("wiki-detail-title");
+        if (t && t.textContent) pushHistory({ type: "page", id: pageParam,
+          title: t.textContent.trim(), ts: Date.now() });
+      }, 1200);
+
+      // ---------- Pesquisa + chips ----------
+      var search = $("wiki-search");
+      function applyFilter() {
+        var q = (search.value || "").trim().toLowerCase();
+        var shown = 0;
+        grid.querySelectorAll(".wiki-card").forEach(function (c) {
+          var v = VIDEOS.find(function (x) { return x.id === c.dataset.videoId; });
+          var okCat = chip === "todos" || chip === "videos" || v.cat === chip;
+          var okQ = !q || (v.title + " " + v.desc + " " + v.tags).toLowerCase().includes(q);
+          c.hidden = !(okCat && okQ); if (!c.hidden) shown++;
+        });
+        $("wiki-videos-empty").hidden = shown > 0;
+        var guides = $("wiki-guides");
+        var showGuides = chip === "todos" || chip === "guias" ||
+          chip === "instalacao" || chip === "conta" || chip === "problemas";
+        guides.hidden = !showGuides;
+        if (showGuides && chip !== "todos" && chip !== "guias" && !q) {
+          var words = { instalacao: ["instalar", "instalação", "iso", "pen"],
+            conta: ["conta", "sessão", "login", "2fa", "aprovação", "bloqueio"],
+            problemas: ["problema", "erro", "recovery", "preto", "preso", "arranque"] }[chip] || [];
+          guides.querySelectorAll("#wiki-list li").forEach(function (li) {
+            var text = li.textContent.toLowerCase();
+            li.hidden = !words.some(function (w) { return text.includes(w); });
+          });
+        } else {
+          guides.querySelectorAll("#wiki-list li").forEach(function (li) { li.hidden = false; });
+        }
+        var note = $("wiki-results-note");
+        if (q) {
+          note.hidden = false;
+          note.textContent = "Resultados para “" + search.value.trim() + "”: " +
+            shown + (shown === 1 ? " vídeo" : " vídeos") + " e os guias abaixo.";
+        } else note.hidden = true;
+      }
+      search.addEventListener("input", applyFilter);
+      document.addEventListener("keydown", function (ev) {
+        if (ev.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
+          ev.preventDefault(); search.focus();
+        }
+      });
+      document.querySelectorAll(".wiki-chip").forEach(function (c) {
+        c.addEventListener("click", function () {
+          chip = c.dataset.chip;
+          document.querySelectorAll(".wiki-chip").forEach(function (x) {
+            x.classList.toggle("is-active", x === c);
+          });
+          applyFilter();
+        });
+      });
+
+      // ---------- Player / watch ----------
+      function loadVideo(v) {
+        if (blobCache[v.id]) return Promise.resolve(blobCache[v.id]);
+        playerStatus.hidden = false; playerStatus.textContent = "A carregar vídeo…";
+        return fetch(v.file).then(function (r) {
+          if (!r.ok) throw new Error(r.status);
+          return r.text();
+        }).then(function (b64) {
+          var bin = atob(b64.replace(/\s+/g, ""));
+          var bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          blobCache[v.id] = URL.createObjectURL(new Blob([bytes], { type: "video/mp4" }));
+          playerStatus.hidden = true;
+          return blobCache[v.id];
+        }).catch(function () {
+          playerStatus.hidden = false;
+          playerStatus.textContent = "Não foi possível carregar o vídeo. Prime ▶ outra vez.";
+          throw new Error("load");
+        });
+      }
+      function openWatch(id, autoplay) {
+        var v = VIDEOS.find(function (x) { return x.id === id; });
+        if (!v) return;
+        current = v;
+        browse.hidden = true; watch.hidden = false;
+        $("wiki-watch-title").textContent = v.title;
+        $("wiki-watch-desc").textContent = v.desc;
+        document.title = v.title + " — Wiki do C_A OS";
+        window.history.replaceState(null, "", "#v=" + encodeURIComponent(id));
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        renderUpNext(); renderComments(); renderLike();
+        pushHistory({ type: "video", id: v.id, ts: Date.now(),
+          at: (hist().find(function (e) { return e.type === "video" && e.id === v.id; }) || {}).at || 0 });
+        bigPlay.hidden = false; player.removeAttribute("src"); player.load();
+        if (autoplay) playCurrent();
+      }
+      function playCurrent() {
+        if (!current) return;
+        loadVideo(current).then(function (url) {
+          if (player.src !== url) {
+            player.src = url;
+            var saved = hist().find(function (e) {
+              return e.type === "video" && e.id === current.id; });
+            if (saved && saved.at > 5 && (!saved.duration || saved.at < saved.duration - 3)) {
+              player.addEventListener("loadedmetadata", function once() {
+                player.removeEventListener("loadedmetadata", once);
+                try { player.currentTime = saved.at; } catch (e) {}
+              });
+            }
+          }
+          bigPlay.hidden = true;
+          player.play().catch(function () { bigPlay.hidden = false; });
+        }).catch(function () { bigPlay.hidden = false; });
+      }
+      bigPlay.addEventListener("click", playCurrent);
+      player.addEventListener("click", function () { if (!player.src) playCurrent(); });
+      var lastSave = 0;
+      player.addEventListener("timeupdate", function () {
+        if (!current || Date.now() - lastSave < 4000) return;
+        lastSave = Date.now();
+        var h = hist(), e = h.find(function (x) {
+          return x.type === "video" && x.id === current.id; });
+        if (e) { e.at = player.currentTime; e.duration = player.duration || 0;
+          e.ts = Date.now(); save("cao-wiki-history", h); }
+      });
+      player.addEventListener("ended", function () {
+        var next = VIDEOS[(VIDEOS.indexOf(current) + 1) % VIDEOS.length];
+        playerStatus.hidden = false;
+        playerStatus.textContent = "A seguir: " + next.title + " — prime ▶ para ver.";
+        bigPlay.hidden = false;
+        bigPlay.onclick = function () { bigPlay.onclick = null; openWatch(next.id, true); };
+      });
+      function closeWatch() {
+        player.pause(); watch.hidden = true; browse.hidden = false;
+        document.title = "Wiki do C_A OS — Guias e ajuda";
+        window.history.replaceState(null, "", location.pathname + location.search);
+        renderHistory();
+      }
+      $("wiki-watch-back").addEventListener("click", closeWatch);
+      $("wiki-detail-back").addEventListener("click", function () {
+        $("wiki-detail").hidden = true;
+        window.history.replaceState(null, "", location.pathname);
+        $("wiki-guides").scrollIntoView({ behavior: "smooth" });
+      });
+      function renderUpNext() {
+        var box = $("wiki-upnext-list"); box.innerHTML = "";
+        VIDEOS.filter(function (v) { return v !== current; }).forEach(function (v) {
+          var b = document.createElement("button");
+          b.type = "button"; b.className = "wiki-upnext-card";
+          b.innerHTML = thumb(v, "wiki-thumb-sm") +
+            '<span class="wiki-card-text"><strong>' + esc(v.title) + "</strong>" +
+            "<small>C_A Studios · Wiki</small></span>";
+          b.addEventListener("click", function () { openWatch(v.id, true); });
+          box.appendChild(b);
+        });
+      }
+      // Gosto + partilhar (locais)
+      function likes() { return store("cao-wiki-likes", {}); }
+      function renderLike() {
+        var on = current && likes()[current.id];
+        $("wiki-like").setAttribute("aria-pressed", on ? "true" : "false");
+        $("wiki-like").classList.toggle("is-on", Boolean(on));
+        $("wiki-like-label").textContent = on ? "Gostei" : "Gosto";
+      }
+      $("wiki-like").addEventListener("click", function () {
+        if (!current) return;
+        var l = likes(); l[current.id] = !l[current.id];
+        save("cao-wiki-likes", l); renderLike();
+      });
+      $("wiki-share").addEventListener("click", function () {
+        var url = location.origin + location.pathname + "#v=" +
+          encodeURIComponent(current ? current.id : "");
+        var done = function () { $("wiki-share-status").textContent = "Link copiado: " + url; };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url).then(done, function () {
+            $("wiki-share-status").textContent = url; });
+        } else $("wiki-share-status").textContent = url;
+      });
+
+      // ---------- Comentários (locais, honestos) ----------
+      function comments() { return store("cao-wiki-comments", {}); }
+      function renderComments() {
+        var list = $("wiki-comments-list"); list.innerHTML = "";
+        var items = (current && comments()[current.id]) || [];
+        $("wiki-comments-count").textContent = items.length;
+        if (!items.length) {
+          var li = document.createElement("li");
+          li.className = "meta"; li.textContent = "Ainda sem comentários neste aparelho. Sê o primeiro!";
+          list.appendChild(li); return;
+        }
+        items.slice().reverse().forEach(function (c, revIdx) {
+          var idx = items.length - 1 - revIdx;
+          var li = document.createElement("li"); li.className = "wiki-comment";
+          li.innerHTML = '<span class="wiki-avatar wiki-avatar-sm" aria-hidden="true">🙂</span>' +
+            '<span class="wiki-comment-body"><strong>' + esc(c.name || "Visitante") +
+            '</strong> <small>' + ago(c.ts) + "</small><p>" + esc(c.text) + "</p></span>";
+          var del = document.createElement("button");
+          del.type = "button"; del.className = "wiki-text-btn"; del.textContent = "Apagar";
+          del.addEventListener("click", function () {
+            var all = comments(); all[current.id].splice(idx, 1);
+            save("cao-wiki-comments", all); renderComments();
+          });
+          li.appendChild(del); list.appendChild(li);
+        });
+      }
+      $("wiki-comment-form").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        if (!current) return;
+        var text = $("wiki-comment-text").value.trim();
+        if (!text) return;
+        var all = comments();
+        (all[current.id] = all[current.id] || []).push({
+          name: $("wiki-comment-name").value.trim(), text: text, ts: Date.now() });
+        save("cao-wiki-comments", all);
+        $("wiki-comment-text").value = ""; renderComments();
+      });
+
+      // ---------- Sugerir vídeo ----------
+      $("wiki-suggest-copy").addEventListener("click", function () {
+        var title = $("wiki-suggest-title").value.trim();
+        var desc = $("wiki-suggest-desc").value.trim();
+        var status = $("wiki-suggest-status");
+        if (!title) { status.textContent = "Escreve primeiro o título do vídeo."; return; }
+        var text = "Sugestão de vídeo para a Wiki do C_A OS\nTítulo: " + title +
+          "\nO que mostra: " + (desc || "(sem descrição)") +
+          "\n(Envio o ficheiro do vídeo a seguir.)";
+        var done = function () {
+          status.textContent = "Sugestão copiada! Cola-a numa mensagem para o Miguel e junta o vídeo.";
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, function () { status.textContent = text; });
+        } else status.textContent = text;
+      });
+
+      // Deep link #v=<id>
+      var m = /^#v=([^&]+)/.exec(location.hash || "");
+      if (m) openWatch(decodeURIComponent(m[1]), false);
+      applyFilter();
+    })();
   </script>
 
   <footer class="site-footer">
