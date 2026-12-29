@@ -54,6 +54,9 @@ VIAddVersionKey "CompanyName" "${PUBLISHER}"
 VIAddVersionKey "FileDescription" "Instalador do C_A OS para Windows"
 VIAddVersionKey "FileVersion" "${APPVERSION}.0"
 VIAddVersionKey "ProductVersion" "${APPVERSION}"
+VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 C_A Studios"
+VIAddVersionKey "OriginalFilename" "C_A-OS-Setup-0.1.exe"
+VIAddVersionKey "InternalName" "C_A-OS-Setup"
 
 Section "C_A OS" SecMain
   SetOutPath "$INSTDIR"

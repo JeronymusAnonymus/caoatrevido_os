@@ -54,29 +54,18 @@ funcionar:
 
 ## Assinatura
 
-O instalador sai **assinado com um certificado self-signed da
-C_A Studios** (osslsigncode, SHA-256; o build script assina
-automaticamente se o certificado existir em
-`~/workspace/cao-signing/` — a chave privada fica **fora do
-repositório**, nunca se commita).
+Desde 29 dez 2026 o instalador sai **por assinar, sem certificado
+self-signed** (removido do build: parecia duvidoso nas Propriedades
+e não calava o SmartScreen). Metadados PE completos (C_A Studios /
+C_A OS / versão) e SHA-256 ao lado do `.exe` no build; publicar o
+`.sha256` junto na Release.
 
-O que isto dá e não dá, honestamente:
-
-- ✅ Nas propriedades do ficheiro aparece o editor "C_A Studios" e a
-  assinatura prova que o ficheiro não foi alterado depois de assinado.
 - ❌ **O SmartScreen continua a avisar** na primeira execução ("O
   Windows protegeu o PC" → "Mais informações" → "Executar mesmo
-  assim"). Um certificado self-signed não é reconhecido pelo Windows.
-  Sem carimbo temporal (os servidores TSA gratuitos não responderam
-  da máquina de build), a assinatura vale enquanto o certificado for
-  válido (até 2036).
-- Para calar o SmartScreen seria preciso um certificado de assinatura
-  de código **pago** (OV: ordem das centenas de euros/ano, com
-  verificação de identidade; EV: mais caro, reputação imediata) —
-  fora da regra da casa de não gastar dinheiro. Se um dia valer a
-  pena: comprar OV/EV a uma CA (Sectigo, DigiCert, SSL.com…),
-  verificar identidade, assinar com o mesmo osslsigncode trocando o
-  certificado, e a reputação constrói-se com downloads sem queixas.
+  assim"), até haver assinatura reconhecida + reputação.
+- Rota gratuita: **SignPath Foundation** (open source), como o
+  Launcher. Ver `docs/smartscreen-e-assinatura.md` e
+  `CODE-SIGNING-POLICY.md`. Chaves nunca no repositório.
 
 ## Limites honestos
 

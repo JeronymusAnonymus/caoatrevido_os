@@ -226,6 +226,34 @@ grub-mkimage -O i386-pc -o "$BUILD/core.img" -p /boot/grub \
     biosdisk iso9660 part_gpt part_msdos fat ext2 normal configfile \
     linux echo test keystatus search search_fs_file ls cat reboot halt sleep true
 cat /usr/lib/grub/i386-pc/cdboot.img "$BUILD/core.img" > "$ISODIR/boot/grub/bios.img"
+
+# 6b) setup.exe na raiz da ISO (preparacao dual-boot a partir do Windows)
+# Quem monta a ISO no Windows encontra setup.exe + autorun.inf +
+# README-SETUP.txt na raiz (PT/EN). Sao so ficheiros ISO9660: nao tocam
+# na cadeia Secure Boot (shim/GRUB assinados) nem no El Torito acima.
+# O binario nasce aqui do fonte (iso-setup/), nunca commitado. Se nao
+# der para compilar, o build FALHA visivelmente - nunca uma ISO
+# silenciosamente sem setup (opt-out explicito CAO_ISO_SEM_SETUP=1).
+if [ "${CAO_ISO_SEM_SETUP:-0}" = "1" ]; then
+    echo "AVISO: CAO_ISO_SEM_SETUP=1 - ISO SEM setup.exe (opt-out explicito)."
+else
+    SETUP_SRC="$(cd ../iso-setup && pwd)"
+    if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
+        echo "A instalar mingw-w64 para compilar o setup.exe da ISO..."
+        apt-get update -qq && DEBIAN_FRONTEND=noninteractive \
+            apt-get install -y -qq gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+    fi
+    bash "$SETUP_SRC/build-setup.sh" "$BUILD/iso-setup"
+    cp "$BUILD/iso-setup/setup.exe" "$ISODIR/setup.exe"
+    cp "$SETUP_SRC/autorun.inf" "$ISODIR/autorun.inf"
+    cp "$SETUP_SRC/README-SETUP.txt" "$ISODIR/README-SETUP.txt"
+    mkdir -p "$ISODIR/C_A-OS-Setup"
+    cp ../instalador-sem-pen/Instalar-CA-OS.ps1 ../instalador-sem-pen/Instalar-CA-OS.bat \
+       "$ISODIR/C_A-OS-Setup/"
+    test -s "$ISODIR/setup.exe" && test -s "$ISODIR/C_A-OS-Setup/Instalar-CA-OS.ps1"
+    echo "setup.exe na raiz da ISO: $(sha256sum "$ISODIR/setup.exe" | cut -c1-16)..."
+fi
+
 xorriso -as mkisofs -iso-level 3 -full-iso9660-filenames \
     -volid "CAO_OS_0_1" \
     -eltorito-boot boot/grub/bios.img -no-emul-boot -boot-load-size 4 \

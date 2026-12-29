@@ -80,8 +80,11 @@ Definições, ou esperar pela versão com suporte BitLocker pensado
 - [ ] ISO nova com o `cao-instalar` sem-pen (esta pasta + patch do
       instalador entram numa versão do OS; a ISO 27.12.45 ainda recusa
       o disco live, por isso **ainda não uses isto com a ISO atual**).
-- [ ] `.exe` assinado (rota SignPath, como o Launcher) em vez de
-      `.bat`+`.ps1`; SmartScreen avisa até haver assinatura/reputação.
+- [x] `setup.exe` na raiz da ISO (29 dez 2026, `iso-setup/`): janela
+      PT/EN + avisos, abre este preparador com `-FonteLocal` (sem
+      descarregar outra vez). Compilado no build da ISO; falta o
+      teste num Windows real. Assinatura: rota SignPath; SmartScreen
+      avisa até haver assinatura/reputação (sem self-signed).
 - [ ] Suporte BitLocker pensado ou página que guie a desencriptação.
 - [ ] Teste com pessoa normal, sozinha, cronometrado.
 

@@ -27,17 +27,8 @@ icon.save("build/payload/cao-tools.ico",
 print("cao-tools.ico criado")
 PY
 makensis -DPAYLOAD="build\\payload" -DOUTFILE="build\\C_A-Tools-Setup.exe" cao-tools.nsi
-SIGN_DIR="${CAO_SIGN_DIR:-$HOME/workspace/cao-signing}"
-if command -v osslsigncode >/dev/null && [ -f "$SIGN_DIR/cao-studios.crt" ] \
-   && [ -f "$SIGN_DIR/cao-studios.key" ]; then
-  osslsigncode sign -certs "$SIGN_DIR/cao-studios.crt" \
-    -key "$SIGN_DIR/cao-studios.key" -n "C_A Tools" \
-    -i "https://caoos.netlify.app" -h sha256 \
-    -in "$BUILD/C_A-Tools-Setup.exe" -out "$BUILD/C_A-Tools-Setup-signed.exe"
-  mv "$BUILD/C_A-Tools-Setup-signed.exe" "$BUILD/C_A-Tools-Setup.exe"
-  osslsigncode verify -CAfile "$SIGN_DIR/cao-studios.crt" \
-    "$BUILD/C_A-Tools-Setup.exe" | grep -E "Signature verification|Succeeded" || true
-else
-  echo "Sem certificado - exe por assinar."
-fi
+# Sem assinatura self-signed (29 dez 2026): parece duvidoso e nao cala
+# o SmartScreen. Rota SignPath + reputacao; SHA-256 ao lado do exe.
+echo "C_A Tools por assinar (sem self-signed; rota SignPath)."
+( cd "$BUILD" && sha256sum C_A-Tools-Setup.exe > C_A-Tools-Setup.exe.sha256 )
 ls -lh "$BUILD/C_A-Tools-Setup.exe"; sha256sum "$BUILD/C_A-Tools-Setup.exe"

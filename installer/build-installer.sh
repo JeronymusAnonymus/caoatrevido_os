@@ -90,27 +90,16 @@ PY
 # --- Compilar o instalador ------------------------------------------------
 makensis -DPAYLOAD="build\\payload" -DOUTFILE="build\\C_A-OS-Setup-0.1.exe" cao-os.nsi
 
-# --- Assinar (opcional, certificado fora do repo) --------------------------
-# Se existir o certificado self-signed da C_A Studios em
-# ~/workspace/cao-signing/ (nunca commitar a chave privada!), assina o
-# .exe com osslsigncode. Sem certificado, o instalador sai por assinar.
-# Ver README.md: self-signed prova integridade/editor nas propriedades,
-# mas o SmartScreen continua a avisar (só um certificado OV/EV pago +
-# reputação o calam).
-SIGN_DIR="${CAO_SIGN_DIR:-$HOME/workspace/cao-signing}"
-if command -v osslsigncode >/dev/null \
-   && [ -f "$SIGN_DIR/cao-studios.crt" ] && [ -f "$SIGN_DIR/cao-studios.key" ]; then
-  echo "A assinar o instalador (self-signed C_A Studios)..."
-  osslsigncode sign -certs "$SIGN_DIR/cao-studios.crt" \
-    -key "$SIGN_DIR/cao-studios.key" -n "C_A OS" \
-    -i "https://caoos.netlify.app" -h sha256 \
-    -in "$BUILD/C_A-OS-Setup-0.1.exe" -out "$BUILD/C_A-OS-Setup-0.1-signed.exe"
-  mv "$BUILD/C_A-OS-Setup-0.1-signed.exe" "$BUILD/C_A-OS-Setup-0.1.exe"
-  osslsigncode verify -CAfile "$SIGN_DIR/cao-studios.crt" \
-    "$BUILD/C_A-OS-Setup-0.1.exe" | grep -E "Signature verification|Succeeded"
-else
-  echo "Sem certificado em $SIGN_DIR — instalador por assinar."
-fi
+# --- Assinatura: NUNCA self-signed ---------------------------------------
+# Removido 29 dez 2026 (pedido do Miguel: acabar com SmartScreens
+# duvidosos). Um certificado self-signed parece duvidoso nas
+# Propriedades e nao cala o SmartScreen. Rota: SignPath Foundation
+# (gratis, open source) + reputacao; ate la vai por assinar e dito
+# honestamente, com SHA-256 publicado ao lado. Ver
+# docs/smartscreen-e-assinatura.md. Chaves nunca no repo.
+echo "Instalador por assinar (sem self-signed; rota SignPath)."
+( cd "$BUILD" && sha256sum C_A-OS-Setup-0.1.exe > C_A-OS-Setup-0.1.exe.sha256 )
+cat "$BUILD/C_A-OS-Setup-0.1.exe.sha256"
 
 ls -lh "$BUILD/C_A-OS-Setup-0.1.exe"
 file "$BUILD/C_A-OS-Setup-0.1.exe" || true

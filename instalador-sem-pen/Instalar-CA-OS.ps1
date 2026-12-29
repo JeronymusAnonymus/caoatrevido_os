@@ -43,7 +43,12 @@ Uso:
 param(
     [switch]$Verificar,
     [switch]$Desfazer,
-    [int]$TamanhoGiB = 40
+    [int]$TamanhoGiB = 40,
+    # Raiz de uma ISO do C_A OS ja montada (setup.exe da ISO passa isto):
+    # usa live/ + EFI/debian/ locais em vez de descarregar ~1,5 GB.
+    # A integridade da ISO confere-se pelo SHA-256 oficial ANTES de
+    # montar; aqui validamos presenca/tamanho e hashes copia a copia.
+    [string]$FonteLocal = ''
 )
 $ErrorActionPreference = 'Stop'
 $script:Versao = '0.1-prototipo'
@@ -224,6 +229,33 @@ function Expand-Payload([string]$Iso) {
     return $dest
 }
 
+function Expand-PayloadLocal([string]$Raiz) {
+    # Payload a partir da ISO montada (setup.exe). Sem rede. So aceita
+    # a estrutura de uma ISO C_A OS com cadeia Secure Boot; qualquer
+    # falta -> para sem alterar particoes (ainda nao mexemos em nada).
+    $dest = Join-Path $script:EstadoDir 'payload'
+    if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path (Join-Path $dest 'live') | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $dest 'efi') | Out-Null
+    foreach ($nome in 'vmlinuz','initrd.img','filesystem.squashfs') {
+        $origem = Join-Path $Raiz "live\$nome"
+        if (-not (Test-Path -LiteralPath $origem)) { throw "Fonte local sem live\$nome - nao e uma ISO do C_A OS compativel. Paro sem alterar nada." }
+        Copy-Item -LiteralPath $origem -Destination (Join-Path $dest "live\$nome")
+        $a = (Get-FileHash -LiteralPath $origem -Algorithm SHA256).Hash
+        $b = (Get-FileHash -LiteralPath (Join-Path $dest "live\$nome") -Algorithm SHA256).Hash
+        if ($a -ne $b) { throw "Copia local de $nome nao confere. Paro sem alterar particoes." }
+    }
+    $squash = Get-Item -LiteralPath (Join-Path $dest 'live\filesystem.squashfs')
+    if ($squash.Length -ge 4GB) { throw 'filesystem.squashfs >= 4 GiB nao cabe em FAT32. Paro sem alterar particoes.' }
+    foreach ($nome in 'shimx64.efi','grubx64.efi','mmx64.efi') {
+        $origem = Join-Path $Raiz "EFI\debian\$nome"
+        if (-not (Test-Path -LiteralPath $origem)) { throw "Fonte local sem EFI\debian\$nome (cadeia Secure Boot). Paro sem alterar nada." }
+        Copy-Item -LiteralPath $origem -Destination (Join-Path $dest "efi\$nome")
+    }
+    Write-Log 'Instalador extraido da ISO local montada (sem descarregar). Confere o SHA-256 da ISO no README-SETUP.txt.'
+    return $dest
+}
+
 function New-GrubCfgStaging {
     return @'
 # C_A OS sem pen: menu visivel (prototipo) na particao CAO-INSTALL.
@@ -272,8 +304,12 @@ function Invoke-Preparar([int]$TotalGiB) {
     }
     Save-Estado $estado
     try {
-        $iso = Get-IsoVerificada
-        $payload = Expand-Payload $iso
+        if ($FonteLocal) {
+            $payload = Expand-PayloadLocal $FonteLocal
+        } else {
+            $iso = Get-IsoVerificada
+            $payload = Expand-Payload $iso
+        }
 
         Write-Log 'A guardar copia da configuracao de arranque (BCD) e ponto de restauro...'
         & bcdedit /export (Join-Path $script:EstadoDir 'bcd-backup') | Out-Null
