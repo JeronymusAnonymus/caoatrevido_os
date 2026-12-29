@@ -660,6 +660,8 @@ function switchTab(name) {
   }
   if (name === "mensagens") {
     $("tab-mensagens-badge").classList.remove("pulse");
+    renderPixSyncStatus();
+    if (currentUser && !pixLink.loaded) void loadPixUnify();
   }
   if (name === "jogo" && currentUser) {
     startOpenGamesListener();
@@ -1591,6 +1593,570 @@ $("copy-nick").addEventListener("click", async () => {
   }
 });
 
+// ---------- Mensagens + Perfis unificados C_A = PixPixelGram ----------
+//
+// Uma só conversa direta por par de pessoas, nos dois lados:
+// as mensagens novas vivem na Realtime Database em
+// chat/dm/{uidA_uidB}/messages (a mesma caixa das Mensagens
+// C_A e do terminal do OS; só os dois participantes leem/
+// escrevem, pelas regras RTDB). O PixPixelGram passou a ler e
+// escrever aí também, por isso uma mensagem enviada de um lado
+// aparece no outro em tempo real, em qualquer aparelho com a
+// mesma conta. O histórico antigo do PixPixelGram
+// (pixgramChats/{uidA_uidB}/messages no Firestore) continua a
+// ser lido e fundido na mesma conversa nos dois lados — nada
+// se perde, mas mensagens novas já não vão para lá.
+// Grupos e canal geral continuam só nas Mensagens C_A; o canal
+// privado Muse/AutoBuild continua só do Miguel e nunca entra
+// no PixPixelGram.
+//
+// Perfis associados, não iguais: a mesma conta (mesmo UID) tem
+// @nick C_A e username PixPixelGram, que podem ser diferentes,
+// com nome/foto/bio próprios em cada lado. Associar é opt-in:
+// fica guardado na área privada da conta
+// (users/{uid}/sync/pixpixelgram, só o dono lê) e, quando o
+// campo link do perfil PixPixelGram está livre, também como
+// link público para o perfil C_A (é isso que os outros veem
+// hoje). O distintivo público garantido para todos precisa da
+// coleção profileLinks das regras novas (ver
+// regras-mensagens-unificadas/): o código já a lê/escreve e
+// passa a usá-la sozinho quando o Miguel colar as regras —
+// até lá, sem link livre, a associação é visível para o dono
+// nos dois lados e dizemos isso sem fingir.
+//
+// Privacidade: bloquear e "quem me pode mandar mensagem" são
+// controlos reais desta app e do PixPixelGram (escondem a
+// conversa, recusam abrir/enviar e não notificam), mas são
+// aplicados pelo cliente: as regras atuais não impedem a
+// outra pessoa de escrever na caixa partilhada se souber o
+// UID. Denunciar cria um registo que só o admin lê
+// (pixgramReports, a mesma caixa das denúncias de posts).
+
+// PIXUNIFY-PURE-START
+function pixConvId(uidA, uidB) {
+  return [uidA, uidB].sort().join("_");
+}
+function pixMergeMessages(primary, legacy) {
+  const byKey = new Map();
+  for (const message of [...(legacy || []), ...(primary || [])]) {
+    if (!message || !message.from || !message.text) continue;
+    const key =
+      message.source + ":" + message.pushId;
+    if (!byKey.has(key)) byKey.set(key, message);
+  }
+  return [...byKey.values()].sort((a, b) => {
+    const timeA = Date.parse(a.createdAt) || 0;
+    const timeB = Date.parse(b.createdAt) || 0;
+    if (timeA !== timeB) return timeA - timeB;
+    return a.pushId < b.pushId ? -1 : a.pushId > b.pushId ? 1 : 0;
+  });
+}
+function pixCaMarkerUrl(nick) {
+  return (
+    "https://jeronymusanonymus.github.io/caoatrevido_os/app/#perfil-" +
+    nick
+  );
+}
+function pixMarkerNick(link) {
+  const match =
+    typeof link === "string" &&
+    link.match(
+      /^https:\/\/jeronymusanonymus\.github\.io\/caoatrevido_os\/app\/#perfil-([a-z0-9_]{3,20})$/
+    );
+  return match ? match[1] : "";
+}
+function pixLinkState(input) {
+  const caNick = (input && input.caNick) || "";
+  const pixUsername = (input && input.pixUsername) || "";
+  if (!pixUsername) return "sem-perfil-pixpixelgram";
+  if (!caNick) return "sem-nick-ca";
+  if (input.optIn && input.savedNick === caNick &&
+      input.savedUsername === pixUsername) return "associado";
+  if (input.optIn) return "associacao-desatualizada";
+  return "nao-associado";
+}
+function pixCanMessage(input) {
+  if (!input || input.blocked) return false;
+  if (input.privacy === "ninguem-novo" && !input.hasHistory) {
+    return false;
+  }
+  if (input.privacy === "so-amigos") return Boolean(input.isFriend);
+  return Boolean(input.isFriend || input.hasPixProfile);
+}
+// PIXUNIFY-PURE-END
+
+const PIXPIXELGRAM_URL = "https://mcai14.github.io/PixGram/";
+let pixProfilesByUid = new Map();
+let myPixProfile = null;
+let pixLink = {
+  linked: false,
+  caNick: "",
+  pixUsername: "",
+  messagePrivacy: "todos",
+  blocked: [],
+  publicBadge: false,
+  loaded: false,
+  error: "",
+  loadedAt: null,
+};
+let pixLegacyUnsubscribe = null;
+
+function pixSyncStatusText() {
+  if (!navigator.onLine) {
+    return "Sem ligação: vês o que já carregou; mensagens novas só sincronizam quando a ligação voltar.";
+  }
+  if (pixLink.error) {
+    return "Sincronização PixPixelGram com problema: " + pixLink.error;
+  }
+  if (!pixLink.loaded) return "A ligar às conversas partilhadas…";
+  const when = pixLink.loadedAt
+    ? pixLink.loadedAt.toLocaleTimeString("pt-PT", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
+  return (
+    "Ligado: as conversas diretas são as mesmas aqui e no " +
+    "PixPixelGram, em tempo real" +
+    (when ? " (perfis atualizados às " + when + ")" : "") +
+    "."
+  );
+}
+
+function renderPixSyncStatus() {
+  const statusEl = $("pix-sync-status");
+  if (statusEl) statusEl.textContent = pixSyncStatusText();
+}
+
+async function loadPixUnify() {
+  if (!currentUser) return;
+  try {
+    const [profilesSnap, ownSnap] = await Promise.all([
+      getDocs(query(collection(db, "pixgramProfiles"), limit(100))),
+      getDoc(doc(db, "users", currentUser.uid, "sync", "pixpixelgram")),
+    ]);
+    pixProfilesByUid = new Map(
+      profilesSnap.docs.map((entry) => [
+        entry.id,
+        { uid: entry.id, ...entry.data() },
+      ])
+    );
+    myPixProfile = pixProfilesByUid.get(currentUser.uid) || null;
+    const own = ownSnap.exists() ? ownSnap.data() : {};
+    pixLink = {
+      linked: own.linked === true,
+      caNick: typeof own.caNick === "string" ? own.caNick : "",
+      pixUsername:
+        typeof own.pixUsername === "string" ? own.pixUsername : "",
+      messagePrivacy:
+        own.messagePrivacy === "so-amigos" ||
+        own.messagePrivacy === "ninguem-novo"
+          ? own.messagePrivacy
+          : "todos",
+      blocked: Array.isArray(own.blocked)
+        ? own.blocked.filter((uid) => typeof uid === "string")
+        : [],
+      publicBadge: false,
+      loaded: true,
+      error: "",
+      loadedAt: new Date(),
+    };
+    // Distintivo público das regras novas, se já estiverem
+    // coladas: leitura opcional, ausência não é erro.
+    try {
+      const badgeSnap = await getDoc(
+        doc(db, "profileLinks", currentUser.uid)
+      );
+      pixLink.publicBadge =
+        badgeSnap.exists() &&
+        badgeSnap.data().pixUsername ===
+          (myPixProfile && myPixProfile.username);
+    } catch (error) {
+      pixLink.publicBadge = false;
+    }
+  } catch (error) {
+    pixLink.loaded = true;
+    pixLink.error =
+      error && error.code === "permission-denied"
+        ? "o servidor recusou (regras do PixPixelGram por colar?)"
+        : "não foi possível ler os perfis PixPixelGram";
+  }
+  renderPixSyncStatus();
+  renderPixLinkCard();
+  syncConversationListeners();
+  renderConversations();
+}
+
+async function savePixLink(patch) {
+  if (!currentUser) return false;
+  const next = { ...pixLink, ...patch };
+  try {
+    await setDoc(doc(db, "users", currentUser.uid, "sync", "pixpixelgram"), {
+      linked: next.linked === true,
+      caNick: next.caNick || "",
+      pixUsername: next.pixUsername || "",
+      messagePrivacy: next.messagePrivacy || "todos",
+      blocked: next.blocked || [],
+      updatedAt: new Date().toISOString(),
+    });
+    pixLink = { ...next, loaded: true, error: "" };
+    renderPixSyncStatus();
+    return true;
+  } catch (error) {
+    pixLink.error = "não foi possível guardar a associação";
+    renderPixSyncStatus();
+    return false;
+  }
+}
+
+function pixIsBlocked(uid) {
+  return pixLink.blocked.includes(uid);
+}
+
+async function pixSetBlocked(uid, blocked) {
+  const next = blocked
+    ? [...new Set([...pixLink.blocked, uid])]
+    : pixLink.blocked.filter((entry) => entry !== uid);
+  const ok = await savePixLink({ blocked: next });
+  if (ok) {
+    syncConversationListeners();
+    renderConversations();
+    renderPixLinkCard();
+  }
+  return ok;
+}
+
+async function pixReportUser(uid, reason) {
+  if (!currentUser || !uid || uid === currentUser.uid) return false;
+  try {
+    await addDoc(collection(db, "pixgramReports"), {
+      reporterUid: currentUser.uid,
+      postId: ("perfil:" + uid).slice(0, 128),
+      reason: String(reason || "Denúncia de utilizador").slice(0, 300),
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+async function pixAssociate() {
+  const statusEl = $("pix-link-status");
+  const nick = (userProfile && userProfile.nick) || "";
+  if (!myPixProfile) {
+    if (statusEl) {
+      statusEl.textContent =
+        "Ainda não tens perfil PixPixelGram. Abre o PixPixelGram, entra com esta mesma conta e cria o perfil (pode ter outro nome) — depois volta aqui e associa.";
+    }
+    return;
+  }
+  if (!isValidNick(nick)) {
+    if (statusEl) {
+      statusEl.textContent =
+        "Guarda primeiro o teu perfil C_A com um @nick, depois associa.";
+    }
+    return;
+  }
+  const ok = await savePixLink({
+    linked: true,
+    caNick: nick,
+    pixUsername: myPixProfile.username,
+  });
+  if (!ok) {
+    if (statusEl) statusEl.textContent = "Não foi possível guardar. Tenta outra vez.";
+    return;
+  }
+  let publicNote = "";
+  // Link público no perfil PixPixelGram, só se estiver livre
+  // ou já for o nosso marcador: nunca apagar o link da pessoa.
+  try {
+    if (!myPixProfile.link || pixMarkerNick(myPixProfile.link)) {
+      const marker = pixCaMarkerUrl(nick);
+      if (myPixProfile.link !== marker) {
+        await setDoc(doc(db, "pixgramProfiles", currentUser.uid), {
+          username: myPixProfile.username,
+          displayName: myPixProfile.displayName,
+          bio: myPixProfile.bio || "",
+          avatarEmoji: myPixProfile.avatarEmoji || "👤",
+          link: marker,
+          createdAt: myPixProfile.createdAt,
+          updatedAt: serverTimestamp(),
+        });
+        myPixProfile = { ...myPixProfile, link: marker };
+        pixProfilesByUid.set(currentUser.uid, myPixProfile);
+      }
+      publicNote =
+        " Quem abrir o teu perfil PixPixelGram vê o link para o teu perfil C_A.";
+    } else {
+      publicNote =
+        " O link do teu perfil PixPixelGram já está ocupado, por isso não lhe mexemos: a associação fica visível para ti nos dois lados, e para os outros quando as regras novas do distintivo público forem coladas.";
+    }
+  } catch (error) {
+    publicNote =
+      " A associação ficou guardada na tua conta; o link público não foi atualizado.";
+  }
+  // Distintivo público (regras novas): se ainda não estiverem
+  // coladas, isto é recusado e seguimos sem fingir.
+  try {
+    await setDoc(doc(db, "profileLinks", currentUser.uid), {
+      caNick: nick,
+      pixUsername: myPixProfile.username,
+      linkedAt: serverTimestamp(),
+    });
+    pixLink.publicBadge = true;
+    publicNote =
+      " O distintivo público está ativo: os outros veem a associação nos dois perfis.";
+  } catch (error) {
+    pixLink.publicBadge = false;
+  }
+  if (statusEl) {
+    statusEl.textContent =
+      `Associado: @${nick} (C_A) ↔ @${myPixProfile.username} (PixPixelGram). ` +
+      "Os nomes, fotos e bios continuam independentes." + publicNote;
+  }
+  renderPixLinkCard();
+}
+
+async function pixUnlink() {
+  const statusEl = $("pix-link-status");
+  const ok = await savePixLink({ linked: false });
+  if (!ok) {
+    if (statusEl) statusEl.textContent = "Não foi possível desassociar. Tenta outra vez.";
+    return;
+  }
+  try {
+    await deleteDoc(doc(db, "profileLinks", currentUser.uid));
+  } catch (error) {
+    // Regras novas ainda não coladas: nada a apagar no servidor.
+  }
+  pixLink.publicBadge = false;
+  try {
+    if (myPixProfile && pixMarkerNick(myPixProfile.link)) {
+      await setDoc(doc(db, "pixgramProfiles", currentUser.uid), {
+        username: myPixProfile.username,
+        displayName: myPixProfile.displayName,
+        bio: myPixProfile.bio || "",
+        avatarEmoji: myPixProfile.avatarEmoji || "👤",
+        link: "",
+        createdAt: myPixProfile.createdAt,
+        updatedAt: serverTimestamp(),
+      });
+      myPixProfile = { ...myPixProfile, link: "" };
+      pixProfilesByUid.set(currentUser.uid, myPixProfile);
+    }
+  } catch (error) {
+    // A associação já está desligada na conta; o link antigo
+    // pode ser apagado no PixPixelGram, em Editar perfil.
+  }
+  if (statusEl) {
+    statusEl.textContent =
+      "Desassociado. As conversas continuam as mesmas (são da conta), só deixa de se mostrar que os perfis são da mesma pessoa.";
+  }
+  renderPixLinkCard();
+}
+
+function renderPixLinkCard() {
+  const host = $("pix-link-card");
+  if (!host || !currentUser) return;
+  host.innerHTML = "";
+  const title = el("h3", "", "📸 PixPixelGram — perfis e mensagens");
+  const intro = el(
+    "p",
+    "muted small",
+    "A mesma conta nos dois lados: as conversas diretas são as " +
+      "mesmas aqui e no PixPixelGram, em tempo real. Os perfis " +
+      "podem ficar associados sem serem iguais — nome, foto e " +
+      "bio próprios em cada lado. Associar é opcional e podes " +
+      "desassociar quando quiseres."
+  );
+  host.append(title, intro);
+  const state = pixLinkState({
+    caNick: (userProfile && userProfile.nick) || "",
+    pixUsername: myPixProfile ? myPixProfile.username : "",
+    optIn: pixLink.linked,
+    savedNick: pixLink.caNick,
+    savedUsername: pixLink.pixUsername,
+  });
+  const stateEl = el("p", "muted small");
+  stateEl.setAttribute("role", "status");
+  if (!pixLink.loaded) {
+    stateEl.textContent = "A verificar a tua conta PixPixelGram…";
+  } else if (state === "sem-perfil-pixpixelgram") {
+    stateEl.textContent =
+      "Ainda não tens perfil PixPixelGram nesta conta. Cria-o lá com esta mesma conta (o nome pode ser diferente do @nick) e volta aqui.";
+  } else if (state === "sem-nick-ca") {
+    stateEl.textContent = `Tens @${myPixProfile.username} no PixPixelGram. Guarda um @nick C_A acima para poderes associar os perfis.`;
+  } else if (state === "associado") {
+    stateEl.textContent =
+      `Associado: @${pixLink.caNick} (C_A) ↔ @${pixLink.pixUsername} (PixPixelGram)` +
+      (pixLink.publicBadge
+        ? " · distintivo público ativo."
+        : pixMarkerNick(myPixProfile.link)
+          ? " · link público no perfil PixPixelGram."
+          : " · visível para ti; distintivo público à espera das regras novas.");
+  } else if (state === "associacao-desatualizada") {
+    stateEl.textContent =
+      "Um dos nomes mudou desde a associação. Associa outra vez para atualizar.";
+  } else {
+    stateEl.textContent = `Tens @${myPixProfile.username} no PixPixelGram e @${userProfile.nick} no C_A, ainda não associados. Ninguém vê que são da mesma pessoa até associares.`;
+  }
+  host.append(stateEl);
+  const actions = el("div", "paixel-actions");
+  const openPix = el("a", "button button-small", "Abrir PixPixelGram");
+  openPix.href = myPixProfile
+    ? PIXPIXELGRAM_URL +
+      "#/perfil/" +
+      encodeURIComponent(myPixProfile.username)
+    : PIXPIXELGRAM_URL;
+  openPix.target = "_blank";
+  openPix.rel = "noopener";
+  actions.append(openPix);
+  if (state === "associado") {
+    actions.append(
+      button("Desassociar perfis", "button button-small", () =>
+        void pixUnlink()
+      )
+    );
+  } else if (myPixProfile) {
+    actions.append(
+      button(
+        "Associar perfis",
+        "button button-primary button-small",
+        () => void pixAssociate()
+      )
+    );
+  }
+  host.append(actions);
+  const statusEl = el("p", "muted small");
+  statusEl.id = "pix-link-status";
+  statusEl.setAttribute("role", "status");
+  statusEl.setAttribute("aria-live", "polite");
+  host.append(statusEl);
+  // Privacidade das mensagens (vale nos dois lados, é da conta).
+  const privacyLabel = el(
+    "label",
+    "field-label",
+    "Quem me pode mandar mensagens diretas novas"
+  );
+  privacyLabel.htmlFor = "pix-message-privacy";
+  const privacy = document.createElement("select");
+  privacy.id = "pix-message-privacy";
+  for (const [value, label] of [
+    ["todos", "Amigos C_A e pessoas com perfil PixPixelGram"],
+    ["so-amigos", "Só amigos C_A aceites"],
+    ["ninguem-novo", "Ninguém novo (só conversas que já existem)"],
+  ]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    privacy.append(option);
+  }
+  privacy.value = pixLink.messagePrivacy;
+  privacy.addEventListener("change", () => {
+    void savePixLink({ messagePrivacy: privacy.value }).then((ok) => {
+      statusEl.textContent = ok
+        ? "Privacidade guardada na tua conta — vale aqui e no PixPixelGram. É aplicada pelas apps; não é uma garantia das regras do servidor."
+        : "Não foi possível guardar a privacidade.";
+      renderConversations();
+    });
+  });
+  host.append(privacyLabel, privacy);
+  if (pixLink.blocked.length > 0) {
+    host.append(el("p", "field-label", "Pessoas bloqueadas"));
+    const list = el("ul", "row-list");
+    for (const uid of pixLink.blocked) {
+      const pix = pixProfilesByUid.get(uid);
+      const item = el("li", "row");
+      item.append(
+        el(
+          "span",
+          "",
+          pix ? "@" + pix.username + " (PixPixelGram)" : "Utilizador bloqueado"
+        ),
+        button("Desbloquear", "button button-small", () =>
+          void pixSetBlocked(uid, false)
+        )
+      );
+      list.append(item);
+    }
+    host.append(list);
+  }
+  host.append(
+    el(
+      "p",
+      "muted small",
+      "Bloquear esconde a conversa e recusa mensagens dessa pessoa " +
+        "nas duas apps. Honesto: é um controlo das apps — as regras " +
+        "atuais do servidor não apagam a caixa partilhada."
+    )
+  );
+}
+
+function pixThreadActions(conversation) {
+  const host = $("pix-thread-actions");
+  if (!host) return;
+  host.innerHTML = "";
+  host.hidden = !conversation || conversation.kind !== "dm";
+  if (host.hidden) return;
+  const uid = conversation.friendUid;
+  const pix = pixProfilesByUid.get(uid);
+  if (pix) {
+    const link = el(
+      "a",
+      "button button-small",
+      "📸 @" + pix.username + " no PixPixelGram"
+    );
+    link.href =
+      PIXPIXELGRAM_URL + "#/perfil/" + encodeURIComponent(pix.username);
+    link.target = "_blank";
+    link.rel = "noopener";
+    host.append(link);
+    const marker = pixMarkerNick(pix.link);
+    if (marker) {
+      host.append(
+        el("span", "muted small", "Perfil C_A associado: @" + marker)
+      );
+    }
+  }
+  host.append(
+    button(
+      pixIsBlocked(uid) ? "Desbloquear" : "Bloquear",
+      "button button-small",
+      () => {
+        const blocked = !pixIsBlocked(uid);
+        if (
+          blocked &&
+          !window.confirm(
+            "Bloquear esta pessoa? A conversa fica escondida aqui e no PixPixelGram e deixas de receber as mensagens dela nas apps."
+          )
+        ) {
+          return;
+        }
+        void pixSetBlocked(uid, blocked).then(() => {
+          if (blocked) backToConversations();
+          else pixThreadActions(conversation);
+        });
+      }
+    ),
+    button("Denunciar", "button button-small", () => {
+      const reason = window.prompt(
+        "Porque denuncias esta pessoa? (só o admin lê)"
+      );
+      if (!reason || !reason.trim()) return;
+      void pixReportUser(uid, reason.trim()).then((ok) => {
+        $("thread-status").textContent = ok
+          ? "Denúncia enviada. Obrigado — só o admin a lê."
+          : "Não foi possível enviar a denúncia. Tenta outra vez.";
+      });
+    })
+  );
+}
+
+window.addEventListener("online", renderPixSyncStatus);
+window.addEventListener("offline", renderPixSyncStatus);
+
+
 // ---------- Mensagens (amigos, grupos + canal geral) ----------
 //
 // The same DM/general conversations the OS terminal chats in
@@ -1794,10 +2360,31 @@ function syncConversationListeners() {
     groupId: null,
   });
   for (const friendUid of acceptedFriendUids()) {
+    if (pixIsBlocked(friendUid)) continue;
     wanted.set(friendUid, {
       key: friendUid,
       kind: "dm",
       friendUid,
+      groupId: null,
+    });
+  }
+  // Pessoas só do PixPixelGram: a mesma conversa direta, mesmo
+  // sem amizade C_A (é assim no PixPixelGram). A privacidade da
+  // conta pode restringir a só amigos / ninguém novo.
+  for (const pixUid of pixProfilesByUid.keys()) {
+    if (pixUid === currentUser.uid || wanted.has(pixUid)) continue;
+    if (!pixCanMessage({
+      isFriend: false,
+      hasPixProfile: true,
+      blocked: pixIsBlocked(pixUid),
+      privacy: pixLink.messagePrivacy,
+      hasHistory: conversations.has(pixUid) &&
+        Boolean(conversations.get(pixUid).lastMessage),
+    })) continue;
+    wanted.set(pixUid, {
+      key: pixUid,
+      kind: "dm",
+      friendUid: pixUid,
       groupId: null,
     });
   }
@@ -1874,9 +2461,10 @@ function conversationFallbackName(conversation) {
       friendshipOther(entry, currentUser.uid) ===
         conversation.friendUid
   );
+  const pix = pixProfilesByUid.get(conversation.friendUid);
   return (
     (item && friendshipOtherEmail(item, currentUser.uid)) ||
-    conversation.friendUid
+    (pix ? "@" + pix.username : conversation.friendUid)
   );
 }
 
@@ -2810,7 +3398,7 @@ function renderConversations() {
   $("conversations-status").textContent =
     hasFriends || hasGroups
       ? ""
-      : "O canal geral está aberto a todos; as conversas diretas e os grupos são só com amigos.";
+      : "O canal geral está aberto a todos. As conversas diretas são as mesmas aqui e no PixPixelGram: amigos C_A e pessoas com perfil PixPixelGram aparecem na mesma lista.";
   for (const conversation of entries) {
     const unread = conversationIsUnread(conversation);
     const li = el("li");
@@ -2861,7 +3449,20 @@ function renderConversations() {
       avatarNode = wrap;
     }
     const text = el("span", "conversation-text");
-    const name = el("span", "conversation-name", fallback);
+    const pixProfile =
+      conversation.kind === "dm"
+        ? pixProfilesByUid.get(conversation.friendUid)
+        : null;
+    const name = el(
+      "span",
+      "conversation-name",
+      fallback + (pixProfile ? " 📸" : "")
+    );
+    if (pixProfile) {
+      name.title =
+        "Também no PixPixelGram como @" + pixProfile.username +
+        " — é a mesma conversa";
+    }
     const last = conversation.lastMessage;
     const preview = el(
       "span",
@@ -3024,9 +3625,25 @@ function updateThreadHeader() {
 
 async function openThread(kind, id) {
   if (!currentUser) return;
-  if (kind === "dm" && !acceptedFriendUids().includes(id)) {
+  if (kind === "dm" && pixIsBlocked(id)) {
     $("conversations-status").textContent =
-      "As mensagens diretas são só para amigos: sem uma amizade aceite não há conversa.";
+      "Bloqueaste esta pessoa. Desbloqueia no Perfil, em PixPixelGram, se quiseres voltar a falar.";
+    return;
+  }
+  if (
+    kind === "dm" &&
+    !pixCanMessage({
+      isFriend: acceptedFriendUids().includes(id),
+      hasPixProfile: pixProfilesByUid.has(id),
+      blocked: false,
+      privacy: pixLink.messagePrivacy,
+      hasHistory: Boolean(
+        conversations.get(id) && conversations.get(id).lastMessage
+      ),
+    })
+  ) {
+    $("conversations-status").textContent =
+      "A tua privacidade de mensagens não permite abrir esta conversa nova. Muda-a no Perfil, em PixPixelGram, se quiseres.";
     return;
   }
   if (kind === "group") {
@@ -3056,6 +3673,7 @@ async function openThread(kind, id) {
   $("thread-input").value = "";
   updateThreadCounter();
   updateThreadHeader();
+  pixThreadActions(openConversation);
   if (kind === "dm") {
     void dismissFriendNotification("message_" + id);
   } else if (kind === "group") {
@@ -3133,6 +3751,38 @@ async function openThread(kind, id) {
         "Não foi possível carregar as mensagens. Verifica a ligação e tenta outra vez.";
     }
   );
+  // Histórico antigo do PixPixelGram, fundido na mesma conversa.
+  if (kind === "dm") {
+    const legacyId = pixConvId(currentUser.uid, conversation.friendUid);
+    pixLegacyUnsubscribe = onSnapshot(
+      query(
+        collection(db, "pixgramChats", legacyId, "messages"),
+        orderBy("createdAt", "asc"),
+        limit(100)
+      ),
+      (snap) => {
+        for (const entry of snap.docs) {
+          const data = entry.data();
+          if (!data || typeof data.text !== "string") continue;
+          const when =
+            data.createdAt && data.createdAt.toDate
+              ? data.createdAt.toDate().toISOString()
+              : new Date(0).toISOString();
+          threadMessages.set("pix:" + entry.id, {
+            pushId: "pix:" + entry.id,
+            from: data.uid,
+            text: data.text,
+            createdAt: when,
+            source: "pixpixelgram-antigo",
+          });
+        }
+        renderThreadMessages();
+      },
+      () => {
+        // Sem histórico antigo acessível: a conversa nova continua.
+      }
+    );
+  }
   reactionsUnsubscribe = onValue(
     rtdbRef(rtdb, reactionsPath(conversation)),
     (snapshot) => {
@@ -3166,6 +3816,8 @@ function closeThread() {
   clearTyping();
   hideReactionPicker();
   if (threadUnsubscribe) threadUnsubscribe();
+  if (pixLegacyUnsubscribe) pixLegacyUnsubscribe();
+  pixLegacyUnsubscribe = null;
   if (reactionsUnsubscribe) reactionsUnsubscribe();
   if (typingUnsubscribe) typingUnsubscribe();
   threadUnsubscribe = null;
@@ -3372,8 +4024,12 @@ function renderThreadMessages() {
   const nearBottom =
     logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 120;
   logEl.innerHTML = "";
-  const messages = [...threadMessages.values()].sort((a, b) =>
-    a.pushId < b.pushId ? -1 : a.pushId > b.pushId ? 1 : 0
+  const messages = pixMergeMessages(
+    [...threadMessages.values()].map((message) => ({
+      ...message,
+      source: message.source || "ca",
+    })),
+    []
   );
   if (messages.length === 0) {
     logEl.append(
@@ -3706,12 +4362,23 @@ async function sendThreadMessage(event) {
     return;
   }
   const conversation = openConversation;
+  if (conversation.kind === "dm" && pixIsBlocked(conversation.friendUid)) {
+    $("thread-status").textContent =
+      "Bloqueaste esta pessoa — desbloqueia no Perfil para voltar a enviar.";
+    return;
+  }
   if (
     conversation.kind === "dm" &&
-    !acceptedFriendUids().includes(conversation.friendUid)
+    !pixCanMessage({
+      isFriend: acceptedFriendUids().includes(conversation.friendUid),
+      hasPixProfile: pixProfilesByUid.has(conversation.friendUid),
+      blocked: false,
+      privacy: pixLink.messagePrivacy,
+      hasHistory: threadMessages.size > 0,
+    })
   ) {
     $("thread-status").textContent =
-      "As mensagens diretas são só para amigos: sem uma amizade aceite não há conversa.";
+      "A tua privacidade de mensagens não permite esta conversa nova.";
     return;
   }
   const group =
@@ -3741,6 +4408,18 @@ async function sendThreadMessage(event) {
     markConversationRead(conversation.key);
     if (conversation.kind === "dm") {
       void leaveMessageNotification(conversation.friendUid, text);
+      if (myPixProfile && pixProfilesByUid.has(conversation.friendUid)) {
+        void addDoc(collection(db, "pixgramNotifications"), {
+          toUid: conversation.friendUid,
+          fromUid: currentUser.uid,
+          fromUsername: myPixProfile.username,
+          type: "message",
+          postId: "",
+          text: "mandou-te uma mensagem ✉️",
+          read: false,
+          createdAt: serverTimestamp(),
+        }).catch(() => {});
+      }
     } else if (conversation.kind === "group") {
       void leaveGroupMessageNotifications(group, text);
     }
@@ -4039,6 +4718,7 @@ function renderProfile() {
       colorsEl.append(swatch);
     }
   }
+  renderPixLinkCard();
   renderHome();
 }
 
@@ -5840,6 +6520,9 @@ onAuthStateChanged(auth, async (user) => {
     installedApps = {};
     remoteCommands = [];
     friendProfiles.clear();
+    pixProfilesByUid = new Map();
+    myPixProfile = null;
+    pixLink = { ...pixLink, linked: false, blocked: [], loaded: false };
     seenApprovalIds = null;
     seenAlertIds = null;
     seenNotificationSignatures = null;
@@ -5891,6 +6574,7 @@ onAuthStateChanged(auth, async (user) => {
   void loadAccessLog();
   void loadLoginApprovalSetting();
   void refreshNotificationsCard();
+  void loadPixUnify();
 });
 
 // ---------- Install prompt + service worker ----------

@@ -229,19 +229,23 @@
             </button>
           </div>
           <p class="muted">
-            As mesmas conversas do terminal do C_A OS: mensagens
-            diretas só com amigos, grupos com amigos e o canal
-            geral para todos.
+            As mesmas conversas diretas aqui, no PixPixelGram e
+            no terminal do C_A OS — envias de um lado, aparece no
+            outro, em qualquer aparelho com a tua conta. Grupos e
+            canal geral são só daqui. 📸 marca quem também tem
+            perfil PixPixelGram.
           </p>
+          <p id="pix-sync-status" class="muted small" role="status" aria-live="polite"></p>
           <p id="conversations-status" class="muted" role="status"></p>
           <ul id="conversations-list" class="row-list conversations-list"
               data-paixel-url="https://pixlet.netlify.app/pixelapps/aplica%C3%A7%C3%B5espremium/paixel/html-ai-project/"
               data-puter-src="https://js.puter.com/v2/"
               data-mickey-ai-src="https://text.pollinations.ai/"></ul>
           <p id="conversations-empty" class="muted" hidden>
-            Ainda não tens amigos para conversar. Adiciona o
-            primeiro no separador Amigos, pelo @nick — depois a
-            conversa direta e os grupos aparecem aqui.
+            Ainda não tens ninguém para conversar. Adiciona um
+            amigo no separador Amigos, pelo @nick, ou convida
+            alguém a criar perfil no PixPixelGram com a conta
+            C_A — a conversa aparece aqui e lá, é a mesma.
           </p>
         </div>
 
@@ -278,6 +282,7 @@
               Grupo
             </button>
           </div>
+          <div id="pix-thread-actions" class="paixel-actions" hidden></div>
 
           <article id="group-manage-panel" class="card group-manage" hidden>
             <div class="card-head">
@@ -436,6 +441,8 @@
           <p id="profile-nick-display" class="muted small" role="status"></p>
           <p id="profile-linked" class="muted small"></p>
         </article>
+
+        <article class="card" id="pix-link-card" aria-label="PixPixelGram: perfis e mensagens"></article>
 
         <article class="card">
           <h3>Editar perfil</h3>

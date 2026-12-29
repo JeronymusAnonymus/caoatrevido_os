@@ -1,3 +1,23 @@
+// NOVO (29 dez 2026, Batch C): Mensagens + Perfis unificados
+// C_A = PixPixelGram. Esta versao SUBSTITUI a de 1435 linhas
+// colada a 29 dez. A unica mudanca de regras e a colecao
+// profileLinks (distintivo publico de perfis associados, no
+// fim do ficheiro). As mensagens unificadas funcionam ja com
+// as regras atuais (Realtime Database chat/dm, a mesma caixa
+// das Mensagens C_A); colar isto so acrescenta o distintivo
+// publico. Ate colar, associar continua a funcionar para o
+// dono e pelo link publico do perfil PixPixelGram.
+//
+// NOVO (29 dez 2026): Pixpixelgram REAL — contas com sessão,
+// perfis, posts, gostos, comentários, seguir, guardados,
+// stories, notificações, mensagens e denúncias partilhados
+// entre aparelhos (coleções pixgram* no fim deste ficheiro).
+// Esta versão SUBSTITUI a de 1178 linhas colada a 23 dez.
+// Colar tudo em Firebase Console -> Firestore Database ->
+// Regras -> Publicar. Até colar, o Pixpixelgram real é
+// recusado pelo servidor (permission-denied); o resto do
+// C_A OS continua igual.
+//
 // C_A Shield Firestore rules.
 //
 // Miguel published the 1030-line version (Batches A-C) in the
@@ -816,6 +836,67 @@ service cloud.firestore {
         && (!('completedAt' in data) || data.completedAt is timestamp);
     }
 
+
+    // ---- Pixpixelgram real (29 dez 2026) ----
+    // Same C_A account (Firebase Auth). Profiles/posts/etc are
+    // shared between devices; only signed-in users read them.
+    // A post photo is a compressed JPEG data URL capped at
+    // 400k characters (Firestore document limit is 1 MiB).
+    function pixgramUsernameOk(u) {
+      return u is string && u.matches('^[a-z0-9_.]{3,20}$');
+    }
+    function pixgramBgOk(bg) {
+      return bg in [
+        'linear-gradient(135deg,#f59e0b,#ec4899)',
+        'linear-gradient(135deg,#0ea5e9,#22c55e)',
+        'linear-gradient(135deg,#7c3aed,#111827)',
+        'linear-gradient(135deg,#22c55e,#84cc16)',
+        'linear-gradient(135deg,#0b5ed7,#12a150)'];
+    }
+    function pixgramProfileUsername() {
+      return get(/databases/$(database)/documents/pixgramProfiles/$(request.auth.uid)).data.username;
+    }
+    function validPixgramProfile(userId) {
+      let data = request.resource.data;
+      let claim = /databases/$(database)/documents/pixgramUsernames/$(data.username);
+      return data.keys().hasOnly(['username', 'displayName', 'bio',
+            'avatarEmoji', 'link', 'createdAt', 'updatedAt'])
+        && data.keys().hasAll(['username', 'displayName', 'bio',
+            'avatarEmoji', 'link', 'createdAt', 'updatedAt'])
+        && pixgramUsernameOk(data.username)
+        && data.displayName is string
+        && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.bio is string && data.bio.size() <= 200
+        && data.avatarEmoji is string && data.avatarEmoji.size() <= 8
+        && data.link is string && data.link.size() <= 200
+        && (data.link == '' || data.link.matches('^https://.*'))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && existsAfter(claim)
+        && getAfter(claim).data.uid == userId;
+    }
+    function validPixgramPost() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['uid', 'username', 'displayName',
+            'avatarEmoji', 'place', 'caption', 'emoji', 'bg', 'img',
+            'createdAt'])
+        && data.keys().hasAll(['uid', 'username', 'displayName',
+            'avatarEmoji', 'place', 'caption', 'emoji', 'bg', 'img',
+            'createdAt'])
+        && data.uid == request.auth.uid
+        && data.username == pixgramProfileUsername()
+        && data.displayName is string && data.displayName.size() <= 40
+        && data.avatarEmoji is string && data.avatarEmoji.size() <= 8
+        && data.place is string && data.place.size() <= 60
+        && data.caption is string && data.caption.size() <= 500
+        && data.emoji is string && data.emoji.size() <= 8
+        && pixgramBgOk(data.bg)
+        && data.img is string && data.img.size() <= 400000
+        && (data.img == ''
+            || data.img.matches('^data:image/jpeg;base64,.*'))
+        && data.createdAt is timestamp;
+    }
+
     // Each user may only read/write their own data, including their
     // devices subcollection. Nobody can read or write another user's
     // devices, even if they know the other user's UID.
@@ -1173,6 +1254,219 @@ service cloud.firestore {
       allow create, update: if isOwner(userId)
         && validDirectoryEntry(userId);
       allow delete: if isOwner(userId);
+    }
+
+    // Pixpixelgram: username registry. Existence may be checked
+    // before registering (get only, never list); claiming is a
+    // create naming your own UID, no update, owner may delete
+    // (username change frees the old one).
+    match /pixgramUsernames/{username} {
+      allow get: if true;
+      allow create: if isSignedIn()
+        && pixgramUsernameOk(username)
+        && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+        && request.resource.data.keys().hasAll(['uid', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt is timestamp;
+      allow delete: if isSignedIn()
+        && resource.data.uid == request.auth.uid;
+    }
+
+    // Pixpixelgram profiles: signed-in users read, owner writes
+    // (username must be claimed by the owner, checked above).
+    match /pixgramProfiles/{userId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isOwner(userId)
+        && validPixgramProfile(userId);
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // Pixpixelgram posts + likes + comments. Signed-in users
+    // read; the author creates/deletes their own post; likes
+    // are one document per user; comments are the author's to
+    // delete. The admin may delete any post/comment (reports).
+    match /pixgramPosts/{postId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && validPixgramPost();
+      allow delete: if isSignedIn()
+        && (resource.data.uid == request.auth.uid || isAdmin());
+      match /likes/{likeUid} {
+        allow get, list: if isSignedIn();
+        allow create: if isOwner(likeUid)
+          && request.resource.data.keys().hasOnly(['uid', 'username', 'createdAt'])
+          && request.resource.data.keys().hasAll(['uid', 'username', 'createdAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.username == pixgramProfileUsername()
+          && request.resource.data.createdAt is timestamp;
+        allow delete: if isOwner(likeUid);
+      }
+      match /comments/{commentId} {
+        allow get, list: if isSignedIn();
+        allow create: if isSignedIn()
+          && request.resource.data.keys().hasOnly(['uid', 'username', 'text', 'createdAt'])
+          && request.resource.data.keys().hasAll(['uid', 'username', 'text', 'createdAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.username == pixgramProfileUsername()
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 300
+          && request.resource.data.createdAt is timestamp;
+        allow delete: if isSignedIn()
+          && (resource.data.uid == request.auth.uid || isAdmin());
+      }
+    }
+
+    // Pixpixelgram follows: one document follower_following.
+    match /pixgramFollows/{followId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['follower', 'following', 'createdAt'])
+        && request.resource.data.keys().hasAll(['follower', 'following', 'createdAt'])
+        && request.resource.data.follower == request.auth.uid
+        && request.resource.data.following is string
+        && request.resource.data.following != request.auth.uid
+        && followId == request.resource.data.follower + '_' + request.resource.data.following
+        && request.resource.data.createdAt is timestamp;
+      allow delete: if isSignedIn()
+        && resource.data.follower == request.auth.uid;
+    }
+
+    // Pixpixelgram saved posts: private to the owner.
+    match /pixgramSaves/{saveId} {
+      allow get, list: if isSignedIn()
+        && resource.data.uid == request.auth.uid;
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'postId', 'createdAt'])
+        && request.resource.data.keys().hasAll(['uid', 'postId', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.postId is string
+        && saveId == request.resource.data.uid + '_' + request.resource.data.postId
+        && request.resource.data.createdAt is timestamp;
+      allow delete: if isSignedIn()
+        && resource.data.uid == request.auth.uid;
+    }
+
+    // Pixpixelgram stories (client shows the last 24 h).
+    match /pixgramStories/{storyId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'username', 'avatarEmoji', 'emoji', 'bg', 'text', 'createdAt'])
+        && request.resource.data.keys().hasAll(['uid', 'username', 'avatarEmoji', 'emoji', 'bg', 'text', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username == pixgramProfileUsername()
+        && request.resource.data.avatarEmoji is string
+        && request.resource.data.avatarEmoji.size() <= 8
+        && request.resource.data.emoji is string
+        && request.resource.data.emoji.size() <= 8
+        && pixgramBgOk(request.resource.data.bg)
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 120
+        && request.resource.data.createdAt is timestamp;
+      allow delete: if isSignedIn()
+        && (resource.data.uid == request.auth.uid || isAdmin());
+    }
+
+    // Pixpixelgram notifications: sender creates one capped
+    // entry naming only themselves; recipient reads, marks
+    // read (only that field) and deletes.
+    match /pixgramNotifications/{notificationId} {
+      allow get, list: if isSignedIn()
+        && resource.data.toUid == request.auth.uid;
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['toUid', 'fromUid', 'fromUsername', 'type', 'postId', 'text', 'read', 'createdAt'])
+        && request.resource.data.keys().hasAll(['toUid', 'fromUid', 'fromUsername', 'type', 'postId', 'text', 'read', 'createdAt'])
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.fromUsername == pixgramProfileUsername()
+        && request.resource.data.toUid is string
+        && request.resource.data.toUid != request.auth.uid
+        && request.resource.data.type in ['like', 'comment', 'follow', 'message']
+        && request.resource.data.postId is string
+        && request.resource.data.postId.size() <= 128
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 120
+        && request.resource.data.read == false
+        && request.resource.data.createdAt is timestamp;
+      allow update: if isSignedIn()
+        && resource.data.toUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read is bool;
+      allow delete: if isSignedIn()
+        && resource.data.toUid == request.auth.uid;
+    }
+
+    // Pixpixelgram direct messages: a chat between exactly two
+    // users (id is the two UIDs sorted); only they read/write.
+    match /pixgramChats/{chatId} {
+      allow get: if isSignedIn()
+        && (resource == null
+            || request.auth.uid in resource.data.participants);
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['participants', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['participants', 'createdAt', 'updatedAt'])
+        && request.resource.data.participants is list
+        && request.resource.data.participants.size() == 2
+        && request.auth.uid in request.resource.data.participants
+        && request.resource.data.participants[0] < request.resource.data.participants[1]
+        && chatId == request.resource.data.participants[0] + '_' + request.resource.data.participants[1]
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/pixgramChats/$(chatId)).data.participants;
+        allow create: if isSignedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/pixgramChats/$(chatId)).data.participants
+          && request.resource.data.keys().hasOnly(['uid', 'username', 'text', 'createdAt'])
+          && request.resource.data.keys().hasAll(['uid', 'username', 'text', 'createdAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.username == pixgramProfileUsername()
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 500
+          && request.resource.data.createdAt is timestamp;
+      }
+    }
+
+    // Perfis associados C_A = PixPixelGram (29 dez 2026, Batch C):
+    // profileLinks/{uid} = {caNick, pixUsername, linkedAt} e o
+    // distintivo PUBLICO de que os dois perfis sao da mesma pessoa.
+    // So o dono cria/atualiza/apaga o seu, e as regras provam a
+    // posse dos dois nomes nos registos (nicks/ e
+    // pixgramUsernames/): ninguem se associa ao nome de outra
+    // pessoa. Quem tem sessao iniciada pode ler (e esse o objetivo:
+    // mostrar a associacao nos dois perfis). Sem este documento,
+    // nada se mostra: associar e opt-in e desassociar apaga-o.
+    // As mensagens unificadas NAO precisam de regras novas: vivem
+    // na Realtime Database (chat/dm), como as Mensagens C_A.
+    match /profileLinks/{userId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasOnly(['caNick', 'pixUsername', 'linkedAt'])
+        && request.resource.data.keys().hasAll(['caNick', 'pixUsername', 'linkedAt'])
+        && request.resource.data.caNick is string
+        && request.resource.data.caNick.matches('^[a-z0-9_]{3,20}$')
+        && pixgramUsernameOk(request.resource.data.pixUsername)
+        && request.resource.data.linkedAt is timestamp
+        && exists(/databases/$(database)/documents/nicks/$(request.resource.data.caNick))
+        && get(/databases/$(database)/documents/nicks/$(request.resource.data.caNick)).data.uid == userId
+        && exists(/databases/$(database)/documents/pixgramUsernames/$(request.resource.data.pixUsername))
+        && get(/databases/$(database)/documents/pixgramUsernames/$(request.resource.data.pixUsername)).data.uid == userId;
+      allow delete: if isOwner(userId);
+    }
+
+    // Pixpixelgram reports: any signed-in user reports a post;
+    // only the admin reads/deletes them.
+    match /pixgramReports/{reportId} {
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['reporterUid', 'postId', 'reason', 'createdAt'])
+        && request.resource.data.keys().hasAll(['reporterUid', 'postId', 'reason', 'createdAt'])
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.postId is string
+        && request.resource.data.postId.size() <= 128
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 1
+        && request.resource.data.reason.size() <= 300
+        && request.resource.data.createdAt is timestamp;
+      allow read, delete: if isAdmin();
     }
   }
 }
