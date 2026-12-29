@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""cao-office: apps MESMO da Microsoft no C_A OS (27.12.46).
+
+Honesto: nao existe Microsoft Office desktop nativo para
+Linux (a Microsoft so o faz para Windows/macOS) e o
+Wine/CrossOver nao instala o Microsoft 365 atual de forma
+fiavel. A via oficial e o Microsoft 365 para a web: Word,
+Excel, PowerPoint, Outlook e OneDrive reais da Microsoft,
+abertos em janela de app (Chrome/Chromium --app, sem
+separadores nem barra de endereco), com a sessao guardada
+no perfil do browser. Precisa de internet e de conta
+Microsoft (gratis chega para as apps web; ficheiros no
+OneDrive). Sem internet: LibreOffice offline (ISO/Loja).
+O Microsoft Solitaire Collection real tambem e web oficial
+(The Zone/MSN, gratis com anuncios); offline: Aisleriot.
+"""
+import shutil
+import subprocess
+import sys
+
+APPS = {
+    "msword": ("Microsoft Word",
+               "https://www.microsoft365.com/launch/word"),
+    "word": ("Microsoft Word",
+             "https://www.microsoft365.com/launch/word"),
+    "msexcel": ("Microsoft Excel",
+                "https://www.microsoft365.com/launch/excel"),
+    "excel": ("Microsoft Excel",
+              "https://www.microsoft365.com/launch/excel"),
+    "mspowerpoint": ("Microsoft PowerPoint",
+                     "https://www.microsoft365.com/launch/powerpoint"),
+    "powerpoint": ("Microsoft PowerPoint",
+                   "https://www.microsoft365.com/launch/powerpoint"),
+    "msoutlook": ("Microsoft Outlook", "https://outlook.office.com/"),
+    "outlook": ("Microsoft Outlook", "https://outlook.office.com/"),
+    "msonedrive": ("Microsoft OneDrive", "https://onedrive.live.com/"),
+    "onedrive": ("Microsoft OneDrive", "https://onedrive.live.com/"),
+    "msoffice": ("Microsoft 365", "https://www.microsoft365.com/"),
+    "office": ("Microsoft 365", "https://www.microsoft365.com/"),
+    "365": ("Microsoft 365", "https://www.microsoft365.com/"),
+    "solitaire": ("Microsoft Solitaire", "https://zone.msn.com/"),
+    "solitario": ("Microsoft Solitaire", "https://zone.msn.com/"),
+}
+
+
+def app_url(name):
+    """(nome, url oficial) ou None. Puro/testavel."""
+    return APPS.get(str(name or "").strip().lower())
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    arg = argv[0] if argv else "estado"
+    if arg in ("estado", "ajuda", "--help", "-h"):
+        print("Apps Microsoft (web oficial, janela de app):")
+        for key in ("msword", "msexcel", "mspowerpoint",
+                    "msoutlook", "msonedrive", "msoffice",
+                    "solitaire"):
+            print(f"  cao-office {key:14s} {APPS[key][0]}")
+        print("Precisa de internet + conta Microsoft (Office).")
+        print("Offline: LibreOffice (documentos) e Aisleriot "
+              "(solitario), na ISO/Loja.")
+        return 0
+    found = app_url(arg)
+    if not found:
+        print(f"App desconhecida: {arg}. Usa cao-office estado.")
+        return 2
+    _name, url = found
+    # cao-chromium: Chrome real primeiro, UA C_A OS, sessao
+    # persistente (login Microsoft fica guardado).
+    if shutil.which("cao-chromium"):
+        subprocess.Popen(["cao-chromium", f"--app={url}"])
+        return 0
+    print("Sem browser instalado (Google Chrome/Chromium).")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

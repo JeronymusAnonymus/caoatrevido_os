@@ -200,3 +200,11 @@ xdg-desktop-portal-gtk
 
 # ISO fix 28 dez: sem o aviso "No zstd" no initramfs/squashfs
 zstd
+
+# 27.12.46: Office/Solitaire offline (o Microsoft 365 e o
+# Microsoft Solitaire reais sao web oficial, cao-office;
+# sem internet: LibreOffice + Aisleriot)
+libreoffice-writer
+libreoffice-calc
+libreoffice-impress
+aisleriot

@@ -98,7 +98,7 @@ ACESS_FILE = Path(os.environ.get(
 PARENTAL_FILE = Path(os.environ.get(
     "CAO_PARENTAL_CONFIG",
     HOME / ".config" / "cao" / "parental.json"))
-PARENTAL_ALWAYS = ("definicoes", "ajuda", "launchpad")
+PARENTAL_ALWAYS = ("definicoes", "ajuda", "launchpad", "iniciofacil")
 
 
 def _acess_load():
@@ -571,7 +571,7 @@ def _apply_icon_theme(pil, theme):
 
 
 
-def dock_layout(screen_w, n_apps, n_extra=1):
+def dock_layout(screen_w, n_apps, n_extra=1, simple=False):
     """Geometria responsiva da dock (27.12.3).
 
     Antes: largura fixa = ecra inteiro, 15 icones de 42px + labels
@@ -585,24 +585,37 @@ def dock_layout(screen_w, n_apps, n_extra=1):
     # 27.12.33: largura REAL das celulas (padx=1 de cada lado =
     # +2/celula, separador ~14, margens) - antes subestimava e
     # o lixo ficava cortado na ponta direita da dock.
-    for icon in (44, 40, 36, 32, 28, 24, 20):
-        cell = icon + 14
+    # Modo facil: icones e etiquetas maiores (menos apps, botoes
+    # faceis de acertar e ler); encolhe so se nao couber.
+    sizes = (56, 52, 48, 44, 40, 36, 32) if simple else \
+        (44, 40, 36, 32, 28, 24, 20)
+    pad = 24 if simple else 14
+    for icon in sizes:
+        cell = icon + pad
         width = n * (cell + 2) + 52
         if width <= avail:
             break
     else:
-        icon, cell = 20, 34
+        icon = sizes[-1]; cell = icon + pad
         width = min(avail, n * (cell + 2) + 52)
     return {"icon": icon, "cell": cell, "width": width,
-            "height": icon + 58, "hover": icon + 12,
-            "label_chars": max(5, cell // 7)}
+            "height": icon + (68 if simple else 58),
+            "hover": icon + 12,
+            "label_chars": max(5, cell // (6 if simple else 7)),
+            "label_font": 10 if simple else 8}
 
 
 DOCK_SHORT = {"Google Chrome": "Chrome", "Pixlet-Go": "Pixlet",
               "C_A Launcher": "Launcher", "Lunar Client": "Lunar",
               "Terminal C_A": "Terminal", "Desktop C_A": "Desktop",
               "Editor de captura": "Editor", "C_A Shield": "Shield",
-              "Calculadora": "Calc.", "Launchpad": "Apps"}
+              "Calculadora": "Calc.", "Launchpad": "Apps",
+              "Microsoft Word": "Word", "Microsoft Excel": "Excel",
+              "Microsoft PowerPoint": "PowerPoint",
+              "Microsoft Outlook": "Outlook",
+              "Microsoft OneDrive": "OneDrive",
+              "Microsoft Solitaire": "Solitaire",
+              "Microsoft 365": "365"}
 
 def dock_short_label(name, chars):
     """Etiqueta curta que CABE na celula (foto 23 dez: etiquetas
@@ -672,12 +685,130 @@ DOCK_INTERESTING_CATS = ("game", "audiovideo", "graphics",
                          "education", "science")
 RECENT_DAYS = 7
 RECENT_MAX = 3
-SIMPLE_APPS = ["chrome","pixlet","calauncher","ficheiros","notas","calculadora","relogio","tempo","calendario","mensagens","mail","musica","video","imagem","definicoes","ajuda","launchpad"]
+SIMPLE_APPS = ["iniciofacil","chrome","pixlet","calauncher","ficheiros","notas","calculadora","relogio","tempo","calendario","mensagens","mail","musica","video","imagem","definicoes","ajuda","launchpad"]
 def simple_mode_enabled(home=None):
     try:
         cfg=json.loads(((home or HOME)/".config/cao/simples.json").read_text())
         return bool(cfg.get("enabled"))
     except Exception: return False
+# --- Modo Facil (para quem esta a comecar / avos) ---
+# Botoes grandes com palavras do dia a dia, nao nomes tecnicos.
+EASY_HOME = [
+    ("chrome", "\U0001F310", "Internet", "Ver sites e videos"),
+    ("mensagens", "\U0001F4AC", "Mensagens", "Falar com a familia"),
+    ("imagem", "\U0001F5BC", "Fotos", "Ver as tuas fotografias"),
+    ("ficheiros", "\U0001F4C1", "Os meus ficheiros", "Documentos e downloads"),
+    ("notas", "\U0001F4DD", "Notas", "Escrever um recado"),
+    ("mail", "\u2709", "Correio", "Ler e enviar emails"),
+    ("tempo", "\u2600", "Tempo", "Vai chover hoje?"),
+    ("ajuda", "?", "Ajuda", "Não sei fazer uma coisa"),
+]
+# Ajuda guiada: tarefas reais, passos curtos em portugues simples.
+# (titulo, [passos], app_a_abrir_ou_None, texto_do_botao)
+EASY_TASKS = [
+    ("Ligar a internet (Wi-Fi)",
+     ["Carrega no botao grande aqui em baixo.",
+      "Espera uns segundos e escolhe o nome da tua rede.",
+      "Escreve a palavra-passe da rede e carrega em Ligar.",
+      "Quando aparecer ligado, ja podes abrir a Internet."],
+     "definicoes:rede", "Abrir as definicoes da rede"),
+    ("Falar com a familia",
+     ["Carrega em Mensagens no ecra Início Fácil.",
+      "Escolhe a pessoa com quem queres falar.",
+      "Escreve a mensagem e carrega em Enviar.",
+      "Para ver a pessoa, usa a chamada de video dentro da conversa."],
+     "mensagens", "Abrir Mensagens"),
+    ("Ver fotografias",
+     ["Carrega em Fotos no ecra Início Fácil.",
+      "Carrega numa fotografia para a ver grande.",
+      "Usa as setas para passar a seguinte.",
+      "Nao apagues nada sem teres a certeza: o Lixo guarda o que apagas."],
+     "imagem", "Abrir Fotos"),
+    ("Letras maiores",
+     ["Carrega no botao aqui em baixo.",
+      "Liga Texto grande.",
+      "Reinicia o ambiente grafico quando ele pedir.",
+      "Tambem podes carregar Ctrl+Alt+Z para a lupa."],
+     "definicoes:acessibilidade", "Abrir Acessibilidade"),
+    ("Desligar o computador",
+     ["Guarda o que estiveres a fazer (fecha as apps).",
+      "Carrega em Desligar no ecra Início Fácil.",
+      "Confirma em Desligar outra vez.",
+      "Espera o ecra ficar preto antes de fechar a tampa."],
+     None, None),
+    ("Algo não funciona",
+     ["Nao carregues muitas vezes seguidas: espera 10 segundos.",
+      "Fecha a app no X e abre-a outra vez.",
+      "Se continuar, reinicia o computador.",
+      "Se mesmo assim nao der, pede ajuda e diz o que aparece no ecra."],
+     "ajuda", "Abrir Ajuda"),
+]
+
+def easy_setup_choices(experiencia):
+    """Escolha do primeiro arranque -> definicoes a aplicar.
+    Puro/testavel. 'facil' liga modo simples + texto grande e
+    salta a pergunta do jogo; 'normal' nao muda nada."""
+    if experiencia == "facil":
+        return {"simple_mode": True, "font_factor": 1.25,
+                "large_text": True, "skip_game_step": True,
+                "open_easy_home": True, "desktop_mode": "facil"}
+    if experiencia == "windows":
+        return {"simple_mode": False, "font_factor": 1.0,
+                "large_text": False, "skip_game_step": True,
+                "open_easy_home": False, "desktop_mode": "windows"}
+    return {"simple_mode": False, "font_factor": 1.0,
+            "large_text": False, "skip_game_step": False,
+            "open_easy_home": False, "desktop_mode": "ca"}
+
+# --- Modo "Como o Windows" (27.12.46) ---
+# Para quem vem do Windows e trabalha (ex.: avo do Miguel:
+# Office + Solitaire, sem modo "tao tao facil"): barra de
+# tarefas em baixo, Iniciar, Pesquisar, relogio a direita,
+# icones no ambiente de trabalho. Reversivel em Definicoes.
+DESKTOP_MODES = ("windows", "ca", "facil")
+
+def desktop_mode(cfg=None, simple=None):
+    """Modo do ambiente: windows | ca | facil (puro/testavel).
+    cfg desktop_mode manda; sem ele, modo simples antigo = facil."""
+    mode = str((cfg or {}).get("desktop_mode") or "").lower()
+    if mode in DESKTOP_MODES:
+        return mode
+    if simple is None:
+        simple = simple_mode_enabled()
+    return "facil" if simple else "ca"
+
+# Apps MESMO da Microsoft (27.12.46): nao existe Office
+# desktop nativo para Linux e o Wine/CrossOver nao instala o
+# Microsoft 365 atual de forma fiavel; a via oficial e o
+# Microsoft 365 para a web (Word/Excel/PowerPoint/Outlook/
+# OneDrive reais da Microsoft, conta Microsoft, internet,
+# ficheiros no OneDrive) aberto em janela de app (Chrome
+# --app, sem separadores). O Microsoft Solitaire Collection
+# real tambem existe na web oficial (The Zone/MSN, com
+# anuncios). Offline: LibreOffice + Aisleriot (na ISO).
+MS_APPS = {
+    "msword": ("Microsoft Word",
+               "https://www.microsoft365.com/launch/word"),
+    "msexcel": ("Microsoft Excel",
+                "https://www.microsoft365.com/launch/excel"),
+    "mspowerpoint": ("Microsoft PowerPoint",
+                     "https://www.microsoft365.com/launch/powerpoint"),
+    "msoutlook": ("Microsoft Outlook",
+                  "https://outlook.office.com/"),
+    "msonedrive": ("Microsoft OneDrive",
+                   "https://onedrive.live.com/"),
+    "msoffice": ("Microsoft 365",
+                 "https://www.microsoft365.com/"),
+    "solitaire": ("Microsoft Solitaire",
+                  "https://zone.msn.com/"),
+}
+# Fixadas na barra de tarefas do modo Windows, por ordem.
+WINDOWS_TASKBAR = ["ficheiros", "chrome", "msword", "msexcel",
+                   "mspowerpoint", "msoutlook", "solitaire",
+                   "definicoes"]
+WINDOWS_DESKTOP_ICONS = ["ficheiros", "msword", "msexcel",
+                         "solitaire", "chrome", "definicoes"]
+
 def secret_terminal_query(q): return q.strip().lower()=="cao-secret-terminal"
 
 def boot_logo_variant(month=None, day=None, year=None):
@@ -1296,6 +1427,11 @@ class Shell:
         self.root.bind("<Control-space>", lambda e: self.spotlight())
         self.root.bind_all("<Control-Alt-Delete>", lambda e: self.ctrl_alt_del())
         self.root.bind("<Super_L>", lambda e: self.launchpad())
+        # Habitos Windows: Win+E ficheiros, Win+D ambiente.
+        self.root.bind_all("<Mod4-e>",
+                           lambda e: self.open_app("ficheiros"))
+        self.root.bind_all("<Mod4-d>",
+                           lambda e: self.window_overview())
         self.root.bind("<Print>", lambda e: self.screenshot())
         # Fase 19: lupa / leitor de ecra basico.
         self.root.bind("<Control-Alt-z>",
@@ -1610,6 +1746,19 @@ class Shell:
 
     # ---------- barra de menus ----------
     def _menubar(self):
+        if desktop_mode(self.cfg) == "windows":
+            # Modo Windows: sem barra de menus em cima; a barra
+            # de tarefas em baixo tem Iniciar/Pesquisar/relogio.
+            # Widgets dummy p/ _tick/_refresh_* nao rebentarem.
+            dummy = tk.Frame(self.root)
+            self.clock_label = tk.Label(dummy, text="")
+            self.net_label = tk.Label(dummy, text="")
+            self.bell_label = tk.Label(dummy, text="")
+            self.focus_label = tk.Label(dummy, text="")
+            self.vol_label = tk.Label(dummy, text="")
+            self.rec_label = tk.Label(dummy, text="")
+            self._refresh_focus_label()
+            return
         bar_cv, bar = self._rounded(self.root, self.W - 24, 46, 23)
         bar_cv.place(x=12, y=8)
         logo_img = self._icon_image("cao", 22)
@@ -1707,6 +1856,12 @@ class Shell:
     def _tick(self):
         self.clock_label.config(
             text=time.strftime("%a %d %b  %H:%M"))
+        _tc = getattr(self, "_taskbar_clock", None)
+        if _tc is not None:
+            try:
+                _tc.config(text=time.strftime("%H:%M\n%d/%m/%Y"))
+            except Exception:
+                pass
         self.net_label.config(text=self._net_text())
         # Fase 16: Foco expirou -> avisa uma vez (ja nao silencia).
         state = _focus_state()
@@ -2014,6 +2169,14 @@ class Shell:
             ("ficheirospro", "🗂", "Ficheiros Pro"),
             ("definicoes", "⚙", "Definições"),
             ("funcionalidades", "✦", "Funcionalidades"),
+            ("iniciofacil", "\U0001F3E0", "Início Fácil"),
+            ("msword", "W", "Microsoft Word"),
+            ("msexcel", "X", "Microsoft Excel"),
+            ("mspowerpoint", "P", "Microsoft PowerPoint"),
+            ("msoutlook", "O", "Microsoft Outlook"),
+            ("msonedrive", "☁", "Microsoft OneDrive"),
+            ("msoffice", "▦", "Microsoft 365"),
+            ("solitaire", "♠", "Microsoft Solitaire"),
             ("ajuda", "?", "Ajuda"),
         ]
         if is_admin():
@@ -2201,11 +2364,19 @@ class Shell:
     def _desktop_icons(self):
         # cabem acima da dock + Ask PAixel, nunca sobrepostos;
         # direto no root, sem faixa escura atras dos cartoes
-        max_icons = max(1, (self.H - 64 - 230) // 92)
-        for i, (app_id, icon, name) in enumerate(
-                self.apps()[:max_icons]):
+        if desktop_mode(self.cfg) == "windows":
+            # Icones a esquerda, como no Windows.
+            by_id = {a[0]: a for a in self.apps(unfiltered=True)}
+            lista = [by_id[i] for i in WINDOWS_DESKTOP_ICONS
+                     if i in by_id]
+            x0, y0 = 16, 16
+        else:
+            max_icons = max(1, (self.H - 64 - 230) // 92)
+            lista = self.apps()[:max_icons]
+            x0, y0 = self.W - 104, 64
+        for i, (app_id, icon, name) in enumerate(lista):
             cell_cv, cell = self._rounded(self.root, 92, 88, 20, GLASS)
-            cell_cv.place(x=self.W - 104, y=64 + i * 92)
+            cell_cv.place(x=x0, y=y0 + i * 92)
             self._icon_label(cell, self._app_icon_id(app_id), icon, 40,
                              GLASS).pack()
             tk.Label(cell, text=name, bg=GLASS, fg=TEXT, wraplength=72,
@@ -2654,9 +2825,14 @@ class Shell:
         interesting = [i for i, info in
                        getattr(self, "_ext_apps", {}).items()
                        if info.get("interesting")]
-        pinned = dock_pinned(all_apps, safe=safe,
-                             pinned_ids=pinned_ids_cfg,
-                             interesting_ids=interesting)
+        _win_mode = desktop_mode(self.cfg) == "windows" and not safe
+        if _win_mode and pinned_ids_cfg is None:
+            _by = {a[0]: a for a in all_apps}
+            pinned = [_by[i] for i in WINDOWS_TASKBAR if i in _by]
+        else:
+            pinned = dock_pinned(all_apps, safe=safe,
+                                 pinned_ids=pinned_ids_cfg,
+                                 interesting_ids=interesting)
         pinned_ids = {a for a, _g, _n in pinned}
         running = self._running_internal(pinned_ids)
         running_ids = {a for a, _g, _n in running}
@@ -2698,14 +2874,43 @@ class Shell:
             except Exception:
                 pass
         total = len(pinned) + len(running) + len(recent) + len(ext)
-        lay = dock_layout(self.W, total)
+        lay = dock_layout(self.W, total, simple=simple_mode_enabled())
+        if _win_mode:
+            # Barra de tarefas: celulas largas, nomes inteiros.
+            lay = dict(lay, icon=34, cell=76, height=64,
+                       hover=40, label_chars=11, label_font=9)
         self._dock_lay = lay
-        dock_cv, dock = self._rounded(
-            self.root, lay["width"], lay["height"], 30)
-        dock_cv.place(relx=0.5, rely=1.0, anchor="s", y=-14)
+        if _win_mode:
+            # Barra de tarefas: largura total, encostada em baixo.
+            dock_cv, dock = self._rounded(
+                self.root, self.W, 64, 2)
+            dock_cv.place(x=0, rely=1.0, anchor="sw")
+        else:
+            dock_cv, dock = self._rounded(
+                self.root, lay["width"], lay["height"], 30)
+            dock_cv.place(relx=0.5, rely=1.0, anchor="s", y=-14)
         tk.Misc.lift(dock_cv)
         self._dock_cv = dock_cv
         self.dock_buttons = {}
+        if _win_mode:
+            # Iniciar + Pesquisar a esquerda, relogio a direita.
+            for _label, _cmd in (("⊞ Iniciar", self.launchpad),
+                                 ("⌕ Pesquisar", self.spotlight)):
+                _b = tk.Label(dock, text=_label, bg=GLASS, fg=TEXT,
+                              font=("DejaVu Sans", 12, "bold"),
+                              cursor="hand2", padx=14)
+                _b.pack(side="left", padx=4, pady=14)
+                _b.bind("<Button-1>", lambda e, c=_cmd: c())
+            self._taskbar_clock = tk.Label(
+                dock, text=time.strftime("%H:%M\n%d/%m/%Y"),
+                bg=GLASS, fg=TEXT, font=("DejaVu Sans", 10),
+                justify="center", cursor="hand2")
+            self._taskbar_clock.pack(side="right", padx=14, pady=8)
+            self._taskbar_clock.bind(
+                "<Button-1>", lambda e: self.open_app("calendario"))
+            _net = tk.Label(dock, text=self._net_text(), bg=GLASS,
+                            fg=MUTED, font=("DejaVu Sans", 10))
+            _net.pack(side="right", padx=6, pady=20)
         for app_id, icon, name in pinned + running + recent:
             try:
                 self._dock_cell(dock, lay, app_id, icon, name)
@@ -2724,7 +2929,8 @@ class Shell:
         trash.pack()
         tlab = tk.Label(
             tcell, text="Lixo" + (f" ({n_lixo})" if n_lixo else ""),
-            bg=GLASS, fg=TEXT, font=("DejaVu Sans", 8, "bold"),
+            bg=GLASS, fg=TEXT,
+            font=("DejaVu Sans", lay.get("label_font", 8), "bold"),
             width=lay["label_chars"])
         tlab.pack(pady=(1, 0))
         for widget in (trash, tlab, tcell):
@@ -2807,7 +3013,8 @@ class Shell:
         lab = tk.Label(cell,
                        text=dock_short_label(name, lay["label_chars"]),
                        bg=GLASS, fg=TEXT,
-                       font=("DejaVu Sans", 8, "bold"),
+                       font=("DejaVu Sans",
+                             lay.get("label_font", 8), "bold"),
                        width=lay["label_chars"], anchor="center")
         lab.pack(pady=(1, 0))
         for widget in (b, lab, cell):
@@ -3154,6 +3361,37 @@ class Shell:
             subprocess.Popen(["cao-chromium"])
         else:
             self.app_loja()
+
+    def _open_ms_app(self, app_id):
+        # Office/Solitaire MESMO da Microsoft, em janela de app
+        # (cao-office -> cao-chromium --app=<url oficial>).
+        # Precisa de internet e conta Microsoft (Office);
+        # sem rede, avisa e aponta o LibreOffice offline.
+        try:
+            subprocess.Popen(["cao-office", app_id])
+        except Exception as exc:
+            self.notify("Microsoft", f"Não consegui abrir: {exc}")
+
+    def app_msword(self):
+        self._open_ms_app("msword")
+
+    def app_msexcel(self):
+        self._open_ms_app("msexcel")
+
+    def app_mspowerpoint(self):
+        self._open_ms_app("mspowerpoint")
+
+    def app_msoutlook(self):
+        self._open_ms_app("msoutlook")
+
+    def app_msonedrive(self):
+        self._open_ms_app("msonedrive")
+
+    def app_msoffice(self):
+        self._open_ms_app("msoffice")
+
+    def app_solitaire(self):
+        self._open_ms_app("solitaire")
 
     def app_calauncher(self):
         # C_A Launcher integrado (27.12.14): cao-launcher instala
@@ -4661,15 +4899,42 @@ class Shell:
         # ----- Acessibilidade -----
         def show_acessibilidade():
             self._settings_title(content, "Acessibilidade")
-            _simples = card("Modo simples (para o avô)",
+            _modo = card("Modo do ambiente",
+                "Como o Windows: barra de tarefas, Iniciar, "
+                "Microsoft Word/Excel/PowerPoint/Outlook e "
+                "Solitaire da Microsoft fixados. C_A normal: "
+                "dock e Launchpad. Muito simples: botões grandes.")
+            def _set_modo(mode):
+                self.cfg["desktop_mode"] = mode
+                save_config(self.cfg)
+                subprocess.run(["cao-simples",
+                                "ligar" if mode == "facil"
+                                else "desligar"],
+                               capture_output=True)
+                self.notify("Modo do ambiente",
+                            "A aplicar: a reiniciar o ambiente "
+                            "gráfico (ficheiros e apps ficam).",
+                            "definicoes")
+                self.root.after(600, self._restart_shell)
+            _atual = desktop_mode(self.cfg)
+            for _mode, _label in (("windows", "🪟 Como o Windows"),
+                                  ("ca", "💻 C_A normal"),
+                                  ("facil", "🏠 Muito simples")):
+                card_button(_modo, _label + ("  ✓" if _atual == _mode
+                                             else ""),
+                            lambda m=_mode: _set_modo(m),
+                            accent=_atual == _mode)
+            _simples = card("Modo Fácil (para quem está a começar)",
                 "Poucas apps essenciais, sem terminal nem confusão. "
                 "Letra e ícones grandes no Launchpad/dock.")
             def _toggle_simples():
                 subprocess.run(["cao-simples", "alternar"], capture_output=True)
                 self.app_definicoes("acessibilidade")
             card_button(_simples,
-                "Desligar modo simples" if simple_mode_enabled() else "Ligar modo simples",
+                "Desligar Modo Fácil" if simple_mode_enabled() else "Ligar Modo Fácil",
                 _toggle_simples, accent=True)
+            card_button(_simples, "Abrir o Início Fácil",
+                        lambda: self.open_app("iniciofacil"))
             acess = _acess_load()
             status = tk.Label(content, text="", bg=GLASS_BG,
                               fg=MUTED, wraplength=640,
@@ -11412,6 +11677,111 @@ class Shell:
                  justify="left").pack(anchor="w", padx=16, pady=(2, 12))
         refresh_status()
 
+    def app_iniciofacil(self):
+        """Ecra Início Fácil: botoes grandes, palavras simples e
+        ajuda guiada passo a passo. Para quem esta a comecar."""
+        body = self.window("iniciofacil", "Início Fácil", 860, 640)
+        if body is None:
+            return
+        nome = (self.cfg.get("profile_name") or "").strip()
+        tk.Label(body, text=("Olá" + (", " + nome if nome else "") +
+                             "! O que queres fazer?"),
+                 bg=GLASS_BG, fg=TEXT,
+                 font=("DejaVu Sans", 24, "bold")).pack(
+                     anchor="w", padx=24, pady=(20, 4))
+        tk.Label(body, text="Carrega num botão grande. "
+                            "Não estragas nada por carregar.",
+                 bg=GLASS_BG, fg=MUTED,
+                 font=("DejaVu Sans", 14)).pack(
+                     anchor="w", padx=24, pady=(0, 14))
+        grid = tk.Frame(body, bg=GLASS_BG)
+        grid.pack(padx=24, anchor="w")
+        for i, (app_id, glyph, label, desc) in enumerate(EASY_HOME):
+            cell = tk.Frame(grid, bg=GLASS_LIGHT, cursor="hand2",
+                            width=190, height=136)
+            cell.grid(row=i // 4, column=i % 4, padx=7, pady=7)
+            cell.pack_propagate(False)
+            g = tk.Label(cell, text=glyph, bg=GLASS_LIGHT, fg=TEXT,
+                         font=("DejaVu Sans", 30), cursor="hand2")
+            g.pack(pady=(12, 0))
+            t = tk.Label(cell, text=label, bg=GLASS_LIGHT, fg=TEXT,
+                         font=("DejaVu Sans", 15, "bold"),
+                         cursor="hand2", wraplength=180)
+            t.pack()
+            d = tk.Label(cell, text=desc, bg=GLASS_LIGHT, fg=MUTED,
+                         font=("DejaVu Sans", 11), cursor="hand2",
+                         wraplength=176)
+            d.pack()
+            for w in (cell, g, t, d):
+                w.bind("<Button-1>",
+                       lambda e, a=app_id: self.open_app(a))
+        tk.Label(body, text="Não sei fazer uma coisa:",
+                 bg=GLASS_BG, fg=TEXT,
+                 font=("DejaVu Sans", 16, "bold")).pack(
+                     anchor="w", padx=24, pady=(18, 6))
+        tasks = tk.Frame(body, bg=GLASS_BG)
+        tasks.pack(padx=24, anchor="w")
+        for i, (titulo, _passos, _app, _btn) in enumerate(EASY_TASKS):
+            b = tk.Button(tasks, text=titulo, bg=GLASS_LIGHT, fg=TEXT,
+                          borderwidth=0, padx=16, pady=10,
+                          font=("DejaVu Sans", 13),
+                          command=lambda idx=i: self._easy_task(idx))
+            b.grid(row=i // 3, column=i % 3, padx=6, pady=6,
+                   sticky="ew")
+        row = tk.Frame(body, bg=GLASS_BG)
+        row.pack(padx=24, pady=18, anchor="w")
+        tk.Button(row, text="⏻  Desligar", bg="#c0392b", fg="white",
+                  borderwidth=0, padx=26, pady=13,
+                  font=("DejaVu Sans", 15, "bold"),
+                  command=lambda: self._confirm_power(
+                      "poweroff", "Desligar")).pack(side="left", padx=6)
+        tk.Button(row, text="Todas as apps", bg=GLASS_LIGHT, fg=TEXT,
+                  borderwidth=0, padx=26, pady=13,
+                  font=("DejaVu Sans", 15),
+                  command=self.launchpad).pack(side="left", padx=6)
+        if not simple_mode_enabled():
+            tk.Button(row, text="Ligar o Modo Fácil", bg=self.accent,
+                      fg="white", borderwidth=0, padx=26, pady=13,
+                      font=("DejaVu Sans", 15, "bold"),
+                      command=self._easy_enable).pack(side="left", padx=6)
+
+    def _easy_enable(self):
+        subprocess.run(["cao-simples", "ligar"], capture_output=True)
+        self.cfg["large_text"] = True
+        self.cfg["font_factor"] = 1.25
+        save_config(self.cfg)
+        self.notify("Modo Fácil", "Ligado: poucas apps, botões e "
+                    "letras maiores. Podes desligar em Definições "
+                    "→ Acessibilidade.", "iniciofacil")
+        self._dock_sig = None
+        self._rebuild_dock()
+
+    def _easy_task(self, idx):
+        titulo, passos, app, btn = EASY_TASKS[idx]
+        body = self.window("ajudaguiada", titulo, 640, 520)
+        if body is None:
+            return
+        tk.Label(body, text=titulo, bg=GLASS_BG, fg=TEXT,
+                 font=("DejaVu Sans", 22, "bold"),
+                 wraplength=580, justify="left").pack(
+                     anchor="w", padx=24, pady=(20, 12))
+        for n, passo in enumerate(passos, 1):
+            tk.Label(body, text=f"{n}.  {passo}", bg=GLASS_BG,
+                     fg=TEXT, font=("DejaVu Sans", 15),
+                     wraplength=580, justify="left").pack(
+                         anchor="w", padx=24, pady=6)
+        if app and btn:
+            def abrir(a=app):
+                if ":" in a:
+                    app_id, panel = a.split(":", 1)
+                    self.app_definicoes(panel)
+                else:
+                    self.open_app(a)
+            tk.Button(body, text=btn + "  →", bg=self.accent,
+                      fg="white", borderwidth=0, padx=26, pady=13,
+                      font=("DejaVu Sans", 15, "bold"),
+                      command=abrir).pack(anchor="w", padx=24, pady=20)
+
     def app_ajuda(self):
         body = self.window("ajuda", "Ajuda", 640, 480)
         if body is None:
@@ -12191,20 +12561,28 @@ class Shell:
                 tk.Label(grid, text="Sem resultados.", bg=self.bg_dark,
                          fg=MUTED, font=("DejaVu Sans", 13)).pack(pady=20)
                 return
+            _simple = simple_mode_enabled()
+            _cols = 4 if _simple else 6
+            _icon = 96 if _simple else 76
             for i, (app_id, icon, name) in enumerate(shown):
                 cell = tk.Frame(grid, bg=self.bg_dark, cursor="hand2",
-                                width=130, height=120)
-                cell.grid(row=i // 6, column=i % 6, padx=14, pady=14)
-                ext_img = (self._ext_icon_image(app_id, 76)
+                                width=170 if _simple else 130,
+                                height=150 if _simple else 120)
+                cell.grid(row=i // _cols, column=i % _cols,
+                          padx=14, pady=14)
+                ext_img = (self._ext_icon_image(app_id, _icon)
                            if app_id.startswith("ext:") else None)
                 if ext_img is not None:
                     tk.Label(cell, image=ext_img, bg=self.bg_dark,
                              cursor="hand2", borderwidth=0).pack()
                 else:
                     self._icon_label(cell, self._app_icon_id(app_id), icon,
-                                     76, self.bg_dark, 30).pack()
+                                     _icon, self.bg_dark,
+                                     38 if _simple else 30).pack()
                 tk.Label(cell, text=name, bg=self.bg_dark, fg=TEXT,
-                         font=("DejaVu Sans", 10), wraplength=120).pack(pady=4)
+                         font=("DejaVu Sans", 14 if _simple else 10,
+                               "bold" if _simple else "normal"),
+                         wraplength=160 if _simple else 120).pack(pady=4)
                 win = self.windows.get(app_id)
                 if win is not None and win.winfo_exists():
                     tk.Label(cell, bg=self.bg_dark,
@@ -13449,7 +13827,7 @@ def app_config_inicial(self):
     win.configure(bg=self.bg_dark)
     win.grab_set()
     state = {"step": 0, "account": "local", "diag": False,
-             "game": "minecraft"}
+             "game": "minecraft", "experiencia": "normal"}
     card_cv, card = self._rounded(win, 680, 560, 36, "#1c1c20")
     card_cv.place(relx=0.5, rely=0.5, anchor="center")
     title = tk.Label(card, text="", bg=GLASS_BG, fg="white",
@@ -13486,6 +13864,17 @@ def app_config_inicial(self):
         step = state["step"]
         if step == 0:
             title.config(text="Bem-vindo ao C_A OS 👋")
+            sub.config(text="Como queres o ambiente de trabalho? "
+                            "Podes mudar depois nas Definições.")
+            option("🪟  Como o Windows (barra de tarefas, "
+                   "Office e Solitaire da Microsoft)",
+                   "experiencia", "windows")
+            option("💻  C_A normal (dock e Launchpad)",
+                   "experiencia", "normal")
+            option("🏠  Muito simples (Modo Fácil, botões grandes)",
+                   "experiencia", "facil")
+        elif step == 1:
+            title.config(text="A tua conta")
             sub.config(text="Como queres usar o teu utilizador?")
             option("👤  Utilizador local (só neste PC)", "account", "local")
             option("☁  Conta C_A (Firebase, sincroniza)", "account",
@@ -13493,7 +13882,7 @@ def app_config_inicial(self):
             name_entry.pack(pady=8, ipady=9)
             name_entry.delete(0, "end")
             name_entry.insert(0, self.cfg.get("profile_name") or "")
-        elif step == 1:
+        elif step == 2:
             title.config(text="Diagnósticos")
             sub.config(text="Se algo correr mal, queres que o C_A OS "
                             "prepare diagnósticos para enviares? "
@@ -13508,7 +13897,7 @@ def app_config_inicial(self):
             for gid, (label, _prof) in DEFAULT_GAMES.items():
                 option(label, "game", gid)
     def finish():
-        nome = name_entry.get().strip()[:40] if state["step"] == 0 else ""
+        nome = name_entry.get().strip()[:40] if state["step"] == 1 else ""
         if nome:
             self.cfg["profile_name"] = nome
         self.cfg["account_type"] = state["account"]
@@ -13518,6 +13907,17 @@ def app_config_inicial(self):
         self.cfg["gaming_profile"] = profile
         self.cfg["setup_done"] = True
         self.cfg["assistant_intro_done"] = True
+        self.cfg["experiencia"] = state["experiencia"]
+        _easy = easy_setup_choices(state["experiencia"])
+        self.cfg["desktop_mode"] = _easy["desktop_mode"]
+        if _easy["simple_mode"]:
+            try:
+                subprocess.run(["cao-simples", "ligar"],
+                               capture_output=True, timeout=5)
+            except Exception:
+                pass
+            self.cfg["large_text"] = True
+            self.cfg["font_factor"] = _easy["font_factor"]
         save_config(self.cfg)
         if profile:
             try:
@@ -13528,7 +13928,20 @@ def app_config_inicial(self):
                 pass
         win.grab_release()
         win.destroy()
-        if state["account"] == "firebase":
+        if state["experiencia"] == "windows":
+            self.notify("Como o Windows",
+                        "Barra de tarefas em baixo com Word, Excel, "
+                        "PowerPoint, Outlook e Solitaire da "
+                        "Microsoft. A reiniciar o ambiente…",
+                        "msoffice")
+            self.root.after(800, self._restart_shell)
+        elif state["experiencia"] == "facil":
+            self._dock_sig = None
+            self._rebuild_dock()
+            self.open_app("iniciofacil")
+            self.notify("Modo Fácil", "Tudo pronto! Carrega num "
+                        "botão grande para começar.", "iniciofacil")
+        elif state["account"] == "firebase":
             self._open_url("https://jeronymusanonymus.github.io/"
                            "caoatrevido_os/conta.html")
             self.notify("Conta C_A", "Entra na tua conta no browser; "
@@ -13536,14 +13949,18 @@ def app_config_inicial(self):
         else:
             self.notify("C_A OS", f"Tudo pronto! Jogo: {label}.")
     def nxt():
-        if state["step"] == 0:
+        if state["step"] == 1:
             nome = name_entry.get().strip()[:40]
             if nome:
                 self.cfg["profile_name"] = nome
-        if state["step"] < 2:
+        # Modo Facil/Windows salta a pergunta do jogo (passo 3).
+        last = 2 if state["experiencia"] in ("facil", "windows") else 3
+        if state["step"] < last:
             state["step"] += 1
             render()
         else:
+            if state["experiencia"] in ("facil", "windows"):
+                state["game"] = "nenhum"
             finish()
     tk.Button(nav, text="Continuar →", command=nxt, bg=self.accent,
               fg="white", borderwidth=0, padx=30, pady=13,
