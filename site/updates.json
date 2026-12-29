@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.12.47",
-  "build": 116
+  "versao": "27.12.48",
+  "build": 117
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.48",
+   "build": 117,
+   "titulo": "Versao 27.12.48 - Pixlet-Go nativo sem Python no C_A OS",
+   "descricao": "Pixlet-Go sem Python, dentro do C_A OS. O navegador do Miguel (MCAI14/Pixlet-Go) foi reescrito em C++ com Qt6 WebEngine (motor Chromium): separadores, barra de endereco/pesquisa, favoritos, historico, janela privada, downloads, zoom, procurar na pagina e os atalhos pixgo://home|login|search-motor|developer. Acabou o venv com PySide6 e o qt_browser.py: na ISO nova o binario vem compilado (/usr/local/lib/pixlet-go/Pixlet-Go, compilado no build da imagem); numa instalacao antiga, a primeira abertura do cao-pixlet-go compila a partir do codigo-fonte incluido em /usr/local/share/pixlet-go/native (cmake/g++/Qt6 Debian, registo em ~/.cache/pixlet-go-build.log) e guarda em ~/.local. cao-pixlet-go estado|instalar|[URL]. Apresenta-se aos sites como Pixlet-Go + C_A OS (identidade 27.12.44). Dados so neste aparelho; nunca guarda palavras-passe. Honesto: provado em testes (helpers de URL em C++ puro, launcher, sincronizacao por update); a compilacao Qt completa e a abertura no PC real ficam para o proximo trigger de ISO / primeiro clique apos o update, porque aqui nao ha Qt6 WebEngine para compilar. A ISO atual ainda e a 27.12.45; o Pixlet-Go nativo entra pelo C_A Update e compilado na ISO no proximo trigger."
+  },
   {
    "versao": "27.12.47",
    "build": 116,
@@ -426,6 +432,6 @@
    "texto": "Backlog: Simon e Reflexo offline na app (cache v32) + acessibilidade no OS (texto, contraste, cursor, reduzir movimento)."
   }
  ],
- "versao": "27.12.18",
- "build": 86
+ "versao": "27.12.48",
+ "build": 117
 }

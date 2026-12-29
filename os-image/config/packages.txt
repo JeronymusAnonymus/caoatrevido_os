@@ -208,3 +208,10 @@ libreoffice-writer
 libreoffice-calc
 libreoffice-impress
 aisleriot
+
+# 27.12.48: Pixlet-Go nativo (C++/Qt6 WebEngine, sem Python).
+# O binario e compilado no chroot (chroot-setup.sh); as ferramentas
+# de compilacao sao removidas depois, ficam so as libs runtime.
+cmake
+g++
+qt6-webengine-dev

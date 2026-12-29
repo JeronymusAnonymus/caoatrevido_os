@@ -25,15 +25,15 @@ class Test271246(unittest.TestCase):
 
     def test_versao_e_documentacao(self):
         v = json.loads((ROOT / "os-image/VERSION.json").read_text())
-        self.assertEqual((v["version"], v["build"]), ("27.12.47", 116))
+        self.assertEqual((v["version"], v["build"]), ("27.12.48", 117))
         u = json.loads((ROOT / "site/updates.json").read_text())
-        self.assertEqual(u["atual"], {"versao": "27.12.47", "build": 116})
-        self.assertEqual(u["atualizacoes"][0]["versao"], "27.12.47")
-        self.assertEqual(u["atualizacoes"][1]["versao"], "27.12.46")
+        self.assertEqual(u["atual"], {"versao": "27.12.48", "build": 117})
+        self.assertEqual(u["atualizacoes"][0]["versao"], "27.12.48")
+        self.assertEqual(u["atualizacoes"][1]["versao"], "27.12.47")
         for rel in ("site/atualizacoes.html",
                     "os-image/config/rootfs-overlay/usr/share/cao/atualizacoes.html"):
             self.assertIn('id="versao-27.12.46"', (ROOT / rel).read_text())
-        self.assertIn("27.12.47 · build 116",
+        self.assertIn("27.12.48 · build 117",
                       (ROOT / "site/descarregar.html").read_text())
 
     def test_modo_windows_escolha(self):

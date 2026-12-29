@@ -29,6 +29,29 @@ if ! apt-get install -y --no-install-recommends -o Dpkg::Options::=--force-confd
 fi
 apt-get clean
 
+# --- Pixlet-Go nativo (27.12.48, sem Python) ----------------------------
+# Compila o navegador C++/Qt6 do Miguel a partir do fonte do overlay
+# e instala o binario; depois remove as ferramentas de compilacao
+# (runtime Qt fica, marcado manual). Falha = aviso, build continua
+# e o cao-pixlet-go compila na primeira abertura.
+if [ -f /usr/local/share/pixlet-go/native/CMakeLists.txt ]; then
+    if cmake -S /usr/local/share/pixlet-go/native -B /tmp/pixlet-build \
+            -DCMAKE_BUILD_TYPE=Release && \
+       cmake --build /tmp/pixlet-build -j"$(nproc 2>/dev/null || echo 2)"; then
+        mkdir -p /usr/local/lib/pixlet-go
+        install -m 755 /tmp/pixlet-build/Pixlet-Go /usr/local/lib/pixlet-go/Pixlet-Go
+        echo "Pixlet-Go nativo compilado e instalado."
+    else
+        echo "AVISO: Pixlet-Go nativo nao compilou no build da ISO." >&2
+    fi
+    rm -rf /tmp/pixlet-build
+    apt-mark manual libqt6webenginewidgets6 libqt6webenginecore6 \
+        libqt6widgets6 libqt6gui6 libqt6core6 2>/dev/null || true
+    apt-get purge -y cmake g++ qt6-webengine-dev >/dev/null 2>&1 || true
+    apt-get autoremove -y >/dev/null 2>&1 || true
+    apt-get clean
+fi
+
 # --- Wallpaper predefinido (gerado, nao commitado) -----------------------
 # O PNG nao entra no git (publicacao snapshot e so texto): compoe-se
 # aqui com PIL a partir de config/make-wallpaper.py (skin em base64).

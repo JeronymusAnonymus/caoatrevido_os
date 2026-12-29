@@ -477,7 +477,12 @@ def sync_overlay(overlay, dest_root=Path("/")):
                 "usr/share/cao/kernel/VERSION",
                 "etc/profile.d/cao-terminal.sh",
                 "usr/share/xsessions/cao.desktop",
-                "etc/sysctl.d/99-cao-seguranca.conf"):
+                "etc/sysctl.d/99-cao-seguranca.conf",
+                "usr/share/applications/cao-pixlet-go.desktop",
+                "usr/local/share/pixlet-go/native/CMakeLists.txt",
+                "usr/local/share/pixlet-go/native/src/main.cpp",
+                "usr/local/share/pixlet-go/native/src/url_utils.h",
+                "usr/local/share/pixlet-go/native/tests/test_url_utils.cpp"):
         src = overlay / rel
         if src.exists():
             dst = dest_root / rel

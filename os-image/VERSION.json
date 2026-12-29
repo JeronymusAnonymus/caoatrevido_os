@@ -1,9 +1,9 @@
 {
- "build": 116,
+ "build": 117,
  "channel": "stable",
- "description": "Suporte QVET (o QVETWS da clinica) no Modo Como o Windows. O QVET e o programa de gestao de clinicas veterinarias na nuvem (Go QVET), nao um programa Windows instalado: nova app QVET Clinica fixada na barra de tarefas e no ambiente de trabalho, ao lado do Office e do Solitaire da Microsoft, que abre o acesso oficial go.qvet.net em janela de app (sem separadores), com a sessao guardada no perfil do browser. Comando cao-qvet estado|abrir|url: se a clinica tiver endereco proprio, cao-qvet url https://clinica.qvet.net guarda-o (validado: so HTTPS em qvet.net ou subdominio qvet.net, para nao abrir sites falsos) e cao-qvet url predefinido repoe o oficial; o C_A OS nunca guarda a palavra-passe do QVET. Imprimir receitas/faturas usa o CUPS ja incluido (Definicoes > Impressoras). Precisa de internet e da conta QVET da clinica; os dados ficam no QVET, nao no C_A OS. Provado em testes (URL oficial, validacao de endereco, app fixada); falta confirmar com o login real da clinica e a impressora dela. A ISO atual ainda e a 27.12.45; o QVET entra pelo C_A Update e na ISO no proximo trigger.",
+ "description": "Pixlet-Go sem Python, dentro do C_A OS. O navegador do Miguel (MCAI14/Pixlet-Go) foi reescrito em C++ com Qt6 WebEngine (motor Chromium): separadores, barra de endereco/pesquisa, favoritos, historico, janela privada, downloads, zoom, procurar na pagina e os atalhos pixgo://home|login|search-motor|developer. Acabou o venv com PySide6 e o qt_browser.py: na ISO nova o binario vem compilado (/usr/local/lib/pixlet-go/Pixlet-Go, compilado no build da imagem); numa instalacao antiga, a primeira abertura do cao-pixlet-go compila a partir do codigo-fonte incluido em /usr/local/share/pixlet-go/native (cmake/g++/Qt6 Debian, registo em ~/.cache/pixlet-go-build.log) e guarda em ~/.local. cao-pixlet-go estado|instalar|[URL]. Apresenta-se aos sites como Pixlet-Go + C_A OS (identidade 27.12.44). Dados so neste aparelho; nunca guarda palavras-passe. Honesto: provado em testes (helpers de URL em C++ puro, launcher, sincronizacao por update); a compilacao Qt completa e a abertura no PC real ficam para o proximo trigger de ISO / primeiro clique apos o update, porque aqui nao ha Qt6 WebEngine para compilar. A ISO atual ainda e a 27.12.45; o Pixlet-Go nativo entra pelo C_A Update e compilado na ISO no proximo trigger.",
  "min_version": "0.1",
- "version": "27.12.47",
+ "version": "27.12.48",
  "hardware_requirements": {
   "arch": [
    "x86_64",
