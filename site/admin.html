@@ -119,6 +119,31 @@
           <button type="button" class="button" id="admin-panel-firestore">Firestore rules</button>
           <button type="button" class="button" id="admin-panel-rtdb">Realtime Database rules</button>
         </p>
+        <h3>Regras: versão do repo vs publicada (Batch E)</h3>
+        <p id="admin-regras-info" role="status">A ler o manifest das regras…</p>
+        <p>
+          <a class="button" target="_blank" rel="noopener"
+             href="https://console.firebase.google.com/project/pixelcloudarchive/firestore/rules">Firebase Console — Firestore</a>
+          <a class="button" target="_blank" rel="noopener"
+             href="https://console.firebase.google.com/project/pixelcloudarchive/database/pixelcloudarchive-default-rtdb/rules">Firebase Console — RTDB</a>
+          <button type="button" class="button" id="admin-regras-workflow">Workflow regras (.txt)</button>
+        </p>
+        <p>Copiar em partes (telemóvel): escolhe Firestore ou RTDB
+        acima e depois copia parte a parte, colando por ordem na
+        Console (parte 1, depois a 2 no fim, etc.).</p>
+        <p id="admin-regras-partes"></p>
+        <label for="admin-regras-colado">Comparar: cola aqui as regras que estão agora na Console</label>
+        <textarea id="admin-regras-colado" rows="6"
+          style="width:100%;font-family:monospace"
+          placeholder="Cola aqui o texto atual da Console e carrega Comparar…"></textarea>
+        <p>
+          <button type="button" class="button" id="admin-regras-comparar">Comparar com o repo</button>
+          <span id="admin-regras-diff" role="status"></span>
+        </p>
+        <p class="honest-note">A Muse não guarda nenhuma chave do
+        Firebase. Publicar continua a ser colar na tua Console, ou
+        o workflow do GitHub com a chave guardada só como secret
+        teu (guia no botão Workflow regras).</p>
         <p id="admin-panel-status" role="status">Escolhe um ficheiro acima.</p>
         <label for="admin-panel-text">Conteúdo</label>
         <textarea id="admin-panel-text" rows="18" readonly

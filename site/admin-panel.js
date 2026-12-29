@@ -113,7 +113,9 @@ async function loadRules(file, label) {
   try {
     const response = await fetch(file, { cache: "no-store" });
     if (!response.ok) throw new Error(String(response.status));
-    show(label, await response.text());
+    const text = await response.text();
+    show(label, text);
+    renderParts(text, label);
   } catch (error) {
     const status = $("admin-panel-status");
     if (status) status.textContent = `Não consegui ler ${file} (${error.message}).`;
@@ -152,9 +154,94 @@ function wire() {
   });
 }
 
+
+// ---- Batch E: regras repo vs publicado (manifest + hash + partes) ----
+async function sha256Hex(text) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function renderParts(text, name) {
+  const holder = $("admin-regras-partes");
+  if (!holder) return;
+  holder.textContent = "";
+  const lines = text.split("\n");
+  const size = 300;
+  const total = Math.ceil(lines.length / size);
+  for (let i = 0; i < total; i++) {
+    const chunk = lines.slice(i * size, (i + 1) * size).join("\n");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button";
+    button.textContent = `Copiar parte ${i + 1}/${total}`;
+    button.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(chunk); }
+      catch (error) { show(name, chunk); }
+      const status = $("admin-panel-status");
+      if (status) status.textContent =
+        `${name}: parte ${i + 1}/${total} copiada (${chunk.split("\n").length} linhas). Cola por ordem na Console.`;
+    });
+    holder.append(button, document.createTextNode(" "));
+  }
+}
+
+async function loadRulesInfo() {
+  const info = $("admin-regras-info");
+  if (!info) return;
+  try {
+    const manifest = await (await fetch("regras-manifest.json",
+      { cache: "no-store" })).json();
+    const rows = [];
+    for (const [key, file] of [["firestore", "firestore.rules"],
+                               ["rtdb", "realtime-database.rules.json"]]) {
+      const text = await (await fetch(file, { cache: "no-store" })).text();
+      const hash = await sha256Hex(text);
+      const pub = manifest.published[key];
+      const same = hash === pub.sha256;
+      rows.push(`${key === "firestore" ? "Firestore" : "RTDB"}: repo ` +
+        `${text.split("\n").length - 1} linhas · sha256 ${hash.slice(0, 12)}… · ` +
+        (same ? `igual ao publicado (${pub.publishedAt}) ✓`
+              : `DIFERENTE do publicado registado (${pub.lines} linhas, ${pub.publishedAt}) — publicar ou atualizar o manifest`));
+    }
+    info.textContent = rows.join("  |  ");
+  } catch (error) {
+    info.textContent = `Não consegui ler o manifest das regras (${error.message}).`;
+  }
+}
+
+function wireRules() {
+  const workflow = $("admin-regras-workflow");
+  if (workflow) workflow.addEventListener("click", () =>
+    loadRules("firebase-rules-workflow.txt", "firebase-rules-workflow.txt"));
+  const compare = $("admin-regras-comparar");
+  if (compare) compare.addEventListener("click", () => {
+    const pasted = ($("admin-regras-colado") || {}).value || "";
+    const out = $("admin-regras-diff");
+    if (!currentText) {
+      out.textContent = "Escolhe primeiro Firestore ou RTDB acima.";
+      return;
+    }
+    if (!pasted.trim()) {
+      out.textContent = "Cola primeiro o texto atual da Console.";
+      return;
+    }
+    const repo = new Set(currentText.split("\n").map((l) => l.trim()));
+    const live = new Set(pasted.split("\n").map((l) => l.trim()));
+    const added = [...repo].filter((l) => l && !live.has(l)).length;
+    const removed = [...live].filter((l) => l && !repo.has(l)).length;
+    out.textContent = added === 0 && removed === 0
+      ? "Igual ao repo ✓ (linhas únicas comparadas)."
+      : `Repo tem ${added} linha(s) que a Console não tem; Console tem ${removed} que o repo não tem.`;
+  });
+  loadRulesInfo();
+}
+
 const panel = $("admin-panel");
 if (panel) {
   wire();
+  wireRules();
   onAuthStateChanged(auth, (user) => {
     panel.hidden = !(user && user.uid === ADMIN_UID);
   });

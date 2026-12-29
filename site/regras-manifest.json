@@ -1,0 +1,26 @@
+{
+  "project": "pixelcloudarchive",
+  "note": "Fonte de verdade no repo: site/firestore.rules + site/realtime-database.rules.json. published = versao colada/publicada pelo Miguel na Console. A 29 dez o repo Firestore tem 1472 linhas (Batch C: +profileLinks, ainda por colar) e o publicado e 1435 — o painel admin mostra DIFERENTE ate o Miguel colar/publicar e atualizar este manifest.",
+  "published": {
+    "firestore": {
+      "file": "site/firestore.rules",
+      "lines": 1435,
+      "sha256": "53a56c6b0e631e9119cb528e78dff74f9ed4a32a4aa42c111768b93d1ae0519c",
+      "publishedBy": "Miguel (colar no Firebase Console)",
+      "publishedAt": "2026-12-29",
+      "supersedes": "1178 linhas (23 dez 2026)",
+      "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/firestore/rules"
+    },
+    "rtdb": {
+      "file": "site/realtime-database.rules.json",
+      "lines": 265,
+      "sha256": "70361e43424caa6adf121c9dce592b6c104450ba9b4255b602d993c8904bb852",
+      "publishedBy": "Miguel (colar no Firebase Console)",
+      "publishedAt": "2026-12-23",
+      "supersedes": "253 linhas (sem publicStats)",
+      "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/database/pixelcloudarchive-default-rtdb/rules"
+    }
+  },
+  "validator": "python3 regras/validar_regras.py --manifest",
+  "deployBridge": "GitHub Actions com service account guardada SO como secret do GitHub pelo Miguel (ver regras/README.md). A Muse nunca guarda credenciais Firebase."
+}
