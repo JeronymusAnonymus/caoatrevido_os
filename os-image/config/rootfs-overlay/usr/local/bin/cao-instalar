@@ -64,6 +64,20 @@ if [ -n "$medium_src" ]; then
     pk=$(lsblk -no PKNAME "$medium_src" 2>/dev/null | head -1 || true)
     [ -n "$pk" ] && live_disk="/dev/$pk"
 fi
+# Instalacao sem pen (a partir do Windows): o meio live e uma particao
+# CAO-INSTALL no MESMO disco do Windows, criada pelo programa Windows
+# depois de encolher o C: com a ferramenta do proprio Windows. Nesse
+# caso (e so nesse: etiqueta CAO-INSTALL + cao.sempen=1 na linha de
+# comando do kernel) o disco live pode ser o destino, mas apenas no
+# modo "lado" (so espaco livre; Windows/ESP/CAO-INSTALL intocados).
+# Sem os dois sinais, a recusa antiga mantem-se intacta.
+SEM_PEN=0
+if [ -n "$live_part" ] && grep -qw 'cao.sempen=1' /proc/cmdline 2>/dev/null; then
+    if [ "$(blkid -o value -s LABEL "$live_part" 2>/dev/null)" = "CAO-INSTALL" ]; then
+        SEM_PEN=1
+    fi
+fi
+
 root_disk="" root_part=""
 root_src=$(findmnt -no SOURCE / 2>/dev/null || true)
 case "$root_src" in
@@ -83,7 +97,7 @@ part_number() { local rest="${2#$1}"; echo "${rest#p}"; }
 check_disk() {
     local dev="$1" size
     is_disk "$dev" || { echo "$dev não é um disco"; return 1; }
-    if [ -n "$live_disk" ] && [ "$dev" = "$live_disk" ]; then
+    if [ -n "$live_disk" ] && [ "$dev" = "$live_disk" ] && [ "$SEM_PEN" != "1" ]; then
         echo "$dev é o disco de onde o C_A OS arrancou (pen/ISO live). Recuso."; return 1
     fi
     if [ -n "$root_disk" ] && [ "$dev" = "$root_disk" ]; then
@@ -295,7 +309,17 @@ if [ "$TABLE_MODE" = "mbr" ]; then
 fi
 
 MODE="${CAO_INSTALLER_MODE:-}"
-if [ -z "$TEST_MODE" ]; then
+if [ -z "$TEST_MODE" ] && [ "$SEM_PEN" = "1" ]; then
+    echo "Como queres instalar?"
+    echo "  1) Instalar ao lado do Windows (dual-boot, so no espaco livre)"
+    echo "  0) Cancelar e voltar ao Windows"
+    printf "Opção [1/0]: "
+    read -r OPT
+    case "$OPT" in
+        1) MODE=particao ;;
+        *) die "cancelado (nada foi alterado; reinicia para voltar ao Windows)" ;;
+    esac
+elif [ -z "$TEST_MODE" ]; then
     echo "Como queres instalar?"
     if [ -n "$EXISTING_OS" ]; then
         echo "  1) Instalar ao lado de $EXISTING_OS (dual-boot, só no espaço livre)"
@@ -313,11 +337,28 @@ if [ -z "$TEST_MODE" ]; then
     esac
 fi
 case "$MODE" in lado|particao|apagar) ;; *) die "modo inválido: '$MODE' (lado|particao|apagar)" ;; esac
+if [ "$SEM_PEN" = "1" ]; then
+    # Sem pen: nunca apagar nem formatar particoes do disco do Windows.
+    [ "$MODE" = "particao" ] || die "instalacao sem pen: so a particao preparada pelo programa Windows e permitida. Recuso '$MODE'."
+    [ "$DISK" = "$live_disk" ] || die "instalacao sem pen: o destino tem de ser o disco do Windows ($live_disk). Recuso $DISK."
+    [ "$LABEL" = "gpt" ] || die "instalacao sem pen: precisa de tabela GPT (este disco: ${LABEL:-nenhuma}). Recuso."
+    [ -n "$EXISTING_ESP" ] || die "instalacao sem pen: nao encontrei a particao EFI (ESP). Nada foi alterado; volta ao Windows e usa Desfazer."
+    [ "$WINDOWS_EFI" = "1" ] || die "instalacao sem pen: nao confirmei o bootloader do Windows na ESP. Nada foi alterado; volta ao Windows e usa Desfazer."
+    echo "Instalacao sem pen detetada: instalo so na particao preparada pelo Windows."
+    echo "Windows, ESP e CAO-INSTALL nao sao formatados; CAO-INSTALL fica como recuperacao."
+fi
 [ -n "$TEST_MODE" ] && say "MODO DE TESTE: modo $MODE"
 
 ENCRYPT=0 PASSPHRASE=""
+if [ "$SEM_PEN" = "1" ]; then
+    echo "Sem pen (prototipo): instalacao sem encriptacao LUKS."
+    echo "A encriptacao volta quando o programa Windows preparar /boot+raiz separados."
+fi
 if [ -n "$TEST_MODE" ]; then
     [ "${CAO_INSTALLER_ENCRYPT:-}" = "1" ] && ENCRYPT=1
+    [ "$SEM_PEN" = "1" ] && [ "$ENCRYPT" = "1" ] && die "sem pen: LUKS ainda nao suportado neste prototipo"
+elif [ "$SEM_PEN" = "1" ]; then
+    ENCRYPT=0
 else
     echo
     echo "Encriptar o disco do C_A OS (LUKS2)?"
@@ -493,7 +534,23 @@ prepare_particao() {
     case "$LABEL" in gpt|dos) ;; *) die "escolher partição precisa de tabela GPT ou MBR (este disco: ${LABEL:-nenhuma}). Recuso layouts desconhecidos." ;; esac
     show_partitions "$DISK"; echo
     local PART=""
-    if [ -n "$TEST_MODE" ]; then
+    if [ "$SEM_PEN" = "1" ]; then
+        # A particao destino foi criada (sem formatar) pelo programa
+        # Windows; o UniqueId GPT dela esta no CAO-SEM-PEN.json do meio
+        # live. Sem correspondencia exata, recuso: nunca adivinhar.
+        local root_uuid
+        root_uuid=$(python3 -c '
+import json
+try:
+    print(json.load(open("/run/live/medium/CAO-SEM-PEN.json")).get("rootUniqueId","").strip("{}"))
+except Exception:
+    print("")
+' 2>/dev/null)
+        [ -n "$root_uuid" ] || die "sem pen: CAO-SEM-PEN.json sem rootUniqueId. Nada foi alterado; volta ao Windows e usa Desfazer."
+        PART=$(lsblk -lnpo NAME,PARTUUID "$DISK" | awk -v u="$root_uuid" 'tolower($2)==tolower(u){print $1}')
+        [ -n "$PART" ] || die "sem pen: particao preparada ($root_uuid) nao encontrada em $DISK. Nada foi alterado."
+        say "Sem pen: particao preparada pelo Windows: $PART"
+    elif [ -n "$TEST_MODE" ]; then
         PART="${CAO_INSTALLER_PART:-}"
         [ -n "$PART" ] || die "modo de teste (particao) sem CAO_INSTALLER_PART"
         say "MODO DE TESTE: partição escolhida $PART"
@@ -526,6 +583,13 @@ prepare_particao() {
         || die "$PART tem menos de 8 GB. Recuso."
     local pfstype plabel
     pfstype=$(lsblk -dno FSTYPE "$PART"); plabel=$(lsblk -dno LABEL "$PART")
+    if [ "$SEM_PEN" = "1" ]; then
+        case "$pfstype" in
+            ""|ext4) ;;
+            *) die "sem pen: a particao preparada tem filesystem '$pfstype' inesperado. Recuso formatar." ;;
+        esac
+        [ "$PART" != "$EXISTING_ESP" ] || die "sem pen: destino e a ESP. Recuso."
+    fi
     confirm_or_die "⚠️  Vou FORMATAR só $PART ($(gib "$psize") GiB, ${pfstype:-sem filesystem}${plabel:+, etiqueta $plabel}) em $DISK. Tudo o que está NESSA partição perde-se; as vizinhas ficam intactas. Faz cópia de segurança do que importa."
     if [ "$TABLE_MODE" = "mbr" ]; then
         say "MBR: sem ESP; o GRUB i386-pc vai para o MBR de $DISK (menu lista os outros sistemas)"
@@ -752,8 +816,10 @@ echo
 echo "✅ C_A OS instalado em $DISK (modo: $MODE, tabela: $TABLE_MODE$([ "$ENCRYPT" = 1 ] && echo ', raiz encriptada LUKS2'))."
 [ "$TABLE_MODE" = "mbr" ] && echo "   Arranca em modo BIOS/Legacy (CSM) a partir deste disco; firmware só-UEFI não o vê."
 case "$MODE" in
-    lado)     echo "   Reinicia sem a pen: o menu GRUB deixa escolher entre o C_A OS e ${EXISTING_OS:-o outro sistema}." ;;
-    particao) echo "   Reinicia sem a pen: o menu GRUB mostra o C_A OS e os outros sistemas detetados." ;;
+    lado)     echo "   Reinicia sem a pen: o menu GRUB deixa escolher entre o C_A OS e ${EXISTING_OS:-o outro sistema}."
+              ;;
+    particao) echo "   Reinicia sem a pen: o menu GRUB mostra o C_A OS e os outros sistemas detetados."
+              [ "$SEM_PEN" = "1" ] && echo "   A particao CAO-INSTALL ficou como recuperacao. No Windows, Desfazer remove-a e devolve esses 4 GiB ao C: (nao remove o C_A OS instalado)." ;;
     apagar)   echo "   Reinicia e tira a pen: o PC arranca do disco, direto para o C_A OS." ;;
 esac
 [ "$ENCRYPT" = 1 ] && echo "   No arranque pede a palavra-passe de desbloqueio. Sem ela, os dados não abrem — não há recuperação."
