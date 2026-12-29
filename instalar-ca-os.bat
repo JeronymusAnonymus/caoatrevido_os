@@ -178,9 +178,9 @@ echo    a^) Desliga o PC, mantem a pen ligada e volta a ligar.
 echo    b^) Carrega repetidamente a tecla do menu de arranque:
 echo       Dell/Lenovo F12 - HP Esc ou F9 - Asus Esc ou F8 - Acer F12
 echo    c^) Escolhe a entrada USB/UEFI da pen.
-echo    d^) Se nao arrancar, entra na BIOS/UEFI e desliga
-echo       Secure Boot (esta ISO ainda nao e assinada), guarda
-echo       as alteracoes e tenta outra vez.
+echo    d^) Secure Boot pode ficar ligado (ISO assinada via
+echo       shim Debian/Microsoft). Se a pen abrir o Windows,
+echo       escolhe a entrada UEFI da pen no menu de arranque.
 pause
 echo.
 echo 3) TESTAR E INSTALAR

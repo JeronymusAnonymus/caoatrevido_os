@@ -211,8 +211,9 @@ EOF
       Dell/Lenovo F12 · HP Esc ou F9 · Asus Esc ou F8 · Acer F12.
       Mac Intel: mantem Option (Alt) ao ligar e escolhe a pen.
    c) Escolhe a entrada USB/UEFI da pen.
-   d) Se nao arrancar, entra na BIOS/UEFI e desliga Secure Boot
-      (esta ISO ainda nao e assinada), guarda e tenta outra vez.
+   d) Secure Boot pode ficar ligado (ISO assinada via shim
+      Debian/Microsoft). Se a pen abrir o Windows, escolhe a
+      entrada UEFI da pen no menu de arranque.
 
 3) TESTAR E INSTALAR
    a) Primeiro testa em modo live, sem instalar.

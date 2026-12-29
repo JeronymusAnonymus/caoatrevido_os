@@ -700,18 +700,18 @@ if [ "$TABLE_MODE" = "mbr" ]; then
     sfdisk --activate "$DISK" "$BOOT_NUM" >/dev/null 2>&1 \
         || say "aviso: não marquei a partição $BOOT_NUM como arrancável (o GRUB no MBR chega na maioria das BIOS)"
 elif [ "$ESP_EXISTING" = 1 ]; then
-    if ! chroot "$TARGET_MNT" grub-install --target=x86_64-efi \
+    if ! chroot "$TARGET_MNT" grub-install --target=x86_64-efi --uefi-secure-boot \
         --efi-directory=/boot/efi --bootloader-id=C_A_OS >/dev/null 2>&1; then
         # Pen arrancada em modo BIOS: sem variáveis EFI para criar a
         # entrada NVRAM. Recurso --removable (substitui só o
         # EFI/BOOT/BOOTX64.EFI; o bootloader do Windows fica intacto).
         say "aviso: sem variáveis EFI (pen em modo BIOS?); GRUB em modo removível"
-        chroot "$TARGET_MNT" grub-install --target=x86_64-efi \
+        chroot "$TARGET_MNT" grub-install --target=x86_64-efi --uefi-secure-boot \
             --efi-directory=/boot/efi --bootloader-id=C_A_OS --removable >/dev/null \
             || die "grub-install (UEFI) falhou"
     fi
 else
-    chroot "$TARGET_MNT" grub-install --target=x86_64-efi \
+    chroot "$TARGET_MNT" grub-install --target=x86_64-efi --uefi-secure-boot \
         --efi-directory=/boot/efi --bootloader-id=C_A_OS --removable >/dev/null \
         || die "grub-install (UEFI) falhou"
     chroot "$TARGET_MNT" grub-install --target=i386-pc "$DISK" >/dev/null \

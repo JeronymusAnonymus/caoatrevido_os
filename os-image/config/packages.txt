@@ -32,6 +32,9 @@ e2fsprogs
 rsync
 grub-pc-bin
 grub-efi-amd64-bin
+# Secure Boot: shim assinado Microsoft + GRUB assinado Debian
+shim-signed
+grub-efi-amd64-signed
 efibootmgr
 grub2-common
 parted

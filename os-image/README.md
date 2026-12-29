@@ -162,9 +162,8 @@ dividido em `/boot` + raiz LUKS (só esse espaço muda).
 > morrer). Se o Windows usa **BitLocker**, suspende-o primeiro
 > (Definições → Privacidade e segurança → Encriptação do
 > dispositivo) e guarda a chave de recuperação — o dual-boot pode
-> fazer o Windows pedi-la. **Secure Boot:** a ISO/GRUB não são
-> assinados; em PCs com Secure Boot ativo pode ser preciso
-> desligá-lo no firmware (ver limites).
+> fazer o Windows pedi-la. **Secure Boot:** desde a 27.12.45 a ISO usa shim assinado pela
+> Microsoft + GRUB assinado pela Debian; pode ficar ligado (ver limites).
 >
 > ⚠️ **Encriptação:** se esqueceres a palavra-passe de desbloqueio,
 > os dados perdem-se para sempre. Não há recuperação nem porta dos
@@ -272,9 +271,10 @@ no Desktop/Terminal C_A, como antes.
   MediaTek/Marvell), mas alguns adaptadores — sobretudo USB baratos
   e modelos muito recentes — podem continuar sem driver/firmware.
   Redes empresariais (WPA2-Enterprise/802.1X) não estão no `cao-wifi`.
-- **Secure Boot:** a ISO arranca em BIOS e UEFI, mas não é assinada
-  para Secure Boot; em PCs com Secure Boot ativo pode ser preciso
-  desligá-lo no firmware.
+- **Secure Boot:** desde a 27.12.45 a ISO arranca em BIOS e UEFI com
+  Secure Boot ligado (shim Microsoft -> GRUB Debian -> kernel Debian,
+  todos assinados). Não é assinatura C_A Studios; módulos fora da
+  Debian podem ser recusados com Secure Boot.
 - **Dual-boot/encriptação (fase 6):** o dual-boot foi provado em
   máquina virtual de ponta a ponta (menu GRUB com os dois sistemas,
   partição do Windows intacta); o modo partição + LUKS2 ainda **não
@@ -329,7 +329,7 @@ no Desktop/Terminal C_A, como antes.
 
 ## Fases seguintes (ideias)
 
-1. Assinatura Secure Boot e dual-boot em discos MBR (hoje recusado).
+1. Dual-boot em discos MBR (hoje recusado).
 2. Atualizações do C_A OS dentro da imagem/sistema instalado.
 3. Wayland e blur real no gráfico; som real em hardware.
 4. Hibernação com LUKS e desbloqueio por chave-ficheiro no instalador.

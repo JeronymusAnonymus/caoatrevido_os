@@ -85,7 +85,7 @@
       .dl-warn{background:#fff7ed;border:1px solid #fdba74;border-radius:14px;padding:1rem;max-width:880px;margin:1rem auto;color:#7c2d12}
     </style>
     <section class="dl-hero" aria-label="Descarregar o C_A OS">
-      <span class="dl-badge">Versão 27.12.44 · build 113</span>
+      <span class="dl-badge">Versão 27.12.45 · build 114</span>
       <h2>C_A OS Linux — ISO arrancável grátis</h2>
       <p>Testa em modo live ou instala no disco: dual-boot, partição à
       escolha ou apagar tudo. <strong>Novo na 27.6: discos não-GPT
@@ -95,8 +95,7 @@
       <a class="button" href="atualizacoes.html">O que mudou →</a>
       <a class="button" href="vm.html">Testar no browser</a></p>
       <p><small>ISO construída no GitHub Actions (release <code>iso-latest</code>).
-      Baseado em Debian, sem assinatura Secure Boot — desliga o Secure
-      Boot ou testa primeiro numa máquina virtual.</small></p>
+      Baseado em Debian, com Secure Boot: shim assinado pela Microsoft + GRUB assinado pela Debian — não precisas de desligar o Secure Boot.</small></p>
     </section>
 
     <section class="dl-steps"><h3>Instalar por APT (Debian/Ubuntu/C_A OS)</h3>
@@ -132,7 +131,7 @@ sudo apt install ca-launcher</pre>
       <ol>
         <li><strong>Descarrega a ISO</strong> no botão acima.</li>
         <li><strong>Grava numa pen</strong> com Rufus ou Ventoy (a pen é apagada).</li>
-        <li><strong>Arranca pela pen</strong> (menu de boot: F12/Esc/F8, conforme o PC; Secure Boot desligado).</li>
+        <li><strong>Arranca pela pen</strong> (menu de boot: F12/Esc/F8, conforme o PC; Secure Boot pode ficar ligado).</li>
         <li><strong>Testa em live</strong> e, quando estiveres pronto, corre <code>sudo cao-instalar</code> e segue as perguntas — ele mostra os discos, o sistema detetado e pede confirmação escrita antes de mexer.</li>
         <li><strong>Reinicia sem a pen.</strong> Em dual-boot MBR, o menu GRUB deixa escolher o outro sistema; em GPT/UEFI, escolhe <em>C_A_OS</em> no firmware se preciso.</li>
       </ol>
@@ -151,7 +150,7 @@ sudo apt install ca-launcher</pre>
       está disponível para descarregar. O foco é o <strong>C_A OS
       Linux</strong> acima; a app web e a conta C_A continuam a funcionar.</p>
     </section>
-  <section><h2>🪟🍎 Instalador para Windows e Mac</h2><p>Sem Rufus nem comandos: o instalador C_A descarrega a ISO, verifica o SHA-256, cria a pen USB com segurança (só pens removíveis, confirmação APAGAR, verificação por leitura) e guia o dual boot. Código em <code>installer-app/</code> no GitHub; binários nas Releases quando publicados. Não assinado: o Windows/Mac avisam na primeira abertura. Mac Apple Silicon não arranca esta ISO amd64.</p></section><section class="dl-steps"><h3>💿 Instalador leve (recomendado)</h3><p>Um ficheiro pequenino da <code>main</code> que descarrega a ISO oficial, verifica o SHA-256 e te guia passo a passo no Rufus (Windows) ou balenaEtcher/Ventoy (Linux/Mac). Não grava a pen nem apaga discos sozinho. A ISO da Release é de 18 dez — depois de instalar, abre Definições → C_A Update.</p><p><a class="button button-primary" href="https://raw.githubusercontent.com/JeronymusAnonymus/caoatrevido_os/main/instalar-ca-os.bat">⬇ Windows: instalar-ca-os.bat</a> <a class="button" href="https://raw.githubusercontent.com/JeronymusAnonymus/caoatrevido_os/main/instalar-ca-os.sh">⬇ Linux/Mac: instalar-ca-os.sh</a></p><p>Windows: duplo clique no <code>.bat</code>. Linux/Mac: <code>curl -LO https://raw.githubusercontent.com/JeronymusAnonymus/caoatrevido_os/main/instalar-ca-os.sh &amp;&amp; sh instalar-ca-os.sh</code>. Guia completo: <a href="https://github.com/JeronymusAnonymus/caoatrevido_os/blob/main/INSTALAR-CA-OS.md">INSTALAR-CA-OS.md</a>.</p></section></main>
+  <section><h2>🪟🍎 Instalador para Windows e Mac</h2><p>Sem Rufus nem comandos: o instalador C_A descarrega a ISO, verifica o SHA-256, cria a pen USB com segurança (só pens removíveis, confirmação APAGAR, verificação por leitura) e guia o dual boot. Código em <code>installer-app/</code> no GitHub; binários nas Releases quando publicados. Não assinado: o Windows/Mac avisam na primeira abertura. Mac Apple Silicon não arranca esta ISO amd64.</p></section><section class="dl-steps"><h3>💿 Instalador leve (recomendado)</h3><p>Um ficheiro pequenino da <code>main</code> que descarrega a ISO oficial, verifica o SHA-256 e te guia passo a passo no Rufus (Windows) ou balenaEtcher/Ventoy (Linux/Mac). Não grava a pen nem apaga discos sozinho. Depois de instalar, abre Definições → C_A Update para ficar na versão mais recente.</p><p><a class="button button-primary" href="https://raw.githubusercontent.com/JeronymusAnonymus/caoatrevido_os/main/instalar-ca-os.bat">⬇ Windows: instalar-ca-os.bat</a> <a class="button" href="https://raw.githubusercontent.com/JeronymusAnonymus/caoatrevido_os/main/instalar-ca-os.sh">⬇ Linux/Mac: instalar-ca-os.sh</a></p><p>Windows: duplo clique no <code>.bat</code>. Linux/Mac: <code>curl -LO https://raw.githubusercontent.com/JeronymusAnonymus/caoatrevido_os/main/instalar-ca-os.sh &amp;&amp; sh instalar-ca-os.sh</code>. Guia completo: <a href="https://github.com/JeronymusAnonymus/caoatrevido_os/blob/main/INSTALAR-CA-OS.md">INSTALAR-CA-OS.md</a>.</p></section></main>
 
   <footer class="site-footer">
     <p><strong>C_A OS</strong> · feito pela C_A Studios</p>

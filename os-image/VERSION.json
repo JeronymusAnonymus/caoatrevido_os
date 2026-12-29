@@ -1,9 +1,9 @@
 {
- "build": 113,
+ "build": 114,
  "channel": "stable",
- "description": "Apps e sites passam a detetar C_A OS em vez de Linux generico. /etc/os-release e /etc/lsb-release gerados com a versao real (PRETTY_NAME C_A OS 27.12.44, ID=cao-os, ID_LIKE=debian) na ISO e sincronizados pelo cao-update em instalacoes existentes; sessao grafica define XDG_CURRENT_DESKTOP=C_A e DESKTOP_SESSION=cao com ficheiro de sessao C_A OS; Chrome/Chromium e Pixlet-Go apresentam User-Agent com token C_A OS (mantendo Linux e a versao real do Chrome para nao partir logins), desligavel com cao-identidade desligar; o site/app mostra C_A OS nos dispositivos. Honesto: o kernel continua Linux (uname diz Linux, base Debian assumida) e sites que leem so Sec-CH-UA-Platform/navigator.platform do Chrome continuam a dizer Linux sem compilar um Chromium proprio. Provado em testes; falta confirmar no PC real.",
+ "description": "ISO arranca com Secure Boot ligado: a pen no Lenovo IdeaPad Slim 3 do amigo abria o Windows porque o grub-mkrescue gerava um GRUB EFI nao assinado e o firmware rejeitava-o em silencio. A ISO passa a usar a cadeia assinada Debian: shim assinado pela Microsoft (EFI/BOOT/BOOTX64.EFI, aceite pelo firmware) -> GRUB assinado pela Debian -> kernel Debian assinado, com imagem ESP para El Torito UEFI, particao EFI GPT na pen gravada em modo DD e ficheiros EFI/BOOT no filesystem da ISO para o Rufus em modo ISO; BIOS/Legacy continua com GRUB i386-pc hibrido. O build confirma a assinatura PE do shim e do GRUB e falha se faltarem. O instalador cao-instalar passa a usar grub-install --uefi-secure-boot, por isso o sistema instalado tambem arranca com Secure Boot ligado. Honesto: nao e uma assinatura C_A Studios nem dispensa o shim da Debian/Microsoft - e a rota normal das distros Linux; modulos de kernel fora da Debian podem ser recusados com Secure Boot. Provado em testes e no build da ISO; falta confirmar na pen/PC real com Secure Boot ligado.",
  "min_version": "0.1",
- "version": "27.12.44",
+ "version": "27.12.45",
  "hardware_requirements": {
   "arch": [
    "x86_64",

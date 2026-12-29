@@ -1,2 +1,2 @@
-pedido: 2026-12-28 21:35 Europe/Lisbon
-motivo: ISO correcao conffile update-initramfs.conf force-confold
+pedido: 2026-12-29 09:18 Europe/Lisbon
+motivo: ISO Secure Boot shim assinado 27.12.45 (pen Lenovo abria Windows)

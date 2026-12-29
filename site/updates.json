@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.12.44",
-  "build": 113
+  "versao": "27.12.45",
+  "build": 114
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.45",
+   "build": 114,
+   "titulo": "Versao 27.12.45 - ISO com Secure Boot (shim assinado)",
+   "descricao": "ISO arranca com Secure Boot ligado: a pen no Lenovo IdeaPad Slim 3 do amigo abria o Windows porque o grub-mkrescue gerava um GRUB EFI nao assinado e o firmware rejeitava-o em silencio. A ISO passa a usar a cadeia assinada Debian: shim assinado pela Microsoft (EFI/BOOT/BOOTX64.EFI, aceite pelo firmware) -> GRUB assinado pela Debian -> kernel Debian assinado, com imagem ESP para El Torito UEFI, particao EFI GPT na pen gravada em modo DD e ficheiros EFI/BOOT no filesystem da ISO para o Rufus em modo ISO; BIOS/Legacy continua com GRUB i386-pc hibrido. O build confirma a assinatura PE do shim e do GRUB e falha se faltarem. O instalador cao-instalar passa a usar grub-install --uefi-secure-boot, por isso o sistema instalado tambem arranca com Secure Boot ligado. Honesto: nao e uma assinatura C_A Studios nem dispensa o shim da Debian/Microsoft - e a rota normal das distros Linux; modulos de kernel fora da Debian podem ser recusados com Secure Boot. Provado em testes e no build da ISO; falta confirmar na pen/PC real com Secure Boot ligado."
+  },
   {
    "versao": "27.12.44",
    "build": 113,

@@ -29,7 +29,7 @@ if [ "$(id -u)" -ne 0 ]; then
     echo "Erro: corre com sudo (debootstrap/chroot precisam de root)." >&2
     exit 1
 fi
-for tool in debootstrap mksquashfs grub-mkrescue xorriso; do
+for tool in debootstrap mksquashfs grub-mkimage xorriso mformat mcopy mmd; do
     command -v "$tool" >/dev/null || {
         echo "Erro: falta '$tool'. Instala: debootstrap squashfs-tools grub-pc-bin grub-efi-amd64-bin xorriso mtools" >&2
         exit 1
@@ -150,9 +150,90 @@ rm -f "$ISODIR/live/filesystem.squashfs"
 mksquashfs "$ROOTFS" "$ISODIR/live/filesystem.squashfs" \
     -comp zstd -e boot -e .cao-debootstrap-done -noappend -quiet
 
-# 6) ISO híbrida BIOS+UEFI --------------------------------------------------
+# 6) ISO híbrida BIOS+UEFI com Secure Boot --------------------------------
+# O grub-mkrescue gera um GRUB EFI NAO assinado: com Secure Boot
+# ligado (ex.: Lenovo IdeaPad Slim 3) o firmware rejeita a pen em
+# silencio e arranca o Windows, sem erro nenhum. Correcao: cadeia
+# assinada Debian - shim (assinado Microsoft, aceite pelo firmware)
+# -> GRUB assinado Debian -> kernel Debian assinado. Os binarios vem
+# dos pacotes shim-signed/grub-efi-amd64-signed dentro do rootfs.
 cp config/grub.cfg "$ISODIR/boot/grub/grub.cfg"
-grub-mkrescue -o "$ISO" "$ISODIR" -- -volid "CAO_OS_0_1" 2>/dev/null
+SHIM="$ROOTFS/usr/lib/shim/shimx64.efi.signed"
+GRUB_SIGNED="$ROOTFS/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed"
+MM="$ROOTFS/usr/lib/shim/mmx64.efi.signed"
+for f in "$SHIM" "$GRUB_SIGNED"; do
+    if [ ! -s "$f" ]; then
+        echo "Erro: binario EFI assinado em falta: $f" >&2
+        ls -R "$ROOTFS/usr/lib/shim" "$ROOTFS/usr/lib/grub" 2>/dev/null | head -40 >&2
+        exit 1
+    fi
+done
+# Confirmar que tem tabela de assinatura PE (certificado), nao e um
+# binario unsigned renomeado.
+python3 - "$SHIM" "$GRUB_SIGNED" <<'PYEOF'
+import struct, sys
+for path in sys.argv[1:]:
+    data = open(path, "rb").read()
+    pe = struct.unpack_from("<I", data, 0x3c)[0]
+    assert data[pe:pe+4] == b"PE\0\0", path
+    opt = pe + 24
+    magic = struct.unpack_from("<H", data, opt)[0]
+    dd = opt + (112 if magic == 0x20b else 96)
+    cert_off, cert_size = struct.unpack_from("<II", data, dd + 4 * 8)
+    if not (cert_off and cert_size):
+        raise SystemExit(f"Erro: {path} sem assinatura PE (Secure Boot rejeitaria)")
+    print(f"Secure Boot: {path.rsplit('/',1)[-1]} assinado ({cert_size} bytes de certificado)")
+PYEOF
+# Stub: o GRUB assinado tem prefixo /EFI/debian; este grub.cfg na ESP
+# encontra a ISO/pen e passa para o grub.cfg principal.
+cat > "$BUILD/efi-grub.cfg" <<'EOF'
+search --no-floppy --file --set=root /live/vmlinuz
+set prefix=($root)/boot/grub
+configfile /boot/grub/grub.cfg
+EOF
+# Ficheiros EFI tambem no filesystem da ISO: o Rufus em modo ISO
+# copia ficheiros para uma pen FAT e precisa de EFI/BOOT/BOOTX64.EFI.
+mkdir -p "$ISODIR/EFI/BOOT" "$ISODIR/EFI/debian"
+cp "$SHIM" "$ISODIR/EFI/BOOT/BOOTX64.EFI"
+cp "$SHIM" "$ISODIR/EFI/debian/shimx64.efi"
+cp "$GRUB_SIGNED" "$ISODIR/EFI/BOOT/grubx64.efi"
+cp "$GRUB_SIGNED" "$ISODIR/EFI/debian/grubx64.efi"
+cp "$BUILD/efi-grub.cfg" "$ISODIR/EFI/debian/grub.cfg"
+cp "$BUILD/efi-grub.cfg" "$ISODIR/EFI/BOOT/grub.cfg"
+if [ -s "$MM" ]; then
+    cp "$MM" "$ISODIR/EFI/BOOT/mmx64.efi"
+    cp "$MM" "$ISODIR/EFI/debian/mmx64.efi"
+fi
+# Imagem ESP (FAT) para El Torito UEFI + particao GPT na pen (DD).
+EFI_IMG="$BUILD/efi.img"
+rm -f "$EFI_IMG"
+dd if=/dev/zero of="$EFI_IMG" bs=1M count=16 status=none
+mformat -i "$EFI_IMG" -v CAO_EFI ::
+mmd -i "$EFI_IMG" ::/EFI ::/EFI/BOOT ::/EFI/debian
+mcopy -i "$EFI_IMG" "$SHIM" ::/EFI/BOOT/BOOTX64.EFI
+mcopy -i "$EFI_IMG" "$SHIM" ::/EFI/debian/shimx64.efi
+mcopy -i "$EFI_IMG" "$GRUB_SIGNED" ::/EFI/BOOT/grubx64.efi
+mcopy -i "$EFI_IMG" "$GRUB_SIGNED" ::/EFI/debian/grubx64.efi
+mcopy -i "$EFI_IMG" "$BUILD/efi-grub.cfg" ::/EFI/debian/grub.cfg
+mcopy -i "$EFI_IMG" "$BUILD/efi-grub.cfg" ::/EFI/BOOT/grub.cfg
+if [ -s "$MM" ]; then
+    mcopy -i "$EFI_IMG" "$MM" ::/EFI/BOOT/mmx64.efi
+    mcopy -i "$EFI_IMG" "$MM" ::/EFI/debian/mmx64.efi
+fi
+cp "$EFI_IMG" "$ISODIR/boot/grub/efi.img"
+# BIOS/Legacy: core GRUB i386-pc (sem assinatura, BIOS nao tem SB).
+grub-mkimage -O i386-pc -o "$BUILD/core.img" -p /boot/grub \
+    biosdisk iso9660 part_gpt part_msdos fat ext2 normal configfile \
+    linux echo test keystatus search search_fs_file ls cat reboot halt sleep true
+cat /usr/lib/grub/i386-pc/cdboot.img "$BUILD/core.img" > "$ISODIR/boot/grub/bios.img"
+xorriso -as mkisofs -iso-level 3 -full-iso9660-filenames \
+    -volid "CAO_OS_0_1" \
+    -eltorito-boot boot/grub/bios.img -no-emul-boot -boot-load-size 4 \
+    -boot-info-table --eltorito-catalog boot/grub/boot.cat \
+    -eltorito-alt-boot -e boot/grub/efi.img -no-emul-boot \
+    -isohybrid-mbr /usr/lib/grub/i386-pc/boot_hybrid.img \
+    -append_partition 2 0xef "$EFI_IMG" -appended_part_as_gpt \
+    -output "$ISO" "$ISODIR"
 
 echo
 echo "ISO pronta: $ISO"

@@ -49,8 +49,8 @@ Opções: `--so-descarregar`, `--guia`, `--destino PASTA`, `--sem-pausas`,
 - PC amd64 (64-bit), UEFI ou BIOS antigo; pen USB de 2 GB ou mais (apagada
   ao gravar); cópia de segurança antes de instalar.
 - Mac Apple Silicon não arranca esta ISO amd64 — só Mac Intel ou PC.
-- A ISO ainda não é assinada para Secure Boot: desliga-o na BIOS/UEFI se o
-  arranque pela pen for recusado.
+- Secure Boot pode ficar ligado: a ISO usa shim assinado pela Microsoft +
+  GRUB assinado pela Debian (desde a 27.12.45).
 - O Rufus é só para Windows e deve ser descarregado apenas de
   <https://rufus.ie/>.
 
