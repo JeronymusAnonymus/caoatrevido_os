@@ -1,0 +1,11 @@
+[Unit]
+Description=PixelCloud - sincronizacao em segundo plano (C_A OS)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/cao-pixelcloud daemon
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

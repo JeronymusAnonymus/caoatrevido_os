@@ -481,6 +481,7 @@ def sync_overlay(overlay, dest_root=Path("/")):
                 "usr/share/applications/cao-pixlet-go.desktop",
                 "usr/share/applications/cao-pixpixelgram.desktop",
                 "usr/share/applications/cao-pixelcloud.desktop",
+                "usr/lib/systemd/user/cao-pixelcloud-sync.service",
                 "usr/local/share/pixlet-go/native/CMakeLists.txt",
                 "usr/local/share/pixlet-go/native/src/main.cpp",
                 "usr/local/share/pixlet-go/native/src/url_utils.h",

@@ -13,21 +13,21 @@ class Test271251(unittest.TestCase):
     def test_versao_e_documentacao(self):
         v = json.loads((ROOT / "os-image/VERSION.json").read_text())
         self.assertEqual((v["version"], v["build"]),
-                         ("27.12.51", 120))
+                         ("27.12.52", 121))
         for needle in ("Loja", "categorias", "Ecossistema",
                        "null", "27.12.45"):
             self.assertIn(needle, v["description"])
         u = json.loads((SITE / "updates.json").read_text())
         self.assertEqual(u["atual"],
-                         {"versao": "27.12.51", "build": 120})
-        self.assertEqual(u["atualizacoes"][0]["versao"], "27.12.51")
-        self.assertEqual(u["atualizacoes"][1]["versao"], "27.12.50")
+                         {"versao": "27.12.52", "build": 121})
+        self.assertEqual(u["atualizacoes"][0]["versao"], "27.12.52")
+        self.assertEqual(u["atualizacoes"][1]["versao"], "27.12.51")
         for rel in ("site/atualizacoes.html",
                     "os-image/config/rootfs-overlay/usr/share/cao/"
                     "atualizacoes.html"):
             self.assertIn('id="versao-27.12.51"',
                           (ROOT / rel).read_text())
-        self.assertIn("27.12.51 · build 120",
+        self.assertIn("27.12.52 · build 121",
                       (SITE / "descarregar.html").read_text())
 
     def test_ligar_contas_sem_null_recusado(self):

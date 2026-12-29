@@ -1,9 +1,9 @@
 {
- "build": 120,
+ "build": 121,
  "channel": "stable",
- "description": "Site e Loja mais uteis para qualquer pessoa: a Loja de aplicacoes do site passa a ter pesquisa sem acentos (escrever 'orcamento' encontra Orcamento), categorias com botoes (Produtividade, Jogos, Educacao, Matematica, Financas, Criatividade, Programacao, Utilitarios, Minecraft e Saude), ordenacao por relevancia ou nome A-Z/Z-A, contagem de resultados, estado vazio com botao para limpar e selo Gratis com a categoria em cada cartao - os botoes de instalar remotamente, os pedidos pendentes e o 'Ja adicionada' ficam como estavam. Ligar contas corrigido: ligar USC/Pixlet sem nome Minecraft ou sem premium Pixlet ja nao e recusado pelas regras (os campos opcionais vazios deixam de ser enviados como null). Nova seccao Ecossistema na pagina da conta e na pagina inicial: Loja com instalacao remota, Pixlet, Pixpixelgram e PixelCloud com a mesma conta C_A (Pixlet e USC sao contas proprias ligadas e verificadas) e Pixel Corporation. Provado em testes; falta confirmar no PC real e com conta real. A ISO atual ainda e a 27.12.45; entra pelo C_A Update (guarda e fecha o trabalho antes: reinicia no fim) e na ISO no proximo trigger.",
+ "description": "PixelCloud com sincronizacao em segundo plano a serio (opt-in, desligada por defeito): cao-pixelcloud entrar guarda so o token de sessao da conta C_A (palavra-passe nunca guardada, ficheiro 600, sair apaga), ligar ativa o servico cao-pixelcloud-sync que vigia ~/PixelCloud e envia/descarrega no mesmo formato do site (blocos de 450000 bytes em users/{uid}/sync, 5 MB por ficheiro e 25 MB por conta), com fila offline, notificacoes, estado completo em cao-pixelcloud estado e conflitos guardados dos dois lados (copia 'conflito' com data, nunca sobrescreve; apagar na cloud move o local para um lixo recuperavel). PixelCloud levada ao ecossistema: cartao no site do C_A OS e na conta a dizer a sincronizacao, links diretos Gratis na Pixlet, produto na Pixel Corporation e a mesma conta do Pixpixelgram. Antes, na 27.12.51: Loja com pesquisa e categorias, ligar contas sem campos null recusados e seccao Ecossistema. Provado em testes com backend falso; falta confirmar no PC real com conta real e ativar o GitHub Pages da PixelCloud (Settings > Pages, uma vez). A ISO atual ainda e a 27.12.45; entra pelo C_A Update (guarda e fecha o trabalho antes: reinicia no fim) e na ISO no proximo trigger.",
  "min_version": "0.1",
- "version": "27.12.51",
+ "version": "27.12.52",
  "hardware_requirements": {
   "arch": [
    "x86_64",

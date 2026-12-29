@@ -1,2 +1,2 @@
-pedido: 2026-12-29 09:18 Europe/Lisbon
-motivo: ISO Secure Boot shim assinado 27.12.45 (pen Lenovo abria Windows)
+pedido: 2026-12-29 19:13 Europe/Lisbon
+motivo: ISO completa 27.12.52 build 121 (Modo Como o Windows/Facil + LibreOffice/Aisleriot, QVET, Pixlet-Go nativo, Pixpixelgram, PixelCloud sync opt-in, Loja, setup.exe dual-boot + instalador sem pen; Secure Boot shim)

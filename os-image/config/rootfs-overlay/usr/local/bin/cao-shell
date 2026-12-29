@@ -3622,10 +3622,11 @@ class Shell:
                         f"Não consegui abrir: {exc}")
 
     def app_pixelcloud(self):
-        # PixelCloud (27.12.50): a cloud do C_A OS (mesma conta,
-        # 5 MB/ficheiro, 25 MB/conta) em janela de app + pasta
-        # local ~/PixelCloud. Sem sincronizacao escondida: o
-        # envio faz-se na janela (cao-pixelcloud estado explica).
+        # PixelCloud (27.12.50; sync 27.12.52): a cloud do C_A OS
+        # (mesma conta, 5 MB/ficheiro, 25 MB/conta) em janela de
+        # app + pasta local ~/PixelCloud. Sincronizacao em
+        # segundo plano opt-in: cao-pixelcloud entrar + ligar
+        # (estado mostra; desligada por defeito).
         try:
             subprocess.Popen(["cao-pixelcloud", "abrir"])
         except Exception as exc:

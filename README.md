@@ -3,7 +3,7 @@
 A free, bootable Linux operating system by **C_A Studios**
 (Cao_Atrevido), honestly based on **Debian 13**.
 
-- **Current version: 27.12.45 build 114** — ISO boots with
+- **Current version: 27.12.52 build 121** — ISO boots with
   **Secure Boot on** (Microsoft-signed shim + Debian-signed GRUB).
 - **Website / download:** https://jeronymusanonymus.github.io/caoatrevido_os/
 - **ISO:** https://github.com/JeronymusAnonymus/caoatrevido_os/releases/download/iso-latest/cao-os-0.1-amd64.iso

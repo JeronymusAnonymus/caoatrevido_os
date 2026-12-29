@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.12.51",
-  "build": 120
+  "versao": "27.12.52",
+  "build": 121
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.52",
+   "build": 121,
+   "titulo": "Versao 27.12.52 - PixelCloud sincroniza em segundo plano (opt-in) e entra no ecossistema",
+   "descricao": "PixelCloud com sincronizacao em segundo plano a serio (opt-in, desligada por defeito): cao-pixelcloud entrar guarda so o token de sessao da conta C_A (palavra-passe nunca guardada, ficheiro 600, sair apaga), ligar ativa o servico cao-pixelcloud-sync que vigia ~/PixelCloud e envia/descarrega no mesmo formato do site (blocos de 450000 bytes em users/{uid}/sync, 5 MB por ficheiro e 25 MB por conta), com fila offline, notificacoes, estado completo em cao-pixelcloud estado e conflitos guardados dos dois lados (copia 'conflito' com data, nunca sobrescreve; apagar na cloud move o local para um lixo recuperavel). PixelCloud levada ao ecossistema: cartao no site do C_A OS e na conta a dizer a sincronizacao, links diretos Gratis na Pixlet, produto na Pixel Corporation e a mesma conta do Pixpixelgram. Antes, na 27.12.51: Loja com pesquisa e categorias, ligar contas sem campos null recusados e seccao Ecossistema. Provado em testes com backend falso; falta confirmar no PC real com conta real e ativar o GitHub Pages da PixelCloud (Settings > Pages, uma vez). A ISO atual ainda e a 27.12.45; entra pelo C_A Update (guarda e fecha o trabalho antes: reinicia no fim) e na ISO no proximo trigger."
+  },
   {
    "versao": "27.12.51",
    "build": 120,
@@ -450,6 +456,6 @@
    "texto": "Backlog: Simon e Reflexo offline na app (cache v32) + acessibilidade no OS (texto, contraste, cursor, reduzir movimento)."
   }
  ],
- "versao": "27.12.48",
- "build": 117
+ "versao": "27.12.52",
+ "build": 121
 }

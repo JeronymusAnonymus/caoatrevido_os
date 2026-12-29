@@ -1,37 +1,83 @@
 #!/usr/bin/env python3
-"""cao-pixelcloud: PixelCloud integrado no C_A OS (27.12.50).
+"""cao-pixelcloud: PixelCloud integrada no C_A OS (27.12.52).
 
 A PixelCloud e a cloud de ficheiros da C_A Studios (repo
 MCAI14/PixelCloud): mesma conta C_A OS (Firebase
 pixelcloudarchive), ficheiros privados em users/{uid}/sync
-(blocos no Firestore), 5 MB por ficheiro e 25 MB por conta.
+(blocos de 450000 bytes em base64 no Firestore, documentos
+pc-meta-<id> / pc-data-<id>-<i>), 5 MB por ficheiro e
+25 MB por conta. Este comando usa EXATAMENTE esse formato,
+por isso o site e o OS veem os mesmos ficheiros.
 
 O que e REAL aqui, sem fingir:
-- `abrir` abre a PixelCloud em janela de app (cao-chromium
-  --app) e cria a pasta local ~/PixelCloud.
-- `pasta` cria/mostra ~/PixelCloud: guarda la os ficheiros
-  que queres enviar; funciona offline como pasta normal.
-- `adicionar <ficheiro>` copia para ~/PixelCloud e avisa se
-  passar dos 5 MB (limite da cloud). NAO envia sozinho.
-- `estado` mostra pasta, quantos ficheiros/tamanho local e
-  os limites. Nao ha sincronizacao em segundo plano: o envio
-  e o descarregar fazem-se na janela da PixelCloud (arrastar
-  da pasta ~/PixelCloud para la), com internet e a tua conta.
+- `abrir` abre a PixelCloud em janela de app e cria ~/PixelCloud.
+- `pasta` / `adicionar <ficheiro>` / `estado` como antes.
+- SINCRONIZACAO EM SEGUNDO PLANO (opt-in, desligada por
+  defeito): `entrar` inicia sessao com a conta C_A (a
+  palavra-passe e pedida sem eco e NUNCA fica guardada; fica
+  so o refresh token da sessao em
+  ~/.config/cao/pixelcloud-session.json com permissoes 600,
+  apagavel com `sair`), `ligar` ativa o servico de utilizador
+  cao-pixelcloud-sync (systemd --user; sem systemd, autostart
+  XDG) e `desligar` para tudo. O daemon vigia ~/PixelCloud
+  (polling de mtime/tamanho, sem dependencias), envia e
+  descarrega alteracoes, guarda fila offline no estado e
+  avisa pelo centro de notificacoes (cao-notificacoes).
+- Conflitos (mudou dos dois lados): guarda os DOIS - a versao
+  local passa a "nome (conflito AAAA-MM-DD HHMM).ext" e e
+  enviada; a da cloud fica com o nome original. Nada se perde
+  em silencio. Apagar na cloud move o local para
+  ~/.local/share/cao/pixelcloud-lixo/ (nao apaga de vez).
+- Limites honestos: >5 MB nao sobe (fica local, estado avisa);
+  conta cheia (25 MB) pausa envios; sem internet a fila espera
+  e tenta outra vez; a primeira sincronizacao com ficheiros
+  dos dois lados com o mesmo nome e conteudo diferente gera
+  copia de conflito (nunca sobrescreve).
 
-Endereco: CAO_PIXELCLOUD_URL ou ~/.config/cao/pixelcloud.json
-{"url": "..."} mandam; por defeito o GitHub Pages do repo.
+Endereco da app: CAO_PIXELCLOUD_URL ou
+~/.config/cao/pixelcloud.json {"url": "..."} mandam; por
+defeito o GitHub Pages do repo (o Miguel tem de ativar
+Settings > Pages uma vez; ate la da 404 - ver README do repo).
+A apiKey/projectId abaixo sao os identificadores PUBLICOS da
+app web (os mesmos do site e de firebase_config.json), nao
+sao segredos: quem protege os ficheiros sao as regras do
+servidor (so o dono le/escreve users/{uid}/sync).
 """
+import base64
+import getpass
+import hashlib
 import json
+import mimetypes
 import os
 import shutil
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 DEFAULT_URL = "https://mcai14.github.io/PixelCloud/"
 MAX_FILE_MB = 5
 MAX_TOTAL_MB = 25
+MAX_FILE = MAX_FILE_MB * 1024 * 1024
+MAX_TOTAL = MAX_TOTAL_MB * 1024 * 1024
+CHUNK = 450000  # bytes por bloco, igual ao site
+FIREBASE = {"apiKey": "AIzaSyA6F4G0yVFWNEaynsfDBM9qVbPWqc0bzrM",
+            "projectId": "pixelcloudarchive"}
+IGNORE_NAMES = {"LE-ME-PixelCloud.txt"}
 
+
+class SyncError(Exception):
+    """Erro de sincronizacao mostravel ao utilizador."""
+
+
+class OfflineError(SyncError):
+    """Sem rede/servidor: a fila espera e tenta outra vez."""
+
+
+# ---------- caminhos e config ----------
 
 def pixelcloud_url(env=None, home=None):
     """Endereco da PixelCloud (env > config > defeito). Puro."""
@@ -60,6 +106,18 @@ def sync_folder(home=None, env=None):
     return Path(home or Path.home()) / "PixelCloud"
 
 
+def config_dir(home=None):
+    return Path(home or Path.home()) / ".config" / "cao"
+
+
+def session_path(home=None):
+    return config_dir(home) / "pixelcloud-session.json"
+
+
+def state_path(home=None):
+    return config_dir(home) / "pixelcloud-sync.json"
+
+
 def folder_stats(folder):
     """(n_ficheiros, bytes, [grandes>5MB]) da pasta. Puro."""
     folder = Path(folder)
@@ -74,7 +132,7 @@ def folder_stats(folder):
                 size = item.stat().st_size
                 count += 1
                 total += size
-                if size > MAX_FILE_MB * 1024 * 1024:
+                if size > MAX_FILE:
                     big.append(item.name)
         except Exception:
             continue
@@ -93,16 +151,20 @@ def ensure_folder(folder=None):
     folder = Path(folder or sync_folder())
     folder.mkdir(parents=True, exist_ok=True)
     readme = folder / "LE-ME-PixelCloud.txt"
-    if not readme.exists():
-        readme.write_text(
-            "PixelCloud - a tua cloud do C_A OS\n\n"
-            "Guarda aqui os ficheiros que queres ter na cloud.\n"
-            "Para enviar: abre a app PixelCloud (dock/Launchpad)\n"
-            "e arrasta os ficheiros desta pasta para la.\n"
-            "Limites: 5 MB por ficheiro, 25 MB no total da conta.\n"
-            "Honesto: esta pasta NAO sincroniza sozinha em\n"
-            "segundo plano; o envio faz-se na janela da app,\n"
-            "com internet e a tua conta C_A OS.\n")
+    readme.write_text(
+        "PixelCloud - a tua cloud do C_A OS\n\n"
+        "Guarda aqui os ficheiros que queres ter na cloud.\n"
+        "Limites: 5 MB por ficheiro, 25 MB no total da conta.\n\n"
+        "Sincronizacao em segundo plano (opcional):\n"
+        "  cao-pixelcloud entrar   (conta C_A; a palavra-passe\n"
+        "                           nao fica guardada)\n"
+        "  cao-pixelcloud ligar    (liga o servico)\n"
+        "  cao-pixelcloud estado   (ver como esta)\n"
+        "  cao-pixelcloud desligar (para o servico)\n"
+        "Com a sincronizacao ligada, guardar aqui envia para a\n"
+        "cloud e o que enviares pelo site aparece aqui. Sem ela,\n"
+        "esta pasta e local/offline e o envio faz-se arrastando\n"
+        "para a janela da app PixelCloud.\n")
     return folder
 
 
@@ -119,7 +181,7 @@ def add_file(src, folder=None):
         n += 1
     shutil.copy2(src, dest)
     aviso = ""
-    if dest.stat().st_size > MAX_FILE_MB * 1024 * 1024:
+    if dest.stat().st_size > MAX_FILE:
         aviso = (f"Atencao: {dest.name} tem "
                  f"{fmt_size(dest.stat().st_size)}, acima dos "
                  f"{MAX_FILE_MB} MB por ficheiro da PixelCloud - "
@@ -127,13 +189,599 @@ def add_file(src, folder=None):
     return dest, aviso
 
 
-def estado_text(folder=None, url=None):
-    folder = Path(folder or sync_folder())
+# ---------- sessao (refresh token, nunca a palavra-passe) ----------
+
+def load_session(home=None):
+    try:
+        data = json.loads(session_path(home).read_text())
+        if data.get("refreshToken") and data.get("uid"):
+            return data
+    except Exception:
+        pass
+    return None
+
+
+def save_session(session, home=None):
+    path = session_path(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(session))
+    os.chmod(path, 0o600)
+    return path
+
+
+def clear_session(home=None):
+    try:
+        session_path(home).unlink()
+        return True
+    except Exception:
+        return False
+
+
+def _http_json(url, payload=None, headers=None, method=None,
+               form=False):
+    data = None
+    hdrs = dict(headers or {})
+    if payload is not None:
+        if form:
+            data = urllib.parse.urlencode(payload).encode()
+            hdrs["Content-Type"] = "application/x-www-form-urlencoded"
+        else:
+            data = json.dumps(payload).encode()
+            hdrs["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=hdrs,
+                                 method=method or
+                                 ("POST" if data else "GET"))
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            body = resp.read().decode("utf-8", "replace")
+            return json.loads(body) if body.strip() else {}
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", "replace")[:400]
+        raise SyncError(f"Servidor respondeu {exc.code}: {body}")
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise OfflineError(f"Sem ligacao: {exc}")
+
+
+def sign_in(email, password, http=_http_json):
+    """Entra com email/palavra-passe; devolve a sessao a guardar
+    (uid, email, refreshToken). A palavra-passe nao e guardada."""
+    url = ("https://identitytoolkit.googleapis.com/v1/"
+           "accounts:signInWithPassword?key=" + FIREBASE["apiKey"])
+    resp = http(url, {"email": email, "password": password,
+                      "returnSecureToken": True})
+    if not resp.get("refreshToken") or not resp.get("localId"):
+        raise SyncError("A conta nao devolveu sessao valida.")
+    return {"uid": resp["localId"],
+            "email": resp.get("email", email),
+            "refreshToken": resp["refreshToken"]}
+
+
+# ---------- backend Firestore REST (formato do site) ----------
+
+def _fs_value(v):
+    if isinstance(v, bool):
+        return {"booleanValue": v}
+    if isinstance(v, int):
+        return {"integerValue": str(v)}
+    if isinstance(v, float):
+        return {"doubleValue": v}
+    return {"stringValue": str(v)}
+
+
+def _fs_unwrap(fields):
+    out = {}
+    for key, val in (fields or {}).items():
+        if "stringValue" in val:
+            out[key] = val["stringValue"]
+        elif "integerValue" in val:
+            out[key] = int(val["integerValue"])
+        elif "doubleValue" in val:
+            out[key] = val["doubleValue"]
+        elif "booleanValue" in val:
+            out[key] = val["booleanValue"]
+    return out
+
+
+class FirestoreBackend:
+    """Le/escreve users/{uid}/sync como o site (pc-meta/pc-data)."""
+
+    def __init__(self, session, home=None, http=_http_json):
+        self.session = session
+        self.home = home
+        self.http = http
+        self._id_token = None
+        self._token_until = 0
+
+    def _token(self):
+        if self._id_token and time.time() < self._token_until - 60:
+            return self._id_token
+        url = ("https://securetoken.googleapis.com/v1/token?key="
+               + FIREBASE["apiKey"])
+        resp = self.http(url, {"grant_type": "refresh_token",
+                               "refresh_token":
+                               self.session["refreshToken"]},
+                         form=True)
+        if not resp.get("id_token"):
+            raise SyncError("Sessao expirada: cao-pixelcloud entrar")
+        self._id_token = resp["id_token"]
+        self._token_until = time.time() + int(resp.get("expires_in",
+                                                       3600))
+        if resp.get("refresh_token") and \
+                resp["refresh_token"] != self.session["refreshToken"]:
+            self.session["refreshToken"] = resp["refresh_token"]
+            save_session(self.session, self.home)
+        return self._id_token
+
+    def _base(self):
+        return ("https://firestore.googleapis.com/v1/projects/"
+                + FIREBASE["projectId"]
+                + "/databases/(default)/documents/users/"
+                + urllib.parse.quote(self.session["uid"], safe="")
+                + "/sync")
+
+    def _call(self, url, payload=None, method=None):
+        return self.http(url, payload,
+                         {"Authorization": "Bearer " + self._token()},
+                         method=method)
+
+    def list_metas(self):
+        metas, token = [], None
+        while True:
+            url = self._base() + "?pageSize=300"
+            if token:
+                url += "&pageToken=" + urllib.parse.quote(token)
+            resp = self._call(url)
+            for doc in resp.get("documents", []):
+                name = doc.get("name", "").rsplit("/", 1)[-1]
+                if name.startswith("pc-meta-"):
+                    meta = _fs_unwrap(doc.get("fields"))
+                    meta["id"] = name[len("pc-meta-"):]
+                    metas.append(meta)
+            token = resp.get("nextPageToken")
+            if not token:
+                return metas
+
+    def get_chunk(self, file_id, index):
+        url = self._base() + "/pc-data-%s-%d" % (file_id, index)
+        try:
+            doc = self._call(url)
+        except SyncError as exc:
+            if "404" in str(exc):
+                raise SyncError("Falta um bloco do ficheiro "
+                                f"({index + 1}).")
+            raise
+        return base64.b64decode(_fs_unwrap(doc.get("fields"))["data"])
+
+    def put_chunk(self, file_id, index, data):
+        url = self._base() + "/pc-data-%s-%d" % (file_id, index)
+        self._call(url, {"fields": {
+            "kind": _fs_value("pixelcloud-data"),
+            "fileId": _fs_value(file_id),
+            "index": _fs_value(index),
+            "data": _fs_value(base64.b64encode(data).decode())}},
+            method="PATCH")
+
+    def put_meta(self, meta):
+        fields = {k: _fs_value(v) for k, v in meta.items()
+                  if k != "id"}
+        self._call(self._base() + "/pc-meta-" + meta["id"],
+                   {"fields": fields}, method="PATCH")
+
+    def delete_doc(self, doc_id):
+        try:
+            self._call(self._base() + "/" + doc_id, method="DELETE")
+        except SyncError as exc:
+            if "404" not in str(exc):
+                raise
+
+    def delete_file(self, file_id, chunks):
+        for i in range(chunks):
+            self.delete_doc("pc-data-%s-%d" % (file_id, i))
+        self.delete_doc("pc-meta-" + file_id)
+
+
+# ---------- motor de sincronizacao ----------
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def scan_local(folder):
+    """{caminho_relativo: {size, mtime}} sem seguir symlinks."""
+    folder = Path(folder)
+    out = {}
+    if not folder.is_dir():
+        return out
+    for item in sorted(folder.rglob("*")):
+        try:
+            if item.is_symlink() or not item.is_file():
+                continue
+            rel = item.relative_to(folder).as_posix()
+            if rel in IGNORE_NAMES or rel.startswith("."):
+                continue
+            st = item.stat()
+            out[rel] = {"size": st.st_size, "mtime": int(st.st_mtime)}
+        except Exception:
+            continue
+    return out
+
+
+def meta_path(meta):
+    """Caminho local de um meta da cloud. Metas do site (sem
+    'path') caem em <pasta>/<nome>, ou so <nome> se Geral."""
+    path = str(meta.get("path") or "").strip().strip("/")
+    if path and ".." not in path.split("/"):
+        return path
+    name = str(meta.get("name") or "ficheiro").replace("/", "_")
+    folder = str(meta.get("folder") or "Geral")
+    if folder in ("", "Geral"):
+        return name
+    return folder.replace("..", "_") + "/" + name
+
+
+def new_file_id(now_ms=None):
+    import random
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    return format(now_ms, "x") + "".join(
+        random.choice("abcdefghijklmnopqrstuvwxyz0123456789")
+        for _ in range(7))
+
+
+def conflict_name(rel, when=None):
+    when = when or time.localtime()
+    stamp = time.strftime("%Y-%m-%d %H%M", when)
+    parent, _, name = rel.rpartition("/")
+    stem, dot, ext = name.rpartition(".")
+    if dot and stem:
+        name = f"{stem} (conflito {stamp}).{ext}"
+    else:
+        name = f"{name} (conflito {stamp})"
+    return (parent + "/" + name) if parent else name
+
+
+def load_state(home=None):
+    try:
+        data = json.loads(state_path(home).read_text())
+        if isinstance(data, dict):
+            data.setdefault("files", {})
+            data.setdefault("queue", [])
+            return data
+    except Exception:
+        pass
+    return {"enabled": False, "files": {}, "queue": [],
+            "lastSync": None, "lastError": None, "conflicts": []}
+
+
+def save_state(state, home=None):
+    path = state_path(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, ensure_ascii=False, indent=1))
+    return path
+
+
+def _upload(folder, rel, backend, known_id=None, old_chunks=0):
+    data = (Path(folder) / rel).read_bytes()
+    file_id = known_id or new_file_id()
+    chunks = max(1, (len(data) + CHUNK - 1) // CHUNK)
+    for i in range(chunks):
+        backend.put_chunk(file_id, i, data[i * CHUNK:(i + 1) * CHUNK])
+    for i in range(chunks, old_chunks):
+        backend.delete_doc("pc-data-%s-%d" % (file_id, i))
+    parent = rel.rpartition("/")[0]
+    meta = {"id": file_id, "kind": "pixelcloud-meta",
+            "name": rel.rpartition("/")[2], "path": rel,
+            "size": len(data),
+            "type": mimetypes.guess_type(rel)[0] or "",
+            "folder": parent or "Geral", "chunks": chunks,
+            "sha256": sha256_bytes(data),
+            "uploadedAt": int(time.time() * 1000),
+            "syncedBy": "cao-pixelcloud"}
+    backend.put_meta(meta)
+    return meta
+
+
+def _download(folder, rel, meta, backend):
+    parts = [backend.get_chunk(meta["id"], i)
+             for i in range(int(meta.get("chunks") or 1))]
+    data = b"".join(parts)
+    dest = Path(folder) / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".pixelcloud-parcial")
+    tmp.write_bytes(data)
+    os.replace(tmp, dest)
+    return data
+
+
+def _state_entry(meta, data_hash=None):
+    return {"id": meta["id"], "sha256": meta.get("sha256")
+            or data_hash, "size": int(meta.get("size") or 0),
+            "uploadedAt": int(meta.get("uploadedAt") or 0),
+            "chunks": int(meta.get("chunks") or 1)}
+
+
+def sync_once(folder, backend, state, home=None, notify=None):
+    """Uma passagem completa. Devolve resumo dict; atualiza state
+    (quem chama grava). OfflineError propaga com a fila intacta:
+    as operacoes pendentes ficam registadas em state['queue']."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    summary = {"enviados": [], "recebidos": [], "apagados": [],
+               "conflitos": [], "ignorados": [], "erros": []}
+    local = scan_local(folder)
+    try:
+        metas = backend.list_metas()
+    except OfflineError:
+        state["queue"] = sorted(local)
+        state["lastError"] = "sem ligacao"
+        raise
+    remote = {}
+    for meta in metas:
+        remote.setdefault(meta_path(meta), meta)
+    remote_total = sum(int(m.get("size") or 0) for m in metas)
+    known = state.setdefault("files", {})
+    paths = sorted(set(local) | set(remote) | set(known))
+
+    for rel in paths:
+        try:
+            _sync_path(rel, folder, local, remote, known, backend,
+                       summary, home, remote_total)
+            remote_total = sum(int(m.get("size") or 0)
+                               for m in remote.values())
+        except OfflineError:
+            state["queue"] = sorted(set(state.get("queue") or [])
+                                    | {rel})
+            state["lastError"] = "sem ligacao"
+            raise
+        except Exception as exc:  # um ficheiro nao trava os outros
+            summary["erros"].append(f"{rel}: {exc}")
+    state["queue"] = []
+    state["lastSync"] = int(time.time())
+    state["lastError"] = summary["erros"][0] if summary["erros"] \
+        else None
+    state["conflicts"] = summary["conflitos"]
+    if notify and (summary["conflitos"] or summary["erros"]):
+        notify("PixelCloud",
+               "Conflitos guardados dos dois lados: "
+               + ", ".join(summary["conflitos"])
+               if summary["conflitos"] else
+               "Erros de sincronizacao: " + summary["erros"][0])
+    elif notify and (summary["enviados"] or summary["recebidos"]):
+        notify("PixelCloud",
+               f"Sincronizado: {len(summary['enviados'])} enviado(s), "
+               f"{len(summary['recebidos'])} recebido(s).")
+    return summary
+
+
+def _sync_path(rel, folder, local, remote, known, backend,
+               summary, home, remote_total):
+    loc, rem, base = local.get(rel), remote.get(rel), known.get(rel)
+    local_hash = None
+    if loc:
+        local_hash = sha256_bytes((folder / rel).read_bytes())
+    remote_hash = (rem or {}).get("sha256")
+    # Sem hash remoto (upload pelo site): compara tamanho+data.
+    remote_changed = bool(rem) and (
+        not base or rem["id"] != base.get("id")
+        or int(rem.get("uploadedAt") or 0)
+        != int(base.get("uploadedAt") or 0)
+        or (remote_hash and remote_hash != base.get("sha256")))
+    local_changed = bool(loc) and (
+        not base or local_hash != base.get("sha256"))
+
+    if loc and rem and local_hash and remote_hash \
+            and local_hash == remote_hash:
+        known[rel] = _state_entry(rem)
+        return
+    if loc and loc["size"] > MAX_FILE:
+        summary["ignorados"].append(
+            f"{rel} ({fmt_size(loc['size'])} > {MAX_FILE_MB} MB)")
+        return
+
+    if loc and not rem and base and not local_changed:
+        # Apagado na cloud: move o local para o lixo PixelCloud
+        # (recuperavel), nao apaga de vez nem volta a enviar.
+        lixo = (Path(home or Path.home()) / ".local" / "share"
+                / "cao" / "pixelcloud-lixo"
+                / time.strftime("%Y%m%d-%H%M%S") / rel)
+        lixo.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(folder / rel, lixo)
+        known.pop(rel, None)
+        summary["apagados"].append(rel + " (local, foi para o lixo)")
+        return
+
+    if loc and rem and local_changed and remote_changed \
+            and not remote_hash and not base:
+        # Primeira sincronizacao com ficheiro vindo do site (sem
+        # hash no meta): compara o conteudo antes de declarar
+        # conflito - igual nao gera copia nenhuma.
+        data = b"".join(backend.get_chunk(rem["id"], i) for i in
+                        range(int(rem.get("chunks") or 1)))
+        if sha256_bytes(data) == local_hash:
+            known[rel] = _state_entry(rem, local_hash)
+            return
+
+    if loc and rem and local_changed and remote_changed:
+        # Conflito: guarda os dois, nunca sobrescreve.
+        copia = conflict_name(rel)
+        n = 2
+        while (folder / copia).exists() or copia in remote:
+            copia = conflict_name(rel).replace(")", f" {n})", 1)
+            n += 1
+        os.replace(folder / rel, folder / copia)
+        data = _download(folder, rel, rem, backend)
+        known[rel] = _state_entry(rem, sha256_bytes(data))
+        summary["recebidos"].append(rel)
+        meta = _upload(folder, copia, backend)
+        remote[copia] = meta
+        known[copia] = _state_entry(meta)
+        summary["enviados"].append(copia)
+        summary["conflitos"].append(copia)
+        return
+
+    if loc and (not rem or local_changed):
+        if rem and not local_changed:
+            known[rel] = _state_entry(rem)
+            return
+        # Enviar (novo ou alterado localmente).
+        if remote_total - int((rem or {}).get("size") or 0) \
+                + loc["size"] > MAX_TOTAL:
+            summary["ignorados"].append(
+                f"{rel} (conta cheia: {MAX_TOTAL_MB} MB)")
+            return
+        meta = _upload(folder, rel, backend,
+                       known_id=(rem or {}).get("id"),
+                       old_chunks=int((rem or {}).get("chunks") or 0))
+        remote[rel] = meta
+        known[rel] = _state_entry(meta)
+        summary["enviados"].append(rel)
+        return
+
+    if rem and (not loc or remote_changed):
+        if not loc and base and not remote_changed:
+            # Apagado localmente de proposito: apaga na cloud.
+            backend.delete_file(rem["id"],
+                                int(rem.get("chunks") or 1))
+            del remote[rel]
+            known.pop(rel, None)
+            summary["apagados"].append(rel + " (cloud)")
+            return
+        data = _download(folder, rel, rem, backend)
+        known[rel] = _state_entry(rem, sha256_bytes(data))
+        summary["recebidos"].append(rel)
+        return
+
+    if not loc and not rem:
+        known.pop(rel, None)
+        return
+    if loc and rem:
+        known[rel] = _state_entry(rem, local_hash)
+
+
+# ---------- daemon / servico ----------
+
+def notify(titulo, texto):
+    if shutil.which("cao-notificacoes"):
+        try:
+            subprocess.run(["cao-notificacoes", "enviar", titulo,
+                            texto], timeout=10,
+                           capture_output=True)
+        except Exception:
+            pass
+
+
+def daemon(folder=None, home=None, interval=20, backend=None,
+           max_passes=None, sleep=time.sleep):
+    """Loop do servico: vigia a pasta e a cloud. Sem sessao ou
+    desligado no estado, sai sem fazer nada (opt-in a serio)."""
+    folder = Path(folder or sync_folder(home))
+    state = load_state(home)
+    if not state.get("enabled"):
+        print("PixelCloud: sincronizacao desligada "
+              "(cao-pixelcloud ligar).")
+        return 0
+    session = load_session(home)
+    if backend is None and not session:
+        print("PixelCloud: sem sessao (cao-pixelcloud entrar).")
+        return 1
+    backend = backend or FirestoreBackend(session, home)
+    ensure_folder(folder)
+    last_scan, passes = None, 0
+    while True:
+        scan = scan_local(folder)
+        try:
+            summary = sync_once(folder, backend, state, home,
+                                notify=notify)
+            if summary["enviados"] or summary["recebidos"] \
+                    or summary["conflitos"]:
+                print("PixelCloud:", summary, flush=True)
+        except OfflineError:
+            print("PixelCloud: sem ligacao, fila guardada.",
+                  flush=True)
+        except SyncError as exc:
+            state["lastError"] = str(exc)
+            print("PixelCloud: erro:", exc, flush=True)
+        save_state(state, home)
+        passes += 1
+        if max_passes and passes >= max_passes:
+            return 0
+        # Espera vigiando a pasta: mudanca local acorda mais cedo.
+        waited = 0
+        while waited < interval:
+            sleep(2)
+            waited += 2
+            if scan_local(folder) != scan:
+                break
+        state = load_state(home)
+        if not state.get("enabled"):
+            print("PixelCloud: desligado, a sair.")
+            return 0
+
+
+UNIT = """[Unit]
+Description=PixelCloud - sincronizacao em segundo plano (C_A OS)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/cao-pixelcloud daemon
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+"""
+
+
+def _systemctl_user(*args):
+    if not shutil.which("systemctl"):
+        return False
+    try:
+        return subprocess.run(["systemctl", "--user", *args],
+                              timeout=20,
+                              capture_output=True).returncode == 0
+    except Exception:
+        return False
+
+
+def enable_service(home=None):
+    """Instala e liga o servico do utilizador (systemd ou
+    autostart XDG). Devolve como ficou ligado."""
+    home = Path(home or Path.home())
+    unit_dir = home / ".config" / "systemd" / "user"
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    (unit_dir / "cao-pixelcloud-sync.service").write_text(UNIT)
+    _systemctl_user("daemon-reload")
+    if _systemctl_user("enable", "--now",
+                       "cao-pixelcloud-sync.service"):
+        return "systemd --user (cao-pixelcloud-sync.service)"
+    auto = home / ".config" / "autostart"
+    auto.mkdir(parents=True, exist_ok=True)
+    (auto / "cao-pixelcloud-sync.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=PixelCloud Sync\n"
+        "Exec=cao-pixelcloud daemon\nX-GNOME-Autostart-enabled=true\n")
+    return "autostart XDG (arranca no proximo inicio de sessao)"
+
+
+def disable_service(home=None):
+    home = Path(home or Path.home())
+    _systemctl_user("disable", "--now", "cao-pixelcloud-sync.service")
+    for path in (home / ".config" / "autostart"
+                 / "cao-pixelcloud-sync.desktop",):
+        try:
+            path.unlink()
+        except Exception:
+            pass
+
+
+# ---------- estado / CLI ----------
+
+def estado_text(folder=None, url=None, home=None):
+    folder = Path(folder or sync_folder(home))
     count, total, big = folder_stats(folder)
+    state = load_state(home)
+    session = load_session(home)
     lines = [
         "PixelCloud - a cloud de ficheiros do C_A OS",
-        f"App: {url or pixelcloud_url()}",
-        "Conta: a mesma do C_A OS (entrar na janela da app).",
+        f"App: {url or pixelcloud_url(home=home)}",
         f"Pasta local: {folder} "
         f"({'existe' if folder.is_dir() else 'ainda nao criada'})",
         f"Na pasta: {count} ficheiro(s), {fmt_size(total)}.",
@@ -143,12 +791,40 @@ def estado_text(folder=None, url=None):
     if big:
         lines.append("Acima de 5 MB (a cloud nao aceita): "
                      + ", ".join(big))
-    lines.append(
-        "Honesto: nao ha sincronizacao em segundo plano. "
-        "Guardar em ~/PixelCloud e local/offline; enviar e "
-        "descarregar faz-se na janela da PixelCloud, com internet.")
+    if session:
+        lines.append(f"Conta ligada: {session.get('email', '')} "
+                     "(palavra-passe nao guardada; "
+                     "cao-pixelcloud sair apaga a sessao).")
+    else:
+        lines.append("Conta: ainda nao ligada neste PC "
+                     "(cao-pixelcloud entrar).")
+    if state.get("enabled"):
+        quando = state.get("lastSync")
+        lines.append(
+            "Sincronizacao em segundo plano: LIGADA. "
+            + ("Ultima: " + time.strftime(
+                "%Y-%m-%d %H:%M", time.localtime(quando)) + ". "
+               if quando else "Ainda nao sincronizou. ")
+            + f"Ficheiros sincronizados: "
+              f"{len(state.get('files') or {})}. "
+            + (f"Em fila (offline): {len(state.get('queue') or [])}. "
+               if state.get("queue") else "")
+            + (f"Conflitos guardados: "
+               f"{', '.join(state['conflicts'])}. "
+               if state.get("conflicts") else "")
+            + (f"Ultimo erro: {state['lastError']}"
+               if state.get("lastError") else "Sem erros."))
+    else:
+        lines.append(
+            "Honesto: nao ha sincronizacao em segundo plano "
+            "neste momento (esta desligada). Guardar em "
+            "~/PixelCloud e local/offline; enviar e descarregar "
+            "faz-se na janela da PixelCloud, com internet. "
+            "Para ligar a sincronizacao automatica: "
+            "cao-pixelcloud entrar e depois cao-pixelcloud ligar.")
     lines.append("Comandos: cao-pixelcloud abrir | pasta | "
-                 "adicionar <ficheiro> | estado")
+                 "adicionar <ficheiro> | estado | entrar | sair | "
+                 "ligar | desligar | sincronizar")
     return "\n".join(lines)
 
 
@@ -187,12 +863,102 @@ def main(argv=None):
         print(f"Guardado em {dest}")
         if aviso:
             print(aviso)
-        print("Para enviar para a cloud: abre a PixelCloud e "
-              "arrasta o ficheiro da pasta ~/PixelCloud.")
+        state = load_state()
+        print("A sincronizacao em segundo plano envia-o sozinha."
+              if state.get("enabled") else
+              "Para enviar para a cloud: abre a PixelCloud e "
+              "arrasta o ficheiro, ou liga a sincronizacao "
+              "(cao-pixelcloud entrar; cao-pixelcloud ligar).")
         return 0
+    if cmd == "entrar":
+        email = argv[1] if len(argv) > 1 else \
+            input("Email da conta C_A: ").strip()
+        password = getpass.getpass(
+            "Palavra-passe (nao fica guardada): ")
+        try:
+            session = sign_in(email, password)
+        except SyncError as exc:
+            print(f"Erro: {exc}")
+            return 1
+        finally:
+            password = ""
+        save_session(session)
+        print(f"Sessao guardada para {session['email']} "
+              "(so o token de sessao, permissoes 600).")
+        print("Agora: cao-pixelcloud ligar")
+        return 0
+    if cmd == "sair":
+        state = load_state()
+        state["enabled"] = False
+        save_state(state)
+        disable_service()
+        print("Sessao apagada e sincronizacao desligada."
+              if clear_session() else
+              "Nao havia sessao guardada; sincronizacao desligada.")
+        return 0
+    if cmd == "ligar":
+        if not load_session():
+            print("Primeiro entra com a tua conta C_A: "
+                  "cao-pixelcloud entrar")
+            return 1
+        ensure_folder()
+        state = load_state()
+        state["enabled"] = True
+        save_state(state)
+        how = enable_service()
+        print(f"Sincronizacao ligada via {how}.")
+        print("A fazer a primeira sincronizacao...")
+        return _sync_now()
+    if cmd == "desligar":
+        state = load_state()
+        state["enabled"] = False
+        save_state(state)
+        disable_service()
+        print("Sincronizacao em segundo plano desligada. "
+              "Os ficheiros ficam onde estao.")
+        return 0
+    if cmd in ("sincronizar", "sync"):
+        return _sync_now()
+    if cmd == "daemon":
+        return daemon()
     print("Uso: cao-pixelcloud [abrir|estado|pasta|"
-          "adicionar <ficheiro>]")
+          "adicionar <ficheiro>|entrar|sair|ligar|desligar|"
+          "sincronizar]")
     return 2
+
+
+def _sync_now():
+    session = load_session()
+    if not session:
+        print("Sem sessao: cao-pixelcloud entrar")
+        return 1
+    folder = ensure_folder()
+    state = load_state()
+    try:
+        summary = sync_once(folder, FirestoreBackend(session),
+                            state, notify=notify)
+    except OfflineError:
+        save_state(state)
+        print("Sem ligacao: ficou em fila, tenta outra vez "
+              "quando houver internet.")
+        return 1
+    except SyncError as exc:
+        state["lastError"] = str(exc)
+        save_state(state)
+        print(f"Erro: {exc}")
+        return 1
+    save_state(state)
+    print("PixelCloud sincronizada: "
+          f"{len(summary['enviados'])} enviado(s), "
+          f"{len(summary['recebidos'])} recebido(s), "
+          f"{len(summary['apagados'])} apagado(s), "
+          f"{len(summary['conflitos'])} conflito(s) guardado(s) "
+          "dos dois lados.")
+    for item in summary["ignorados"]:
+        print("Ignorado:", item)
+    for item in summary["erros"]:
+        print("Erro:", item)
+    return 0 if not summary["erros"] else 1
 
 
 if __name__ == "__main__":
