@@ -1,9 +1,9 @@
 {
- "build": 117,
+ "build": 118,
  "channel": "stable",
- "description": "Pixlet-Go sem Python, dentro do C_A OS. O navegador do Miguel (MCAI14/Pixlet-Go) foi reescrito em C++ com Qt6 WebEngine (motor Chromium): separadores, barra de endereco/pesquisa, favoritos, historico, janela privada, downloads, zoom, procurar na pagina e os atalhos pixgo://home|login|search-motor|developer. Acabou o venv com PySide6 e o qt_browser.py: na ISO nova o binario vem compilado (/usr/local/lib/pixlet-go/Pixlet-Go, compilado no build da imagem); numa instalacao antiga, a primeira abertura do cao-pixlet-go compila a partir do codigo-fonte incluido em /usr/local/share/pixlet-go/native (cmake/g++/Qt6 Debian, registo em ~/.cache/pixlet-go-build.log) e guarda em ~/.local. cao-pixlet-go estado|instalar|[URL]. Apresenta-se aos sites como Pixlet-Go + C_A OS (identidade 27.12.44). Dados so neste aparelho; nunca guarda palavras-passe. Honesto: provado em testes (helpers de URL em C++ puro, launcher, sincronizacao por update); a compilacao Qt completa e a abertura no PC real ficam para o proximo trigger de ISO / primeiro clique apos o update, porque aqui nao ha Qt6 WebEngine para compilar. A ISO atual ainda e a 27.12.45; o Pixlet-Go nativo entra pelo C_A Update e compilado na ISO no proximo trigger.",
+ "description": "Pixpixelgram integrado no C_A OS + links para cada perfil. A rede social de fotos da C_A Studios (MCAI14/PixGram) passa a ser app do OS: icone na dock/Launchpad/Spotlight e botao no Inicio Facil, abre em janela de app (cao-pixpixelgram, sessao guardada no perfil do browser). Cada perfil tem o seu link partilhavel https://pixpixelgram.netlify.app/#/perfil/<utilizador> - clicar num nome/avatar/story/sugestao abre esse perfil (grelha de publicacoes, seguir, copiar link, partilhar) e as publicacoes vivem em #/post/<id>; no terminal, cao-pixpixelgram perfil <utilizador> abre direto nesse perfil e cao-pixpixelgram link <utilizador> mostra o link. Honesto: posts/gostos/comentarios ficam neste aparelho (localStorage) - ainda nao ha contas partilhadas entre aparelhos; precisa de internet para carregar a app. Provado em testes (links de perfil/post, validacao de utilizador, app na shell, sincronizacao por update); falta confirmar no PC real. A ISO atual ainda e a 27.12.45; o Pixpixelgram entra pelo C_A Update e na ISO no proximo trigger.",
  "min_version": "0.1",
- "version": "27.12.48",
+ "version": "27.12.49",
  "hardware_requirements": {
   "arch": [
    "x86_64",

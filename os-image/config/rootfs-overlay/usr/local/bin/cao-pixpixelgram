@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""cao-pixpixelgram: Pixpixelgram integrado no C_A OS.
+
+27.12.49. O Pixpixelgram (MCAI14/PixGram, a rede social de
+fotos da C_A Studios) passa a ser uma app do C_A OS: abre em
+janela de app (Chrome/Chromium --app, sem separadores), com
+a sessao guardada no perfil do browser, na dock/Launchpad/
+Spotlight e no Inicio Facil.
+
+Cada perfil tem o seu link partilhavel:
+  https://pixpixelgram.netlify.app/#/perfil/<utilizador>
+  cao-pixpixelgram perfil cao_atrevido   abre esse perfil
+  cao-pixpixelgram link cao_atrevido     mostra o link
+  cao-pixpixelgram post s1               abre a publicacao
+  cao-pixpixelgram estado                endereco + ajuda
+
+Honesto: posts/gostos/comentarios ficam neste aparelho
+(localStorage do browser) - ainda nao ha contas partilhadas
+entre aparelhos. Precisa de internet para carregar a app.
+"""
+import re
+import shutil
+import subprocess
+import sys
+from urllib.parse import quote
+
+BASE_URL = "https://pixpixelgram.netlify.app/"
+_USER_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,30}$")
+_POST_RE = re.compile(r"^[A-Za-z0-9_\-]{1,40}$")
+
+
+def clean_user(user):
+    """Utilizador valido (sem @) ou None. Puro/testavel."""
+    user = str(user or "").strip().lstrip("@")
+    return user if _USER_RE.match(user) else None
+
+
+def profile_url(user):
+    """Link partilhavel do perfil, ou None se invalido."""
+    user = clean_user(user)
+    if not user:
+        return None
+    return BASE_URL + "#/perfil/" + quote(user)
+
+
+def post_url(post_id):
+    """Link partilhavel da publicacao, ou None se invalido."""
+    post_id = str(post_id or "").strip()
+    if not _POST_RE.match(post_id):
+        return None
+    return BASE_URL + "#/post/" + quote(post_id)
+
+
+def open_url(url):
+    """Abre em janela de app via cao-chromium (UA C_A OS)."""
+    if shutil.which("cao-chromium"):
+        subprocess.Popen(["cao-chromium", f"--app={url}"])
+        return 0
+    print("Sem browser instalado (Google Chrome/Chromium).")
+    print(f"Abre no browser: {url}")
+    return 1
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    arg = (argv[0] if argv else "abrir").lower()
+    if arg in ("estado", "ajuda", "--help", "-h"):
+        print("Pixpixelgram (fotos, stories e amigos):")
+        print(f"  endereco: {BASE_URL}")
+        print("  cao-pixpixelgram abrir            abre a app")
+        print("  cao-pixpixelgram perfil <user>    abre o perfil")
+        print("  cao-pixpixelgram link <user>      link do perfil")
+        print("  cao-pixpixelgram post <id>        abre a publicacao")
+        print("Exemplo: cao-pixpixelgram perfil cao_atrevido")
+        print("Posts/gostos ficam neste aparelho (localStorage).")
+        return 0
+    if arg in ("perfil", "profile", "link"):
+        url = profile_url(argv[1] if len(argv) > 1 else "")
+        if url is None:
+            print("Utilizador invalido. Exemplo: "
+                  "cao-pixpixelgram perfil cao_atrevido")
+            return 2
+        if arg == "link":
+            print(url)
+            return 0
+        return open_url(url)
+    if arg in ("post", "publicacao"):
+        url = post_url(argv[1] if len(argv) > 1 else "")
+        if url is None:
+            print("Publicacao invalida. Exemplo: "
+                  "cao-pixpixelgram post s1")
+            return 2
+        return open_url(url)
+    if arg in ("abrir", "open"):
+        # cao-pixpixelgram abrir [utilizador] abre o perfil.
+        if len(argv) > 1:
+            url = profile_url(argv[1])
+            if url is None:
+                print("Utilizador invalido.")
+                return 2
+            return open_url(url)
+        return open_url(BASE_URL)
+    # Atalho: cao-pixpixelgram <utilizador> abre o perfil.
+    url = profile_url(arg)
+    if url:
+        return open_url(url)
+    print(f"Comando desconhecido: {arg}. "
+          "Usa cao-pixpixelgram estado.")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

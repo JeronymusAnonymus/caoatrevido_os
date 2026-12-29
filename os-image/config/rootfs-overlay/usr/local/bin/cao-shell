@@ -616,7 +616,7 @@ DOCK_SHORT = {"Google Chrome": "Chrome", "Pixlet-Go": "Pixlet",
               "Microsoft OneDrive": "OneDrive",
               "Microsoft Solitaire": "Solitaire",
               "Microsoft 365": "365",
-              "QVET Clínica": "QVET"}
+              "QVET Clínica": "QVET", "Pixpixelgram": "Pixgram"}
 
 def dock_short_label(name, chars):
     """Etiqueta curta que CABE na celula (foto 23 dez: etiquetas
@@ -647,7 +647,7 @@ ESSENTIAL_DOCK = [
     ("launchpad", "▦", "Launchpad"),
 ]
 
-DOCK_FAVOURITES = ["lunar", "loja", "notas", "calculadora",
+DOCK_FAVOURITES = ["pixpixelgram", "lunar", "loja", "notas", "calculadora",
                    "shield", "mensagens", "mail", "calendario",
                    "musica", "video", "captura", "tempo",
                    "monitor", "jogos", "wiki", "ajuda"]
@@ -686,7 +686,7 @@ DOCK_INTERESTING_CATS = ("game", "audiovideo", "graphics",
                          "education", "science")
 RECENT_DAYS = 7
 RECENT_MAX = 3
-SIMPLE_APPS = ["iniciofacil","chrome","pixlet","calauncher","ficheiros","notas","calculadora","relogio","tempo","calendario","mensagens","mail","musica","video","imagem","definicoes","ajuda","launchpad"]
+SIMPLE_APPS = ["iniciofacil","chrome","pixlet","pixpixelgram","calauncher","ficheiros","notas","calculadora","relogio","tempo","calendario","mensagens","mail","musica","video","imagem","definicoes","ajuda","launchpad"]
 def simple_mode_enabled(home=None):
     try:
         cfg=json.loads(((home or HOME)/".config/cao/simples.json").read_text())
@@ -697,6 +697,7 @@ def simple_mode_enabled(home=None):
 EASY_HOME = [
     ("chrome", "\U0001F310", "Internet", "Ver sites e videos"),
     ("mensagens", "\U0001F4AC", "Mensagens", "Falar com a familia"),
+    ("pixpixelgram", "\U0001F4F8", "Pixpixelgram", "Ver fotos e amigos"),
     ("imagem", "\U0001F5BC", "Fotos", "Ver as tuas fotografias"),
     ("ficheiros", "\U0001F4C1", "Os meus ficheiros", "Documentos e downloads"),
     ("notas", "\U0001F4DD", "Notas", "Escrever um recado"),
@@ -2107,6 +2108,7 @@ class Shell:
             ("chrome", "◎",
              _browser[1] if _browser else "Chromium"),
             ("pixlet", "✦", "Pixlet-Go"),
+            ("pixpixelgram", "\U0001F4F8", "Pixpixelgram"),
             ("calauncher", "⛏", "C_A Launcher"),
             ("lunar", "☾", "Lunar Client"),
             ("tlauncher", "T", "TLauncher"),
@@ -3421,6 +3423,16 @@ class Shell:
             subprocess.Popen(["xterm"] + self._xterm_args() + [
                               "-title", "C_A Launcher", "-e",
                               "cao-launcher", "abrir"])
+
+    def app_pixpixelgram(self):
+        # Pixpixelgram (27.12.49): rede social de fotos da
+        # C_A Studios em janela de app; cada perfil tem link
+        # #/perfil/<user> (cao-pixpixelgram perfil <user>).
+        try:
+            subprocess.Popen(["cao-pixpixelgram", "abrir"])
+        except Exception as exc:
+            self.notify("Pixpixelgram",
+                        f"Não consegui abrir: {exc}")
 
     def app_pixlet(self):
         # Pixlet-Go: browser criado em Python pelo Miguel (nao e um

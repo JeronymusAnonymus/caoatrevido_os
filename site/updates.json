@@ -1,9 +1,15 @@
 {
  "atual": {
-  "versao": "27.12.48",
-  "build": 117
+  "versao": "27.12.49",
+  "build": 118
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.49",
+   "build": 118,
+   "titulo": "Versao 27.12.49 - Pixpixelgram no C_A OS + links para cada perfil",
+   "descricao": "Pixpixelgram integrado no C_A OS + links para cada perfil. A rede social de fotos da C_A Studios (MCAI14/PixGram) passa a ser app do OS: icone na dock/Launchpad/Spotlight e botao no Inicio Facil, abre em janela de app (cao-pixpixelgram, sessao guardada no perfil do browser). Cada perfil tem o seu link partilhavel https://pixpixelgram.netlify.app/#/perfil/<utilizador> - clicar num nome/avatar/story/sugestao abre esse perfil (grelha de publicacoes, seguir, copiar link, partilhar) e as publicacoes vivem em #/post/<id>; no terminal, cao-pixpixelgram perfil <utilizador> abre direto nesse perfil e cao-pixpixelgram link <utilizador> mostra o link. Honesto: posts/gostos/comentarios ficam neste aparelho (localStorage) - ainda nao ha contas partilhadas entre aparelhos; precisa de internet para carregar a app. Provado em testes (links de perfil/post, validacao de utilizador, app na shell, sincronizacao por update); falta confirmar no PC real. A ISO atual ainda e a 27.12.45; o Pixpixelgram entra pelo C_A Update e na ISO no proximo trigger."
+  },
   {
    "versao": "27.12.48",
    "build": 117,

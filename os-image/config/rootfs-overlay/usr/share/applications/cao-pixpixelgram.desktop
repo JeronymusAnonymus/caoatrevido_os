@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Pixpixelgram
+GenericName=Rede social de fotos
+Comment=Fotos, stories e amigos da C_A Studios; cada perfil tem o seu link
+Exec=cao-pixpixelgram abrir
+Icon=emblem-photos
+Terminal=false
+Categories=Network;Chat;
+StartupWMClass=pixpixelgram.netlify.app
