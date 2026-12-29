@@ -1,2 +1,2 @@
-pedido: 2026-12-29 19:13 Europe/Lisbon
-motivo: ISO completa 27.12.52 build 121 (Modo Como o Windows/Facil + LibreOffice/Aisleriot, QVET, Pixlet-Go nativo, Pixpixelgram, PixelCloud sync opt-in, Loja, setup.exe dual-boot + instalador sem pen; Secure Boot shim)
+pedido: 2026-12-29 20:06 Europe/Lisbon
+motivo: relancar ISO completa 27.12.52 build 121 apos falha da ISO #7 (setup.exe: WinMain -> wWinMain com -municode; Joliet para o Windows ver C_A-OS-Setup\Instalar-CA-OS.ps1; erros visiveis nas anotacoes)

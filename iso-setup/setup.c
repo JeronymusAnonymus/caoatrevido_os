@@ -154,7 +154,10 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
+/* -municode (build-setup.sh) liga o arranque wWinMainCRTStartup, que
+   chama wWinMain: com WinMain o link falha ("undefined reference to
+   wWinMain") e a ISO #7 morreu aqui, depois de instalar o mingw. */
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmd, int show) {
     (void)prev; (void)cmd;
     LANGID lang = GetUserDefaultUILanguage();
     g_en = (PRIMARYLANGID(lang) != LANG_PORTUGUESE);

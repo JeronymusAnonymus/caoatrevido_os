@@ -10,6 +10,9 @@
 #   grub-efi-amd64-bin xorriso mtools
 # Saída: out/cao-os-0.1-amd64.iso  (nunca entra no git)
 set -euo pipefail
+# Erro visivel nas anotacoes do GitHub Actions (o tail do log corta
+# e a ISO #7 so mostrou a instalacao do mingw, sem a causa):
+trap 'echo "::error::build.sh falhou na linha $LINENO: $BASH_COMMAND"' ERR
 umask 022
 
 cd "$(dirname "$0")"
@@ -254,7 +257,12 @@ else
     echo "setup.exe na raiz da ISO: $(sha256sum "$ISODIR/setup.exe" | cut -c1-16)..."
 fi
 
+# Joliet: sem ele o Windows ve nomes ISO9660 truncados (8.3) e o
+# setup.exe nao encontra C_A-OS-Setup\Instalar-CA-OS.ps1 na ISO
+# montada. Nao toca no El Torito/Secure Boot/GPT abaixo.
+echo "A gerar a ISO final com xorriso..."
 xorriso -as mkisofs -iso-level 3 -full-iso9660-filenames \
+    -J -joliet-long \
     -volid "CAO_OS_0_1" \
     -eltorito-boot boot/grub/bios.img -no-emul-boot -boot-load-size 4 \
     -boot-info-table --eltorito-catalog boot/grub/boot.cat \

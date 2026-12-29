@@ -5,6 +5,8 @@
 # SOURCE_DATE_EPOCH respeitado. Sem assinatura self-signed (parece
 # duvidoso e nao cala o SmartScreen): ou SignPath, ou por assinar.
 set -euo pipefail
+# Erro visivel nas anotacoes do GitHub Actions (o tail do log corta):
+trap 'echo "::error::build-setup.sh falhou na linha $LINENO: $BASH_COMMAND"' ERR
 cd "$(dirname "$0")"
 OUT="${1:-$PWD/build}"
 CC="${MINGW_CC:-x86_64-w64-mingw32-gcc}"
