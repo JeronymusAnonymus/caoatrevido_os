@@ -1,41 +1,49 @@
 Package: ca-launcher
 Architecture: all
-Version: 2.0.0
+Version: 3.1.0
 Priority: optional
 Section: games
 Maintainer: C_A Studios
 Depends: python3, python3-tk, ca-certificates
 Recommends: openjdk-21-jre
-Filename: ./ca-launcher_2.0.0_all.deb
-Size: 44252
-MD5sum: 1b18996fe9169f9097ff42f40474613b
-SHA1: 8cf71b604cf4df175f3744e866889b75a2076ebe
-SHA256: bc97988b4988ab081451b8786b8615c2a2ea6e02621ab757fbd4b6cf609eb871
-SHA512: f3b616474902c35e0b3216e63c38f08a034f69b19fe82441e0a83eee806272776095da6aab3298f78ef027ee0ad3e1a99db02a9d41886cb17f99f14759731052
-Description: C_A Launcher - launcher de Minecraft da C_A Studios
- Aplicacao nativa de desktop (janela propria, botoes pequenos, sem
- HTML e sem browser). Contas offline, versoes oficiais Mojang com
- verificacao SHA1, Fabric, otimizacao por defeito, servidores e
- mods. Login Microsoft so no launcher oficial. Na primeira
- utilizacao descarrega o runtime Bun oficial (SHA-256 verificado).
- Precisa de Java 21 para jogar.
+Filename: ./ca-launcher_3.1.0_all.deb
+Size: 148644
+MD5sum: 1940121632d6b1a247320a3b4e2e3f46
+SHA1: b9be7d613bda189d0a8d9559eaaf25bf73a6f038
+SHA256: 0752cefdcc1c740400db89c809eb28f513fd8ac709094750d36ab5f017044110
+SHA512: a76844e26234fddeed98995c403bf67b7e417296dca3dd8579798e8fe52dfa8a9846e3881a288d2266f0f67af677adeb7df2f47abd2f199cae82f284515b3e5b
+Description: C_A Launcher - Minecraft launcher by C_A Studios
+ Native desktop application (its own window, no HTML, no browser),
+ in Portuguese and English. Offline accounts, official Mojang
+ versions with SHA1 verification, Fabric, Turbo FPS optimisation on
+ by default, Hub C_A, servers, mods with automatic error resolution,
+ datapacks and C_A points. Microsoft sign-in only in the official
+ launcher. On first use it downloads the official Bun runtime
+ (SHA-256 verified). Java 21 is needed to play.
+ Aplicacao nativa de desktop (janela propria, sem HTML e sem
+ browser), em portugues e ingles. Contas offline, versoes oficiais
+ Mojang com verificacao SHA1, Fabric, otimizacao Turbo FPS por
+ defeito, Hub C_A, servidores, mods, datapacks e pontos C_A.
 
 Package: ca-os
 Architecture: all
-Version: 27.12.23
+Version: 27.12.54
 Priority: optional
 Section: metapackages
 Maintainer: C_A Studios
-Depends: ca-launcher
-Filename: ./ca-os_27.12.23_all.deb
-Size: 954
-MD5sum: b5eb3817e632eb83a02a808c33fda85e
-SHA1: 2c6431034aaa3698ded657d301b87be2d24eb83d
-SHA256: 7620f4611c5a7f49cecd0d153b617c58aa4f6e5bc577f4c76f2fd79d87d57044
-SHA512: 7fbf963b7431800288da0629b4d533a02a58b6993f1849923033e8abc4ffb1b7e5210abfa3d2b93b5c3016be7adac110fc611ae55b411b2c63569fc06d802914
-Description: C_A OS - repositorio APT e aplicacoes C_A
+Depends: ca-launcher (>= 3.1.0)
+Filename: ./ca-os_27.12.54_all.deb
+Size: 1068
+MD5sum: 8c4551c0f32d0daec4f19c2581d60034
+SHA1: 5134f7aef5d2fcf42cb73839d2e8c4c8c86e51ed
+SHA256: f56cd68d67ad47dbd92b9c53060874ab0a3685c489e029318f6429da6332fb9d
+SHA512: 4a972170b105a8975d347bf79bf84d682feb7bbe1fd414179b60002c22218a2425abe8c5cd99c5177cb8df1d66addceb035fe6f87b5dbdac590f1bbc46c4c56c
+Description: C_A OS - APT repository and C_A applications
+ Adds the C_A OS APT repository to the system sources and installs
+ the C_A applications available via APT (ca-launcher 3.1.0).
+ It does not install the whole operating system: for that use the
+ C_A OS ISO on the Download page.
  Adiciona o repositorio APT do C_A OS as fontes do sistema e
- instala as aplicacoes C_A disponiveis por APT (ca-launcher).
- Nao instala o sistema operativo inteiro: para isso usa a ISO
- do C_A OS na pagina Descarregar.
+ instala as aplicacoes C_A disponiveis por APT. Nao instala o
+ sistema operativo inteiro: para isso usa a ISO do C_A OS.
 

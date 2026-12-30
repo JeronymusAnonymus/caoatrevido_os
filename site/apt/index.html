@@ -1,15 +1,20 @@
-<!doctype html><html lang="pt"><head>
+<!doctype html><html lang="en"><head>
 <link rel="icon" type="image/svg+xml" href="../app/icons/icon.svg"><meta charset="utf-8"><script src="../cao-lang.js"></script>
-<title>Repositório APT do C_A OS</title></head><body>
-<h1>Repositório APT do C_A OS</h1>
-<p>Instala o C_A Launcher (e as apps C_A) em Debian/Ubuntu/C_A OS:</p>
+<title>C_A OS APT repository / Repositório APT do C_A OS</title></head><body>
+<h1>C_A OS APT repository</h1>
+<p>Install the C_A Launcher <strong>3.1.0</strong> (and the C_A apps) on Debian/Ubuntu/C_A OS:</p>
 <pre>echo "deb [trusted=yes] https://jeronymusanonymus.github.io/caoatrevido_os/apt ./" | sudo tee /etc/apt/sources.list.d/ca-os.list
 sudo apt update
 sudo apt install ca-launcher</pre>
-<p>Ou tudo de uma vez: <code>sudo apt install ca-os</code> (adiciona este
+<p>Or everything at once: <code>sudo apt install ca-os</code> (ca-os 27.12.54 adds this
+repository to your sources and installs the Launcher; it does not install the whole
+operating system — that is the ISO, on the Download page).</p>
+<p>Honest note: the repository is not GPG-signed yet, hence trusted=yes; the connection is HTTPS and apt verifies the packages' SHA-256 hashes from the index.</p>
+<hr>
+<h1>Repositório APT do C_A OS</h1>
+<p>Instala o C_A Launcher <strong>3.1.0</strong> (e as apps C_A) em Debian/Ubuntu/C_A OS com os comandos acima.</p>
+<p>Ou tudo de uma vez: <code>sudo apt install ca-os</code> (ca-os 27.12.54 adiciona este
 repositório às fontes e instala o Launcher; não instala o sistema
 operativo inteiro — isso é a ISO, na página Descarregar).</p>
-<p>Honesto: o repositório ainda não é assinado com chave GPG, por isso
-o <code>trusted=yes</code>; a ligação é HTTPS e o apt verifica os
-hashes SHA-256 dos pacotes no índice.</p>
+<p>Honesto: o repositório ainda não é assinado com chave GPG, por isso o trusted=yes; a ligação é HTTPS e o apt verifica os hashes SHA-256 dos pacotes no índice.</p>
 </body></html>

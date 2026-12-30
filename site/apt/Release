@@ -1,24 +1,24 @@
 Architectures: all amd64
 Codename: cao
 Components: main
-Date: Wed, 23 Dec 2026 16:35:51 +0000
-Description: Repositorio APT do C_A OS e do C_A Launcher
+Date: Wed, 30 Dec 2026 14:18:23 +0000
+Description: C_A OS and C_A Launcher APT repository (ca-launcher 3.1.0, ca-os 27.12.54)
 Label: C_A OS
 Origin: C_A Studios
 Suite: stable
 MD5Sum:
- 9cc8df5fb5b4936eb8632ad1f8bc3cbb             1709 Packages
- 33c3fba5081d1d1fed40b8dbdc59f7c6             1000 Packages.gz
- 81d9d95b9997640a89afe63dba5dce18              199 Release
+ 060a7ce789a077eca02ea1d05a28e81c             2252 Packages
+ f4055bd53c718ad53b8cb5705f6e520e             1276 Packages.gz
+ 9b33b36caaa5938c5c3d73a5bf675a9d              230 Release
 SHA1:
- 012fa42e1b4fa57c45f3ae66deb927a510716597             1709 Packages
- b5825393a5d77165a0461d9eb0c10e766727df30             1000 Packages.gz
- e40dbadc5c5772af74c34a12e23248f18d3a1e34              199 Release
+ 925e0739c435d6a4643bccc1661de869f3308660             2252 Packages
+ 17f0cd19eee4bea39143a327673e3ef7d40d1375             1276 Packages.gz
+ cf4e69718bfe84c760aab0ac6e5265749781a150              230 Release
 SHA256:
- e5d8b072895495afd2e120609d081555141203f79f8a8b773f9684394fce94c0             1709 Packages
- f4b25dd9a3716b2db357dc2487de98fd50bc1c915062742cf7e3c226b86c55ad             1000 Packages.gz
- d3f5dbe7491cdbfd3cee6572930552546f6dd24f2fb1a8a04505a19bae3e9816              199 Release
+ 8c5c5cda40c716a736422fc25d140687d54ecf54fe6d4adc53247c6213c3a2c7             2252 Packages
+ ce4ece6fa3db47a7ded86891eb366b8f964f4ac1b3ae569f5453ea7993020314             1276 Packages.gz
+ d846668c7baa510983f3ad25c18ebd77e95b598c0ebbdaa2788ac483d26ffe85              230 Release
 SHA512:
- 99056f69eecdc1a956b685bd4d1ad2a8170716922871bd7785345eedbe35c0b68dccc2d4588f2a1734cf51a08eac57db0ed2a024ac533d4c1569518af40245d0             1709 Packages
- 1763a5babfa5660dd73f16694d71f7db83883d5fb2b05f6d3e7d030cb3ff517f7b05b25eb0fc434d957e42be864afcb045e2e7b82fc86dc23c94192560fa4790             1000 Packages.gz
- 7b045aaef2b35ff048cdc4fdb88186d393f767feee69db2c0d378202157101fd120b2c2d906fa74f89c142112961a139bb6deb1b6e6f71f6b4b58b46953ec8b2              199 Release
+ e8878fe47c3cc3b432fa7ef12b81b5018fac2877070c90ff49158c18536e923aa0ee0f5dd09f90ea2d6f9adff42351b40f91959929425e207a83dc9c179c2de5             2252 Packages
+ 5dc3add754706d2b0e01bd443cf835db7a0119af60cdb3195118349fdc7e7b93eb87810fb5f3e9c034cd5330243f2925347c2c2c2672e09a926b79075d588e98             1276 Packages.gz
+ 382cbcd31e499dfed8d4502bf9712255a4b2939cb59359b85fef97f5071b164d11321dc4b661751b00feae5bbc3a022cd7cb884d41de9bdb1f943b8f872f5a73              230 Release
