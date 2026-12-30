@@ -1,1 +1,1 @@
-apt repo trigger 2026-12-23
+apt repo trigger 2026-12-30: ca-launcher 3.1.0 (pin v3.1.0) + ca-os current
