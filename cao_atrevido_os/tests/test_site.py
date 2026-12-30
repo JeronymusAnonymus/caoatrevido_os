@@ -390,8 +390,9 @@ class SiteTests(unittest.TestCase):
             # The badge text itself lives in the language catalogue
             # (site/lang.js); app.js renders it through tSite().
             'tSite("link_status_linked"',
-            "Premium Starter",
-            "Premium Plus",
+            # Tier names/details live in lang.js too (PT/EN banner).
+            'tSite("premium_tier_"',
+            "premium_detail_",
             "profiles",
             "minecraftName",
             "premiumUntil",
@@ -400,6 +401,10 @@ class SiteTests(unittest.TestCase):
             self.assertIn(marker, app_js, marker)
         # The other projects are reached through their own Firebase
         # apps, and their sessions are closed after the link is read.
+        lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
+        for marker in ("Premium Starter", "Premium Plus", "Sem Premium",
+                       "No Premium"):
+            self.assertIn(marker, lang_js, marker)
         self.assertIn('initializeApp(uscConfig, "usc")', app_js)
         self.assertIn('initializeApp(pixletConfig, "pixlet")', app_js)
         self.assertIn("signOut(uscAuth)", app_js)
@@ -1429,11 +1434,15 @@ class LanguageSiteTests(unittest.TestCase):
                 "nav_download",
                 "nav_account",
                 "nav_app",
-                "nav_signin",
                 "nav_admin",
                 "footer_note",
             ):
                 self.assertIn(f'data-i18n="{key}"', html, f"{name}: {key}")
+            if name == "index.html":
+                # The profile+points chip is the sign-in entry here.
+                self.assertIn('id="perfil-pontos"', html, name)
+            else:
+                self.assertIn('data-i18n="nav_signin"', html, name)
 
     def test_account_page_has_language_selector(self):
         html = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
@@ -1740,25 +1749,30 @@ class PremiumSiteTests(unittest.TestCase):
         self.assertIn("'^[a-z0-9_]{3,20}$'", rules)
 
     def test_premium_detail_lists_the_real_perks(self):
+        # The detail text lives in lang.js (PT/EN); app.js renders
+        # it through tSite("premium_detail_*").
         app_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        lang_js = (SITE_ROOT / "lang.js").read_text(encoding="utf-8")
         for marker in (
             "cor de destaque à tua escolha",
             "nome colorido com selo Premium",
             "pedra-papel-tesoura no terminal",
+            "accent color of your choice",
         ):
-            self.assertIn(marker, app_js, marker)
+            self.assertIn(marker, lang_js, marker)
         # No more "coming soon" wording: the themes exist now.
         self.assertNotIn(
             "temas extra no C_A OS quando existirem", app_js
         )
         # Starter does not get the badge (Premium/Plus only).
         self.assertNotIn("Premium Starter: selo Premium", app_js)
+        self.assertNotIn("Premium Starter: selo Premium", lang_js)
         # No invented perks: there is no early-access feature, and
         # one link alone (Starter) does not earn the Premium perks.
         self.assertNotIn("acesso antecipado", app_js)
         self.assertNotIn("acesso em primeiro lugar", app_js)
         self.assertNotIn("Premium display only", app_js)
-        self.assertIn("uma conta ligada dá Premium Starter", app_js)
+        self.assertIn("uma conta ligada dá Premium Starter", lang_js)
         index = (SITE_ROOT / "index.html").read_text(encoding="utf-8")
         linked = index.split('id="linked-info"')[1].split("</section>")[0]
         for marker in (
@@ -4034,6 +4048,66 @@ console.log(JSON.stringify({ results, calls: calls.map((c) => ({
         version = int(
             re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1))
         self.assertGreaterEqual(version, 37)
+
+
+    def test_one_pixel_account_hub(self):
+        # 30 Dez 2026: logins do ecossistema mais integrados, com
+        # vantagens — centro «Uma conta Pixel» na gestão partilhada
+        # (site + app) e na conta.html estatica, PT/EN, honesto.
+        module = (SITE_ROOT / "conta-gestao.js").read_text(
+            encoding="utf-8")
+        for marker in (
+            "cgEcosystemState",
+            "Uma conta Pixel",
+            "One Pixel account",
+            "Vantagens reais da mesma conta",
+            "Real advantages of the same account",
+            # Unknown is never shown as unlinked.
+            "desconhecido",
+            "Estado desconhecido",
+            "Status unknown",
+            # PixelCloud web page is not active yet: no dead button.
+            "mesma-conta-web-inativa",
+            "ainda não está ativa",
+            "not active yet",
+            # Points alone do not buy Premium (honest limit).
+            "não compram Premium",
+            "do not buy Premium",
+            "5 MB",
+            "25 MB",
+        ):
+            self.assertIn(marker, module, marker)
+        conta = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        for marker in (
+            'data-i18n="eco_adv_title"',
+            'data-i18n="eco_ca_title"',
+            'data-i18n="eco_usc_title"',
+            'href="#link-pixlet"',
+            'href="#link-usc"',
+        ):
+            self.assertIn(marker, conta, marker)
+        # No dead PixelCloud web button while Pages is inactive.
+        self.assertNotIn(
+            'href="https://mcai14.github.io/PixelCloud/"', conta)
+        # App deep-links into the verified link forms on the site.
+        self.assertIn("../conta.html#link-", module)
+        app_html = (SITE_ROOT / "app" / "index.html").read_text(
+            encoding="utf-8")
+        self.assertIn(
+            'data-pixpixelgram="https://pixpixelgram.netlify.app/"',
+            app_html)
+        self.assertNotIn("mcai14.github.io/PixGram", app_html)
+        sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
+        version = int(
+            re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1))
+        self.assertGreaterEqual(version, 40)
+        # Profile+points chip speaks EN too and says link Pixlet
+        # instead of inventing points when unlinked.
+        chip = (SITE_ROOT / "perfil-pontos.js").read_text(
+            encoding="utf-8")
+        for marker in ("Sign in", "Link Pixlet", "Ligar Pixlet",
+                       "conta.html#link-pixlet"):
+            self.assertIn(marker, chip, marker)
 
 
 if __name__ == "__main__":

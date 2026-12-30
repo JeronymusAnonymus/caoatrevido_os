@@ -1,7 +1,9 @@
 // Gestão de conta partilhada (site conta.html + app Perfil).
 //
 // Um só módulo para as duas superfícies, para o resumo da conta, o
-// ecossistema ao vivo, a segurança, a privacidade, a exportação e a
+// centro «Uma conta Pixel» (ecossistema ao vivo: cartões por
+// serviço, vantagens reais e próximos passos), a segurança, a
+// privacidade, a exportação e a
 // eliminação da conta se comportarem da mesma maneira no site e na
 // app. Os hosts (site/app.js e site/app/app.js) injetam a sessão e
 // as funções Firebase que já importam; este ficheiro não importa
@@ -124,6 +126,50 @@ export function cgAuthModeLabel(mode, lang) {
   const table = labels[lang === "en" ? "en" : "pt"];
   return table[mode] || table.password;
 }
+// Estado do centro «Uma conta Pixel» a partir do que foi mesmo
+// lido. Honesto: uma leitura que falhou dá "desconhecido", nunca
+// "não ligado" — fingir um estado que não confirmámos mandaria a
+// pessoa ligar outra vez uma conta que já está ligada. A sessão
+// noutro site (Pixpixelgram/PixelCloud) também não se confirma a
+// partir daqui: outra origem, sem leitura possível.
+export function cgEcosystemState(input) {
+  const data = input || {};
+  const association = cgAssociationState({
+    caNick: data.nick || "",
+    pixUsername: data.pixUsername || "",
+    linked: data.associationLinked === true,
+    savedNick: data.associationNick || "",
+    savedUsername: data.associationUsername || "",
+  });
+  const state = {
+    ca: "sessao-ativa",
+    pixpixelgram: !data.pixKnown ? "desconhecido"
+      : data.pixUsername ? "perfil" : "sem-perfil",
+    association,
+    pixlet: !data.linkedKnown ? "desconhecido"
+      : data.pixlet ? "ligado" : "nao-ligado",
+    usc: !data.linkedKnown ? "desconhecido"
+      : data.usc ? "ligado" : "nao-ligado",
+    // A página web da PixelCloud ainda não está ativa (404
+    // confirmado a 30 dez 2026; ativação do Pages por fazer).
+    // No C_A OS a PixelCloud usa esta mesma conta.
+    cloud: "mesma-conta-web-inativa",
+    nextSteps: [],
+  };
+  if (data.profileKnown && !data.nick) state.nextSteps.push("criar-nick");
+  if (state.pixpixelgram === "sem-perfil") {
+    state.nextSteps.push("criar-perfil-pixpixelgram");
+  } else if (state.pixpixelgram === "perfil" &&
+      association !== "associado" && data.nick) {
+    state.nextSteps.push("associar-pixpixelgram");
+  }
+  if (state.pixlet === "nao-ligado") state.nextSteps.push("ligar-pixlet");
+  if (state.usc === "nao-ligado") state.nextSteps.push("ligar-usc");
+  if (!data.profileKnown || !data.pixKnown || !data.linkedKnown) {
+    state.nextSteps.push("confirmar-estado");
+  }
+  return state;
+}
 // CONTA-GESTAO-PURE-END
 
 const CG_STRINGS = {
@@ -145,9 +191,38 @@ const CG_STRINGS = {
     listed_off: "Não apareces na lista pública (predefinido)",
     no_nick: "Ainda sem @nick — guarda o perfil para o criares.",
     points: "pontos Pixlet",
-    ecosystem: "Ecossistema — estado ao vivo",
-    eco_lead: "C_A OS, site, app, Pixpixelgram e PixelCloud usam a mesma conta. Pixlet e USC são contas próprias, ligadas e verificadas.",
-    ca_here: "Estás aqui. O mesmo início de sessão do site, da app e do C_A OS.",
+    ecosystem: "Uma conta Pixel — ecossistema",
+    eco_lead: "C_A OS, site, app, Pixpixelgram e PixelCloud usam a mesma conta: mesmo email, mesma palavra-passe. Pixlet e USC são contas próprias, ligadas e verificadas — ninguém entra nelas com a palavra-passe do C_A.",
+    advantages_title: "Vantagens reais da mesma conta",
+    adv_one_login: "Um só início de sessão no C_A OS, no site, na app, no Pixpixelgram e na PixelCloud.",
+    adv_messages: "Conversas diretas unificadas: as mesmas DMs na app (Mensagens) e no Pixpixelgram. Associar os dois perfis é opcional — sem associar, ninguém vê que são da mesma pessoa.",
+    adv_cloud: "PixelCloud com esta conta: 5 MB por ficheiro, 25 MB no total, na dock e no Explorador do C_A OS; a pasta local funciona offline e a sincronização em segundo plano é opcional.",
+    adv_install: "Instalação remota: com sessão iniciada, pede aplicações na Loja do site e elas instalam no teu C_A OS quando ele arrancar ou sincronizar.",
+    adv_premium: "Pontos Pixlet visíveis aqui e no chip do site. Ligar a Pixlet e/ou a USC dá Premium Starter (uma conta) ou Premium (as duas) — os pontos, sozinhos, não compram Premium.",
+    adv_shield: "C_A Shield e aprovação de início de sessão (2FA no site/app) protegem a entrada no C_A OS, site e app; mudar a palavra-passe aqui muda-a para todos os serviços da mesma conta. Pixlet e USC mantêm as palavras-passe próprias.",
+    badge_same: "Mesma conta",
+    badge_session: "Sessão ativa aqui",
+    badge_linked: "Ligado — verificado",
+    badge_not_linked: "Não ligado",
+    badge_unknown: "Estado desconhecido",
+    session_other_unknown: "Sessão nesse site: não dá para confirmar a partir daqui (é outro site). Entra lá com o mesmo email e a mesma palavra-passe.",
+    unknown_line: "Não foi possível confirmar este estado agora — não quer dizer que esteja desligado. Carrega em Atualizar para tentar outra vez.",
+    cloud_web_inactive: "A página web da PixelCloud ainda não está ativa, por isso não pomos aqui um botão para uma página que não abre. No C_A OS, abre a PixelCloud na dock ou no Explorador com esta conta.",
+    next_title: "Próximos passos",
+    next_none: "Está tudo ligado. Nada a fazer aqui.",
+    next_nick: "Cria o teu @nick no perfil — é assim que as pessoas te encontram.",
+    next_pix_profile: "Cria o teu perfil Pixpixelgram com esta mesma conta (o nome pode ser diferente do @nick).",
+    next_pix_assoc: "Associa o perfil Pixpixelgram ao perfil C_A, se quiseres que se veja que são da mesma pessoa (opcional).",
+    next_pixlet: "Liga a tua conta Pixlet (verificada) para veres os pontos aqui e valer Premium.",
+    next_usc: "Liga a tua conta USC (verificada) para valer Premium e mostrar o teu nome Minecraft.",
+    next_retry: "Parte do estado não pôde ser confirmada — atualiza antes de ligares o que quer que seja outra vez.",
+    open_store: "Abrir a Loja (instalar à distância)",
+    open_app: "Abrir a app C_A OS",
+    link_now: "Ligar agora",
+    unlink_manage: "Ligar / desligar",
+    assoc_manage: "Associar na app (Perfil)",
+    load_parts: { profile: "perfil", linked: "contas ligadas", sync: "associação Pixpixelgram", pixProfile: "Pixpixelgram", devices: "dispositivos", webDevices: "navegadores", security: "segurança", grant: "Premium" },
+    ca_here: "Estás aqui, com sessão ativa. O mesmo início de sessão do site, da app e do C_A OS.",
     pix_none: "Ainda não tens perfil Pixpixelgram nesta conta. Cria-o lá com esta mesma conta — o nome pode ser diferente do @nick.",
     pix_profile: "Perfil Pixpixelgram",
     pix_associated: "associado ao teu perfil C_A (visível para ti; o distintivo público depende das regras novas por colar)",
@@ -160,7 +235,7 @@ const CG_STRINGS = {
     usc_linked: "Conta USC ligada e verificada",
     usc_none: "Conta USC ainda não ligada",
     link_manage_site: "Ligar/desligar faz-se no site, em Conta → Contas ligadas.",
-    cloud_text: "Mesma conta C_A. Os ficheiros e o espaço usado veem-se na PixelCloud — aqui não mostramos um número que não podemos confirmar.",
+    cloud_text: "Mesma conta C_A: 5 MB por ficheiro, 25 MB no total. O espaço usado vê-se na PixelCloud — aqui não mostramos um número que não podemos confirmar.",
     open: "Abrir",
     security: "Segurança",
     auth_mode: "Modo de entrada",
@@ -228,9 +303,38 @@ const CG_STRINGS = {
     listed_off: "You do not appear in the public list (default)",
     no_nick: "No @nick yet — save your profile to create one.",
     points: "Pixlet points",
-    ecosystem: "Ecosystem — live status",
-    eco_lead: "C_A OS, the site, the app, Pixpixelgram and PixelCloud use the same account. Pixlet and USC are separate accounts, linked and verified.",
-    ca_here: "You are here. The same sign-in as the site, the app and C_A OS.",
+    ecosystem: "One Pixel account — ecosystem",
+    eco_lead: "C_A OS, the site, the app, Pixpixelgram and PixelCloud use the same account: same email, same password. Pixlet and USC are separate accounts, linked and verified — nobody signs in to them with the C_A password.",
+    advantages_title: "Real advantages of the same account",
+    adv_one_login: "One sign-in across C_A OS, the site, the app, Pixpixelgram and PixelCloud.",
+    adv_messages: "Unified direct conversations: the same DMs in the app (Messages) and on Pixpixelgram. Linking the two profiles is optional — without it, nobody can see they are the same person.",
+    adv_cloud: "PixelCloud with this account: 5 MB per file, 25 MB in total, in the C_A OS dock and Explorer; the local folder works offline and background sync is optional.",
+    adv_install: "Remote install: signed in, request apps in the site Store and they install on your C_A OS when it starts or syncs.",
+    adv_premium: "Pixlet points shown here and in the site chip. Linking Pixlet and/or USC gives Premium Starter (one account) or Premium (both) — points alone do not buy Premium.",
+    adv_shield: "C_A Shield and sign-in approval (2FA on site/app) protect entry to C_A OS, the site and the app; changing your password here changes it for every same-account service. Pixlet and USC keep their own passwords.",
+    badge_same: "Same account",
+    badge_session: "Session active here",
+    badge_linked: "Linked — verified",
+    badge_not_linked: "Not linked",
+    badge_unknown: "Status unknown",
+    session_other_unknown: "Session on that site: cannot be confirmed from here (it is another site). Sign in there with the same email and password.",
+    unknown_line: "This status could not be confirmed right now — that does not mean it is unlinked. Press Refresh to try again.",
+    cloud_web_inactive: "The PixelCloud web page is not active yet, so we do not put a button here to a page that does not open. In C_A OS, open PixelCloud from the dock or Explorer with this account.",
+    next_title: "Next steps",
+    next_none: "Everything is linked. Nothing to do here.",
+    next_nick: "Create your @nick in your profile — that is how people find you.",
+    next_pix_profile: "Create your Pixpixelgram profile with this same account (the name may differ from your @nick).",
+    next_pix_assoc: "Link your Pixpixelgram profile to your C_A profile if you want people to see they are the same person (optional).",
+    next_pixlet: "Link your Pixlet account (verified) to see your points here and earn Premium.",
+    next_usc: "Link your USC account (verified) to earn Premium and show your Minecraft name.",
+    next_retry: "Part of the status could not be confirmed — refresh before linking anything again.",
+    open_store: "Open the Store (remote install)",
+    open_app: "Open the C_A OS app",
+    link_now: "Link now",
+    unlink_manage: "Link / unlink",
+    assoc_manage: "Link in the app (Profile)",
+    load_parts: { profile: "profile", linked: "linked accounts", sync: "Pixpixelgram link", pixProfile: "Pixpixelgram", devices: "devices", webDevices: "browsers", security: "security", grant: "Premium" },
+    ca_here: "You are here, signed in. The same sign-in as the site, the app and C_A OS.",
     pix_none: "No Pixpixelgram profile on this account yet. Create it there with this same account — the name may differ from your @nick.",
     pix_profile: "Pixpixelgram profile",
     pix_associated: "linked to your C_A profile (visible to you; the public badge depends on the new rules still to be pasted)",
@@ -243,7 +347,7 @@ const CG_STRINGS = {
     usc_linked: "USC account linked and verified",
     usc_none: "USC account not linked yet",
     link_manage_site: "Linking/unlinking is done on the site, under Account → Linked accounts.",
-    cloud_text: "Same C_A account. Files and used space are shown in PixelCloud — we do not show a number here that we cannot confirm.",
+    cloud_text: "Same C_A account: 5 MB per file, 25 MB in total. Used space is shown in PixelCloud — we do not show a number here that we cannot confirm.",
     open: "Open",
     security: "Security",
     auth_mode: "Sign-in mode",
@@ -318,6 +422,15 @@ const CG_CSS = `
 .cg-eco{border:1px solid rgba(128,128,128,.3);border-radius:16px;padding:12px}
 .cg-eco h4{margin:0 0 6px}
 .cg-eco p{margin:4px 0}
+.cg-badge{display:inline-block;border:1px solid rgba(128,128,128,.45);border-radius:999px;
+ padding:2px 9px;font-size:.8rem;font-weight:600;margin:2px 0 6px}
+.cg-badge-ok{border-color:rgba(46,160,67,.7)}
+.cg-badge-warn{border-color:rgba(249,115,22,.8)}
+.cg-adv{margin:6px 0 12px;padding-left:20px}
+.cg-adv li{margin:4px 0}
+.cg-next{margin:12px 0 0;padding-left:20px}
+.cg-next li{margin:6px 0}
+.cg-next .button{margin-left:8px}
 .cg-status{font-size:.92rem}
 .cg-error{color:#c0392b}
 .cg-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
@@ -380,27 +493,31 @@ export function initContaGestao(host, ctx) {
     render(); // estado de carregamento visível, nunca silencioso
     loadErrors = [];
     const uid = user.uid;
-    const grab = async (label, promise, fallback) => {
+    // Erros por chave (não por texto): o centro do ecossistema
+    // precisa de distinguir "não ligado" de "não confirmado", e a
+    // mensagem traduz-se com load_parts em PT/EN.
+    const grab = async (key, promise, fallback) => {
       try { return await promise; }
-      catch (error) { loadErrors.push(label); return fallback; }
+      catch (error) { loadErrors.push(key); return fallback; }
     };
     const [profile, linked, sync, pixProfile, devices, webDevices,
            security, grant] = await Promise.all([
-      grab("perfil", readDoc(["users", uid, "profile", "main"]), null),
-      grab("contas ligadas", readCol(["users", uid, "linkedAccounts"]), []),
-      grab("associação Pixpixelgram",
+      grab("profile", readDoc(["users", uid, "profile", "main"]), null),
+      grab("linked", readCol(["users", uid, "linkedAccounts"]), []),
+      grab("sync",
            readDoc(["users", uid, "sync", "pixpixelgram"]), null),
-      grab("Pixpixelgram", readDoc(["pixgramProfiles", uid]), null),
-      grab("dispositivos", readCol(["users", uid, "devices"]), []),
-      grab("navegadores", readCol(["users", uid, "webDevices"]), []),
-      grab("segurança", readDoc(["users", uid, "settings", "security"]), null),
-      grab("Premium", readDoc(["premium", uid]), null),
+      grab("pixProfile", readDoc(["pixgramProfiles", uid]), null),
+      grab("devices", readCol(["users", uid, "devices"]), []),
+      grab("webDevices", readCol(["users", uid, "webDevices"]), []),
+      grab("security", readDoc(["users", uid, "settings", "security"]), null),
+      grab("grant", readDoc(["premium", uid]), null),
     ]);
     if (!user || user.uid !== uid) return; // sessão mudou a meio
     const byId = {};
     for (const entry of linked || []) byId[entry.id] = entry;
     data = {
       profile, sync, pixProfile, devices, webDevices, security,
+      failed: Object.fromEntries(loadErrors.map((key) => [key, true])),
       usc: byId.usc || null, pixlet: byId.pixlet || null,
       tier: ctx.computeTier({
         isAdmin: uid === ctx.adminUid,
@@ -449,7 +566,9 @@ export function initContaGestao(host, ctx) {
     }
     if (loadErrors.length) {
       const error = cgEl("p", "cg-status cg-error",
-        s.load_error + loadErrors.join(", ") + ".");
+        s.load_error + loadErrors.map(
+          (key) => (s.load_parts && s.load_parts[key]) || key
+        ).join(", ") + ".");
       error.setAttribute("role", "alert");
       wrap.append(error, button(s.retry, "button", () => void load()));
     }
@@ -520,14 +639,32 @@ export function initContaGestao(host, ctx) {
     return card;
   }
 
-  function ecoCard(title, lines, href) {
+  // Cartão de serviço do centro «Uma conta Pixel»: título,
+  // distintivo de estado (mesma conta / ligado / não ligado /
+  // desconhecido), linhas confirmadas e ações. Ligações internas
+  // (Loja, formulários ligar/desligar) abrem na mesma página;
+  // serviços externos abrem noutro separador.
+  function ecoCard(title, badge, badgeKind, lines, actions) {
     const card = cgEl("article", "cg-eco");
     card.append(cgEl("h4", "", title));
+    if (badge) {
+      card.append(cgEl("span",
+        "cg-badge" + (badgeKind ? " cg-badge-" + badgeKind : ""), badge));
+    }
     for (const line of lines) card.append(cgEl("p", "cg-muted", line));
-    if (href) {
-      const actions = cgEl("div", "cg-actions");
-      actions.append(linkButton(S().open, href));
-      card.append(actions);
+    if (actions && actions.length) {
+      const row = cgEl("div", "cg-actions");
+      for (const action of actions) {
+        if (!action.href) continue;
+        if (action.internal) {
+          const node = cgEl("a", "button", action.label);
+          node.href = action.href;
+          row.append(node);
+        } else {
+          row.append(linkButton(action.label, action.href));
+        }
+      }
+      if (row.childNodes.length) card.append(row);
     }
     return card;
   }
@@ -535,47 +672,171 @@ export function initContaGestao(host, ctx) {
   function renderEcosystem(s) {
     const card = cgEl("section", "cg-card");
     card.append(cgEl("h3", "", s.ecosystem), cgEl("p", "cg-muted", s.eco_lead));
-    const grid = cgEl("div", "cg-grid");
+    const advantages = cgEl("ul", "cg-adv");
+    advantages.setAttribute("aria-label", s.advantages_title);
+    for (const key of ["adv_one_login", "adv_messages", "adv_cloud",
+                       "adv_install", "adv_premium", "adv_shield"]) {
+      advantages.append(cgEl("li", "", s[key]));
+    }
+    card.append(cgEl("h4", "", s.advantages_title), advantages);
+
     const profile = data.profile || {};
-    grid.append(ecoCard("C_A OS · " +
-      (profile.nick ? "@" + profile.nick : "C_A"), [s.ca_here], null));
     const sync = data.sync || {};
-    const assoc = cgAssociationState({
-      caNick: profile.nick || "",
+    const failed = data.failed || {};
+    const eco = cgEcosystemState({
+      profileKnown: !failed.profile,
+      nick: profile.nick || "",
+      pixKnown: !failed.pixProfile && !failed.sync,
       pixUsername: data.pixProfile ? data.pixProfile.username : "",
-      linked: sync.linked === true,
-      savedNick: sync.caNick || "",
-      savedUsername: sync.pixUsername || "",
+      associationLinked: sync.linked === true,
+      associationNick: sync.caNick || "",
+      associationUsername: sync.pixUsername || "",
+      linkedKnown: !failed.linked,
+      pixlet: Boolean(data.pixlet),
+      usc: Boolean(data.usc),
     });
-    const pixLines = !data.pixProfile ? [s.pix_none] : [
-      s.pix_profile + ": @" + data.pixProfile.username,
-      assoc === "associado" ? s.pix_associated
-        : assoc === "associacao-desatualizada" ? s.pix_stale
-        : s.pix_not_associated,
-    ];
-    if (ctx.mode === "site") pixLines.push(s.pix_manage_app);
-    grid.append(ecoCard("Pixpixelgram", pixLines,
-      ctx.urls.pixpixelgram + (data.pixProfile
-        ? "#/perfil/" + encodeURIComponent(data.pixProfile.username) : "")));
-    const pixletLines = data.pixlet ? [
-      s.pixlet_linked + (data.pixlet.email ? ": " + data.pixlet.email : ""),
-      ...(typeof data.pixlet.points === "number"
-        ? ["⭐ " + data.pixlet.points + " " + s.points] : []),
-      ...(data.pixlet.premiumUntil &&
-          Number(data.pixlet.premiumUntil) > Date.now()
-        ? [s.pixlet_premium_until + " " + fmtDate(Number(data.pixlet.premiumUntil))]
+    // Ligações internas relativas à superfície: no site estamos na
+    // raiz; na app estamos em app/. Os endereços externos chegam
+    // por ctx.urls (data-* no HTML), como antes.
+    const inApp = ctx.mode === "app";
+    const storeHref = inApp ? "../aplicacoes.html" : "aplicacoes.html";
+    const linkHref = (provider) => inApp
+      ? "../conta.html#link-" + provider : "#link-" + provider;
+
+    const grid = cgEl("div", "cg-grid");
+    const caActions = [{ label: s.open_store, href: storeHref, internal: true }];
+    if (!inApp) {
+      caActions.push({ label: s.open_app, href: "app/", internal: true });
+    }
+    grid.append(ecoCard(
+      "C_A OS" + (profile.nick ? " · @" + profile.nick : ""),
+      s.badge_session, "ok",
+      [s.ca_here, s.tier[data.tier] || data.tier],
+      caActions));
+
+    const pixLines = eco.pixpixelgram === "desconhecido"
+      ? [s.unknown_line]
+      : !data.pixProfile ? [s.pix_none, s.session_other_unknown] : [
+        s.pix_profile + ": @" + data.pixProfile.username,
+        eco.association === "associado" ? s.pix_associated
+          : eco.association === "associacao-desatualizada" ? s.pix_stale
+          : s.pix_not_associated,
+        s.session_other_unknown,
+      ];
+    if (inApp) pixLines.push(s.pix_manage_app);
+    grid.append(ecoCard("Pixpixelgram", s.badge_same, "ok", pixLines, [
+      { label: s.open, href: ctx.urls.pixpixelgram + (data.pixProfile
+        ? "#/perfil/" + encodeURIComponent(data.pixProfile.username) : "") },
+      ...(eco.association !== "associado" && data.pixProfile
+        ? [{ label: s.assoc_manage,
+             href: inApp ? "#pix-link-card" : "app/", internal: true }]
         : []),
-    ] : [s.pixlet_none];
-    if (ctx.mode === "app") pixletLines.push(s.link_manage_site);
-    grid.append(ecoCard("Pixlet", pixletLines, ctx.urls.pixlet));
-    const uscLines = data.usc ? [
-      s.usc_linked + (data.usc.minecraftName
-        ? ": " + data.usc.minecraftName : ""),
-    ] : [s.usc_none];
-    if (ctx.mode === "app") uscLines.push(s.link_manage_site);
-    grid.append(ecoCard("USC", uscLines, ctx.urls.usc));
-    grid.append(ecoCard("PixelCloud", [s.cloud_text], ctx.urls.cloud));
+    ]));
+
+    // PixelCloud: mesma conta, mas a página web ainda não está
+    // ativa (404 a 30 dez 2026). Sem botão morto: quando o Pages
+    // for ativado, basta voltar a pôr a ação com ctx.urls.cloud.
+    grid.append(ecoCard("PixelCloud", s.badge_same, "ok",
+      [s.cloud_text, s.cloud_web_inactive], []));
+
+    const pixletLines = eco.pixlet === "desconhecido" ? [s.unknown_line]
+      : data.pixlet ? [
+        s.pixlet_linked + (data.pixlet.email ? ": " + data.pixlet.email : ""),
+        ...(typeof data.pixlet.points === "number"
+          ? ["⭐ " + data.pixlet.points + " " + s.points] : []),
+        ...(data.pixlet.premiumUntil &&
+            Number(data.pixlet.premiumUntil) > Date.now()
+          ? [s.pixlet_premium_until + " " +
+             fmtDate(Number(data.pixlet.premiumUntil))]
+          : []),
+      ] : [s.pixlet_none];
+    if (inApp && eco.pixlet !== "desconhecido") {
+      pixletLines.push(s.link_manage_site);
+    }
+    grid.append(ecoCard("Pixlet",
+      eco.pixlet === "ligado" ? s.badge_linked
+        : eco.pixlet === "desconhecido" ? s.badge_unknown
+        : s.badge_not_linked,
+      eco.pixlet === "ligado" ? "ok"
+        : eco.pixlet === "desconhecido" ? "warn" : "",
+      pixletLines, [
+        { label: s.open, href: ctx.urls.pixlet },
+        ...(eco.pixlet === "desconhecido" ? [] : [{
+          label: eco.pixlet === "ligado" ? s.unlink_manage : s.link_now,
+          href: linkHref("pixlet"), internal: true,
+        }]),
+      ]));
+
+    const uscLines = eco.usc === "desconhecido" ? [s.unknown_line]
+      : data.usc ? [
+        s.usc_linked + (data.usc.minecraftName
+          ? ": " + data.usc.minecraftName : ""),
+      ] : [s.usc_none];
+    if (inApp && eco.usc !== "desconhecido") {
+      uscLines.push(s.link_manage_site);
+    }
+    grid.append(ecoCard("USC",
+      eco.usc === "ligado" ? s.badge_linked
+        : eco.usc === "desconhecido" ? s.badge_unknown
+        : s.badge_not_linked,
+      eco.usc === "ligado" ? "ok"
+        : eco.usc === "desconhecido" ? "warn" : "",
+      uscLines, [
+        { label: s.open, href: ctx.urls.usc },
+        ...(eco.usc === "desconhecido" ? [] : [{
+          label: eco.usc === "ligado" ? s.unlink_manage : s.link_now,
+          href: linkHref("usc"), internal: true,
+        }]),
+      ]));
     card.append(grid);
+
+    // Próximos passos: só o que falta mesmo, cada um com a ação.
+    card.append(cgEl("h4", "", s.next_title));
+    if (!eco.nextSteps.length) {
+      card.append(cgEl("p", "cg-muted", s.next_none));
+    } else {
+      const steps = cgEl("ul", "cg-next");
+      const stepAction = {
+        "criar-nick": inApp ? null
+          : { label: s.open, href: "#profile-section", internal: true },
+        "criar-perfil-pixpixelgram":
+          { label: s.open, href: ctx.urls.pixpixelgram },
+        "associar-pixpixelgram":
+          { label: s.assoc_manage,
+            href: inApp ? "#pix-link-card" : "app/", internal: true },
+        "ligar-pixlet":
+          { label: s.link_now, href: linkHref("pixlet"), internal: true },
+        "ligar-usc":
+          { label: s.link_now, href: linkHref("usc"), internal: true },
+        "confirmar-estado": null,
+      };
+      const stepText = {
+        "criar-nick": s.next_nick,
+        "criar-perfil-pixpixelgram": s.next_pix_profile,
+        "associar-pixpixelgram": s.next_pix_assoc,
+        "ligar-pixlet": s.next_pixlet,
+        "ligar-usc": s.next_usc,
+        "confirmar-estado": s.next_retry,
+      };
+      for (const step of eco.nextSteps) {
+        const item = cgEl("li", "", stepText[step] || step);
+        const action = stepAction[step];
+        if (action && action.href) {
+          if (action.internal) {
+            const node = cgEl("a", "button", action.label);
+            node.href = action.href;
+            item.append(node);
+          } else {
+            item.append(linkButton(action.label, action.href));
+          }
+        }
+        if (step === "confirmar-estado") {
+          item.append(button(s.refresh, "button", () => void load()));
+        }
+        steps.append(item);
+      }
+      card.append(steps);
+    }
     return card;
   }
 

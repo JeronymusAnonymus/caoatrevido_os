@@ -108,18 +108,18 @@ const ADMIN_UID = "MMfPDwIF21Y7ikGsvHZ43meDVOI2";
 // "starter" grant or 1 verified link gives Starter; the rest is free.
 // An active Pixlet premium (premiumUntil) does NOT count towards the
 // C_A tier: it is a Pixlet perk, and the OS cannot read it.
-const TIER_LABEL = {
-  free: "Sem Premium",
-  starter: "Premium Starter",
-  premium: "Premium",
-  plus: "Premium Plus",
-};
-const TIER_DETAIL = {
-  free: "Liga as tuas contas USC e Pixlet em baixo: uma conta ligada dá Premium Starter (perfil com nome e bio), as duas dão Premium (cor de destaque à tua escolha, nome colorido com selo Premium e o jogo pedra-papel-tesoura no terminal).",
-  starter: "Premium Starter: perfil com nome e bio. Liga também a outra conta para Premium: cor de destaque, nome colorido com selo Premium e o jogo pedra-papel-tesoura.",
-  premium: "Premium: tudo do Starter, mais cor de destaque à tua escolha, nome colorido com selo Premium e o jogo pedra-papel-tesoura no terminal.",
-  plus: "Premium Plus: tudo do Premium — cor de destaque à tua escolha, nome colorido com selo Premium e o jogo pedra-papel-tesoura no terminal.",
-};
+// Premium labels/details live in lang.js (premium_tier_* /
+// premium_detail_*) so the banner follows the PT/EN choice like
+// the rest of the account page — they used to be PT-only here.
+function tierLabel(tier) {
+  return tSite("premium_tier_" + tier, currentLanguage);
+}
+function tierDetail(tier) {
+  return tSite(
+    tier === "free" ? "premium_detail_none" : "premium_detail_" + tier,
+    currentLanguage
+  );
+}
 
 // The 89 apps published in the C_A OS App Store. The descriptions match
 // the catalog in the repository README.
@@ -1081,11 +1081,14 @@ function renderLinkedAccounts() {
   if (uscUnlink) uscUnlink.hidden = !usc;
   if (usc) {
     const nameEl = $("usc-minecraft-name");
-    if (nameEl) nameEl.textContent = usc.minecraftName || "(sem nome Minecraft no perfil USC)";
+    if (nameEl) nameEl.textContent = usc.minecraftName ||
+        tSite("link_no_minecraft", currentLanguage);
     const metaEl = $("usc-meta");
     if (metaEl) {
-      metaEl.textContent =
-        `${usc.email} · ligado ${formatDate(toDate(usc.linkedAt))}`;
+      metaEl.textContent = tSite("link_meta_linked", currentLanguage, {
+        email: usc.email || "—",
+        date: formatDate(toDate(usc.linkedAt)),
+      });
     }
     if (usc.minecraftName) void enrichUscAvatar(usc.minecraftName);
   } else {
@@ -1108,10 +1111,15 @@ function renderLinkedAccounts() {
     if (metaEl) {
       const premiumText =
         pixlet.premiumUntil && pixlet.premiumUntil > Date.now()
-          ? `Premium Pixlet ativo até ${formatDate(new Date(pixlet.premiumUntil))}`
-          : "Sem premium Pixlet ativo";
-      metaEl.textContent =
-        `${pixlet.points ?? 0} pontos · ${premiumText} · ligado ${formatDate(toDate(pixlet.linkedAt))}`;
+          ? tSite("link_pixlet_premium_until", currentLanguage, {
+              date: formatDate(new Date(pixlet.premiumUntil)),
+            })
+          : tSite("link_pixlet_no_premium", currentLanguage);
+      metaEl.textContent = tSite("link_pixlet_meta", currentLanguage, {
+        points: pixlet.points ?? 0,
+        premium: premiumText,
+        date: formatDate(toDate(pixlet.linkedAt)),
+      });
     }
   }
 }
@@ -1140,13 +1148,13 @@ function renderPremium() {
   levelEl.textContent =
     tier === "plus" && currentUser && currentUser.uid === ADMIN_UID
       ? "Premium Plus · Admin"
-      : TIER_LABEL[tier];
+      : tierLabel(tier);
   const detailEl = $("premium-detail");
   if (detailEl) {
     detailEl.textContent =
       tier === "plus" && currentUser && currentUser.uid === ADMIN_UID
-        ? "Conta do Miguel (admin): Premium Plus, a elevação máxima."
-        : TIER_DETAIL[tier];
+        ? tSite("premium_detail_admin", currentLanguage)
+        : tierDetail(tier);
   }
   // The profile section shows the same tier (with the badge and
   // the color picker), and the site accent follows the profile.
@@ -1326,7 +1334,7 @@ function renderProfile() {
   if (!section || !currentUser) return;
   const tier = currentPremiumTier();
   const tierEl = $("profile-tier");
-  if (tierEl) tierEl.textContent = TIER_LABEL[tier];
+  if (tierEl) tierEl.textContent = tierLabel(tier);
   const badgeEl = $("profile-badge");
   if (badgeEl) {
     const badge = profileBadgeText(tier);
@@ -2374,9 +2382,21 @@ onAuthStateChanged(auth, (user) => {
   void runSiteGate(user, openAccount);
 });
 
+let accountHashScrolled = false;
 function openAccount(user) {
   if (authSection) authSection.hidden = true;
   if (appSection) appSection.hidden = false;
+  if (appSection && !accountHashScrolled) {
+    const targetId = window.location.hash.slice(1);
+    if (["link-pixlet", "link-usc", "ecosystem", "profile-section",
+         "conta-gestao"].includes(targetId)) {
+      accountHashScrolled = true;
+      window.requestAnimationFrame(() => {
+        const target = $(targetId);
+        if (target) target.scrollIntoView({ block: "start" });
+      });
+    }
+  }
   if (appSection) {
     renderAccount(user);
     if (contaGestao) contaGestao.setUser(user);
@@ -2424,6 +2444,10 @@ function setSiteLanguage(code) {
   const select = $("language-select");
   if (select) select.value = currentLanguage;
   if (contaGestao) contaGestao.refresh();
+  // Dynamic account text (Premium banner, linked-account meta)
+  // follows the language too; both renderers guard missing nodes.
+  renderLinkedAccounts();
+  renderPremium();
   // Dynamic store labels (chips, category, "Grátis", count).
   renderStoreChips();
   renderAllAppGrids();

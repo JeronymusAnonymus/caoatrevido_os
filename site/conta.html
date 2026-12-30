@@ -256,10 +256,27 @@
         enviadas para o projeto C_A. Depois da ligação, a sessão USC /
         Pixlet é fechada nesta página.</p>
 
-        <section id="ecosystem" aria-label="Ecossistema C_A">
-          <h3 data-i18n="eco_title">Ecossistema C_A — a mesma conta</h3>
+        <!-- Centro «Uma conta Pixel» (estático): vantagens e
+               cartões. O estado ao vivo de cada serviço está na
+               Gestão de conta (conta-gestao.js), em cima. -->
+        <section id="ecosystem" aria-label="Uma conta Pixel — ecossistema">
+          <h3 data-i18n="eco_title">Uma conta Pixel — ecossistema</h3>
           <p data-i18n="eco_lead">A tua conta C_A é a mesma no C_A OS, neste site, na app, no Pixpixelgram e na PixelCloud: entras com o mesmo email e a mesma palavra-passe. A Pixlet e a USC são contas próprias — ligas-as em cima, de forma verificada, e cada uma vale premium.</p>
+          <h4 data-i18n="eco_adv_title">Vantagens reais da mesma conta</h4>
+          <ul>
+            <li data-i18n="eco_adv_one_login">Um só início de sessão no C_A OS, no site, na app, no Pixpixelgram e na PixelCloud.</li>
+            <li data-i18n="eco_adv_messages">Conversas diretas unificadas: as mesmas DMs na app (Mensagens) e no Pixpixelgram; associar os perfis é opcional.</li>
+            <li data-i18n="eco_adv_cloud">PixelCloud com esta conta: 5 MB por ficheiro, 25 MB no total, pasta local offline e sincronização opcional.</li>
+            <li data-i18n="eco_adv_install">Instalação remota: pede aplicações na Loja do site e elas instalam no teu C_A OS quando ele arrancar ou sincronizar.</li>
+            <li data-i18n="eco_adv_premium">Pontos Pixlet visíveis na conta e no chip do site; ligar Pixlet e/ou USC dá Premium Starter ou Premium — os pontos, sozinhos, não compram Premium.</li>
+            <li data-i18n="eco_adv_shield">C_A Shield e aprovação de início de sessão protegem a entrada no C_A OS, site e app; mudar a palavra-passe aqui muda-a para todos os serviços da mesma conta.</li>
+          </ul>
           <div class="cards-grid ecosystem-grid">
+            <article class="card">
+              <h4 data-i18n="eco_ca_title">C_A OS, site e app</h4>
+              <p data-i18n="eco_ca_text">A conta onde estás: perfil e @nick, dispositivos, C_A Shield, amigos e mensagens. O estado ao vivo de cada serviço está na Gestão de conta, em cima.</p>
+              <a class="button" href="app/" data-i18n="eco_ca_button">Abrir a app C_A OS</a>
+            </article>
             <article class="card">
               <h4 data-i18n="eco_store_title">Loja de aplicações</h4>
               <p data-i18n="eco_store_text">89 aplicações grátis para o C_A OS, com pesquisa e categorias. Com sessão iniciada, instala remotamente no teu C_A OS a partir do site — a aplicação aparece quando ele arrancar ou sincronizar.</p>
@@ -269,6 +286,7 @@
               <h4 data-i18n="eco_pixlet_title">Pixlet</h4>
               <p data-i18n="eco_pixlet_text">A pesquisa e a loja do ecossistema. A conta Pixlet é própria: liga-a em cima para valer premium e veres os teus pontos.</p>
               <a class="button" href="https://pixlet.netlify.app" data-i18n="eco_pixlet_button">Abrir a Pixlet</a>
+              <a class="button" href="#link-pixlet" data-i18n="eco_link_button">Ligar / desligar em cima</a>
             </article>
             <article class="card">
               <h4 data-i18n="eco_pix_title">Pixpixelgram</h4>
@@ -278,7 +296,13 @@
             <article class="card">
               <h4 data-i18n="eco_cloud_title">PixelCloud</h4>
               <p data-i18n="eco_cloud_text">Os teus ficheiros na nuvem, com a mesma conta C_A: 5 MB por ficheiro, 25 MB no total. No C_A OS está na dock e no Explorador; a pasta local PixelCloud funciona offline e sincroniza em segundo plano se ligares a sincronização (opcional).</p>
-              <a class="button" href="https://mcai14.github.io/PixelCloud/" data-i18n="eco_cloud_button">Abrir a PixelCloud</a>
+              <p class="honest-note" data-i18n="eco_cloud_inactive">A página web da PixelCloud ainda não está ativa — sem botão para uma página que não abre. No C_A OS, abre a PixelCloud na dock ou no Explorador com esta conta.</p>
+            </article>
+            <article class="card">
+              <h4 data-i18n="eco_usc_title">USC — Uma Simples Casa</h4>
+              <p data-i18n="eco_usc_text">A conta do servidor Minecraft USC é própria: liga-a em cima, de forma verificada, para valer Premium e mostrar o teu nome Minecraft.</p>
+              <a class="button" href="https://uscofficial.netlify.app" data-i18n="eco_usc_button">Abrir a USC</a>
+              <a class="button" href="#link-usc" data-i18n="eco_link_button">Ligar / desligar em cima</a>
             </article>
             <article class="card">
               <h4 data-i18n="eco_corp_title">Pixel Corporation</h4>
