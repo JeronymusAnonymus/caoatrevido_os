@@ -284,6 +284,7 @@ const CG_STRINGS = {
     delete_partial: "Alguns documentos não foram apagados (",
     delete_error: "Não foi possível apagar a conta: ",
     tier: { free: "Sem Premium", starter: "Premium Starter", premium: "Premium", plus: "Premium Plus" },
+    role_designer: "🎨 Designer/Aconselhador",
   },
   en: {
     title: "Account management",
@@ -396,6 +397,7 @@ const CG_STRINGS = {
     delete_partial: "Some documents were not deleted (",
     delete_error: "Could not delete the account: ",
     tier: { free: "No Premium", starter: "Premium Starter", premium: "Premium", plus: "Premium Plus" },
+    role_designer: "🎨 Designer/Advisor",
   },
 };
 
@@ -513,10 +515,12 @@ export function initContaGestao(host, ctx) {
       grab("grant", readDoc(["premium", uid]), null),
     ]);
     if (!user || user.uid !== uid) return; // sessão mudou a meio
+    let role = null;
+    try { role = await readDoc(["roles", uid]); } catch (e) { role = null; }
     const byId = {};
     for (const entry of linked || []) byId[entry.id] = entry;
     data = {
-      profile, sync, pixProfile, devices, webDevices, security,
+      profile, sync, pixProfile, devices, webDevices, security, role,
       failed: Object.fromEntries(loadErrors.map((key) => [key, true])),
       usc: byId.usc || null, pixlet: byId.pixlet || null,
       tier: ctx.computeTier({
@@ -607,6 +611,10 @@ export function initContaGestao(host, ctx) {
     card.append(cgEl("h3", "", s.summary), head);
     const chips = cgEl("div", "cg-chips");
     chips.append(cgEl("span", "cg-chip", s.tier[data.tier] || data.tier));
+    if (data.role && data.role.active === true &&
+        data.role.role === "designer-advisor") {
+      chips.append(cgEl("span", "cg-chip", s.role_designer));
+    }
     if (data.pixlet && typeof data.pixlet.points === "number") {
       chips.append(cgEl("span", "cg-chip",
         "⭐ " + data.pixlet.points + " " + s.points));

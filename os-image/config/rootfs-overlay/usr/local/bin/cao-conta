@@ -1,0 +1,538 @@
+#!/usr/bin/env python3
+"""cao-conta - Conta C_A ligada ao perfil do desktop (27.12.55).
+
+Ate aqui o perfil do desktop era so local (nome em
+cao-shell.json + identity.json editavel): quem tinha sessao
+Firebase no OS eram o cao-controlo e o cao-pixelcloud, cada um
+com o seu token, e o shell nao lia users/{uid}/profile/main.
+Este comando e a ligacao que faltava, por utilizador Linux:
+
+  cao-conta entrar [email]  liga a conta C_A a ESTE perfil do
+                            desktop (palavra-passe sem eco,
+                            NUNCA guardada; fica so o refresh
+                            token chmod 600 na home do proprio
+                            utilizador, como cao-controlo)
+  cao-conta sincronizar     renova a sessao e relê do servidor
+                            perfil (@nick, nome, foto Minecraft,
+                            Premium) e cargo (roles/{uid})
+  cao-conta estado [--json] o que o desktop mostra: ligado?,
+                            @nick, Premium, cargo, e se o perfil
+                            e fresco ou ultimo conhecido (offline)
+  cao-conta sair            desliga: apaga token + cache do
+                            perfil (trocar de conta sem residuos)
+  cao-conta aconselhar <t>  so Designer/Aconselhador: envia um
+                            conselho de design (designFeedback)
+
+Fonte de verdade e o servidor: perfil em
+users/{uid}/profile/main, Premium em premium/{uid} + ligacoes
+verificadas, cargo em roles/{uid} (escrito SO pelo admin; ver
+firestore.rules). Editar ficheiros locais nao cria cargo nem
+admin: sem refresh token valido o servidor recusa, e o shell
+ja nao aceita identity.json sozinho como identidade admin.
+Limite honesto: quem tem sudo/root ou o disco sem encriptacao
+le a home toda (incluindo o token) - a muralha e password
+propria + sudo com password + sem autologin (decisao do
+Miguel, nao feita aqui). Com as regras publicadas antigas
+(1435) o perfil/Premium ja funcionam; o cargo so aparece
+depois de ele colar as regras novas (roles/designFeedback) -
+ate la a leitura do cargo da 403 e e tratada como "sem cargo",
+nunca como erro que trava o perfil.
+"""
+import datetime
+import getpass
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+# Identificadores PUBLICOS da app web (os mesmos do site e do
+# cao-controlo), nao sao segredos: quem protege a conta sao as
+# regras do servidor (so o dono le a sua area, so o admin
+# escreve cargos/grants).
+FIREBASE = {"apiKey": "AIzaSyA6F4G0yVFWNEaynsfDBM9qVbPWqc0bzrM",
+            "projectId": "pixelcloudarchive"}
+CONFIG_DIR = Path.home() / ".config" / "cao"
+ADMIN_UID = "MMfPDwIF21Y7ikGsvHZ43meDVOI2"  # Miguel; nunca imprimir
+ADMIN_NICK = "cao_atrevido"
+ROLE_DESIGNER = "designer-advisor"
+ROLE_LABELS = {ROLE_DESIGNER: ("Designer/Aconselhador",
+                               "Designer/Advisor")}
+TIER_LABELS = {"free": "Grátis", "starter": "Starter",
+               "premium": "Premium", "plus": "Plus"}
+
+
+class ContaError(Exception):
+    """Erro mostravel ao utilizador."""
+
+
+class OfflineError(ContaError):
+    """Sem rede/servidor: o ultimo perfil conhecido continua."""
+
+
+def state_path():
+    custom = os.environ.get("CAO_CONTA_STATE", "").strip()
+    return Path(custom) if custom else CONFIG_DIR / "conta.json"
+
+
+def load_state(path=None):
+    try:
+        data = json.loads((path or state_path()).read_text(
+            encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_state(state, path=None):
+    path = path or state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(state, ensure_ascii=False),
+                   encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+    return path
+
+
+def clear_state(path=None):
+    """Desligar apaga token E cache: trocar de conta nao deixa
+    nome/foto/cargo da conta anterior no desktop."""
+    path = path or state_path()
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def is_linked(state):
+    return bool(state.get("uid") and state.get("refreshToken"))
+
+
+def profile_of(state):
+    profile = state.get("profile")
+    return profile if isinstance(profile, dict) else {}
+
+
+def role_label(role, lang="pt"):
+    pair = ROLE_LABELS.get(role or "")
+    if not pair:
+        return ""
+    return pair[1] if lang == "en" else pair[0]
+
+
+def has_designer_role(state):
+    return profile_of(state).get("role") == ROLE_DESIGNER
+
+
+def is_admin_state(state):
+    """Admin no desktop exige conta ligada com o UID do Miguel
+    e perfil confirmado pelo servidor (@cao_atrevido). Um
+    identity.json editado a mao, sozinho, ja nao chega; e o
+    cargo Designer/Aconselhador nunca e admin."""
+    if not is_linked(state) or state.get("uid") != ADMIN_UID:
+        return False
+    nick = str(profile_of(state).get("nick") or "").strip().lower()
+    return nick == ADMIN_NICK and bool(
+        profile_of(state).get("fetchedAt"))
+
+
+def compute_tier(uid, grant, verified_links):
+    """Mesma regra do site/regras: Plus admin ou grant plus;
+    Premium grant premium ou 2 ligacoes; Starter grant starter
+    ou 1 ligacao; senao gratis."""
+    level = ""
+    if isinstance(grant, dict) and grant.get("active") is True:
+        level = str(grant.get("level") or "")
+    if uid == ADMIN_UID or level == "plus":
+        return "plus"
+    if level == "premium" or verified_links >= 2:
+        return "premium"
+    if level == "starter" or verified_links == 1:
+        return "starter"
+    return "free"
+
+
+# ---------- HTTP / Firebase (padrao cao-controlo) ----------
+
+def _http_json(url, payload=None, headers=None, method=None,
+               form=False):
+    data = None
+    hdrs = dict(headers or {})
+    if payload is not None:
+        if form:
+            data = urllib.parse.urlencode(payload).encode()
+            hdrs["Content-Type"] = "application/x-www-form-urlencoded"
+        else:
+            data = json.dumps(payload).encode()
+            hdrs["Content-Type"] = "application/json"
+    req = urllib.request.Request(
+        url, data=data, headers=hdrs,
+        method=method or ("POST" if data else "GET"))
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            body = resp.read().decode("utf-8", "replace")
+            return json.loads(body) if body.strip() else {}
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", "replace")[:400]
+        raise ContaError(f"Servidor respondeu {exc.code}: {body}")
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise OfflineError(f"Sem ligacao: {exc}")
+
+
+def sign_in(email, password, http=_http_json):
+    """Entra com email/palavra-passe; devolve {uid,
+    refreshToken}. A palavra-passe nao e guardada."""
+    url = ("https://identitytoolkit.googleapis.com/v1/"
+           "accounts:signInWithPassword?key=" + FIREBASE["apiKey"])
+    resp = http(url, {"email": email, "password": password,
+                      "returnSecureToken": True})
+    if not resp.get("refreshToken") or not resp.get("localId"):
+        raise ContaError("A conta nao devolveu sessao valida.")
+    return {"uid": resp["localId"],
+            "refreshToken": resp["refreshToken"]}
+
+
+def _fs_unwrap(fields):
+    out = {}
+    for key, val in (fields or {}).items():
+        if not isinstance(val, dict):
+            continue
+        if "stringValue" in val:
+            out[key] = val["stringValue"]
+        elif "timestampValue" in val:
+            out[key] = val["timestampValue"]
+        elif "integerValue" in val:
+            try:
+                out[key] = int(val["integerValue"])
+            except (TypeError, ValueError):
+                pass
+        elif "doubleValue" in val:
+            out[key] = val["doubleValue"]
+        elif "booleanValue" in val:
+            out[key] = val["booleanValue"]
+    return out
+
+
+def _fs_value(v):
+    if isinstance(v, bool):
+        return {"booleanValue": v}
+    if isinstance(v, int):
+        return {"integerValue": str(v)}
+    return {"stringValue": str(v)}
+
+
+def rfc3339(epoch=None):
+    moment = datetime.datetime.fromtimestamp(
+        time.time() if epoch is None else epoch,
+        tz=datetime.timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Backend:
+    """Firestore REST da propria conta. Se o refresh token
+    rodar, grava-se outra vez (600) via save_fn."""
+
+    def __init__(self, state, http=_http_json, save_fn=None):
+        self.state = state
+        self.http = http
+        self.save_fn = save_fn or (lambda: save_state(self.state))
+        self._id_token = None
+        self._token_until = 0
+
+    def _token(self):
+        if self._id_token and time.time() < self._token_until - 60:
+            return self._id_token
+        url = ("https://securetoken.googleapis.com/v1/token?key="
+               + FIREBASE["apiKey"])
+        resp = self.http(url, {"grant_type": "refresh_token",
+                               "refresh_token":
+                               self.state["refreshToken"]},
+                         form=True)
+        if not resp.get("id_token"):
+            raise ContaError(
+                "Sessao expirada: cao-conta entrar")
+        self._id_token = resp["id_token"]
+        self._token_until = time.time() + int(
+            resp.get("expires_in", 3600))
+        if resp.get("refresh_token") and \
+                resp["refresh_token"] != self.state["refreshToken"]:
+            self.state["refreshToken"] = resp["refresh_token"]
+            self.save_fn()
+        return self._id_token
+
+    def _doc_url(self, *parts):
+        return ("https://firestore.googleapis.com/v1/projects/"
+                + FIREBASE["projectId"]
+                + "/databases/(default)/documents/"
+                + "/".join(urllib.parse.quote(str(p), safe="")
+                           for p in parts))
+
+    def _call(self, url, payload=None, method=None):
+        return self.http(
+            url, payload,
+            {"Authorization": "Bearer " + self._token()},
+            method=method)
+
+    def get_doc(self, *parts):
+        """Documento como dict, ou None se nao existir (404).
+        Outros erros (403 das regras antigas p/ colecoes novas)
+        sobem como ContaError para quem chama decidir."""
+        try:
+            doc = self._call(self._doc_url(*parts))
+        except ContaError as exc:
+            if "404" in str(exc):
+                return None
+            raise
+        return _fs_unwrap(doc.get("fields"))
+
+    def list_docs(self, *parts):
+        try:
+            resp = self._call(self._doc_url(*parts))
+        except ContaError as exc:
+            if "404" in str(exc):
+                return []
+            raise
+        docs = resp.get("documents") or []
+        return [_fs_unwrap(d.get("fields")) for d in docs
+                if isinstance(d, dict)]
+
+    def create_doc(self, collection, fields):
+        url = self._doc_url(collection)
+        doc = self._call(url, {"fields": {
+            k: ({"timestampValue": v} if k.endswith("At")
+                else _fs_value(v)) for k, v in fields.items()}})
+        return str(doc.get("name") or "").rsplit("/", 1)[-1]
+
+
+def fetch_profile(state, backend=None, now=None):
+    """Le perfil + Premium + cargo do servidor e atualiza a
+    cache local. Devolve o perfil normalizado. O cargo e
+    opcional: 403 (regras antigas publicadas) ou ausencia =
+    sem cargo, nunca trava o resto do perfil."""
+    backend = backend or Backend(
+        state, save_fn=lambda: save_state(state))
+    uid = str(state["uid"])
+    raw = backend.get_doc("users", uid, "profile", "main") or {}
+    grant = backend.get_doc("premium", uid)
+    links = backend.list_docs("users", uid, "linkedAccounts")
+    verified = sum(1 for link in links
+                   if link.get("verified") is True)
+    role = ""
+    try:
+        role_doc = backend.get_doc("roles", uid)
+    except ContaError:
+        role_doc = None  # regras antigas: colecao ainda nao existe
+    if role_doc and role_doc.get("active") is True:
+        candidate = str(role_doc.get("role") or "")
+        if candidate in ROLE_LABELS:
+            role = candidate
+    profile = {
+        "nick": str(raw.get("nick") or "")[:20],
+        "displayName": str(raw.get("displayName") or "")[:40],
+        "minecraftName": str(raw.get("minecraftName") or "")[:16],
+        "bio": str(raw.get("bio") or "")[:200],
+        "tier": compute_tier(uid, grant, verified),
+        "role": role,
+        "fetchedAt": int(time.time() if now is None else now),
+        "stale": False,
+    }
+    state["profile"] = profile
+    return profile
+
+
+def sync(state=None, backend=None, save_fn=None, now=None):
+    """Sincroniza com o servidor. Offline: mantem o ultimo
+    perfil conhecido marcado stale (nunca inventa um novo)."""
+    state = load_state() if state is None else state
+    if not is_linked(state):
+        raise ContaError(
+            "Nenhuma conta C_A ligada a este perfil do desktop. "
+            "Liga com: cao-conta entrar")
+    save_fn = save_fn or (lambda: save_state(state))
+    try:
+        profile = fetch_profile(state, backend=backend, now=now)
+    except OfflineError:
+        profile = profile_of(state)
+        if profile:
+            profile = dict(profile, stale=True)
+            state["profile"] = profile
+            save_fn()
+            return profile
+        raise
+    save_fn()
+    return profile
+
+
+def estado_dict(state=None):
+    state = load_state() if state is None else state
+    profile = profile_of(state)
+    linked = is_linked(state)
+    return {
+        "ligado": linked,
+        "nick": profile.get("nick", "") if linked else "",
+        "displayName": profile.get("displayName", "") if linked else "",
+        "minecraftName": profile.get("minecraftName", "") if linked else "",
+        "tier": profile.get("tier", "") if linked else "",
+        "cargo": profile.get("role", "") if linked else "",
+        "cargoLabel": role_label(profile.get("role")) if linked else "",
+        "admin": is_admin_state(state),
+        "stale": bool(profile.get("stale")) if linked else False,
+        "fetchedAt": profile.get("fetchedAt") if linked else None,
+    }
+
+
+def estado_text(state=None):
+    info = estado_dict(state)
+    if not info["ligado"]:
+        return ("Conta C_A: nao ligada a este perfil do desktop.\n"
+                "Ligar: cao-conta entrar (a palavra-passe nao "
+                "fica guardada).")
+    lines = ["Conta C_A ligada a este perfil do desktop."]
+    if info["displayName"] or info["nick"]:
+        lines.append("Perfil: " + (info["displayName"] or "")
+                     + (f" (@{info['nick']})" if info["nick"] else ""))
+    if info["minecraftName"]:
+        lines.append(f"Foto Minecraft: {info['minecraftName']}")
+    if info["tier"]:
+        lines.append("Premium: "
+                     + TIER_LABELS.get(info["tier"], info["tier"]))
+    if info["cargoLabel"]:
+        lines.append(f"Cargo: {info['cargoLabel']}")
+    if info["admin"]:
+        lines.append("Administrador do C_A OS (so Miguel).")
+    if info["stale"]:
+        lines.append("Sem ligacao: a mostrar o ultimo perfil "
+                     "conhecido. Sincronizar: cao-conta sincronizar")
+    lines.append("Desligar: cao-conta sair · Atualizar: "
+                 "cao-conta sincronizar")
+    return "\n".join(lines)
+
+
+def cmd_entrar(argv, http=_http_json, input_fn=input,
+               getpass_fn=getpass.getpass, stdin=None):
+    if "--stdin" in argv:
+        # Shell grafico: email e palavra-passe vem por pipe
+        # (duas linhas), nunca nos argumentos do processo.
+        stream = stdin if stdin is not None else sys.stdin
+        email = stream.readline().strip()
+        password = stream.readline().rstrip("\n")
+    else:
+        email = argv[1] if len(argv) > 1 else \
+            input_fn("Email da conta C_A: ").strip()
+        password = getpass_fn("Palavra-passe (nao fica guardada): ")
+    try:
+        session = sign_in(email, password, http=http)
+    except ContaError as exc:
+        print(f"Erro: {exc}")
+        return 1
+    finally:
+        password = ""
+    # Conta nova substitui a anterior por completo: sem residuos
+    # do perfil/cargo de quem estava ligado antes neste desktop.
+    state = dict(session)
+    backend = Backend(state, http=http,
+                      save_fn=lambda: save_state(state))
+    try:
+        profile = fetch_profile(state, backend=backend)
+    except ContaError as exc:
+        print(f"Erro ao ler o perfil do servidor: {exc}")
+        print("Nada ficou guardado; tenta outra vez com rede.")
+        return 1
+    save_state(state)
+    who = profile.get("displayName") or "conta C_A"
+    nick = f" (@{profile['nick']})" if profile.get("nick") else ""
+    print(f"Ligado: {who}{nick} neste perfil do desktop "
+          "(so o token de sessao ficou guardado, permissoes 600).")
+    if profile.get("role"):
+        print(f"Cargo: {role_label(profile['role'])}")
+    return 0
+
+
+def cmd_aconselhar(argv, backend=None):
+    text = " ".join(argv[1:]).strip()
+    if not (10 <= len(text) <= 1000):
+        print("Uso: cao-conta aconselhar <conselho de design, "
+              "10 a 1000 caracteres>")
+        return 2
+    state = load_state()
+    if not is_linked(state):
+        print("Primeiro liga a tua conta C_A: cao-conta entrar")
+        return 1
+    # Confirma o cargo no servidor agora (a cache local nao
+    # chega para escrever: as regras tambem exigem o cargo).
+    try:
+        profile = sync(state, backend=backend)
+    except ContaError as exc:
+        print(f"Erro: {exc}")
+        return 1
+    if profile.get("role") != ROLE_DESIGNER:
+        print("So o Designer/Aconselhador pode enviar conselhos "
+              "de design. O cargo e atribuido pelo Miguel.")
+        return 1
+    backend = backend or Backend(
+        state, save_fn=lambda: save_state(state))
+    try:
+        doc_id = backend.create_doc("designFeedback", {
+            "fromUid": str(state["uid"]),
+            "fromNick": profile.get("nick", ""),
+            "title": text[:80] if len(text) >= 3 else "Conselho",
+            "category": "outro",
+            "text": text,
+            "colors": "#ff6b2c",
+            "link": "",
+            "status": "pendente",
+            "reply": "",
+            "createdAt": rfc3339(),
+        })
+    except ContaError as exc:
+        print(f"Erro ao enviar: {exc}")
+        return 1
+    print(f"Conselho de design enviado ao Miguel ({doc_id}). "
+          "Obrigado!")
+    return 0
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    action = argv[0] if argv else "estado"
+    if action in ("estado", "status"):
+        if "--json" in argv:
+            print(json.dumps(estado_dict(), ensure_ascii=False))
+        else:
+            print(estado_text())
+        return 0
+    if action == "entrar":
+        return cmd_entrar(argv)
+    if action == "sair":
+        clear_state()
+        print("Conta C_A desligada deste perfil do desktop "
+              "(token e cache do perfil apagados).")
+        return 0
+    if action in ("sincronizar", "sync"):
+        try:
+            profile = sync()
+        except ContaError as exc:
+            print(f"Erro: {exc}")
+            return 1
+        print("Perfil sincronizado"
+              + (" (sem ligacao: ultimo conhecido)" if
+                 profile.get("stale") else " do servidor")
+              + (f": @{profile['nick']}" if profile.get("nick")
+                 else "."))
+        return 0
+    if action == "aconselhar":
+        return cmd_aconselhar(argv)
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

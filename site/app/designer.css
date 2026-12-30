@@ -1,0 +1,33 @@
+/* Área de designer (cargo Designer/Aconselhador + Miguel). */
+.designer-field { display: block; margin: 10px 0; }
+.designer-field > span { display: block; margin-bottom: 4px; }
+.designer-field input, .designer-field select,
+.designer-field textarea { width: 100%; box-sizing: border-box; }
+.designer-colors { display: flex; gap: 10px; }
+.designer-colors input[type="color"] {
+  width: 56px; height: 40px; padding: 2px; border: 0;
+  background: transparent;
+}
+.designer-palette { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.designer-chip {
+  border: 0; border-radius: 999px; padding: 6px 12px;
+  color: #fff; font: inherit; font-size: 12px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .55); cursor: pointer;
+}
+.designer-preview {
+  border-radius: 22px; padding: 20px; margin: 14px 0;
+  color: #fff; min-height: 110px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45),
+    0 12px 32px rgba(0, 0, 0, .25);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+.designer-preview-light { color: #1c1c22; }
+.designer-preview-title { font-size: 20px; font-weight: 700; margin: 0 0 6px; }
+.designer-proposal {
+  border: 1px solid rgba(128, 128, 128, .35); border-radius: 16px;
+  padding: 12px 14px; margin: 10px 0;
+}
+.designer-proposal-head { font-weight: 700; margin: 0 0 4px; }
+.designer-proposal select, .designer-proposal input {
+  display: block; width: 100%; box-sizing: border-box; margin: 8px 0;
+}

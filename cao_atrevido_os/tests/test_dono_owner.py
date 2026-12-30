@@ -30,7 +30,7 @@ class DonoTest(unittest.TestCase):
         cfg.mkdir(parents=True)
         self.d.HOME = home
         self.d.CFG = cfg
-        self.d.IDENTITY_PATH = cfg / "identity.json"
+        self.d.CONTA_PATH = cfg / "conta.json"
         self.d.ENROL_PATH = cfg / "owner-enrol.json"
         self.d.AUDIT_PATH = home / ".local/share/cao/owner-audit.log"
         sysroot = home / "sysroot"
@@ -49,7 +49,14 @@ class DonoTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def ident(self, data):
-        self.d.IDENTITY_PATH.write_text(json.dumps(data))
+        # Conta C_A ligada (cao-conta): UID + token + perfil do
+        # servidor. {"nick": ...} sozinho ja nao e identidade.
+        if set(data) == {"nick"} and data["nick"].strip("@").lower() \
+                == "cao_atrevido":
+            data = {"uid": self.d.ADMIN_UID, "refreshToken": "teste",
+                    "profile": {"nick": "cao_atrevido",
+                                "fetchedAt": 1}}
+        self.d.CONTA_PATH.write_text(json.dumps(data))
 
     def test_sem_identidade_recusa_tudo(self):
         self.assertFalse(self.d.is_owner())
@@ -58,6 +65,15 @@ class DonoTest(unittest.TestCase):
         self.assertEqual(code, 1)
         code, _ = self.d.registar()
         self.assertEqual(code, 1)
+
+    def test_identity_editavel_sozinho_recusa(self):
+        self.ident({"nick": "cao_atrevido", "uid": self.d.ADMIN_UID})
+        self.assertFalse(self.d.is_owner())
+        self.ident({"uid": "outro", "refreshToken": "teste",
+                    "profile": {"nick": "tattzyaurego",
+                                "role": "designer-advisor",
+                                "fetchedAt": 1}})
+        self.assertFalse(self.d.is_owner())
 
     def test_outro_nick_recusa(self):
         self.ident({"nick": "outra_pessoa"})

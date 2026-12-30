@@ -6,6 +6,9 @@
 // Sem backdoor, sem credenciais pedidas nem guardadas.
 import { getApp, getApps, initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import {
+  getFirestore, doc, getDoc, setDoc, deleteDoc, serverTimestamp,
+} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import firebaseConfig from "./firebase-config.js";
 import { ADMIN_UID } from "./admin-terminal.js";
 
@@ -122,7 +125,60 @@ async function loadRules(file, label) {
   }
 }
 
+// Cargo Designer/Aconselhador: atribuir/revogar por @nick.
+// Resolve nicks/{nick} -> uid e escreve roles/{uid} (as regras
+// exigem grantedBy = admin; sem regras novas, erro visível).
+async function resolveNick() {
+  const input = $("admin-role-nick");
+  const nick = (input?.value || "").trim().replace(/^@/, "").toLowerCase();
+  if (!/^[a-z0-9_]{3,20}$/.test(nick)) {
+    throw new Error("Escreve um @nick válido (letras, números, _).");
+  }
+  const db = getFirestore(app);
+  const snap = await getDoc(doc(db, "nicks", nick));
+  if (!snap.exists() || !snap.data().uid) {
+    throw new Error(`@${nick} não tem conta C_A com esse @nick. ` +
+      "Ele cria a conta, escolhe o @nick, e tentas outra vez.");
+  }
+  return { db, nick, uid: snap.data().uid };
+}
+
+function wireRole() {
+  const status = $("admin-role-status");
+  const run = async (action) => {
+    try {
+      const { db, nick, uid } = await resolveNick();
+      if (action === "show") {
+        const snap = await getDoc(doc(db, "roles", uid));
+        status.textContent = snap.exists() && snap.data().active
+          ? `@${nick} tem o cargo Designer/Aconselhador ativo.`
+          : `@${nick} não tem o cargo Designer/Aconselhador.`;
+      } else if (action === "grant") {
+        await setDoc(doc(db, "roles", uid), {
+          role: "designer-advisor", active: true,
+          grantedBy: ADMIN_UID, grantedAt: serverTimestamp(),
+        });
+        status.textContent =
+          `Cargo Designer/Aconselhador atribuído a @${nick}. ` +
+          "Ele reabre a app e vê o separador Designer.";
+      } else {
+        await deleteDoc(doc(db, "roles", uid));
+        status.textContent =
+          `Cargo revogado a @${nick}. A área de designer fecha ` +
+          "na próxima abertura da app.";
+      }
+    } catch (error) {
+      status.textContent = "Erro: " + (error.message || error) +
+        " (se for permissão, cola primeiro as regras novas.)";
+    }
+  };
+  $("admin-role-show")?.addEventListener("click", () => void run("show"));
+  $("admin-role-grant")?.addEventListener("click", () => void run("grant"));
+  $("admin-role-revoke")?.addEventListener("click", () => void run("revoke"));
+}
+
 function wire() {
+  wireRole();
   document.querySelectorAll("[data-workflow]").forEach((button) => {
     button.addEventListener("click", () => {
       const name = button.dataset.workflow;

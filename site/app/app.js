@@ -110,6 +110,7 @@ import { initFakeOs } from "./fake-os.js";
 // Gestão de conta partilhada com o site (resumo, ecossistema ao
 // vivo, segurança + mudar palavra-passe, exportar/apagar conta).
 import { initContaGestao } from "../conta-gestao.js";
+import { initDesigner } from "./designer.js";
 
 // The admin account (Miguel) holds the highest elevation: Premium
 // Plus. ADMIN_UID is imported from ../admin-terminal.js (single
@@ -259,6 +260,16 @@ const contaGestao = initContaGestao($("conta-gestao"), {
   getLanguage: () => currentLanguage,
   onOpenShield: () => switchTab("shield"),
 });
+
+const designerArea = initDesigner($("designer-area"),
+  $("tab-designer-button"), {
+    db,
+    fs: { doc, collection, getDoc, getDocs, addDoc, updateDoc,
+          query, where, orderBy, limit, serverTimestamp },
+    adminUid: ADMIN_UID,
+    palette: PALETTE,
+    getLanguage: () => currentLanguage,
+  });
 
 let currentUser = null;
 let devices = [];
@@ -688,6 +699,7 @@ function switchTab(name) {
   }
   // The Terminal screen is admin-only even via #terminal.
   if (name === "terminal" && !isAdminUser(currentUser)) name = "inicio";
+  if (name === "designer" && $("tab-designer-button")?.hidden) name = "inicio";
   for (const tabButton of document.querySelectorAll(".tab-button")) {
     tabButton.classList.toggle("active", tabButton.dataset.tab === name);
   }
@@ -4848,6 +4860,7 @@ async function saveProfile() {
     return;
   }
   renderProfile();
+  void designerArea.setUser(user, userProfile?.nick || "");
   applyAccent();
   if (!isValidNick(nick)) void ensureOwnNick();
 }
@@ -6600,12 +6613,14 @@ onAuthStateChanged(auth, async (user) => {
     updateShieldBadge();
     applyAccent();
     contaGestao.setUser(null);
+    void designerArea.setUser(null);
     return;
   }
   // Reveal the Terminal tab for the admin session (this call
   // was missing, so the tab never appeared) before landing.
   updateAdminTerminalVisibility(user);
   contaGestao.setUser(user);
+  void designerArea.setUser(user, userProfile?.nick || "");
   // A tapped notification lands on its tab (#shield for
   // approvals and alerts; #amigos for friend requests;
   // #mensagens for friend messages); anything else starts

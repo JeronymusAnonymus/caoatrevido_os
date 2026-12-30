@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """cao-dono - Painel do Dono: controlo local SO do Miguel.
 
-So para a identidade admin (@cao_atrevido / UID admin, o mesmo
-padrao de cao-shell/cao-autobuild/cao-kapes). Para qualquer
+So para a conta admin ligada ao desktop (cao-conta entrar
+com a conta do Miguel; identity.json editavel sozinho ja nao
+chega). Para qualquer
 outra identidade recusa sem mostrar estado nenhum: o painel
 nem existe para os outros utilizadores.
 
@@ -75,15 +76,26 @@ def _load_json(path):
     return data if isinstance(data, dict) else {}
 
 
+CONTA_PATH = Path(os.environ.get(
+    "CAO_CONTA_STATE", CFG / "conta.json"))
+
+
 def is_owner(identity=None):
-    """True so para o Miguel: UID admin ou @cao_atrevido."""
-    ident = _load_json(IDENTITY_PATH) if identity is None else identity
-    if not isinstance(ident, dict):
+    """True so para o Miguel: conta C_A dele ligada ao desktop
+    (cao-conta: UID admin + refresh token + perfil confirmado
+    pelo servidor @cao_atrevido). identity.json editado a mao
+    ja nao chega, e o cargo Designer/Aconselhador nunca e dono.
+    `identity` explicito so para testes do formato da conta."""
+    state = _load_json(CONTA_PATH) if identity is None else identity
+    if not isinstance(state, dict):
         return False
-    if ident.get("uid") == ADMIN_UID:
-        return True
-    nick = str(ident.get("nick") or "").strip().lstrip("@").lower()
-    return nick == ADMIN_NICK
+    if state.get("uid") != ADMIN_UID or not state.get("refreshToken"):
+        return False
+    profile = state.get("profile")
+    if not isinstance(profile, dict):
+        return False
+    nick = str(profile.get("nick") or "").strip().lower()
+    return nick == ADMIN_NICK and bool(profile.get("fetchedAt"))
 
 
 def current_user():

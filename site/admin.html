@@ -115,6 +115,21 @@
           <button type="button" class="button" data-workflow="testes.yml">testes.yml</button>
           <button type="button" class="button" data-workflow="autobuild-trigger.yml">autobuild-trigger.yml</button>
         </p>
+        <h3>Cargo Designer/Aconselhador</h3>
+        <p>Atribui ou revoga o cargo pelo @nick da conta C_A.
+        O cargo abre a área de designer na app e o distintivo no
+        perfil do desktop — sem poderes de admin. Precisa das
+        regras novas publicadas (roles/designFeedback); com as
+        regras antigas, a escrita é recusada e vês o erro aqui.</p>
+        <p>
+          <label for="admin-role-nick">@nick</label>
+          <input id="admin-role-nick" type="text" autocomplete="off"
+            autocapitalize="none" spellcheck="false" placeholder="@nick">
+          <button type="button" class="button" id="admin-role-show">Ver cargo</button>
+          <button type="button" class="button button-primary" id="admin-role-grant">Atribuir Designer/Aconselhador</button>
+          <button type="button" class="button" id="admin-role-revoke">Revogar</button>
+        </p>
+        <p id="admin-role-status" role="status"></p>
         <h3>Regras Firebase atuais (para colar no Console)</h3>
         <p>
           <button type="button" class="button" id="admin-panel-firestore">Firestore rules</button>

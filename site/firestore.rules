@@ -326,6 +326,56 @@ service cloud.firestore {
         : 'free';
     }
 
+    // Cargo Designer/Aconselhador (27.12.55): roles/{uid} e
+    // escrito SO pelo admin (o Miguel atribui/revoga por @nick
+    // no painel admin). Ninguem se auto-promove, e o cargo nao
+    // da poderes admin/owner/Kapes/AutoBuild: so abre a area de
+    // designer (propostas privadas em designFeedback).
+    function validRole() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['role', 'active', 'grantedBy', 'grantedAt'])
+        && data.keys().hasAll(['role', 'active', 'grantedBy', 'grantedAt'])
+        && data.role == 'designer-advisor'
+        && data.active is bool
+        && data.grantedBy == adminUid()
+        && data.grantedAt is timestamp;
+    }
+
+    function hasDesignerRole() {
+      let path = /databases/$(database)/documents/roles/$(request.auth.uid);
+      return exists(path) && get(path).data.active == true
+        && get(path).data.role == 'designer-advisor';
+    }
+
+    // Proposta de design privada (designer -> Miguel): titulo,
+    // categoria fechada, conselho, cores hex e link https
+    // opcional (sem Storage pago, imagem so por link). Nasce
+    // pendente e sem resposta; so o admin muda estado/resposta.
+    function validDesignFeedback() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['fromUid', 'fromNick', 'title',
+            'category', 'text', 'colors', 'link', 'status',
+            'reply', 'createdAt'])
+        && data.keys().hasAll(['fromUid', 'fromNick', 'title',
+            'category', 'text', 'colors', 'link', 'status',
+            'reply', 'createdAt'])
+        && data.fromUid == request.auth.uid
+        && data.fromNick is string && data.fromNick.size() <= 20
+        && data.title is string
+        && data.title.size() >= 3 && data.title.size() <= 80
+        && data.category in ['tema', 'wallpaper', 'icones',
+            'dock', 'bloqueio', 'launcher', 'site-app', 'outro']
+        && data.text is string
+        && data.text.size() >= 10 && data.text.size() <= 1000
+        && data.colors is string && data.colors.size() <= 80
+        && data.colors.matches('^#[0-9a-fA-F]{6}(,#[0-9a-fA-F]{6}){0,4}$')
+        && data.link is string && data.link.size() <= 300
+        && (data.link == '' || data.link.matches('^https://.*'))
+        && data.status == 'pendente'
+        && data.reply == ''
+        && data.createdAt is timestamp;
+    }
+
     function validPremiumGrant() {
       let data = request.resource.data;
       return data.keys().hasOnly(['level', 'active', 'grantedBy', 'grantedAt'])
@@ -1191,6 +1241,36 @@ service cloud.firestore {
       allow create, update: if isAdmin() && validPremiumGrant();
       // Delete needs no field validation: there is no new document.
       allow delete: if isAdmin();
+    }
+
+    // Cargos (Designer/Aconselhador): leitura por utilizadores
+    // com sessao (distintivo no perfil), escrita SO admin.
+    match /roles/{userId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() && validRole();
+      allow delete: if isAdmin();
+    }
+
+    // Propostas de design: privadas entre o autor (com cargo,
+    // ou o admin) e o Miguel. Outro utilizador nao le nem
+    // escreve propostas alheias; revogar o cargo fecha a
+    // escrita nova (as antigas continuam legiveis pelo autor).
+    match /designFeedback/{proposalId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && request.auth.uid == resource.data.fromUid);
+      allow create: if isSignedIn()
+        && (isAdmin() || hasDesignerRole())
+        && validDesignFeedback();
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'reply', 'updatedAt'])
+        && request.resource.data.status in ['pendente', 'aceite',
+             'recusada', 'implementada']
+        && request.resource.data.reply is string
+        && request.resource.data.reply.size() <= 500
+        && request.resource.data.updatedAt is timestamp;
+      allow delete: if isAdmin()
+        || (isSignedIn() && request.auth.uid == resource.data.fromUid);
     }
 
     // Punishments: one record per punished user. The owner can

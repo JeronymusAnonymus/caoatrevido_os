@@ -34,6 +34,7 @@
     })();
   </script>
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="designer.css">
   <link rel="stylesheet" href="fake-os.css">
   <link rel="stylesheet" href="jogos.css">
   <meta name="robots" content="noindex, nofollow" />
@@ -703,6 +704,10 @@
           </form>
         </article>
       </section>
+      <!-- Designer/Aconselhador (só com o cargo, ou o Miguel) -->
+      <section id="screen-designer" class="screen" aria-label="Designer/Aconselhador" hidden>
+        <div id="designer-area"></div>
+      </section>
     </main>
 
     <nav class="tab-bar" aria-label="Separadores">
@@ -727,6 +732,10 @@
       <button class="tab-button" type="button" data-tab="perfil">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0 2c4.4 0 8 2.2 8 5v2H4v-2c0-2.8 3.6-5 8-5z"/></svg>
         <span>Perfil</span>
+      </button>
+      <button id="tab-designer-button" class="tab-button" type="button" data-tab="designer" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 2.4 1.2 4.2 2.6 5.6.9.9 1.4 1.6 1.4 2.4h6c0-.8.5-1.5 1.4-2.4C17.8 13.2 19 11.4 19 9a7 7 0 0 0-7-7zm-3 17h6v1.5a2.5 2.5 0 0 1-2.5 2.5h-1A2.5 2.5 0 0 1 9 20.5V19z"/></svg>
+        <span>Designer</span>
       </button>
       <button class="tab-button" type="button" data-tab="shield">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5zm-1.2 13.6l6-6-1.4-1.4-4.6 4.6-2.2-2.2-1.4 1.4z"/></svg>
