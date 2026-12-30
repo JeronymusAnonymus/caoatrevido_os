@@ -27,3 +27,10 @@ A free, bootable Linux operating system by **C_A Studios**
 Every update, old ones included, is documented on the site
 (`site/atualizacoes.html` / `site/updates.json`) and in the OS
 (Definições → C_A Update).
+
+## Licence and code signing
+
+MIT licence (see `LICENSE`). Windows binaries are currently
+unsigned; free signing via SignPath Foundation is in progress —
+see `CODE-SIGNING-POLICY.md` and `signing/`. Verify downloads
+with the `SHA256SUMS.txt` published with every release.

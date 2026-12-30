@@ -1,0 +1,51 @@
+<!--
+  Configuracao de artefacto SignPath para o C_A OS (30 dez 2026).
+  Isto NAO assina nada sozinho: cola-se na interface do SignPath
+  DEPOIS de o projeto ser aprovado pela SignPath Foundation, e o
+  workflow de assinatura (txt entregue ao Miguel, colado por ele em
+  .github/workflows/) envia o artefacto do GitHub Actions para
+  assinar, com aprovacao manual do mantenedor em cada release.
+  Sem tokens aqui: o token vive so nos secrets do GitHub.
+
+  Artifact configuration for SignPath (paste into SignPath UI after
+  approval). No secrets in this file.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <!-- setup.exe da raiz da ISO: Win32 puro, metadados C_A Studios -->
+  <pe-file>
+    <path>setup.exe</path>
+    <authenticode-sign>
+      <publisher>C_A Studios</publisher>
+      <product>C_A OS</product>
+      <description>C_A OS setup - preparar dual-boot ao lado do Windows</description>
+    </authenticode-sign>
+  </pe-file>
+
+  <!-- Instaladores NSIS do OS e das ferramentas -->
+  <pe-file>
+    <path>C_A-OS-Setup-*.exe</path>
+    <authenticode-sign>
+      <publisher>C_A Studios</publisher>
+      <product>C_A OS</product>
+      <description>Instalador do C_A OS para Windows</description>
+    </authenticode-sign>
+  </pe-file>
+  <pe-file>
+    <path>C_A-Tools-Setup.exe</path>
+    <authenticode-sign>
+      <publisher>C_A Studios</publisher>
+      <product>C_A Tools</product>
+      <description>Instalador do C_A Tools para Windows</description>
+    </authenticode-sign>
+  </pe-file>
+
+  <!-- Script do instalador sem pen: assinar o .ps1 tira a
+       necessidade de -ExecutionPolicy Bypass para ficheiros
+       descarregados (Mark-of-the-Web + RemoteSigned passa a
+       aceitar editor assinado). Ate la, o Bypass fica limitado a
+       este ficheiro local e esta documentado. -->
+  <powershell-file>
+    <path>Instalar-CA-OS.ps1</path>
+    <authenticode-sign />
+  </powershell-file>
+</artifact-configuration>

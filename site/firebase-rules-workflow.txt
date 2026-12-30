@@ -1,93 +1,182 @@
 ============================================================
 C_A OS — Publicar regras Firebase (Firestore + RTDB) com segurança
-Batch E · 29 dez 2026 · para o Miguel colar (a Muse não guarda
-nenhuma credencial Firebase — a ponte segura é este workflow)
+v2 · 30 dez 2026 · substitui o guia de 29 dez (Batch E)
+Para o Miguel colar. A Muse não guarda nenhuma credencial
+Firebase — a ponte segura é este workflow.
 ============================================================
 
-O QUE ISTO FAZ
-- Quando site/firestore.rules ou site/realtime-database.rules.json
-  mudarem na main (ou correres à mão em Actions), o GitHub valida
-  as regras e publica-as no Firebase sozinho.
-- Deixa de ser preciso colar 1435 linhas no telemóvel.
-- A chave fica SÓ como secret do GitHub, criada por ti. Nunca a
-  mandes à Muse, por chat, email ou foto. Se alguém a tiver,
-  controla as regras do projeto.
+O QUE MUDOU NA v2 (porque a corrida #4 de 29 dez 17:15 falhou)
+- A v1 que está no repo NÃO valida as regras, NÃO tem aprovação,
+  NÃO diz publicamente porque falhou e NÃO confirma o que ficou
+  ao vivo. Se falhou por permissão em falta, o erro ficou preso
+  nos logs que só tu vês.
+- A v2: 1) valida sem rede; 2) modo "validar" (dry-run) por
+  omissão — não publica nada; 3) publicar só à mão + aprovação
+  tua no environment; 4) se falhar, anota publicamente a
+  permissão exata em falta (::error::); 5) depois de publicar,
+  lê as regras ao vivo e compara o hash com o repo.
+- Causa provável da #4 (não confirmada — logs são teus): a conta
+  de serviço sem alguma permissão que o Firebase CLI exige antes
+  de chegar às regras. O CLI pergunta primeiro à Service Usage
+  API se as APIs estão ligadas (serviceusage.services.get) e
+  confirma o projeto (firebase.projects.get). As roles de regras
+  sozinhas podem não chegar. A v2 pede também a role
+  Service Usage Consumer. Se mesmo assim falhar, a anotação diz
+  exatamente qual permissão falta — manda-me essa linha (nunca
+  a chave) e corrigimos a role exata, sem subir para Owner.
 
-⚠️ ANTES DE COMEÇAR
-- Isto mexe na conta Google/Firebase do projeto pixelcloudarchive.
-  Faz com calma e, se a conta for gerida por um adulto/família,
-  pede a um adulto para acompanhar. Não cries contas novas.
+COMO FICA O FLUXO (integração Muse ↔ regras)
+1. A Muse prepara as regras no repo (fonte de verdade), valida
+   (regras/validar_regras.py + testes) e atualiza o manifest.
+2. A Muse pode disparar o workflow em modo "validar".
+3. Publicar: tu corres à mão (Actions → Run workflow → modo
+   publicar) E aprovas no environment firebase-rules.
+4. O workflow publica Firestore + RTDB e verifica ao vivo.
+5. Verde + "IGUAL ✓" = publicado. Vermelho = nada mudou nas
+   regras ao vivo (ou mudou só um dos dois — a verificação diz
+   qual); a rota manual em partes continua válida.
+Nunca: chave no repo/site/chat, backdoor, contornar 2FA/Shield.
+
+ESTADO HOJE (30 dez 2026)
 - Publicado na Console: Firestore 1435 linhas (colaste a 29 dez)
-  + RTDB 265. O repo Firestore tem 1472 (Batch C: profileLinks,
-  ainda por colar). Correr o workflow publica as 1472 — é um
-  acrescento, nunca downgrade. Confirma em site/regras-manifest.json.
+  + RTDB 265 linhas (23 dez).
+- Repo: Firestore 1472 (+profileLinks) + RTDB 271 (correção
+  publicStats: campos versao/mes explícitos — sem isto o $other
+  rejeitava as escritas boas). Publicar é acrescento/correção,
+  nunca downgrade. Confirma em site/regras-manifest.json.
+- Automação NÃO provada até uma corrida verde publicar+verificar.
 
 ------------------------------------------------------------
-PASSO 1 — Criar a conta de serviço (só regras, mínimo privilégio)
+PASSO 1 — Conta de serviço (mínimo privilégio, só regras)
 ------------------------------------------------------------
+⚠️ Mexe na conta Google/Firebase do projeto pixelcloudarchive.
+Faz com calma; se a conta for gerida por um adulto/família, pede
+a um adulto para acompanhar. Não cries contas novas.
+
 1. Abre https://console.cloud.google.com/iam-admin/serviceaccounts
-   e escolhe o projeto pixelcloudarchive.
-2. "Create service account" → nome: regras-github → Create.
-3. Em "Grant this service account access", adiciona SÓ:
-   - Firebase Rules Admin  (roles/firebaserules.admin)
-   - Firebase Realtime Database Admin (roles/firebasedatabase.admin)
-   NÃO dês Owner nem Editor. Continue → Done.
-   (Se o deploy falhar por permissão em falta, manda-me o erro
-   SEM a chave e vemos a role exata — não subas para Owner.)
-4. Clica na conta criada → separador Keys → Add key →
-   Create new key → JSON → Create. Descarrega um .json.
-   Trata-o como palavra-passe máxima.
+   e escolhe o projeto pixelcloudarchive (topo da página).
+2. Se já criaste a conta "regras-github" para a v1, reutiliza-a:
+   clica nela → separador Permissions → Grant access, e confirma
+   as 3 roles abaixo. Se não existe: "Create service account" →
+   nome: regras-github → Create and continue.
+3. Adiciona SÓ estas 3 roles (nunca Owner nem Editor):
+   a) Firebase Rules Admin        (roles/firebaserules.admin)
+      → firebaserules.rulesets.create/get/list/test e
+        firebaserules.releases.create/update/get/list
+        (criar e lançar as regras Firestore).
+   b) Firebase Realtime Database Admin
+      (roles/firebasedatabase.admin)
+      → firebasedatabase.instances.get/list/update
+        (instances.update é ler/alterar as regras RTDB).
+        Nota honesta: esta role também dá acesso aos dados RTDB;
+        é a role mais pequena que publica regras RTDB.
+   c) Service Usage Consumer
+      (roles/serviceusage.serviceUsageConsumer)
+      → serviceusage.services.get/list (+ quotas.get): o CLI
+        pergunta se firestore.googleapis.com e
+        firebasedatabase.googleapis.com estão ligadas ANTES de
+        publicar; sem isto falha com 403 antes das regras.
+      (firebase.projects.get já vem nas roles Firebase a/b.)
+4. Continue → Done.
+5. Clica na conta → separador Keys → Add key → Create new key →
+   JSON → Create. Descarrega um .json. Trata-o como palavra-passe
+   máxima. (Se já tens a chave guardada como secret, não cries
+   outra: salta para o Passo 3.)
 
 ------------------------------------------------------------
 PASSO 2 — Guardar a chave como secret do GitHub (só tu)
 ------------------------------------------------------------
 1. GitHub → repo JeronymusAnonymus/caoatrevido_os → Settings →
-   Secrets and variables → Actions → New repository secret.
-2. Name:  FIREBASE_SERVICE_ACCOUNT
-   Secret: cola TODO o conteúdo do .json descarregado.
+   Secrets and variables → Actions.
+2. Se FIREBASE_SERVICE_ACCOUNT já existe, deixa-o (Update só se
+   criaste chave nova). Se não: New repository secret →
+   Name:  FIREBASE_SERVICE_ACCOUNT
+   Secret: cola o conteúdo INTEIRO do .json descarregado.
 3. Add secret. Depois APAGA o .json do telemóvel/PC (e do lixo).
-   A partir daqui nem tu precisas de o ver outra vez.
+   Nunca mandes a chave à Muse, por chat, email ou foto.
 
 ------------------------------------------------------------
-PASSO 3 — Criar o workflow (colar o YAML abaixo)
+PASSO 3 — Substituir o workflow (colar o YAML abaixo)
 ------------------------------------------------------------
-1. No repo: Add file → Create new file.
-2. Nome exato:  .github/workflows/firebase-rules.yml
-3. Cola TODO o conteúdo entre as linhas === abaixo.
-4. Commit com [skip netlify] na mensagem.
+1. No repo abre .github/workflows/firebase-rules.yml → lápis
+   (Edit). Apaga TUDO e cola o conteúdo entre as linhas ===
+   abaixo. (Se o ficheiro não existir: Add file → Create new
+   file → nome exato .github/workflows/firebase-rules.yml.)
+2. Commit com [skip netlify] na mensagem.
+3. Settings → Environments → New environment → nome exato:
+   firebase-rules → Required reviewers → adiciona-te a ti →
+   Save protection rules. Assim publicar espera sempre por ti.
 
 ------------------------------------------------------------
-PASSO 4 — Testar à mão primeiro
+PASSO 4 — Testar em modo VALIDAR primeiro (não publica)
 ------------------------------------------------------------
-1. GitHub → Actions → "Publicar regras Firebase" → Run workflow.
-2. Verde = regras publicadas (igual às atuais). Vermelho = abre
-   o log e manda-me a mensagem de erro (NUNCA a chave).
-3. Opcional mas recomendado: Settings → Environments →
-   firebase-rules → Required reviewers = tu. Assim cada deploy
-   espera a tua aprovação, mesmo vindo de um push.
+1. GitHub → Actions → "Publicar regras Firebase" → Run workflow
+   → modo: validar → Run.
+2. Verde = regras válidas + chave/roles chegam para o dry-run.
+   Vermelho = lê a anotação ::error:: no topo da corrida: ela
+   nomeia a permissão em falta ou o problema do secret. Manda-me
+   essa linha (NUNCA a chave).
 
 ------------------------------------------------------------
-REVOGAR (se um dia quiseres desligar isto)
+PASSO 5 — Publicar (quando quiseres as 1472 + 271 ao vivo)
 ------------------------------------------------------------
+1. Actions → Run workflow → modo: publicar → alvo: ambos → Run.
+2. A corrida espera a tua aprovação (environment firebase-rules):
+   abre a corrida → Review deployments → aprova.
+3. Verde com "Firestore ao vivo … IGUAL ✓" e "RTDB ao vivo …
+   IGUAL ✓" = publicado e confirmado. Depois diz-me "publicado"
+   e eu atualizo o manifest (published = repo).
+4. Vermelho a meio: a verificação diz qual dos dois ficou
+   diferente; nada de pânico — as regras antigas continuam a
+   proteger, e a rota manual em partes resolve.
+
+ROTA MANUAL (sempre válida, telemóvel)
+Painel admin do site → Regras → copiar em partes de ~9 500
+caracteres → colar por ordem na Firebase Console (apagar o
+editor primeiro, publicar só depois da última parte).
+Firestore: https://console.firebase.google.com/project/pixelcloudarchive/firestore/rules
+RTDB: https://console.firebase.google.com/project/pixelcloudarchive/database/pixelcloudarchive-default-rtdb/rules
+Ordem segura: regras que só acrescentam → regras primeiro;
+regras que apertam → código compatível primeiro, regras depois.
+As 1472/271 são acrescento/correção: qualquer ordem serve.
+
+REVOGAR (desligar isto um dia)
 1. Google Cloud Console → IAM → Service Accounts → regras-github
    → Keys → apagar a chave (ou apagar a conta toda).
 2. GitHub → Settings → Secrets → apagar FIREBASE_SERVICE_ACCOUNT.
 3. Apagar .github/workflows/firebase-rules.yml (opcional).
-Sem a chave, o workflow falha e não publica nada. As regras que
-já estão no Firebase continuam como estão.
+Sem chave o workflow falha e não publica nada; as regras que já
+estão no Firebase continuam como estão.
 
 ============================================================
 COLA ISTO EM .github/workflows/firebase-rules.yml
 ============================================================
 name: Publicar regras Firebase
 
+# v2 (30 dez 2026): validar por omissão; publicar só à mão com
+# aprovação do Miguel (environment firebase-rules). A Muse
+# prepara/valida/dispara validar; quem aprova publicar é o Miguel.
+# A chave vive só como secret FIREBASE_SERVICE_ACCOUNT do GitHub.
+
 on:
   workflow_dispatch:
+    inputs:
+      modo:
+        description: "validar = dry-run, não publica; publicar = publica com aprovação"
+        type: choice
+        options: [validar, publicar]
+        default: validar
+      alvo:
+        description: "O que publicar/validar"
+        type: choice
+        options: [ambos, firestore, rtdb]
+        default: ambos
   push:
     branches: [main]
     paths:
       - "site/firestore.rules"
       - "site/realtime-database.rules.json"
+      - "regras/validar_regras.py"
 
 permissions:
   contents: read
@@ -97,17 +186,108 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy-rules:
+  validar:
+    name: Validar regras (sem publicar)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validar sintaxe e armadilhas (sem rede)
+        run: |
+          python3 regras/validar_regras.py --manifest
+          python3 regras/dividir_regras.py --verificar
+
+      - name: Preparar config temporária (não mexe no firebase.json)
+        run: |
+          cat > firebase.rules.json <<'EOF'
+          {
+            "firestore": { "rules": "site/firestore.rules" },
+            "database": {
+              "instance": "pixelcloudarchive-default-rtdb",
+              "rules": "site/realtime-database.rules.json"
+            }
+          }
+          EOF
+
+      - name: Instalar Firebase CLI
+        run: npm install -g firebase-tools
+
+      - name: Verificar secret (sem imprimir valores)
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error title=Regras Firebase::secret FIREBASE_SERVICE_ACCOUNT não existe. Settings > Secrets and variables > Actions > New repository secret (ver site/firebase-rules-workflow.txt, Passo 2)."
+            exit 1
+          fi
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
+          python3 - <<'PY'
+          import json, os, sys
+          path = os.path.join(os.environ["RUNNER_TEMP"], "sa.json")
+          try:
+              data = json.load(open(path))
+          except Exception:
+              print("::error title=Regras Firebase::secret não é JSON válido — cola o .json inteiro da conta de serviço, sem aspas à volta.")
+              sys.exit(1)
+          problems = []
+          if data.get("type") != "service_account":
+              problems.append("type não é service_account")
+          if data.get("project_id") != "pixelcloudarchive":
+              problems.append("project_id não é pixelcloudarchive (chave de outro projeto?)")
+          if not data.get("client_email"):
+              problems.append("falta client_email")
+          if not data.get("private_key"):
+              problems.append("falta a chave privada no JSON")
+          if problems:
+              print("::error title=Regras Firebase::secret inválido: " + "; ".join(problems))
+              sys.exit(1)
+          print("Secret OK: conta de serviço do projeto pixelcloudarchive (valores não impressos).")
+          PY
+
+      - name: Dry-run do Firebase CLI (compila, não publica)
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          case "${{ inputs.alvo || 'ambos' }}" in
+            firestore) ONLY="firestore:rules" ;;
+            rtdb) ONLY="database" ;;
+            *) ONLY="firestore:rules,database" ;;
+          esac
+          set +e
+          firebase deploy --config firebase.rules.json --only "$ONLY" \
+            --project pixelcloudarchive --non-interactive --dry-run \
+            > "$RUNNER_TEMP/deploy.log" 2>&1
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/deploy.log"
+          if [ "$code" -ne 0 ]; then
+            PERM=$(grep -oE '(firebaserules|firebasedatabase|serviceusage|firebase|resourcemanager)\.[a-zA-Z]+\.[a-zA-Z]+' "$RUNNER_TEMP/deploy.log" | head -1)
+            if [ -n "$PERM" ]; then
+              echo "::error title=Regras Firebase::permissão em falta: $PERM — dá à conta regras-github a role correspondente (guia site/firebase-rules-workflow.txt, Passo 1). Não subas para Owner."
+            elif grep -qi 'permission denied\|PERMISSION_DENIED\|403' "$RUNNER_TEMP/deploy.log"; then
+              echo "::error title=Regras Firebase::403 PERMISSION_DENIED sem permissão nomeada — confirma as 3 roles da conta regras-github (Rules Admin + RTDB Admin + Service Usage Consumer)."
+            else
+              echo "::error title=Regras Firebase::dry-run falhou (código $code) — vê o log acima; nada foi publicado."
+            fi
+            exit "$code"
+          fi
+          echo "Dry-run OK: regras compilam e a conta tem acesso. Nada foi publicado."
+
+  publicar:
+    name: Publicar regras (aprovação do Miguel)
+    if: github.event_name == 'workflow_dispatch' && inputs.modo == 'publicar'
+    needs: validar
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: firebase-rules
     steps:
       - uses: actions/checkout@v4
 
-      - name: Validar regras (sintaxe e armadilhas, sem rede)
-        run: python3 regras/validar_regras.py
-
-      - name: Preparar config temporaria (nao mexe no firebase.json)
+      - name: Preparar config temporária
         run: |
           cat > firebase.rules.json <<'EOF'
           {
@@ -121,24 +301,55 @@ jobs:
           echo "Firestore: $(wc -l < site/firestore.rules) linhas"
           echo "RTDB: $(wc -l < site/realtime-database.rules.json) linhas"
 
-      - name: Instalar Firebase CLI
-        run: npm install -g firebase-tools
+      - name: Instalar Firebase CLI e google-auth
+        run: |
+          npm install -g firebase-tools
+          pip install --quiet google-auth requests
 
       - name: Publicar regras (Firestore + Realtime Database)
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
-            echo "ERRO: secret FIREBASE_SERVICE_ACCOUNT nao existe."
-            echo "Settings > Secrets and variables > Actions > New repository secret"
+            echo "::error title=Regras Firebase::secret FIREBASE_SERVICE_ACCOUNT não existe — nada publicado."
             exit 1
           fi
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
           trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          firebase deploy \
-            --config firebase.rules.json \
-            --only firestore:rules,database \
-            --project pixelcloudarchive \
-            --non-interactive
-          echo "Regras publicadas. Atualiza site/regras-manifest.json (linhas+hash+data)."
+          case "${{ inputs.alvo }}" in
+            firestore) ONLY="firestore:rules" ;;
+            rtdb) ONLY="database" ;;
+            *) ONLY="firestore:rules,database" ;;
+          esac
+          set +e
+          firebase deploy --config firebase.rules.json --only "$ONLY" \
+            --project pixelcloudarchive --non-interactive \
+            > "$RUNNER_TEMP/deploy.log" 2>&1
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/deploy.log"
+          if [ "$code" -ne 0 ]; then
+            PERM=$(grep -oE '(firebaserules|firebasedatabase|serviceusage|firebase|resourcemanager)\.[a-zA-Z]+\.[a-zA-Z]+' "$RUNNER_TEMP/deploy.log" | head -1)
+            if [ -n "$PERM" ]; then
+              echo "::error title=Regras Firebase::publicar falhou — permissão em falta: $PERM (role no guia, Passo 1). Confirma na Console o que ficou ao vivo."
+            else
+              echo "::error title=Regras Firebase::publicar falhou (código $code) — confirma na Console o que ficou ao vivo antes de repetir."
+            fi
+            exit "$code"
+          fi
+          echo "Deploy terminou. A verificar o que ficou ao vivo…"
+
+      - name: Verificar regras ao vivo == repo (hash)
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          case "${{ inputs.alvo }}" in
+            firestore) python3 regras/verificar_publicado.py --so-firestore ;;
+            rtdb) python3 regras/verificar_publicado.py --so-rtdb ;;
+            *) python3 regras/verificar_publicado.py ;;
+          esac
+          echo "Publicado e verificado ✓ Diz à Muse 'publicado' para atualizar o manifest."

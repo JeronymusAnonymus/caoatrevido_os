@@ -1,8 +1,9 @@
 [autorun]
-; C_A OS: o Windows moderno NAO corre autorun sozinho (seguranca).
-; Isto so da nome/icone a unidade e sugere o setup.exe no menu.
-; Para instalar ao lado do Windows: abre setup.exe tu mesmo.
-open=setup.exe
-icon=setup.exe,0
+; C_A OS: sem open=/action= de proposito (30 dez 2026, SmartScreen).
+; Um autorun que tenta arrancar um .exe sozinho e um padrao duvidoso
+; para antivirus/SmartScreen e o Windows moderno ignora-o na mesma.
+; Isto so da nome a unidade. Para preparar o dual-boot a partir do
+; Windows, abre o setup.exe tu mesmo, depois de conferires o SHA-256
+; da ISO (ver README-SETUP.txt). / No auto-run on purpose: open
+; setup.exe yourself after verifying the ISO SHA-256.
 label=C_A OS
-action=Preparar dual-boot do C_A OS (setup.exe)

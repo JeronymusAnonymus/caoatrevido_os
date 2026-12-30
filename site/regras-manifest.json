@@ -1,12 +1,33 @@
 {
   "project": "pixelcloudarchive",
-  "note": "Fonte de verdade no repo: site/firestore.rules + site/realtime-database.rules.json. published = versao colada/publicada pelo Miguel na Console. A 29 dez o repo Firestore tem 1472 linhas (Batch C: +profileLinks, ainda por colar) e o publicado e 1435 — o painel admin mostra DIFERENTE ate o Miguel colar/publicar e atualizar este manifest.",
+  "note": "Fonte de verdade no repo: site/firestore.rules + site/realtime-database.rules.json. repo = o que esta no GitHub (a Muse prepara e valida). published = versao confirmada na Firebase Console. DIFERENTE = repo a frente a espera de publicacao aprovada pelo Miguel (workflow com aprovacao ou colar na Console). Automatizacao AINDA NAO provada: workflow 'Publicar regras Firebase' run #4 falhou a 29 dez 2026 17:15; so conta como automatico depois de uma corrida verde publicar E verificar ao vivo (regras/verificar_publicado.py).",
+  "safeOrder": "Regras que so ACRESCENTAM permissoes/colecoes: publicar regras primeiro, codigo depois. Regras que APERTAM: codigo primeiro (compativel com as regras velhas), regras depois. Firestore 1472 (+profileLinks) e acrescento: pode publicar antes ou depois do codigo, sem partir nada. RTDB 271 (correcao publicStats versao/mes explicitos) idem.",
+  "repo": {
+    "firestore": {
+      "lines": 1472,
+      "chars": 76248,
+      "sha256": "964279cc4cc3e95f4fd7217f7cc149777f161334e56c86454e866e72a15abc6c",
+      "file": "site/firestore.rules",
+      "versionLabel": "Firestore 1472 linhas (29 dez 2026, +profileLinks)",
+      "supersedes": "1435 linhas publicadas a 29 dez 2026",
+      "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/firestore/rules"
+    },
+    "rtdb": {
+      "lines": 271,
+      "chars": 18058,
+      "sha256": "66cea0c8af758267d3d488c1cd6f59da73f412116c7226ebc5714039e811ae49",
+      "file": "site/realtime-database.rules.json",
+      "versionLabel": "RTDB 271 linhas (30 dez 2026, correcao publicStats)",
+      "supersedes": "265 linhas publicadas a 23 dez 2026",
+      "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/database/pixelcloudarchive-default-rtdb/rules"
+    }
+  },
   "published": {
     "firestore": {
       "file": "site/firestore.rules",
       "lines": 1435,
       "sha256": "53a56c6b0e631e9119cb528e78dff74f9ed4a32a4aa42c111768b93d1ae0519c",
-      "publishedBy": "Miguel (colar no Firebase Console)",
+      "publishedBy": "Miguel (colar no Firebase Console, 5 partes)",
       "publishedAt": "2026-12-29",
       "supersedes": "1178 linhas (23 dez 2026)",
       "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/firestore/rules"
@@ -22,5 +43,7 @@
     }
   },
   "validator": "python3 regras/validar_regras.py --manifest",
-  "deployBridge": "GitHub Actions com service account guardada SO como secret do GitHub pelo Miguel (ver regras/README.md). A Muse nunca guarda credenciais Firebase."
+  "parts": "python3 regras/dividir_regras.py --verificar",
+  "deployBridge": "GitHub Actions (.github/workflows/firebase-rules.yml, colado pelo Miguel a partir de site/firebase-rules-workflow.txt) com conta de servico guardada SO como secret FIREBASE_SERVICE_ACCOUNT do GitHub, criada e revogavel pelo Miguel. A Muse prepara/valida/dispara; o Miguel aprova (environment firebase-rules). A Muse nunca guarda credenciais Firebase.",
+  "automationStatus": "NAO PROVADA — run #4 falhou a 29 dez 2026 17:15 (causa exata nos logs so do Miguel; workflow v2 anota a permissao em falta publicamente). Ate uma corrida verde publicar+verificar, a rota manual (partes na Console) e a oficial."
 }

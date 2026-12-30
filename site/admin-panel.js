@@ -163,28 +163,46 @@ async function sha256Hex(text) {
     .map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// Partes seguras para o telemóvel: no máximo ~9 500 caracteres
+// cada (o telemóvel corta cópias com ~20 000; 300 linhas de regras
+// passavam disso). Corte em fins de linha; juntar por ordem
+// reconstrói o ficheiro exato (regras/dividir_regras.py prova-o).
+function splitParts(text, maxChars = 9500) {
+  const parts = [];
+  let current = "";
+  for (const line of text.split("\n")) {
+    const piece = current ? "\n" + line : line;
+    if (current && current.length + piece.length > maxChars) {
+      parts.push(current);
+      current = line;
+    } else {
+      current += piece;
+    }
+  }
+  if (current) parts.push(current);
+  return parts;
+}
+
 function renderParts(text, name) {
   const holder = $("admin-regras-partes");
   if (!holder) return;
   holder.textContent = "";
-  const lines = text.split("\n");
-  const size = 300;
-  const total = Math.ceil(lines.length / size);
-  for (let i = 0; i < total; i++) {
-    const chunk = lines.slice(i * size, (i + 1) * size).join("\n");
+  const chunks = splitParts(text);
+  const total = chunks.length;
+  chunks.forEach((chunk, i) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "button";
-    button.textContent = `Copiar parte ${i + 1}/${total}`;
+    button.textContent = `Copiar parte ${i + 1}/${total} (${chunk.length} caracteres)`;
     button.addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(chunk); }
       catch (error) { show(name, chunk); }
       const status = $("admin-panel-status");
       if (status) status.textContent =
-        `${name}: parte ${i + 1}/${total} copiada (${chunk.split("\n").length} linhas). Cola por ordem na Console.`;
+        `${name}: parte ${i + 1}/${total} copiada. Cola por ordem na Console (apaga o editor antes da parte 1; publica só depois da última).`;
     });
     holder.append(button, document.createTextNode(" "));
-  }
+  });
 }
 
 async function loadRulesInfo() {
@@ -200,11 +218,18 @@ async function loadRulesInfo() {
       const hash = await sha256Hex(text);
       const pub = manifest.published[key];
       const same = hash === pub.sha256;
-      rows.push(`${key === "firestore" ? "Firestore" : "RTDB"}: repo ` +
-        `${text.split("\n").length - 1} linhas · sha256 ${hash.slice(0, 12)}… · ` +
-        (same ? `igual ao publicado (${pub.publishedAt}) ✓`
-              : `DIFERENTE do publicado registado (${pub.lines} linhas, ${pub.publishedAt}) — publicar ou atualizar o manifest`));
+      const label = key === "firestore" ? "Firestore" : "RTDB";
+      rows.push(`${label}: repo ${text.split("\n").length - 1} linhas · ` +
+        `sha256 ${hash.slice(0, 12)}… · ` +
+        (same ? `igual ao publicado (${pub.lines} linhas, ${pub.publishedAt}) ✓`
+              : `DIFERENTE do publicado (${pub.lines} linhas, ${pub.publishedAt}) — ` +
+                `repo por publicar: workflow (modo publicar + a tua aprovação) ` +
+                `ou colar em partes na Console`));
     }
+    if (manifest.automationStatus) {
+      rows.push(`Automação: ${manifest.automationStatus}`);
+    }
+    if (manifest.safeOrder) rows.push(`Ordem segura: ${manifest.safeOrder}`);
     info.textContent = rows.join("  |  ");
   } catch (error) {
     info.textContent = `Não consegui ler o manifest das regras (${error.message}).`;
@@ -238,11 +263,31 @@ function wireRules() {
   loadRulesInfo();
 }
 
-const panel = $("admin-panel");
-if (panel) {
-  wire();
-  wireRules();
-  onAuthStateChanged(auth, (user) => {
-    panel.hidden = !(user && user.uid === ADMIN_UID);
-  });
+// Gate admin verificado no ciclo de autenticação: o painel só é
+// ligado (botões + leitura do manifest) quando a sessão é a conta
+// admin; ao sair, esconde e limpa o conteúdo mostrado. Sem sessão
+// admin, nada disto corre — e mesmo com sessão, publicar continua
+// a ser colar/aprovar nas contas do Miguel (sem backdoor).
+let panelWired = false;
+function updatePanelVisibility(user) {
+  const panel = $("admin-panel");
+  if (!panel) return;
+  const isAdmin = Boolean(user && user.uid === ADMIN_UID);
+  panel.hidden = !isAdmin;
+  if (isAdmin && !panelWired) {
+    panelWired = true;
+    wire();
+    wireRules();
+  }
+  if (!isAdmin) {
+    currentText = "";
+    const box = $("admin-panel-text");
+    if (box) box.value = "";
+    const parts = $("admin-regras-partes");
+    if (parts) parts.textContent = "";
+  }
+}
+
+if ($("admin-panel")) {
+  onAuthStateChanged(auth, updatePanelVisibility);
 }

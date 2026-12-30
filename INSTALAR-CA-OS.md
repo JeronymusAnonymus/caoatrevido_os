@@ -57,3 +57,22 @@ Opções: `--so-descarregar`, `--guia`, `--destino PASTA`, `--sem-pausas`,
 Estes dois scripts são texto simples e podem ser lidos antes de correr.
 Quando houver tempo, os mesmos ficheiros podem ir também para uma Release —
 mas não é preciso esperar por ela: vivem na `main`.
+
+## SmartScreen e Mark-of-the-Web
+
+Os programas Windows do C_A OS ainda não têm assinatura digital
+reconhecida, por isso o Windows pode mostrar o aviso azul do
+SmartScreen («O Windows protegeu o seu PC») e scripts
+descarregados podem trazer Mark-of-the-Web. Ordem certa:
+1) descarregar só dos links oficiais (site e Releases do
+GitHub); 2) conferir o SHA-256 com o `SHA256SUMS.txt` da
+release; 3) só então escolher **Mais informações → Executar
+mesmo assim**. Se o hash não coincide ou o ficheiro veio de
+outro sítio, não executes. Nunca te pedimos para desligar o
+SmartScreen ou o antivírus. Os scripts `.bat`/`.ps1` são texto
+legível: podes abri-los e lê-los antes de correr. Assinatura
+gratuita via SignPath Foundation está em curso — ver
+`CODE-SIGNING-POLICY.md`. / Windows binaries are currently
+unsigned; verify the SHA-256 from the official release before
+choosing **More info → Run anyway**. Never disable SmartScreen
+or your antivirus for us.

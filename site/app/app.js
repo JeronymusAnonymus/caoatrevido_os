@@ -17,10 +17,15 @@ import {
   initializeApp,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import {
+  EmailAuthProvider,
+  deleteUser,
   getAuth,
   onAuthStateChanged,
+  reauthenticateWithCredential,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   signOut,
+  updatePassword,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
   addDoc,
@@ -102,6 +107,9 @@ import {
   normalizeAppLanguage,
 } from "./app-lang.js";
 import { initFakeOs } from "./fake-os.js";
+// Gestão de conta partilhada com o site (resumo, ecossistema ao
+// vivo, segurança + mudar palavra-passe, exportar/apagar conta).
+import { initContaGestao } from "../conta-gestao.js";
 
 // The admin account (Miguel) holds the highest elevation: Premium
 // Plus. ADMIN_UID is imported from ../admin-terminal.js (single
@@ -223,6 +231,34 @@ const db = getFirestore(app);
 const rtdb = getDatabase(app);
 
 const $ = (id) => document.getElementById(id);
+
+// Gestão de conta (ecrã Perfil): mesmo módulo do site. Na app
+// acrescenta mudar palavra-passe, ecossistema ao vivo, exportar
+// e apagar conta; privacidade/bloqueios já vivem no cartão
+// Pixpixelgram, por isso o módulo não os duplica aqui.
+const contaGestao = initContaGestao($("conta-gestao"), {
+  mode: "app",
+  auth,
+  db,
+  fs: { doc, collection, getDoc, getDocs, setDoc, updateDoc,
+        deleteDoc, query, limit },
+  authFns: { EmailAuthProvider, reauthenticateWithCredential,
+             updatePassword, deleteUser, sendEmailVerification,
+             signOut },
+  computeTier,
+  adminUid: ADMIN_UID,
+  avatarBase: ($("app-shell") || {}).dataset?.avatarBase || "",
+  // Endereços do ecossistema: vivem em data-* no index.html
+  // (política de URLs deste ficheiro: só CDN Firebase).
+  urls: {
+    pixpixelgram: ($("conta-gestao") || {}).dataset?.pixpixelgram || "",
+    pixlet: ($("conta-gestao") || {}).dataset?.pixlet || "",
+    usc: ($("conta-gestao") || {}).dataset?.usc || "",
+    cloud: ($("conta-gestao") || {}).dataset?.cloud || "",
+  },
+  getLanguage: () => currentLanguage,
+  onOpenShield: () => switchTab("shield"),
+});
 
 let currentUser = null;
 let devices = [];
@@ -6534,11 +6570,13 @@ onAuthStateChanged(auth, async (user) => {
     hideAlertBanner();
     updateShieldBadge();
     applyAccent();
+    contaGestao.setUser(null);
     return;
   }
   // Reveal the Terminal tab for the admin session (this call
   // was missing, so the tab never appeared) before landing.
   updateAdminTerminalVisibility(user);
+  contaGestao.setUser(user);
   // A tapped notification lands on its tab (#shield for
   // approvals and alerts; #amigos for friend requests;
   // #mensagens for friend messages); anything else starts
@@ -6696,6 +6734,7 @@ function applyLanguagePreference(language) {
   if (currentUser) {
     // Dates, relative times and presence labels are rendered
     // strings: re-render the lists that carry them.
+    contaGestao.refresh();
     renderHome();
     renderFriendships();
     renderConversations();

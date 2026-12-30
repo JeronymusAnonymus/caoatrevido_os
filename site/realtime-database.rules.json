@@ -255,6 +255,12 @@
         "$id": {
           ".write": "$id.length >= 16 && $id.length <= 64",
           ".validate": "newData.hasChildren(['versao','mes']) && newData.child('versao').isString() && newData.child('versao').val().length <= 16 && newData.child('mes').isString() && newData.child('mes').val().length == 7",
+          "versao": {
+            ".validate": "newData.isString() && newData.val().length <= 16"
+          },
+          "mes": {
+            ".validate": "newData.isString() && newData.val().length == 7"
+          },
           "$other": {
             ".validate": false
           }

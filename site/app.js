@@ -41,9 +41,11 @@ import {
 import {
   EmailAuthProvider,
   createUserWithEmailAndPassword,
+  deleteUser,
   getAuth,
   onAuthStateChanged,
   reauthenticateWithCredential,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   signOut,
   updatePassword,
@@ -88,6 +90,9 @@ import { applyLanguage, normalizeLanguage, t as tSite } from "./lang.js";
 // requests to the owner's own phone subscription. Relative
 // import only — every web address here stays on the Firebase CDN.
 import { sendPushViaRelay, sendWebPush } from "./webpush.js";
+// Gestão de conta partilhada com a app (resumo, ecossistema ao
+// vivo, segurança, privacidade, exportar/apagar conta).
+import { initContaGestao } from "./conta-gestao.js";
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -519,6 +524,36 @@ function renderAccount(user) {
   $("account-created").textContent = formatDate(user.metadata.creationTime);
   $("account-last-signin").textContent = formatDate(user.metadata.lastSignInTime);
 }
+
+// Gestão de conta (conta.html): o contentor só existe nessa
+// página; nas outras, initContaGestao nem é chamado.
+const contaGestaoHost = $("conta-gestao");
+const contaGestao = contaGestaoHost
+  ? initContaGestao(contaGestaoHost, {
+      mode: "site",
+      auth,
+      db,
+      fs: { doc, collection, getDoc, getDocs, setDoc, updateDoc,
+            deleteDoc, query, limit },
+      authFns: { EmailAuthProvider, reauthenticateWithCredential,
+                 updatePassword, deleteUser, sendEmailVerification,
+                 signOut },
+      computeTier,
+      adminUid: ADMIN_UID,
+      avatarBase:
+        ($("linked-accounts") || {}).dataset?.avatarBase || "",
+      // Endereços do ecossistema: vivem em data-* no conta.html
+      // (política de URLs deste ficheiro: só CDN Firebase).
+      urls: {
+        pixpixelgram: contaGestaoHost.dataset.pixpixelgram || "",
+        pixlet: contaGestaoHost.dataset.pixlet || "",
+        usc: contaGestaoHost.dataset.usc || "",
+        cloud: contaGestaoHost.dataset.cloud || "",
+      },
+      getLanguage: () => currentLanguage,
+      onOpenShield: () => switchTab("shield"),
+    })
+  : null;
 
 // ---------- Remote install ----------
 // A signed-in user can queue an install on the site; the OS picks it
@@ -2321,6 +2356,7 @@ onAuthStateChanged(auth, (user) => {
     watchInstalledApps(null);
     renderLinkedAccounts();
     renderPremium();
+    if (contaGestao) contaGestao.setUser(null);
     setSiteLanguage("pt");
     return;
   }
@@ -2332,6 +2368,7 @@ function openAccount(user) {
   if (appSection) appSection.hidden = false;
   if (appSection) {
     renderAccount(user);
+    if (contaGestao) contaGestao.setUser(user);
     watchLinkedAccounts(user);
     void refreshPremiumGrant();
     void loadProfile();
@@ -2373,6 +2410,7 @@ function setSiteLanguage(code) {
   currentLanguage = applyLanguage(code);
   const select = $("language-select");
   if (select) select.value = currentLanguage;
+  if (contaGestao) contaGestao.refresh();
   // Dynamic store labels (chips, category, "Grátis", count).
   renderStoreChips();
   renderAllAppGrids();

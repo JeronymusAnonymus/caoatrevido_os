@@ -7,6 +7,17 @@ RequestExecutionLevel user
 Icon "${PAYLOAD}\cao-tools.ico"
 UninstallIcon "${PAYLOAD}\cao-tools.ico"
 
+; Metadados PE (editor/produto) — necessario para assinatura e reputacao
+VIProductVersion "0.1.0.0"
+VIAddVersionKey "ProductName" "C_A Tools"
+VIAddVersionKey "CompanyName" "C_A Studios"
+VIAddVersionKey "FileDescription" "C_A Tools - instalador (C_A Studios)"
+VIAddVersionKey "FileVersion" "0.1.0.0"
+VIAddVersionKey "ProductVersion" "0.1.0.0"
+VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 C_A Studios"
+VIAddVersionKey "OriginalFilename" "C_A-Tools-Setup.exe"
+VIAddVersionKey "InternalName" "C_A Tools"
+
 Page directory
 Page instfiles
 UninstPage instfiles

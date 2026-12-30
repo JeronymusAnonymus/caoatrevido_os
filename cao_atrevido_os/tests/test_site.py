@@ -1914,10 +1914,17 @@ class PwaAppTests(unittest.TestCase):
         self.assertNotIn("http://", js)
         urls = re.findall(r"https?://[^\s\"'<>]+", js)
         self.assertTrue(urls)
+        # Ecosystem addresses that predate this policy check
+        # (Pixpixelgram unification, 29 Dec): exactly these two,
+        # no new non-CDN addresses in the app shell JS. New
+        # ecosystem links live in data-* attributes in the HTML.
+        allowed = (
+            "https://www.gstatic.com/firebasejs/",
+            "https://jeronymusanonymus.github.io/caoatrevido_os/app/#perfil-",
+            "https://mcai14.github.io/PixGram/",
+        )
         for url in urls:
-            self.assertTrue(
-                url.startswith("https://www.gstatic.com/firebasejs/"), url
-            )
+            self.assertTrue(url.startswith(allowed), url)
         for forbidden in FORBIDDEN_SUBSTRINGS:
             self.assertNotIn(forbidden, js)
         # Config and tier logic are imported, never copied.
@@ -3966,6 +3973,68 @@ console.log(JSON.stringify({ results, calls: calls.map((c) => ({
         self.assertIn(".help-chat-button", css)
         self.assertIn("right: 1rem;", css)
         self.assertIn("bottom: 1rem;", css)
+
+
+    def test_conta_gestao_shared_account_management(self):
+        # Item 3 da lista de 30 Dez: gestão de conta melhor na
+        # app E no site, um só módulo partilhado
+        # (site/conta-gestao.js), só com regras já publicadas.
+        module = (SITE_ROOT / "conta-gestao.js").read_text(
+            encoding="utf-8")
+        for marker in (
+            "export function initContaGestao",
+            "cgAssociationState",
+            "cgSummarizeDevices",
+            "cgSanitizeExport",
+            "cgDeletePlan",
+            '"sync", "pixpixelgram"',
+            '"pixgramProfiles"',
+            "sendEmailVerification",
+            "deleteUser",
+            "Exportar os meus dados",
+            "Apagar a conta",
+            "Terminar sessão em todo o lado",
+            # Honest limits, in the UI itself.
+            "não invalida sessões Firebase já abertas",
+            "NÃO apaga",
+            "eliminação está desligada",
+        ):
+            self.assertIn(marker, module, marker)
+        # Nunca depender das regras por colar (1472 linhas).
+        self.assertNotIn('"profileLinks"', module)
+        self.assertNotIn("collection(db, \"profileLinks\")", module)
+        # User data only via textContent: innerHTML only clears.
+        for match in re.finditer(r"innerHTML\s*=\s*([^;]+);", module):
+            self.assertEqual(match.group(1).strip(), '""', match.group(0))
+        # No non-CDN addresses and no secrets in the module:
+        # ecosystem links arrive via data-* from the HTML.
+        self.assertEqual(
+            re.findall(r"https?://[^\s\"'<>]+", module), [])
+        for forbidden in FORBIDDEN_SUBSTRINGS:
+            self.assertNotIn(forbidden, module)
+        # Both surfaces mount it and wire the auth lifecycle.
+        conta = (SITE_ROOT / "conta.html").read_text(encoding="utf-8")
+        self.assertIn('id="conta-gestao"', conta)
+        self.assertIn("data-pixpixelgram=", conta)
+        site_js = (SITE_ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn('from "./conta-gestao.js"', site_js)
+        self.assertIn("contaGestao.setUser(user)", site_js)
+        self.assertIn("contaGestao.setUser(null)", site_js)
+        app_html = (SITE_ROOT / "app" / "index.html").read_text(
+            encoding="utf-8")
+        self.assertIn('id="conta-gestao"', app_html)
+        app_js = (SITE_ROOT / "app" / "app.js").read_text(
+            encoding="utf-8")
+        self.assertIn('from "../conta-gestao.js"', app_js)
+        self.assertIn("contaGestao.setUser(user)", app_js)
+        self.assertIn("contaGestao.setUser(null)", app_js)
+        # The app shell precaches the shared module, cache bumped.
+        sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
+        self.assertIn('"../conta-gestao.js"', sw)
+        version = int(
+            re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1))
+        self.assertGreaterEqual(version, 37)
+
 
 if __name__ == "__main__":
     unittest.main()
