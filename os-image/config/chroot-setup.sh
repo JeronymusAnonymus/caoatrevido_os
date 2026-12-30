@@ -133,7 +133,9 @@ echo "Europe/Lisbon" > /etc/timezone
 
 # --- Língua e teclado ----------------------------------------------------
 sed -i 's/^# pt_PT.UTF-8 UTF-8/pt_PT.UTF-8 UTF-8/' /etc/locale.gen
-locale-gen pt_PT.UTF-8
+sed -i 's/^# en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
+sed -i 's/^# en_GB.UTF-8 UTF-8/en_GB.UTF-8 UTF-8/' /etc/locale.gen
+locale-gen pt_PT.UTF-8 en_US.UTF-8 en_GB.UTF-8
 update-locale LANG=pt_PT.UTF-8
 
 # --- Utilizador ----------------------------------------------------------

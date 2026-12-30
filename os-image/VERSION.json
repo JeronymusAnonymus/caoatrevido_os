@@ -1,9 +1,9 @@
 {
- "build": 121,
+ "build": 122,
  "channel": "stable",
- "description": "PixelCloud com sincronizacao em segundo plano a serio (opt-in, desligada por defeito): cao-pixelcloud entrar guarda so o token de sessao da conta C_A (palavra-passe nunca guardada, ficheiro 600, sair apaga), ligar ativa o servico cao-pixelcloud-sync que vigia ~/PixelCloud e envia/descarrega no mesmo formato do site (blocos de 450000 bytes em users/{uid}/sync, 5 MB por ficheiro e 25 MB por conta), com fila offline, notificacoes, estado completo em cao-pixelcloud estado e conflitos guardados dos dois lados (copia 'conflito' com data, nunca sobrescreve; apagar na cloud move o local para um lixo recuperavel). PixelCloud levada ao ecossistema: cartao no site do C_A OS e na conta a dizer a sincronizacao, links diretos Gratis na Pixlet, produto na Pixel Corporation e a mesma conta do Pixpixelgram. Antes, na 27.12.51: Loja com pesquisa e categorias, ligar contas sem campos null recusados e seccao Ecossistema. Provado em testes com backend falso; falta confirmar no PC real com conta real e ativar o GitHub Pages da PixelCloud (Settings > Pages, uma vez). A ISO atual ainda e a 27.12.45; entra pelo C_A Update (guarda e fecha o trabalho antes: reinicia no fim) e na ISO no proximo trigger.",
+ "description": "Traducao completa para ingles (full translate EN): o site e a app detetam o idioma do navegador (portugues ve PT, qualquer outro idioma ve EN, sem precisar de conta), seletor PT/EN visivel em todas as paginas, escolha manual guardada e partilhada site+app que a preferencia da conta nao apaga; corpo das paginas, Loja, Wiki (200 guias/3000 artigos), Atualizacoes (66 entradas), ajuda e app traduzidos. No OS, o ambiente grafico inteiro passa a falar ingles (catalogo de 2162 frases ligado ao shell: menus, dock, Launchpad, Spotlight, Definicoes, ecra de bloqueio e datas), com locales en_US/en_GB gerados, LANG a partir da escolha em Definicoes > Hora e idioma (reiniciar para aplicar) e cao-idiomas bilingue. Limites honestos: os outros comandos cao-* no terminal e a saida do terminal admin continuam em portugues, o audio dos videos da Wiki e PT, e conteudo de utilizadores nunca e traduzido. A ISO descarregavel continua a 27.12.52; a 27.12.53 entra pelo C_A Update (guarda e fecha o trabalho antes: reinicia no fim) e na ISO no proximo trigger. Provado em testes automatizados; falta confirmar num PC real e num navegador com locale EN.",
  "min_version": "0.1",
- "version": "27.12.52",
+ "version": "27.12.53",
  "hardware_requirements": {
   "arch": [
    "x86_64",
@@ -16,5 +16,6 @@
   "recommended_ram_mb": 4096,
   "recommended_free_disk_gb": 20
  },
- "tag": "stable"
+ "tag": "stable",
+ "description_en": "Full English translation: the website and app detect the browser language (Portuguese visitors see PT, everyone else sees EN, no account needed), a PT/EN selector is visible on every page, and the manual choice is saved and shared between site and app without the account preference overwriting it; page bodies, Store, Wiki (200 guides/3,000 articles), Updates (66 entries), help chat and the app are translated. In the OS, the whole desktop now speaks English (a 2,162-phrase catalogue wired into the shell: menus, dock, Launchpad, Spotlight, Settings, lock screen and dates), with en_US/en_GB locales generated, LANG following the choice in Settings > Time & language (restart to apply) and a bilingual cao-idiomas. Honest limits: the other cao-* terminal commands and admin-terminal output stay in Portuguese, Wiki video audio is PT, and user content is never translated. The downloadable ISO is still 27.12.52; 27.12.53 arrives via C_A Update (save and close your work first: it restarts at the end) and in the ISO on the next trigger. Proven in automated tests; still to confirm on a real PC and in an EN-locale browser."
 }

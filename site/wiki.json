@@ -13,7 +13,10 @@
     "início",
     "conta",
     "primeiros passos"
-   ]
+   ],
+   "title_en": "First steps",
+   "summary_en": "Sign in with Firebase or choose offline mode when the Firebase configuration is not available.",
+   "body_en": "Sign in with Firebase or choose offline mode when the Firebase configuration is not available. Type help to see the commands. After signing in, the desktop opens automatically and off closes C_A OS."
   },
   {
    "id": "instalar",
@@ -27,7 +30,10 @@
     "download",
     "python",
     "pip"
-   ]
+   ],
+   "title_en": "Installing C_A OS",
+   "summary_en": "Download only the system folder with git: git clone --depth 1 --filter=blob:none --sparse https://github.com/JeronymusAnonymus/caoatrevido_os.git, enter with cd caoatrevido_os and run git sparse-checkout set cao_atrevido_os.",
+   "body_en": "Download only the system folder with git: git clone --depth 1 --filter=blob:none --sparse https://github.com/JeronymusAnonymus/caoatrevido_os.git, enter with cd caoatrevido_os and run git sparse-checkout set cao_atrevido_os. If you do not have git yet, install it first (on Windows, with winget install --id Git.Git). The download brings only the system folder — the site code is not included. Then enter the system folder with cd cao_atrevido_os. On Windows, run RUN_THIS_FIRST.bat: it checks Python 3.9 or higher, pip and Tkinter, updates pip and installs Pillow and cryptography. On other systems, install the dependencies with python -m pip install -r requirements.txt. Then start with python main.py, or python main.py --terminal for terminal mode. On 64-bit Windows there is also an .exe installer (C_A-OS-Setup-0.1.exe, on the site Download page): it brings everything included, installs only for your user without administrator permissions and creates shortcuts — you do not need Python, pip or git. It is signed by C_A Studios (self-signed certificate), so SmartScreen may warn on first run: More info, Run anyway. It has not been tested on real Windows yet; if something goes wrong, use the manual installation. Uninstalling keeps local data."
   },
   {
    "id": "terminal",
@@ -39,7 +45,10 @@
    "tags": [
     "terminal",
     "comandos"
-   ]
+   ],
+   "title_en": "Terminal and commands",
+   "summary_en": "Use help [command] to see the syntax, history [1-100] to see previous commands and clear (or cls) to clear the screen.",
+   "body_en": "Use help [command] to see the syntax, history [1-100] to see previous commands and clear (or cls) to clear the screen. browse only accepts http:// and https:// addresses. winaccess runs Windows commands with the current user's permissions and is blocked in safety mode."
   },
   {
    "id": "modo-seguro",
@@ -51,7 +60,10 @@
    "tags": [
     "segurança",
     "modo de segurança"
-   ]
+   ],
+   "title_en": "Safety mode",
+   "summary_en": "Turn it on with osaccess safety-mode.",
+   "body_en": "Turn it on with osaccess safety-mode. This mode blocks operational commands, including command execution, files, browser, games, sync, network queries and updates. help, wiki, SOS, logout, off and osaccess stay available. Use osaccess to confirm the state and osaccess normal to turn it off."
   },
   {
    "id": "pixlet-go",
@@ -63,7 +75,10 @@
    "tags": [
     "pixlet-go",
     "browser"
-   ]
+   ],
+   "title_en": "Pixlet-Go browser",
+   "summary_en": "Pixlet-Go is the browser created in Python by Miguel (it is not a site).",
+   "body_en": "Pixlet-Go is the browser created in Python by Miguel (it is not a site). It is installed separately in data/apps/pixlet_go, with an isolated Python environment. First use may download large dependencies. Use pixlet-go to open, pixlet-go update to update only the browser, or update_check to update C_A OS and Pixlet-Go. OS updates appear in the desktop Notification centre. On confirming, the separate manager waits for the session and controlled C_A OS apps to close, updates the files and starts the terminal again with a summary of the process. The browser keeps being updated when you open it or with pixlet-go update. The code is obtained from the public main branch of MCAI14/Pixlet-Go and validated by GitHub Git hashes."
   },
   {
    "id": "sincronizacao",
@@ -76,7 +91,10 @@
     "sincronização",
     "backup",
     "nuvem"
-   ]
+   ],
+   "title_en": "Backups and sync",
+   "summary_en": "implode false creates a local backup.",
+   "body_en": "implode false creates a local backup. implode true sends the snapshot to Firestore. cloud.refresh restores the remote snapshot. Sync requires a Firebase session and the Firestore rules configured; in offline mode, only local features work."
   },
   {
    "id": "terminal-admin",
@@ -90,7 +108,10 @@
     "terminal",
     "premium",
     "reports"
-   ]
+   ],
+   "title_en": "Admin terminal",
+   "summary_en": "The admin terminal is only for Miguel, the C_A OS admin: the account is recognised by its Firebase UID, not by email.",
+   "body_en": "The admin terminal is only for Miguel, the C_A OS admin: the account is recognised by its Firebase UID, not by email. In the OS, type admin to see the status (account, device and premium), admin help for the commands, admin premium grant <uid> <starter|premium|plus> to grant premium, admin premium revoke <uid> to remove it and admin premium show <uid> to check; admin reports lists wiki reports, newest first. admin accesslog <uid> lists an account's sign-ins, and accesslog lists failed sign-ins on this computer. admin warnings lists hack warnings, and admin punish <uid> <warn|suspend|ban> <reason>, admin unpunish <uid> and admin punishments [uid] manage and list punishments — see the “Hack warnings and punishments” page for what each level does. To enter the admin terminal directly on the PC, run python main.py --admin: it opens the terminal without a window, asks you to sign in with your account and only the admin UID gets in — any other account is signed out at once and refused with the message “This entry is only for the C_A OS administrator.” The order at entry is: revoked device refuses first, then a suspension or ban, and only then the UID check — a suspended admin account is also refused. Safety mode still blocks admin commands: if you turn it on during the session, admin commands stay blocked until you turn it off with osaccess normal. On the site, the remote terminal is on the Admin terminal page and uses the same command language signed in as admin. In the C_A OS app there is also a Terminal tab, admin only: it appears only with the admin session signed in (other users never see it) and runs exactly the same commands as the site remote terminal — premium, reports, warnings, accesslog, punish/unpunish/punishments, with @nick where a UID is accepted. Hiding the tab is only presentation: what enforces it is the UID check on every command and the Firestore/RTDB rules. Admin commands never run system commands nor evaluate text as code, and stay blocked in safety mode. Premium enforcement stays with the Firestore rules, and reading reports and hack warnings stays enforced by the Realtime Database rules — the terminal bypasses nothing."
   },
   {
    "id": "revogacao-imediata",
@@ -103,7 +124,10 @@
     "segurança",
     "revogação",
     "dispositivo"
-   ]
+   ],
+   "title_en": "Instant revocation",
+   "summary_en": "When a device is revoked on the C_A Shield site, revocation no longer waits for the next sign-in: the OS rechecks its device record every 5 minutes and on every cloud sync, and if the server says the device is revoked, the session ends at once and returns to the sign-in screen.",
+   "body_en": "When a device is revoked on the C_A Shield site, revocation no longer waits for the next sign-in: the OS rechecks its device record every 5 minutes and on every cloud sync, and if the server says the device is revoked, the session ends at once and returns to the sign-in screen. If the server cannot be reached, the session continues — only an explicit server revocation ends the session. Honest limit: the Firebase credential itself stays valid until it expires; what ends is the OS session, which signs itself out. Attempt alerts: if a revoked device tries to sign in, or a running session is ended by a revocation, the OS records an alert in your area (users/{uid}/securityAlerts: the alert type, the device and the time — never an IP address or any credential) and, with notifications active in the app, sends you a notification to the phone's notification centre. Alerts are seen and dismissed in the Shield tab of the app and the site; only you see them, not even the admin. The refusal does not change: the revoked device still cannot sign in, and the alert is only a warning — if the OS is offline, the alert may not arrive."
   },
   {
    "id": "registo-acessos",
@@ -116,7 +140,10 @@
     "segurança",
     "acessos",
     "registo"
-   ]
+   ],
+   "title_en": "Sign-in log",
+   "summary_en": "Every successful C_A OS sign-in is recorded in Firestore, in your area (users/{uid}/accessLog): when it was, from which device and with which method — never the password or any credential.",
+   "body_en": "Every successful C_A OS sign-in is recorded in Firestore, in your area (users/{uid}/accessLog): when it was, from which device and with which method — never the password or any credential. You see your log in the site Account tab, newest first, and the admin sees any account's with admin accesslog <uid>, in the OS or the site remote terminal. Failed attempts do not go to the cloud (there is no session yet): they stay in a local record on this computer, with the attempted email and the reason (wrong password, lockout or connection failure), and only the admin sees them, with the accesslog command. The Firestore rules enforce who can read and write each record — publish them in the Firebase Console for this to hold."
   },
   {
    "id": "bloqueio-automatico",
@@ -129,7 +156,10 @@
     "segurança",
     "bloqueio",
     "inatividade"
-   ]
+   ],
+   "title_en": "Automatic lock",
+   "summary_en": "After 15 minutes without typing anything in the terminal, the session locks by itself and asks for the local password to continue — this computer's local user password, never the Firebase one.",
+   "body_en": "After 15 minutes without typing anything in the terminal, the session locks by itself and asks for the local password to continue — this computer's local user password, never the Firebase one. Type lock to lock now, and lock timeout <minutes> to change the time (0 to 480 minutes; 0 turns locking off). The timer does not run while an operation you started is running — an installation, update or sync is never interrupted by the lock — and the clock restarts whenever a command finishes. On the desktop a lock screen appears over everything; in terminal mode the prompt appears in the terminal itself. Locking does not end the Firebase session or turn anything off: it only asks for the local password to continue. Exception: in “approval only” entry mode, a trusted OS device can unlock by approval in another authenticated session; denying, expiring or cancelling does not unlock, and the local password remains as recovery. The app also locks after 15 minutes of inactivity in that mode and asks another session for approval, with the password as recovery through a new sign-in."
   },
   {
    "id": "aprovacao-inicio-sessao",
@@ -143,7 +173,10 @@
     "aprovação",
     "2FA",
     "início de sessão"
-   ]
+   ],
+   "title_en": "Sign-in approval",
+   "summary_en": "There are three entry modes: password; password + approval; and approval only on trusted devices.",
+   "body_en": "There are three entry modes: password; password + approval; and approval only on trusted devices. The mode is chosen in the app Shield or in the Notification centre of the site Account tab — only you change your setting, not even the admin can change it for you. Approval uses no codes or authenticator apps. Honest limit: approval alone cannot create a fresh Firebase session — that would require a trusted server holding administrator credentials, which we do not have and must not put in a public worker. So in “approval only”, a new or not-yet-trusted device proves the password once and needs approval to become trusted; afterwards, trusted devices resume the session and unlock by approval, without asking for the password again. Revoking a device removes its trust immediately. The password remains as recovery: turning it off would leave the account with no way out if you lost your phone or every approving session. When approval is requested, the OS waits up to 5 minutes; approve or deny in the Notification centre or the app Shield, where you see the origin (C_A OS, site or session unlock), the device name and the request time. If you deny, or the request expires, sign-in is refused and the session ends at once. Site approval and web devices: every browser you sign in from is registered as a web device (users/{uid}/webDevices, with an editable name) and appears in the site Devices tab and the app Shield, next to OS devices. With approval on, a not-yet-trusted browser waits on the approval screen until you approve in the app or another already-approved session; on approving, that browser becomes trusted and does not wait again; approving an OS device also marks it trusted. A revoked browser is refused right at sign-in. A new browser always creates an entry warning (alert in Shield and, with notifications active, a phone warning), even with approval off — signing in somewhere new is never silent. We do not use IP addresses: an IP changes with the network, is shared by homes and carriers and does not identify a browser, so revocation is per web device, never per IP, and no IP is stored. Honest limit of the site gate: it is an interface gate — the Firebase session exists, but the account stays blocked until you approve, and the Firestore rules remain owner-only. If you lose access to your site session and cannot approve, approve in the app, turn approval off from another signed-in session or the app, or delete the users/{uid}/settings/security document in the Firebase Console. Honest limit: approval needs the site reachable — without a connection to the site, the request expires and sign-in fails; and if the Firestore rules are not published yet, the OS cannot read the setting and signs in without approval. Phone notifications: in the C_A OS app, in the Shield tab, you can turn on login approval notifications. When a request arrives, you get a notification in the phone's notification centre, even with the app closed; tapping it opens Shield in the app, where you approve or deny (the notification itself never approves anything). There is no paid notification server: the app generates its own key pair for your account, stores the subscription in your Firestore area (users/{uid}/settings/push) and C_A OS itself sends the notification when it creates the request. On iPhone, this only works with the app installed on the home screen (iOS 16.4 or newer); on Android, with the app installed. The same notifications serve friend messages: the sender leaves an entry in your inbox (users/{uid}/notifications) and, with direct friend push on (Profile, on by default), it rings the phone straight away, even with your C_A OS off. For that, accepted friends can read your push card (settings/push) and sending goes through a free relay on Puter: the browser alone is refused by the notification service (CORS), so the relay does that sending on the server. The sender presents their Firebase session credential and the rules decide first — owner, or accepted friend with direct push on; if the rules refuse, the relay sends nothing. The private key only exists in that request's memory on the relay, never stored or logged. If the relay fails, direct browser sending is tried and, as a last resort, the warning waits in the inbox for your OS. In theory, a friend could send you fake notifications; removing the friendship cuts access immediately, and a fake approval notification approves nothing, because approving is here in the app, on a real request. With direct push off, your running C_A OS sends the warning. Friend requests never ring directly (they are not friends yet): they wait for your OS or the app. Without active notifications, requests still appear in the app Shield and the site Notification centre. Want to check everything works? With notifications active, the Shield card has a “Send a test notification” button: it sends a real notification to your phone. Close the app and check the notification centre — that is the check. The test tries the relay first, then direct sending; if neither delivers and the test is on the phone itself, the app shows a local notification and tells you that only proves the permission, not the warning with the app closed."
   },
   {
    "id": "avisos-punicoes",
@@ -157,7 +190,10 @@
     "hack",
     "punições",
     "aviso"
-   ]
+   ],
+   "title_en": "Hack warnings and punishments",
+   "summary_en": "If your account was attacked, or you saw an account misbehaving, send a hack warning in the site C_A Shield tab: write what happened (10 to 1000 characters) and, if you know it, the UID of the account concerned — empty means your account.",
+   "body_en": "If your account was attacked, or you saw an account misbehaving, send a hack warning in the site C_A Shield tab: write what happened (10 to 1000 characters) and, if you know it, the UID of the account concerned — empty means your account. The warning is stored in the Realtime Database and only the admin sees it, in the admin section of the Account page or with admin warnings in the terminal. The admin can punish an account with admin punish <uid> <warn|suspend|ban> <reason>, and the reason (3 to 500 characters) is always shown to the punished account — a punishment is never secret from whoever receives it. There are three levels: warn is only a formal warning you see at sign-in and on the Account page, blocking nothing; suspend prevents C_A OS sign-in until the admin lifts the punishment, showing the reason; ban is a suspension plus revocation of all the account's devices and removal of premium. Punishments do not expire: only the admin lifts them, with admin unpunish <uid>. A suspension applied mid-session ends it at the next check (every 5 minutes or on each sync). If you think the punishment was a mistake, send a hack warning — it is the channel to the admin — and the admin lifts it. Honest limit: the site shows the suspension warning, but cannot block site sign-in itself — what blocks entry is the OS; and if the Firestore rules are not published yet, the OS cannot read the punishment and entry is not blocked."
   },
   {
    "id": "fake-os",
@@ -172,7 +208,10 @@
     "home screen",
     "admin",
     "janelas"
-   ]
+   ],
+   "title_en": "Fake OS — home screen in the app (admin only)",
+   "summary_en": "In the app, the administrator session has an OS button in the navigation bar that opens a fake home screen over the app: wallpaper, status bar with clock and battery, icons, widgets (clock, notifications to see, friends online), dock, app drawer and draggable windows with minimise, maximise and close.",
+   "body_en": "In the app, the administrator session has an OS button in the navigation bar that opens a fake home screen over the app: wallpaper, status bar with clock and battery, icons, widgets (clock, notifications to see, friends online), dock, app drawer and draggable windows with minimise, maximise and close. The windows control real things: Terminal and Reports use the admin commands, Users grants and removes premium, punishes and lifts punishments and sees sign-in logs by @nick, Shield shows entry mode and devices and sends the test notification, Messages and Friends show live data, Statistics reads GitHub, and Settings changes theme, language and direct friend push. Pressing and holding on the desktop changes the wallpaper and widgets. The lock button shows a visual-only lock screen — the session stays signed in, it is not security. Only the admin sees the button; hiding is presentation and Firebase rules are still what enforces."
   },
   {
    "id": "multijogador",
@@ -187,7 +226,10 @@
     "galo",
     "amigos",
     "realtime"
-   ]
+   ],
+   "title_en": "Multiplayer — tic-tac-toe",
+   "summary_en": "Play tic-tac-toe with a friend, in the app or the terminal — they are the same sessions: a game created in the app is joined from the terminal and a terminal game is joined from the app.",
+   "body_en": "Play tic-tac-toe with a friend, in the app or the terminal — they are the same sessions: a game created in the app is joined from the terminal and a terminal game is joined from the app. In the app, open Tic-tac-toe (Quick actions on Home, or the card in Apps): Create game gives you a code to share (copy, or invite a friend by direct message), Join with a code joins you to a game, and Games waiting lists sessions waiting for a second player. The board updates live, you see the opponent's name, @nick and photo, and at the end you can ask for a Rematch — which creates a new game with a new code, because a finished session does not restart — or Leave the game. Games created in the app store no emails; any signed-in person can see the waiting-games list. In the terminal, type multiplayer host to create a session and see the code; share the code with your friend, who joins with multiplayer join <code>. The host plays X and starts; the guest plays O. See the board with multiplayer board <code> and play with multiplayer play <code> <1-9>, where 1 to 9 are the squares, left to right and top to bottom. multiplayer open lists sessions waiting for an opponent, and multiplayer leave <code> leaves the session. The game uses the Firebase Realtime Database — a different database from Firestore — to store the board and moves. The code is the invitation: whoever knows the code can join the session, so share it only with who you want to play. Honest limit: the database must be active in the Firebase Console, with the address (databaseURL) in firebase_config.json and the site/realtime-database.rules.json rules published — without that, multiplayer says the database is not configured and nothing blocks; and the terminal does not update the board by itself: each player sees the other's move when they run multiplayer board or play."
   },
   {
    "id": "amigos",
@@ -207,7 +249,10 @@
     "descobrir",
     "minecraft",
     "foto"
-   ]
+   ],
+   "title_en": "Friends — requests and list",
+   "summary_en": "C_A OS friends are requested by @nick: the @nick is given by the site (you see yours in the Profile section of the Account page, in the app or with perfil in the terminal) and that is how people find you — you no longer need the UID.",
+   "body_en": "C_A OS friends are requested by @nick: the @nick is given by the site (you see yours in the Profile section of the Account page, in the app or with perfil in the terminal) and that is how people find you — you no longer need the UID. On the site, in the Account tab, type your friend's @nick (e.g. @maria) and tap “Send friend request”; in the terminal, type friends add @maria. The other person sees the request — on the site, in the same section, with Accept and Decline, or in the terminal with friends requests and friends accept @nick or friends decline @nick. Only after accepting do the two appear to each other: friends shows your list (with each friend's @nick), and friends remove @nick deletes the friendship. A Firebase UID still works instead of the @nick, but nobody needs to share it. Friends can chat in the terminal (chat) and play multiplayer together. The friendship lives in Firestore, in the friendships collection, in a single document shared by both (userA_userB): the request is pending until accepted and then becomes accepted; only the two users in the record read or write it — not even the admin reads your friendships. The @nick lives in the nicks record in Firestore: each @nick is unique, only the owner can release it, and nobody can take another person's @nick. Notifications: when someone sends you a friend request, an entry lands in your notification inbox (users/{uid}/notifications) and you are warned in the app (banner, badge in Friends and list in Shield), in the site Notification centre and — with notifications active in the app — in the phone's notification centre. Who sends that warning is your running C_A OS: a friend request never rings directly, because the sender is not your friend yet and cannot read your push card. With the OS off and the app closed, the request waits in the inbox and appears when you open the app or the OS. Messages from accepted friends ring straight away, even with the OS off, with direct friend push on in Profile (default). Online presence: signed in in the app, on the site or in C_A OS, your friends see a green dot and “online now” — or “seen 2 hours ago” — in the friends list, conversations and groups; in the terminal, friends shows the same in text, with each friend's Minecraft name. Presence lives in presence/{uid} in the Realtime Database (only the owner writes; one record per account, shared by app, site and OS — the last surface to write is the one that counts). Honest privacy limit: any signed-in user who knows your UID can read your presence — showing it only to friends is the app and site filtering, not a rules guarantee. In the app and site Profile you can turn off “Show when I am online” on that phone or browser: you stop publishing and the record is deleted. Profile photo: in Profile (app, site or perfil minecraft <name> in the terminal) you write your Minecraft name and the photo becomes that skin's head in the friends list, conversations, groups and the Home card; without a name, it stays the coloured initial. Writing a name does not prove the Minecraft account is yours. Discover people: in the app Friends tab there is a public list of who turned on “Appear in the public list” in Profile — name, @nick, tier and photo, with search and a button to request friendship. It is optional and off by default; turning it off removes you from the list immediately, and you never appear in your own list. Honest limit: the Firestore rules need to be published in the Firebase Console — until then, requests are refused with a permissions error and nothing blocks."
   },
   {
    "id": "conversas",
@@ -222,7 +267,10 @@
     "mensagens",
     "amigos",
     "realtime"
-   ]
+   ],
+   "title_en": "Conversations in the app and terminal",
+   "summary_en": "Chat with your friends in the C_A OS app (Messages tab) or in the terminal — direct conversations and the general channel are the same in both, stored in the Firebase Realtime Database, not Firestore.",
+   "body_en": "Chat with your friends in the C_A OS app (Messages tab) or in the terminal — direct conversations and the general channel are the same in both, stored in the Firebase Realtime Database, not Firestore. In the app you see the conversation list (the general channel and PAixel AI pinned at the top, then groups and direct conversations by activity), with the last message, unread badge and live updating; opening a conversation shows the last 50 messages and clears that conversation's notification. In the terminal, chat geral shows the last 20 general-channel messages, and chat geral <message> writes there; chat @nick shows the direct conversation with that friend, and chat @nick <message> sends them a message. Direct messages are for friends only: without an accepted friendship there is no conversation — first send a request with friends add @nick. Groups (app only, for now): in Messages, tap “New group”, give a name of 1 to 40 characters and choose accepted friends — at most 20 members in total, including the creator (app limit: the database rules cannot count members). Only the group creator can rename it, add friends and remove members; any other member can leave whenever they want, and the creator does not leave (there is no transfer or deleting the group). Only members see the group and its messages, and each group message leaves a notification in the other members' inbox with the group name and the first 80 characters. Reactions and typing (app only): press and hold a message — or tap the ☺ button — to react with ❤️, 😂, 👍, 😮, 😢 or 🙏; tapping the same reaction again removes it, and counts appear below the message. While someone types in a direct conversation, group or general channel, the app shows “name is typing…” for a few seconds. Reactions and the typing indicator live next to the messages, not inside them, so the terminal keeps reading the same conversations unchanged (it shows no reactions or who is typing, and groups do not appear in the terminal yet). Each message has 1 to 500 characters and stores only who wrote it, the text and the time — no email is stored in the database; the name you see comes from the profile (@nick, name and badge when they exist). Notifications: when a friend sends you a direct or group message, an entry lands in your notification inbox (users/{uid}/notifications) with the first 80 characters, and you are warned in the app (banner, badge in Messages and list in Shield), in the site Notification centre and — with notifications active in the app — in the phone's notification centre. That preview is stored only in your inbox, which only you read; new messages from the same friend or group replace the previous entry instead of stacking. With direct friend push on (Profile, on by default), the sender rings your phone straight away, even with your C_A OS off: accepted friends can read your push card (settings/push) only for that, and sending goes through a free relay on Puter (the browser alone is refused by the notification service); the key only exists in the request's memory on the relay and is never stored. The honest trade-off: in theory, a friend could send you fake notifications — removing the friendship cuts access immediately, and a fake approval notification approves nothing. With direct push off, your running C_A OS sends the warning; with the OS off and the app closed, the notification waits and appears when you open the app or the OS. The general channel does not notify. In the app conversation list there is also PAixel AI pinned after the general channel: it is a real conversation inside the app, with answers generated by Puter (puter.ai.chat) — a third-party service. That conversation's messages are sent to Puter, which may ask for sign-in to the user's Puter account (user-pays model: each person covers their use; there are no keys or server of ours). PAixel history is kept only on the phone, per account, and can be cleared in the conversation itself; none of it is written to Firebase. PAixel is an AI, not a person, and can be wrong — do not share passwords or sensitive data with it. The “Open official chat” button still opens the PAixel chat on the Pixlet site. In the app new messages appear by themselves; the terminal does not update by itself: run chat again to see new messages. There is no editing or deleting messages, nor attachments — neither in the app nor the terminal. Honest limit: the database must be active in the Firebase Console, with the address (databaseURL) in firebase_config.json and the site/realtime-database.rules.json and site/firestore.rules rules republished — without the new rules, groups, reactions, typing and group notifications are refused, but direct conversations and the general channel keep working. In direct conversations you also see the friend's photo (Minecraft skin head or coloured initial) and their presence — green dot and “online now” or “seen … ago”; in groups, how many members are online and each member's presence in the group list. Presence privacy and how to turn it off are on the Friends page."
   },
   {
    "id": "aplicacoes",
@@ -237,14 +285,17 @@
     "instalar",
     "desinstalar",
     "dispositivo"
-   ]
+   ],
+   "title_en": "Store apps — install and already added",
+   "summary_en": "The 89 Store apps install inside C_A OS with appstore install <id>, or from the site, on the Apps page, with the “Install on my C_A OS” button.",
+   "body_en": "The 89 Store apps install inside C_A OS with appstore install <id>, or from the site, on the Apps page, with the “Install on my C_A OS” button. Remote install puts a request on your account and the app appears in C_A OS when it starts or syncs. When an app is already installed, its card says “Already added” and on which devices — C_A OS records each installation on your account, one per app and per device. If you have more than one device, you can choose which one to install on (or “Any device”, and the first to sync installs it); if it is already on all your devices, there is no install button. With a single device, the button installs on it as before. To uninstall, type appstore uninstall <id> in the terminal — that app's record on that device is deleted and the site shows the button again. Honest limit: installation records and device choice need the Firestore rules published in the Firebase Console — until then, the site always shows the install button as before and never blocks; and a request aimed at one device waits until that device syncs."
   },
   {
    "id": "idioma",
    "kind": "guia",
    "title": "Idioma e tema por conta",
-   "summary": "Muda o idioma da tua conta entre português e inglês: na app, no Perfil (Idioma); no site, no separador Conta, junto ao Centro de notificações; no terminal, com language (mostra o atual) ou language pt / language en; no ambiente de trabalho, em Definições, na opção Idioma.",
-   "body": "Muda o idioma da tua conta entre português e inglês: na app, no Perfil (Idioma); no site, no separador Conta, junto ao Centro de notificações; no terminal, com language (mostra o atual) ou language pt / language en; no ambiente de trabalho, em Definições, na opção Idioma. O idioma é português quando nunca mudaste nada, e segue a tua conta — mudas num sítio e os outros seguem: o SO lê a definição em cada início de sessão e em cada sincronização na nuvem, e o comando language lê-a de novo sem precisares de sair. A definição vive em users/{uid}/settings/preferences e só tu a lês e escreves. Se o SO ou o site não a conseguirem ler — sem ligação, ou as regras Firestore ainda não foram publicadas — continuam em português e nada bloqueia. As perguntas do início de sessão, antes de entrares, continuam em português, porque a conta ainda não é conhecida nessa altura; depois de entrares, tudo o que está traduzido muda para o teu idioma. O que está traduzido: a app inteira (separadores, ecrãs, avisos, erros, datas e a PAixel AI, que responde no teu idioma), a navegação e a página Conta no site, o início de sessão e os comandos do terminal, e o ambiente de trabalho com as Definições. As páginas de conteúdo do site (início, aplicações, descarregar e a wiki) continuam em português por agora. O tema também é da conta: escuro, claro ou automático (segue o dispositivo). Muda-se no Perfil da app ou na página Conta do site, e aplica-se à app inteira e a todas as páginas do site; o ambiente de trabalho do SO mantém o seu aspeto.",
+   "summary": "Muda o idioma da tua conta entre português e inglês: na app, no Perfil (Idioma); no site, no separador Conta, junto ao Centro de notificações; no terminal, com language (mostra o atual) ou language pt / language en; no ambiente de trabalho, em Definições, na opção Idioma. No site e na app, o seletor PT/EN no topo funciona sem conta.",
+   "body": "Muda o idioma da tua conta entre português e inglês: na app, no Perfil (Idioma); no site, no separador Conta, junto ao Centro de notificações; no terminal, com language (mostra o atual) ou language pt / language en; no ambiente de trabalho, em Definições, na opção Idioma. No site e na app há ainda um seletor PT/EN visível sem conta: uma escolha manual aí manda nesse browser/aparelho e não é substituída pela preferência da conta. Sem escolha manual, o site e a app seguem o idioma do browser (português para browsers pt, inglês para os outros) e depois a preferência da conta ao entrar. A definição da conta vive em users/{uid}/settings/preferences e só tu a lês e escreves. Se o SO ou o site não a conseguirem ler — sem ligação, ou as regras Firestore ainda não foram publicadas — continuam no idioma detetado e nada bloqueia. As perguntas do início de sessão, antes de entrares, continuam no idioma detetado; depois de entrares, tudo o que está traduzido muda para o teu idioma. O que está traduzido: a app inteira (separadores, ecrãs, avisos, erros, datas e a PAixel AI, que responde no teu idioma), as páginas do site (início, descarregar, aplicações, wiki, atualizações, conta e admin), o chat de ajuda e o ambiente de trabalho com as Definições. O tema também é da conta: escuro, claro ou automático (segue o dispositivo). Muda-se no Perfil da app ou na página Conta do site, e aplica-se à app inteira e a todas as páginas do site; o ambiente de trabalho do SO mantém o seu aspeto.",
    "updated": "2026-12-23",
    "tags": [
     "idioma",
@@ -255,7 +306,10 @@
     "tema",
     "claro",
     "escuro"
-   ]
+   ],
+   "title_en": "Language and theme per account",
+   "summary_en": "Change your account language between Portuguese and English: in the app, in Profile (Language); on the site, in the Account tab, next to the Notification centre; in the terminal, with language (shows the current one) or language pt / language en; on the desktop, in Settings, in the Language option. On the site and app, the PT/EN selector at the top works without an account.",
+   "body_en": "Change your account language between Portuguese and English: in the app, in Profile (Language); on the site, in the Account tab, next to the Notification centre; in the terminal, with language (shows the current one) or language pt / language en; on the desktop, in Settings, in the Language option. On the site and in the app there is also a PT/EN selector visible without an account: a manual choice there wins in that browser/device and is not overridden by the account preference. With no manual choice, the site and app follow the browser language (Portuguese for pt browsers, English for everyone else), and then the account preference when you sign in. The account setting lives in users/{uid}/settings/preferences and only you read and write it. If the OS or site cannot read it — offline, or the Firestore rules are not published yet — they keep the detected language and nothing blocks. Sign-in questions, before you sign in, stay in the detected language; after signing in, everything translated switches to your language. What is translated: the whole app (tabs, screens, warnings, errors, dates and PAixel AI, which answers in your language), the site pages (home, download, apps, wiki, updates, account and admin), help chat, and the desktop with Settings. The theme is also per account: dark, light or automatic (follows the device). It is changed in the app Profile or the site Account page, and applies to the whole app and every site page; the OS desktop keeps its look."
   },
   {
    "id": "premium",
@@ -270,7 +324,10 @@
     "cor",
     "jogo",
     "pedra-papel-tesoura"
-   ]
+   ],
+   "title_en": "Premium and profile",
+   "summary_en": "Premium is earned with linked accounts or an admin record: one linked account (USC or Pixlet) gives Premium Starter, both give Premium, and Miguel can grant Premium to any account; he himself is Premium Plus, the highest tier.",
+   "body_en": "Premium is earned with linked accounts or an admin record: one linked account (USC or Pixlet) gives Premium Starter, both give Premium, and Miguel can grant Premium to any account; he himself is Premium Plus, the highest tier. The tier is calculated the same way in the OS, on the site and in the Firestore rules — it is never a field you write. An active Pixlet premium does not count towards C_A Premium: it is a Pixlet benefit, and the OS cannot read it. Your profile lives in users/{uid}/profile/main: display name (1 to 30 characters), bio (up to 200 characters), accent colour, the tier and the @nick. The @nick is given by the site when you open the Account page (or the app, or the profile in the terminal): it is generated from your name, it is unique, and it is how people find you for friend requests and conversations — you can change it in the site Profile section, in the app or with perfil nick <nick> in the terminal, if it is free. Starter has the profile with name and bio. Premium and Premium Plus also have: an accent colour of your choice (one of 8 fixed colours), a coloured name with a Premium badge in chat and the friends list, and the rock-paper-scissors game in the terminal. Any signed-in person can read a profile — that is how friends see your name and colour — but only you write yours, and the rules refuse a tier that is not your real tier. Edit the profile on the site, on the Account page, in the Profile section; in the terminal, with perfil (shows), perfil nome <name>, perfil bio <text> and perfil cor <colour>; on the desktop, in Settings, in the Accent colour option (Premium and Premium Plus only). Without a profile, the name is the start of your email. The colour is stored as the colour name (for example azul), never as a free code. The game: in the terminal, ppt <pedra|papel|tesoura> plays a round against the computer; ppt with no arguments shows the session score. You only see it in help if you are Premium or Premium Plus — others do not even know it exists, and if they try to play they get a message saying it is Premium-only and how to earn Premium."
   },
   {
    "id": "arranque-problemas",
@@ -286,7 +343,10 @@
     "recovery",
     "problemas",
     "ajuda"
-   ]
+   ],
+   "title_en": "Boot and recovery problems",
+   "summary_en": "If C_A OS does not boot as it should, there are simple steps to recover on any PC.",
+   "body_en": "If C_A OS does not boot as it should, there are simple steps to recover on any PC. This section gathers the most common boot problems, step by step:\n1. Bootlogo stays a long time and the desktop does not open — “bootlogo-preso” page.\n2. Entering recovery mode — “recovery-mode” page.\n3. Unlocking the encrypted disk — “desbloquear-disco” page.\n4. Black screen after the bootlogo — “ecra-preto-arranque” page.\n5. Strange letters or boxes on the boot screen — “letras-estranhas-arranque” page.\n6. Updating from recovery or the terminal — “atualizar-recovery” page.\n7. Desktop, windows and minimised apps — “desktop-janelas” page.\nGolden rule: do not press Esc midway through boot just because it is taking a while. Wait a bit first; if it stays stuck for several minutes, reboot and use recovery mode."
   },
   {
    "id": "bootlogo-preso",
@@ -302,7 +362,10 @@
     "desktop",
     "preso",
     "demora"
-   ]
+   ],
+   "title_en": "Bootlogo stays a long time and the desktop does not open",
+   "summary_en": "The bootlogo can stay on screen for a while while the system boots, and that is not always an error.",
+   "body_en": "The bootlogo can stay on screen for a while while the system boots, and that is not always an error. Do this, in order:\n1. Wait 2 to 3 minutes without pressing keys. On slower disks the first boot after an update can take longer.\n2. If you are asked for the disk password, type it and press Enter (see “desbloquear-disco”).\n3. Do not press Esc midway: Esc only shows boot details and can leave the screen confusing.\n4. If several minutes pass with no desktop or mouse, press the power button to shut down, wait a few seconds and power on again.\n5. If it happens again, enter recovery mode (see “recovery-mode”) and update the system (see “atualizar-recovery”) — many boot fixes arrive by update.\nIf the desktop opens, save your work and update right away: Settings → C_A Update."
   },
   {
    "id": "recovery-mode",
@@ -317,7 +380,10 @@
     "menu de arranque",
     "advanced options",
     "grub"
-   ]
+   ],
+   "title_en": "Entering recovery mode",
+   "summary_en": "Recovery mode is C_A OS's recovery mode, for when normal boot does not open the desktop.",
+   "body_en": "Recovery mode is C_A OS's recovery mode, for when normal boot does not open the desktop. Step by step:\n1. Shut the PC down and power it on again.\n2. Right at power-on, before the bootlogo appears, press Shift or Esc several times to open the boot menu.\n3. With the ↑ and ↓ arrows, choose “Advanced options” and press Enter.\n4. In the list, choose the entry that says “recovery mode” and press Enter again.\n5. If the disk password is asked, type it and press Enter (see “desbloquear-disco”).\n6. Wait: in recovery boot shows more text on screen, that is normal. At the end it should open the desktop or a recovery menu.\nIf the boot menu does not appear, shut down and try again, pressing Shift/Esc earlier, right at the moment you power the PC on."
   },
   {
    "id": "desbloquear-disco",
@@ -332,7 +398,10 @@
     "luks",
     "palavra-passe",
     "desbloquear"
-   ]
+   ],
+   "title_en": "Unlocking the encrypted disk",
+   "summary_en": "If you installed C_A OS with an encrypted disk, the PC asks for the disk password at every boot.",
+   "body_en": "If you installed C_A OS with an encrypted disk, the PC asks for the disk password at every boot. Step by step:\n1. When the prompt appears, type the disk password you chose at installation.\n2. As you type nothing shows on screen — neither letters nor asterisks. That is normal, keep typing.\n3. Press Enter and wait: boot continues by itself to the bootlogo and then the desktop.\n4. In recovery mode the prompt may appear as text in the terminal: type the password, press Enter and wait.\n5. If the password is refused, check Caps Lock and the keyboard layout and try again calmly.\nWithout this password the disk does not open: keep it somewhere safe, because there is no way to recover it for you."
   },
   {
    "id": "ecra-preto-arranque",
@@ -347,7 +416,10 @@
     "bootlogo",
     "startx",
     "terminal"
-   ]
+   ],
+   "title_en": "Black screen after the bootlogo",
+   "summary_en": "If the bootlogo disappears and only a black screen remains, the desktop may still be opening or may be stuck.",
+   "body_en": "If the bootlogo disappears and only a black screen remains, the desktop may still be opening or may be stuck. Do this:\n1. Wait a minute and move the mouse: sometimes the desktop appears right after, already with the cursor.\n2. If it stays black, press Ctrl+Alt+F2 (or Ctrl+Alt+F3) to open a text terminal.\n3. If a sign-in prompt appears, sign in with your user and password.\n4. Type startx and press Enter to try opening the desktop again.\n5. If that does not work, reboot the PC and enter recovery mode (see “recovery-mode”), then update (see “atualizar-recovery”).\nAfter getting in, update the system in Settings → C_A Update: black-screen fixes arrive by update."
   },
   {
    "id": "letras-estranhas-arranque",
@@ -362,7 +434,10 @@
     "caixas",
     "detalhes",
     "arranque"
-   ]
+   ],
+   "title_en": "Strange letters or boxes on the boot screen",
+   "summary_en": "If pressing Esc during boot shows strange letters, boxes or broken text, it is the boot details screen drawing badly.",
+   "body_en": "If pressing Esc during boot shows strange letters, boxes or broken text, it is the boot details screen drawing badly. It is not a broken disk: it is just how that screen draws text.\n1. Reboot the PC and this time do not press Esc during boot.\n2. Let the bootlogo finish and the desktop open normally.\n3. Once on the desktop, update the system: Settings → C_A Update. New versions fix that screen's font so the details read well.\n4. If you really need the boot details, enter recovery mode (see “recovery-mode”), where the text appears readably."
   },
   {
    "id": "atualizar-recovery",
@@ -377,7 +452,10 @@
     "recovery",
     "terminal",
     "cao-update"
-   ]
+   ],
+   "title_en": "Updating from recovery or the terminal",
+   "summary_en": "If the desktop does not open, you can update C_A OS from recovery mode or a text terminal.",
+   "body_en": "If the desktop does not open, you can update C_A OS from recovery mode or a text terminal. Step by step:\n1. Enter recovery mode (see “recovery-mode”) or press Ctrl+Alt+F2 and sign in in the terminal.\n2. Save and close your work if you have anything open: the update reboots the PC by itself at the end.\n3. Type sudo cao-update aplicar and press Enter.\n4. If your password is asked, type it and press Enter (nothing shows as you type, that is normal).\n5. Wait for the update to finish without turning the PC off. At the end it reboots by itself.\n6. On the next boot, unlock the disk if asked (see “desbloquear-disco”) and confirm the desktop opens.\nWith the desktop working, the normal path is graphical: Settings → C_A Update."
   },
   {
    "id": "desktop-janelas",
@@ -394,7 +472,10 @@
     "launchpad",
     "minimizada",
     "restaurar"
-   ]
+   ],
+   "title_en": "Desktop, windows and minimised apps",
+   "summary_en": "If an app disappears from the screen, it is usually minimised or behind another window — it did not close.",
+   "body_en": "If an app disappears from the screen, it is usually minimised or behind another window — it did not close. Useful shortcuts and gestures:\n1. Alt+Tab switches between open windows: hold Alt and press Tab until the window you want, then release.\n2. Running apps appear in the dock until closed. Click the dock icon to restore and focus the window, even minimised.\n3. In the Launchpad, open apps have an “open” or “minimised” badge: clicking restores the window instead of opening another copy.\n4. If the desktop seems stuck, wait a bit and try Alt+Tab before rebooting.\n5. If an app crashes, open it again from the dock or Launchpad; the rest of the desktop keeps working."
   },
   {
    "id": "CAO26x00002",
@@ -407,7 +488,10 @@
     "erro",
     "firestore",
     "permissões"
-   ]
+   ],
+   "title_en": "Firestore access refused",
+   "summary_en": "The Firestore rules do not allow the authenticated user to read or write their own data.",
+   "body_en": "Cause: The Firestore rules do not allow the authenticated user to read or write their own data.\nHow to fix: Confirm in the Firebase Console that the rules allow each authenticated user to read and write only their own documents in users/{uid} and publish the rules."
   },
   {
    "id": "CAO26x00007",
@@ -420,7 +504,10 @@
     "erro",
     "firebase",
     "configuração"
-   ]
+   ],
+   "title_en": "Invalid Firebase configuration",
+   "summary_en": "firebase_config.json is missing, unreadable or does not contain apiKey and projectId.",
+   "body_en": "Cause: firebase_config.json is missing, unreadable or does not contain apiKey and projectId.\nHow to fix: Confirm the local Firebase configuration and that the projectId matches the project open in the Console. If you want to use only local features, choose s to start in offline mode; sync stays unavailable."
   },
   {
    "id": "CAO26x00008",
@@ -432,7 +519,10 @@
    "tags": [
     "erro",
     "wiki"
-   ]
+   ],
+   "title_en": "Wiki page not found",
+   "summary_en": "The requested ID or name does not match a registered page.",
+   "body_en": "Cause: The requested ID or name does not match a registered page.\nHow to fix: Type wiki to list the available pages and IDs and try again."
   }
  ]
 }

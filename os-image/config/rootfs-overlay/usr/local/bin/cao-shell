@@ -24,6 +24,262 @@ from pathlib import Path
 
 HOME = Path.home()
 CONFIG = HOME / ".config" / "cao-shell.json"
+
+# --- i18n: shell totalmente em ingles (catalogo PT -> EN) ----------
+# Escolha de lingua: ~/.config/cao/idioma.json {"codigo": ...},
+# escrita por cao-idiomas / Definicoes > Hora e idioma. Sem escolha
+# guardada, deteta do LANG/LC_ALL: pt* -> portugues, en* -> ingles,
+# qualquer outro -> ingles (fallback mais largo; as instalacoes PT
+# do Miguel tem LANG=pt_PT no .xinitrc, por isso ficam em PT).
+# So pt/en tem catalogo completo do shell; outros codigos usam o
+# shell em ingles (as palavras core do cao-idiomas continuam na
+# lingua escolhida). Mudar de lingua aplica-se ao reiniciar o
+# ambiente grafico (o .xinitrc tambem poe o LANG certo).
+import locale as _locale
+
+
+def _cao_lang_code():
+    try:
+        code = str(json.loads(
+            (HOME / ".config" / "cao" / "idioma.json")
+            .read_text()).get("codigo") or "").strip().lower()
+        if code:
+            return "pt" if code.startswith("pt") else "en"
+    except Exception:
+        pass
+    env = (os.environ.get("LC_ALL")
+           or os.environ.get("LANG") or "").strip().lower()
+    return "pt" if env.startswith("pt") else "en"
+
+
+LANG_CODE = _cao_lang_code()
+try:
+    _locale.setlocale(_locale.LC_ALL, "")
+except Exception:
+    pass
+# Datas longas: %A/%B vem do locale (LANG do .xinitrc); o "de"
+# portugues so entra em PT.
+DATE_FMT_LONG = ("%A, %d de %B de %Y · %H:%M:%S" if LANG_CODE == "pt"
+                 else "%A, %d %B %Y · %H:%M:%S")
+DATE_FMT_DAY = ("%A, %d de %B de %Y" if LANG_CODE == "pt"
+                else "%A, %d %B %Y")
+DATE_FMT_DAY_SHORT = ("%A, %d de %B" if LANG_CODE == "pt"
+                      else "%A, %d %B")
+
+
+def _load_i18n_en():
+    here = Path(__file__).resolve().parent
+    candidates = [
+        Path(os.environ.get("CAO_I18N_EN", "/nonexistent")),
+        Path("/usr/share/cao/i18n-en.json"),
+        here / ".." / ".." / "share" / "cao" / "i18n-en.json",
+        here / ".." / "share" / "cao" / "i18n-en.json",
+    ]
+    for path in candidates:
+        try:
+            data = json.loads(path.read_text())
+            strings = data.get("strings") or {}
+            if strings:
+                return {str(k): str(v) for k, v in strings.items()}
+        except Exception:
+            continue
+    return {}
+
+
+_I18N_EN = _load_i18n_en() if LANG_CODE == "en" else {}
+_I18N_TEMPLATES = []
+for _k, _v in _I18N_EN.items():
+    if "{}" in _k:
+        _pat = "(.*?)".join(re.escape(p) for p in _k.split("{}"))
+        _I18N_TEMPLATES.append(
+            (len(_k.replace("{}", "")), re.compile(_pat, re.DOTALL), _v))
+_I18N_TEMPLATES.sort(key=lambda t: -t[0])
+_I18N_CACHE = {}
+
+
+def tr(text):
+    """Traduz uma string visivel do shell PT -> EN (exact/template).
+
+    Sem correspondencia devolve o original (nomes de ficheiros e
+    texto do utilizador passam intactos)."""
+    if LANG_CODE != "en" or not isinstance(text, str) or not text:
+        return text
+    cached = _I18N_CACHE.get(text)
+    if cached is not None:
+        return cached
+    result = _tr_uncached(text)
+    if len(_I18N_CACHE) < 20000:
+        _I18N_CACHE[text] = result
+    return result
+
+
+def _tr_uncached(text):
+    hit = _I18N_EN.get(text)
+    if hit is not None:
+        return hit
+    for _static, pattern, template in _I18N_TEMPLATES:
+        m = pattern.fullmatch(text)
+        if m:
+            parts = template.split("{}")
+            out = [parts[0]]
+            for i, group in enumerate(m.groups()):
+                out.append(tr(group))
+                out.append(parts[i + 1])
+            return "".join(out)
+    stripped = text.strip()
+    if stripped != text:
+        core = tr(stripped)
+        if core != stripped:
+            lead = text[:len(text) - len(text.lstrip())]
+            trail = text[len(text.rstrip()):]
+            return lead + core + trail
+    if text.endswith("  ✓"):
+        core = tr(text[:-3])
+        if core != text[:-3]:
+            return core + "  ✓"
+    # Prefixo de simbolo/emoji ("🪟 Como o Windows" ja e exact;
+    # isto apanha prefixos compostos em runtime).
+    m = re.match(r"^([^\wÀ-ÿ]{1,4}\s?)(\S.*)$", text, re.DOTALL)
+    if m and any(c.isalpha() for c in m.group(2)):
+        core = tr(m.group(2))
+        if core != m.group(2):
+            return m.group(1) + core
+    return text
+
+
+def _install_i18n_hooks():
+    """Faz todas as strings visiveis passarem por tr().
+
+    Cobre criacao de widgets (text=), config(text=), titulos de
+    janela, menus, canvas, listbox/text (com guarda para nao tocar
+    em nomes de ficheiros/conteudo do utilizador) e filedialog."""
+    if LANG_CODE != "en" or not _I18N_EN:
+        return
+
+    def wrap_init(cls):
+        orig = cls.__init__
+
+        def __init__(self, *args, **kwargs):
+            if isinstance(kwargs.get("text"), str):
+                kwargs["text"] = tr(kwargs["text"])
+            orig(self, *args, **kwargs)
+        cls.__init__ = __init__
+
+    for cls in (tk.Label, tk.Button, tk.Checkbutton, tk.Radiobutton,
+                tk.Menubutton, tk.Message, tk.LabelFrame,
+                ttk.Label, ttk.Button, ttk.Checkbutton,
+                ttk.Radiobutton, ttk.LabelFrame):
+        try:
+            wrap_init(cls)
+        except Exception:
+            pass
+
+    orig_configure = tk.Misc.configure
+
+    def configure(self, cnf=None, **kwargs):
+        if isinstance(kwargs.get("text"), str):
+            kwargs["text"] = tr(kwargs["text"])
+        if isinstance(cnf, dict) and isinstance(cnf.get("text"), str):
+            cnf = dict(cnf, text=tr(cnf["text"]))
+        return orig_configure(self, cnf, **kwargs)
+    tk.Misc.configure = configure
+    tk.Misc.config = configure
+
+    orig_title = tk.Wm.title
+
+    def title(self, string=None):
+        if isinstance(string, str):
+            string = tr(string)
+        return orig_title(self, string)
+    tk.Wm.title = title
+    tk.Wm.wm_title = title
+
+    for name in ("add_command", "add_cascade", "add_checkbutton",
+                 "add_radiobutton"):
+        orig = getattr(tk.Menu, name)
+
+        def make(orig):
+            def method(self, cnf=None, **kwargs):
+                if isinstance(kwargs.get("label"), str):
+                    kwargs["label"] = tr(kwargs["label"])
+                return orig(self, cnf, **kwargs)
+            return method
+        setattr(tk.Menu, name, make(orig))
+
+    orig_create_text = tk.Canvas.create_text
+
+    def create_text(self, *args, **kwargs):
+        if isinstance(kwargs.get("text"), str):
+            kwargs["text"] = tr(kwargs["text"])
+        return orig_create_text(self, *args, **kwargs)
+    tk.Canvas.create_text = create_text
+
+    orig_itemconfig = tk.Canvas.itemconfig
+
+    def itemconfig(self, tag_or_id, cnf=None, **kwargs):
+        if isinstance(kwargs.get("text"), str):
+            kwargs["text"] = tr(kwargs["text"])
+        return orig_itemconfig(self, tag_or_id, cnf, **kwargs)
+    tk.Canvas.itemconfig = itemconfig
+    tk.Canvas.itemconfigure = itemconfig
+
+    def _guarded(text):
+        # Listbox/Text podem conter nomes de ficheiros ou conteudo
+        # do utilizador: so traduz frases (com espaco) exactas.
+        return tr(text) if isinstance(text, str) and " " in text \
+            else text
+
+    orig_list_insert = tk.Listbox.insert
+
+    def list_insert(self, index, *elements):
+        return orig_list_insert(
+            self, index, *[_guarded(e) for e in elements])
+    tk.Listbox.insert = list_insert
+
+    orig_text_insert = tk.Text.insert
+
+    def text_insert(self, index, chars, *args):
+        if isinstance(chars, str) and " " in chars and (
+                re.search(r"[À-ÿ—…]", chars)):
+            chars = tr(chars)
+        return orig_text_insert(self, index, chars, *args)
+    tk.Text.insert = text_insert
+
+    try:
+        orig_tree_insert = ttk.Treeview.insert
+
+        def tree_insert(self, parent, index, iid=None, **kwargs):
+            if isinstance(kwargs.get("text"), str):
+                kwargs["text"] = _guarded(kwargs["text"])
+            return orig_tree_insert(self, parent, index, iid, **kwargs)
+        ttk.Treeview.insert = tree_insert
+    except Exception:
+        pass
+
+    try:
+        from tkinter import filedialog as _fd
+        for name in ("askopenfilename", "askopenfilenames",
+                     "asksaveasfilename", "askdirectory"):
+            orig = getattr(_fd, name, None)
+            if orig is None:
+                continue
+
+            def make_fd(orig):
+                def method(**kwargs):
+                    if isinstance(kwargs.get("title"), str):
+                        kwargs["title"] = tr(kwargs["title"])
+                    if kwargs.get("filetypes"):
+                        kwargs["filetypes"] = [
+                            (tr(label), pattern)
+                            for label, pattern in kwargs["filetypes"]]
+                    return orig(**kwargs)
+                return method
+            setattr(_fd, name, make_fd(orig))
+    except Exception:
+        pass
+
+
+_install_i18n_hooks()
 ACCENTS = {
     "laranja": ("#ff7a1a", "#2a1206", "#ffb37a"),
     "azul": ("#2f7bff", "#06162e", "#8fc0ff"),
@@ -4998,13 +5254,11 @@ class Shell:
         # ----- Hora e idioma -----
         def show_hora():
             self._settings_title(content, "Hora e idioma")
-            clock = card("Hora atual", time.strftime("%A, %d de %B de %Y · "
-                                                     "%H:%M:%S"))
+            clock = card("Hora atual", time.strftime(DATE_FMT_LONG))
             def tick_clock():
                 if clock._subtitle is not None and \
                         clock._subtitle.winfo_exists():
-                    clock._subtitle.config(text=time.strftime(
-                        "%A, %d de %B de %Y · %H:%M:%S"))
+                    clock._subtitle.config(text=time.strftime(DATE_FMT_LONG))
                     clock.after(1000, tick_clock)
             tick_clock()
             def current_tz():
@@ -5055,8 +5309,12 @@ class Shell:
                 pass
             card("Idioma do sistema (locale)", locale_text)
             card("Idioma do C_A OS",
-                 "200+ línguas (45 com textos principais traduzidos, "
-                 "resto parcial com fallback honesto). Escolhe abaixo; "
+                 "Português e English têm o ambiente gráfico "
+                 "completo traduzido. 200+ línguas no catálogo "
+                 "(45 com textos principais, resto parcial com "
+                 "fallback para inglês). Escolhe abaixo; a mudança "
+                 "aplica-se ao reiniciar o ambiente gráfico "
+                 "(terminar sessão e voltar a entrar). "
                  "RTL indicado para árabe/hebraico/persa/urdu…")
             # 27.10: seletor de idioma com procura (cao-idiomas)
             lang_frame = card("Língua / Language", "A carregar catálogo…")
@@ -5105,7 +5363,12 @@ class Shell:
                 code = label.rsplit("(", 1)[1].split(")")[0]
                 subprocess.run(["cao-idiomas", "definir", code],
                                capture_output=True, text=True, timeout=10)
-                self.notify("Idioma", f"Língua escolhida: {label}")
+                self.notify(
+                    "Idioma",
+                    f"Língua escolhida: {label}. Aplica-se ao "
+                    "reiniciar o ambiente gráfico (terminar sessão "
+                    "e voltar a entrar). / Applies after restarting "
+                    "the desktop (sign out and back in).")
                 show_hora()
             lang_list.bind("<<ListboxSelect>>", _pick_lang)
             keyboard = None
@@ -6682,7 +6945,7 @@ class Shell:
         def upd():
             if label.winfo_exists():
                 label.config(text=time.strftime("%H:%M:%S"))
-                date.config(text=time.strftime("%A, %d de %B de %Y"))
+                date.config(text=time.strftime(DATE_FMT_DAY))
                 label.after(500, upd)
         upd()
 
@@ -7691,9 +7954,10 @@ class Shell:
         hoje = datetime.date.today()
         state = {"ano": hoje.year, "mes": hoje.month,
                  "eventos": []}
-        meses = ["janeiro", "fevereiro", "março", "abril",
-                 "maio", "junho", "julho", "agosto", "setembro",
-                 "outubro", "novembro", "dezembro"]
+        meses = (list(EN_MONTHS) if LANG_CODE == "en" else
+                 ["janeiro", "fevereiro", "março", "abril",
+                  "maio", "junho", "julho", "agosto", "setembro",
+                  "outubro", "novembro", "dezembro"])
         topo = tk.Frame(body, bg=GLASS_BG)
         topo.pack(fill="x", padx=16)
         titulo_mes = tk.Label(topo, text="", bg=GLASS_BG, fg=TEXT,
@@ -12409,7 +12673,7 @@ class Shell:
         clock = tk.Label(win, text=time.strftime("%H:%M"), bg=self.bg_dark,
                          fg="white", font=("DejaVu Sans", 72, "bold"))
         clock.pack(pady=(120, 4))
-        tk.Label(win, text=time.strftime("%A, %d de %B"), bg=self.bg_dark,
+        tk.Label(win, text=time.strftime(DATE_FMT_DAY_SHORT), bg=self.bg_dark,
                  fg=MUTED, font=("DejaVu Sans", 16)).pack()
         tk.Label(win, text=local_profile_name(self.cfg),
                  bg=self.bg_dark, fg="white",
@@ -13821,9 +14085,20 @@ PT_MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho",
              "dezembro")
 
 
+EN_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday",
+               "Friday", "Saturday", "Sunday")
+EN_MONTHS = ("January", "February", "March", "April", "May",
+             "June", "July", "August", "September", "October",
+             "November", "December")
+
+
 def _pt_date(now=None):
-    """Data em português, sem depender do locale do sistema."""
+    """Data longa sem depender do locale (PT ou EN conforme a
+    lingua escolhida); nome historico mantido."""
     t = time.localtime(now)
+    if LANG_CODE == "en":
+        return "%s, %d %s" % (EN_WEEKDAYS[t.tm_wday], t.tm_mday,
+                              EN_MONTHS[t.tm_mon - 1])
     return "%s, %d de %s" % (PT_WEEKDAYS[t.tm_wday], t.tm_mday,
                              PT_MONTHS[t.tm_mon - 1])
 

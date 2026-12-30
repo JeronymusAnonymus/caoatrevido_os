@@ -1,74 +1,104 @@
 {
  "atual": {
-  "versao": "27.12.52",
-  "build": 121
+  "versao": "27.12.53",
+  "build": 122
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.53",
+   "build": 122,
+   "titulo": "Versao 27.12.53 - Traducao completa para ingles: site, app e ambiente grafico do OS (ingleses ja nao veem PT)",
+   "descricao": "Traducao completa para ingles (full translate EN): o site e a app detetam o idioma do navegador (portugues ve PT, qualquer outro idioma ve EN, sem precisar de conta), seletor PT/EN visivel em todas as paginas, escolha manual guardada e partilhada site+app que a preferencia da conta nao apaga; corpo das paginas, Loja, Wiki (200 guias/3000 artigos), Atualizacoes (66 entradas), ajuda e app traduzidos. No OS, o ambiente grafico inteiro passa a falar ingles (catalogo de 2162 frases ligado ao shell: menus, dock, Launchpad, Spotlight, Definicoes, ecra de bloqueio e datas), com locales en_US/en_GB gerados, LANG a partir da escolha em Definicoes > Hora e idioma (reiniciar para aplicar) e cao-idiomas bilingue. Limites honestos: os outros comandos cao-* no terminal e a saida do terminal admin continuam em portugues, o audio dos videos da Wiki e PT, e conteudo de utilizadores nunca e traduzido. A ISO descarregavel continua a 27.12.52; a 27.12.53 entra pelo C_A Update (guarda e fecha o trabalho antes: reinicia no fim) e na ISO no proximo trigger. Provado em testes automatizados; falta confirmar num PC real e num navegador com locale EN.",
+   "titulo_en": "Version 27.12.53 - Full English translation: website, app and the OS desktop (English visitors no longer see Portuguese)",
+   "descricao_en": "Full English translation: the website and app detect the browser language (Portuguese visitors see PT, everyone else sees EN, no account needed), a PT/EN selector is visible on every page, and the manual choice is saved and shared between site and app without the account preference overwriting it; page bodies, Store, Wiki (200 guides/3,000 articles), Updates (66 entries), help chat and the app are translated. In the OS, the whole desktop now speaks English (a 2,162-phrase catalogue wired into the shell: menus, dock, Launchpad, Spotlight, Settings, lock screen and dates), with en_US/en_GB locales generated, LANG following the choice in Settings > Time & language (restart to apply) and a bilingual cao-idiomas. Honest limits: the other cao-* terminal commands and admin-terminal output stay in Portuguese, Wiki video audio is PT, and user content is never translated. The downloadable ISO is still 27.12.52; 27.12.53 arrives via C_A Update (save and close your work first: it restarts at the end) and in the ISO on the next trigger. Proven in automated tests; still to confirm on a real PC and in an EN-locale browser."
+  },
   {
    "versao": "27.12.52",
    "build": 121,
    "titulo": "Versao 27.12.52 - PixelCloud sincroniza em segundo plano (opt-in) e entra no ecossistema",
-   "descricao": "PixelCloud com sincronizacao em segundo plano a serio (opt-in, desligada por defeito): cao-pixelcloud entrar guarda so o token de sessao da conta C_A (palavra-passe nunca guardada, ficheiro 600, sair apaga), ligar ativa o servico cao-pixelcloud-sync que vigia ~/PixelCloud e envia/descarrega no mesmo formato do site (blocos de 450000 bytes em users/{uid}/sync, 5 MB por ficheiro e 25 MB por conta), com fila offline, notificacoes, estado completo em cao-pixelcloud estado e conflitos guardados dos dois lados (copia 'conflito' com data, nunca sobrescreve; apagar na cloud move o local para um lixo recuperavel). PixelCloud levada ao ecossistema: cartao no site do C_A OS e na conta a dizer a sincronizacao, links diretos Gratis na Pixlet, produto na Pixel Corporation e a mesma conta do Pixpixelgram. Antes, na 27.12.51: Loja com pesquisa e categorias, ligar contas sem campos null recusados e seccao Ecossistema. Provado em testes com backend falso; falta confirmar no PC real com conta real e ativar o GitHub Pages da PixelCloud (Settings > Pages, uma vez). A ISO atual ainda e a 27.12.45; entra pelo C_A Update (guarda e fecha o trabalho antes: reinicia no fim) e na ISO no proximo trigger."
+   "descricao": "PixelCloud com sincronizacao em segundo plano a serio (opt-in, desligada por defeito): cao-pixelcloud entrar guarda so o token de sessao da conta C_A (palavra-passe nunca guardada, ficheiro 600, sair apaga), ligar ativa o servico cao-pixelcloud-sync que vigia ~/PixelCloud e envia/descarrega no mesmo formato do site (blocos de 450000 bytes em users/{uid}/sync, 5 MB por ficheiro e 25 MB por conta), com fila offline, notificacoes, estado completo em cao-pixelcloud estado e conflitos guardados dos dois lados (copia 'conflito' com data, nunca sobrescreve; apagar na cloud move o local para um lixo recuperavel). PixelCloud levada ao ecossistema: cartao no site do C_A OS e na conta a dizer a sincronizacao, links diretos Gratis na Pixlet, produto na Pixel Corporation e a mesma conta do Pixpixelgram. Antes, na 27.12.51: Loja com pesquisa e categorias, ligar contas sem campos null recusados e seccao Ecossistema. Provado em testes com backend falso; falta confirmar no PC real com conta real e ativar o GitHub Pages da PixelCloud (Settings > Pages, uma vez). A ISO atual ainda e a 27.12.45; entra pelo C_A Update (guarda e fecha o trabalho antes: reinicia no fim) e na ISO no proximo trigger.",
+   "titulo_en": "Version 27.12.52 — PixelCloud syncs in the background (opt-in) and joins the ecosystem",
+   "descricao_en": "PixelCloud with real background sync (opt-in, off by default): cao-pixelcloud entrar stores only the C_A account session token (password never stored, file mode 600, sair deletes it), ligar enables the cao-pixelcloud-sync service that watches ~/PixelCloud and uploads/downloads in the same format as the site (450000-byte blocks in users/{uid}/sync, 5 MB per file and 25 MB per account), with an offline queue, notifications, full status in cao-pixelcloud estado and conflicts kept on both sides (a dated 'conflict' copy, never overwrites; deleting in the cloud moves the local file to a recoverable trash). PixelCloud brought to the ecosystem: card on the C_A OS site and account saying the sync, direct Free links on Pixlet, product on Pixel Corporation and the same account as Pixpixelgram. Before, in 27.12.51: Store with search and categories, account linking without rejected null fields and an Ecosystem section. Proven in tests with a fake backend; still to confirm on a real PC with a real account and to enable PixelCloud GitHub Pages (Settings > Pages, once). The current ISO is still 27.12.45; this arrives via C_A Update (save and close your work first: it reboots at the end) and in the ISO on the next trigger."
   },
   {
    "versao": "27.12.51",
    "build": 120,
    "titulo": "Versao 27.12.51 - Loja com pesquisa e categorias, ligar contas corrigido e ecossistema",
-   "descricao": "Site e Loja mais uteis para qualquer pessoa: a Loja de aplicacoes do site passa a ter pesquisa sem acentos (escrever 'orcamento' encontra Orcamento), categorias com botoes (Produtividade, Jogos, Educacao, Matematica, Financas, Criatividade, Programacao, Utilitarios, Minecraft e Saude), ordenacao por relevancia ou nome A-Z/Z-A, contagem de resultados, estado vazio com botao para limpar e selo Gratis com a categoria em cada cartao - os botoes de instalar remotamente, os pedidos pendentes e o 'Ja adicionada' ficam como estavam. Ligar contas corrigido: ligar USC/Pixlet sem nome Minecraft ou sem premium Pixlet ja nao e recusado pelas regras (os campos opcionais vazios deixam de ser enviados como null). Nova seccao Ecossistema na pagina da conta e na pagina inicial: Loja com instalacao remota, Pixlet, Pixpixelgram e PixelCloud com a mesma conta C_A (Pixlet e USC sao contas proprias ligadas e verificadas) e Pixel Corporation. Provado em testes; falta confirmar no PC real e com conta real. A ISO atual ainda e a 27.12.45; entra pelo C_A Update (guarda e fecha o trabalho antes: reinicia no fim) e na ISO no proximo trigger."
+   "descricao": "Site e Loja mais uteis para qualquer pessoa: a Loja de aplicacoes do site passa a ter pesquisa sem acentos (escrever 'orcamento' encontra Orcamento), categorias com botoes (Produtividade, Jogos, Educacao, Matematica, Financas, Criatividade, Programacao, Utilitarios, Minecraft e Saude), ordenacao por relevancia ou nome A-Z/Z-A, contagem de resultados, estado vazio com botao para limpar e selo Gratis com a categoria em cada cartao - os botoes de instalar remotamente, os pedidos pendentes e o 'Ja adicionada' ficam como estavam. Ligar contas corrigido: ligar USC/Pixlet sem nome Minecraft ou sem premium Pixlet ja nao e recusado pelas regras (os campos opcionais vazios deixam de ser enviados como null). Nova seccao Ecossistema na pagina da conta e na pagina inicial: Loja com instalacao remota, Pixlet, Pixpixelgram e PixelCloud com a mesma conta C_A (Pixlet e USC sao contas proprias ligadas e verificadas) e Pixel Corporation. Provado em testes; falta confirmar no PC real e com conta real. A ISO atual ainda e a 27.12.45; entra pelo C_A Update (guarda e fecha o trabalho antes: reinicia no fim) e na ISO no proximo trigger.",
+   "titulo_en": "Version 27.12.51 — Store with search and categories, account linking fixed and ecosystem",
+   "descricao_en": "Site and Store more useful for anyone: the site App Store now has accent-free search (typing 'orcamento' finds Budget), category buttons (Productivity, Games, Education, Maths, Finance, Creativity, Programming, Utilities, Minecraft and Health), sorting by relevance or name A-Z/Z-A, result count, empty state with a clear button and a Free badge with the category on each card — the remote-install buttons, pending requests and 'Already added' stay as they were. Account linking fixed: linking USC/Pixlet without a Minecraft name or without Pixlet premium is no longer refused by the rules (empty optional fields are no longer sent as null). New Ecosystem section on the account page and the home page: Store with remote install, Pixlet, Pixpixelgram and PixelCloud with the same C_A account (Pixlet and USC are their own linked, verified accounts) and Pixel Corporation. Proven in tests; still to confirm on a real PC and with a real account. The current ISO is still 27.12.45; this arrives via C_A Update (save and close your work first: it reboots at the end) and in the ISO on the next trigger."
   },
   {
    "versao": "27.12.50",
    "build": 119,
    "titulo": "Versao 27.12.50 - PixelCloud, Explorador, dock organizada e janela do Lixo",
-   "descricao": "Desktop mais util para qualquer pessoa: PixelCloud integrada (a cloud de ficheiros do C_A OS, mesma conta, 5 MB por ficheiro e 25 MB por conta) na dock/Launchpad/Spotlight e nos locais do Explorador, com pasta local ~/PixelCloud que funciona offline e comando cao-pixelcloud estado|abrir|pasta|adicionar - honesto: nao ha sincronizacao em segundo plano, enviar/descarregar faz-se na janela da app com internet. Dock reorganizada e equilibrada estilo Mac: pill centrada Liquid Glass, grupos fixas | a correr | Lixo com separadores, etiquetas maiores e claras, ampliacao ao passar o rato e pontos de app aberta; terminal continua escondido (so cao-secret-terminal na pesquisa). O gestor de ficheiros chama-se agora so Explorador em todo o ambiente (dock, Launchpad, Spotlight, menus e janela; Explorador Pro para as ferramentas extra), com locais num clique (Inicio, Documentos, Imagens, PixelCloud, Lixo) e apagar a guardar a origem para restaurar. Referencias a Linux/Debian removidas da interface do ambiente (Loja do C_A OS, Ajuda, Definicoes) - a base honesta continua dita em Definicoes -> Sobre. Lixo com janela propria: lista o que foi apagado, de onde veio, quantos itens e tamanho total, Restaurar para o sitio certo sem sobrescrever e Esvaziar so com confirmacao. Provado em testes; falta confirmar no PC real. A ISO atual ainda e a 27.12.45; entra pelo C_A Update (guarda e fecha o trabalho antes: reinicia no fim) e na ISO no proximo trigger."
+   "descricao": "Desktop mais util para qualquer pessoa: PixelCloud integrada (a cloud de ficheiros do C_A OS, mesma conta, 5 MB por ficheiro e 25 MB por conta) na dock/Launchpad/Spotlight e nos locais do Explorador, com pasta local ~/PixelCloud que funciona offline e comando cao-pixelcloud estado|abrir|pasta|adicionar - honesto: nao ha sincronizacao em segundo plano, enviar/descarregar faz-se na janela da app com internet. Dock reorganizada e equilibrada estilo Mac: pill centrada Liquid Glass, grupos fixas | a correr | Lixo com separadores, etiquetas maiores e claras, ampliacao ao passar o rato e pontos de app aberta; terminal continua escondido (so cao-secret-terminal na pesquisa). O gestor de ficheiros chama-se agora so Explorador em todo o ambiente (dock, Launchpad, Spotlight, menus e janela; Explorador Pro para as ferramentas extra), com locais num clique (Inicio, Documentos, Imagens, PixelCloud, Lixo) e apagar a guardar a origem para restaurar. Referencias a Linux/Debian removidas da interface do ambiente (Loja do C_A OS, Ajuda, Definicoes) - a base honesta continua dita em Definicoes -> Sobre. Lixo com janela propria: lista o que foi apagado, de onde veio, quantos itens e tamanho total, Restaurar para o sitio certo sem sobrescrever e Esvaziar so com confirmacao. Provado em testes; falta confirmar no PC real. A ISO atual ainda e a 27.12.45; entra pelo C_A Update (guarda e fecha o trabalho antes: reinicia no fim) e na ISO no proximo trigger.",
+   "titulo_en": "Version 27.12.50 — PixelCloud, Explorer, organised dock and Trash window",
+   "descricao_en": "Desktop more useful for anyone: integrated PixelCloud (the C_A OS file cloud, same account, 5 MB per file and 25 MB per account) in the dock/Launchpad/Spotlight and in the Explorer places, with a local ~/PixelCloud folder that works offline and the cao-pixelcloud estado|abrir|pasta|adicionar command — honestly: there is no background sync, uploading/downloading is done in the app window with internet. Dock reorganised and balanced Mac-style: centred Liquid Glass pill, pinned | running | Trash groups with separators, bigger clear labels, magnification on hover and open-app dots; the terminal stays hidden (only cao-secret-terminal in search). The file manager is now called just Explorer everywhere (dock, Launchpad, Spotlight, menus and window; Explorer Pro for the extra tools), with one-click places (Home, Documents, Pictures, PixelCloud, Trash) and deleting keeps the origin for restore. References to Linux/Debian removed from the desktop interface (C_A OS Store, Help, Settings) — the honest base is still stated in Settings -> About. Trash with its own window: lists what was deleted, where it came from, how many items and total size, Restore to the right place without overwriting and Empty only with confirmation. Proven in tests; still to confirm on a real PC. The current ISO is still 27.12.45; this arrives via C_A Update (save and close your work first: it reboots at the end) and in the ISO on the next trigger."
   },
   {
    "versao": "27.12.49",
    "build": 118,
    "titulo": "Versao 27.12.49 - Pixpixelgram no C_A OS + links para cada perfil",
-   "descricao": "Pixpixelgram integrado no C_A OS + links para cada perfil. A rede social de fotos da C_A Studios (MCAI14/PixGram) passa a ser app do OS: icone na dock/Launchpad/Spotlight e botao no Inicio Facil, abre em janela de app (cao-pixpixelgram, sessao guardada no perfil do browser). Cada perfil tem o seu link partilhavel https://pixpixelgram.netlify.app/#/perfil/<utilizador> - clicar num nome/avatar/story/sugestao abre esse perfil (grelha de publicacoes, seguir, copiar link, partilhar) e as publicacoes vivem em #/post/<id>; no terminal, cao-pixpixelgram perfil <utilizador> abre direto nesse perfil e cao-pixpixelgram link <utilizador> mostra o link. Honesto: posts/gostos/comentarios ficam neste aparelho (localStorage) - ainda nao ha contas partilhadas entre aparelhos; precisa de internet para carregar a app. Provado em testes (links de perfil/post, validacao de utilizador, app na shell, sincronizacao por update); falta confirmar no PC real. A ISO atual ainda e a 27.12.45; o Pixpixelgram entra pelo C_A Update e na ISO no proximo trigger."
+   "descricao": "Pixpixelgram integrado no C_A OS + links para cada perfil. A rede social de fotos da C_A Studios (MCAI14/PixGram) passa a ser app do OS: icone na dock/Launchpad/Spotlight e botao no Inicio Facil, abre em janela de app (cao-pixpixelgram, sessao guardada no perfil do browser). Cada perfil tem o seu link partilhavel https://pixpixelgram.netlify.app/#/perfil/<utilizador> - clicar num nome/avatar/story/sugestao abre esse perfil (grelha de publicacoes, seguir, copiar link, partilhar) e as publicacoes vivem em #/post/<id>; no terminal, cao-pixpixelgram perfil <utilizador> abre direto nesse perfil e cao-pixpixelgram link <utilizador> mostra o link. Honesto: posts/gostos/comentarios ficam neste aparelho (localStorage) - ainda nao ha contas partilhadas entre aparelhos; precisa de internet para carregar a app. Provado em testes (links de perfil/post, validacao de utilizador, app na shell, sincronizacao por update); falta confirmar no PC real. A ISO atual ainda e a 27.12.45; o Pixpixelgram entra pelo C_A Update e na ISO no proximo trigger.",
+   "titulo_en": "Version 27.12.49 — Pixpixelgram in C_A OS + links for every profile",
+   "descricao_en": "Pixpixelgram integrated into C_A OS + links for every profile. The C_A Studios photo social network (MCAI14/PixGram) becomes an OS app: icon in the dock/Launchpad/Spotlight and a button in Easy Home, opens in an app window (cao-pixpixelgram, session kept in the browser profile). Every profile has its shareable link https://pixpixelgram.netlify.app/#/perfil/<user> — tapping a name/avatar/story/suggestion opens that profile (post grid, follow, copy link, share) and posts live at #/post/<id>; in the terminal, cao-pixpixelgram perfil <user> opens straight to that profile and cao-pixpixelgram link <user> shows the link. Honestly: posts/likes/comments stay on this device (localStorage) — there are no shared accounts between devices yet; it needs internet to load the app. Proven in tests (profile/post links, user validation, app in the shell, update sync); still to confirm on a real PC. The current ISO is still 27.12.45; Pixpixelgram arrives via C_A Update and in the ISO on the next trigger."
   },
   {
    "versao": "27.12.48",
    "build": 117,
    "titulo": "Versao 27.12.48 - Pixlet-Go nativo sem Python no C_A OS",
-   "descricao": "Pixlet-Go sem Python, dentro do C_A OS. O navegador do Miguel (MCAI14/Pixlet-Go) foi reescrito em C++ com Qt6 WebEngine (motor Chromium): separadores, barra de endereco/pesquisa, favoritos, historico, janela privada, downloads, zoom, procurar na pagina e os atalhos pixgo://home|login|search-motor|developer. Acabou o venv com PySide6 e o qt_browser.py: na ISO nova o binario vem compilado (/usr/local/lib/pixlet-go/Pixlet-Go, compilado no build da imagem); numa instalacao antiga, a primeira abertura do cao-pixlet-go compila a partir do codigo-fonte incluido em /usr/local/share/pixlet-go/native (cmake/g++/Qt6 Debian, registo em ~/.cache/pixlet-go-build.log) e guarda em ~/.local. cao-pixlet-go estado|instalar|[URL]. Apresenta-se aos sites como Pixlet-Go + C_A OS (identidade 27.12.44). Dados so neste aparelho; nunca guarda palavras-passe. Honesto: provado em testes (helpers de URL em C++ puro, launcher, sincronizacao por update); a compilacao Qt completa e a abertura no PC real ficam para o proximo trigger de ISO / primeiro clique apos o update, porque aqui nao ha Qt6 WebEngine para compilar. A ISO atual ainda e a 27.12.45; o Pixlet-Go nativo entra pelo C_A Update e compilado na ISO no proximo trigger."
+   "descricao": "Pixlet-Go sem Python, dentro do C_A OS. O navegador do Miguel (MCAI14/Pixlet-Go) foi reescrito em C++ com Qt6 WebEngine (motor Chromium): separadores, barra de endereco/pesquisa, favoritos, historico, janela privada, downloads, zoom, procurar na pagina e os atalhos pixgo://home|login|search-motor|developer. Acabou o venv com PySide6 e o qt_browser.py: na ISO nova o binario vem compilado (/usr/local/lib/pixlet-go/Pixlet-Go, compilado no build da imagem); numa instalacao antiga, a primeira abertura do cao-pixlet-go compila a partir do codigo-fonte incluido em /usr/local/share/pixlet-go/native (cmake/g++/Qt6 Debian, registo em ~/.cache/pixlet-go-build.log) e guarda em ~/.local. cao-pixlet-go estado|instalar|[URL]. Apresenta-se aos sites como Pixlet-Go + C_A OS (identidade 27.12.44). Dados so neste aparelho; nunca guarda palavras-passe. Honesto: provado em testes (helpers de URL em C++ puro, launcher, sincronizacao por update); a compilacao Qt completa e a abertura no PC real ficam para o proximo trigger de ISO / primeiro clique apos o update, porque aqui nao ha Qt6 WebEngine para compilar. A ISO atual ainda e a 27.12.45; o Pixlet-Go nativo entra pelo C_A Update e compilado na ISO no proximo trigger.",
+   "titulo_en": "Version 27.12.48 — Native Pixlet-Go without Python in C_A OS",
+   "descricao_en": "Pixlet-Go without Python, inside C_A OS. Miguel's browser (MCAI14/Pixlet-Go) was rewritten in C++ with Qt6 WebEngine (Chromium engine): tabs, address/search bar, bookmarks, history, private window, downloads, zoom, find in page and the pixgo://home|login|search-motor|developer shortcuts. The PySide6 venv and qt_browser.py are gone: in the new ISO the binary comes compiled (/usr/local/lib/pixlet-go/Pixlet-Go, compiled in the image build); on an old install, the first cao-pixlet-go open compiles from the source included in /usr/local/share/pixlet-go/native (cmake/g++/Debian Qt6, log in ~/.cache/pixlet-go-build.log) and keeps it in ~/.local. cao-pixlet-go estado|instalar|[URL]. It presents itself to sites as Pixlet-Go + C_A OS (27.12.44 identity). Data only on this device; it never stores passwords. Honestly: proven in tests (pure C++ URL helpers, launcher, update sync); the full Qt compile and opening on a real PC are for the next ISO trigger / first click after the update, because there is no Qt6 WebEngine here to compile with. The current ISO is still 27.12.45; native Pixlet-Go arrives via C_A Update and compiled in the ISO on the next trigger."
   },
   {
    "versao": "27.12.47",
    "build": 116,
    "titulo": "Versao 27.12.47 - Suporte QVET (clinica veterinaria) no Modo Como o Windows",
-   "descricao": "Suporte QVET (o QVETWS da clinica) no Modo Como o Windows. O QVET e o programa de gestao de clinicas veterinarias na nuvem (Go QVET), nao um programa Windows instalado: nova app QVET Clinica fixada na barra de tarefas e no ambiente de trabalho, ao lado do Office e do Solitaire da Microsoft, que abre o acesso oficial go.qvet.net em janela de app (sem separadores), com a sessao guardada no perfil do browser. Comando cao-qvet estado|abrir|url: se a clinica tiver endereco proprio, cao-qvet url https://clinica.qvet.net guarda-o (validado: so HTTPS em qvet.net ou subdominio qvet.net, para nao abrir sites falsos) e cao-qvet url predefinido repoe o oficial; o C_A OS nunca guarda a palavra-passe do QVET. Imprimir receitas/faturas usa o CUPS ja incluido (Definicoes > Impressoras). Precisa de internet e da conta QVET da clinica; os dados ficam no QVET, nao no C_A OS. Provado em testes (URL oficial, validacao de endereco, app fixada); falta confirmar com o login real da clinica e a impressora dela. A ISO atual ainda e a 27.12.45; o QVET entra pelo C_A Update e na ISO no proximo trigger."
+   "descricao": "Suporte QVET (o QVETWS da clinica) no Modo Como o Windows. O QVET e o programa de gestao de clinicas veterinarias na nuvem (Go QVET), nao um programa Windows instalado: nova app QVET Clinica fixada na barra de tarefas e no ambiente de trabalho, ao lado do Office e do Solitaire da Microsoft, que abre o acesso oficial go.qvet.net em janela de app (sem separadores), com a sessao guardada no perfil do browser. Comando cao-qvet estado|abrir|url: se a clinica tiver endereco proprio, cao-qvet url https://clinica.qvet.net guarda-o (validado: so HTTPS em qvet.net ou subdominio qvet.net, para nao abrir sites falsos) e cao-qvet url predefinido repoe o oficial; o C_A OS nunca guarda a palavra-passe do QVET. Imprimir receitas/faturas usa o CUPS ja incluido (Definicoes > Impressoras). Precisa de internet e da conta QVET da clinica; os dados ficam no QVET, nao no C_A OS. Provado em testes (URL oficial, validacao de endereco, app fixada); falta confirmar com o login real da clinica e a impressora dela. A ISO atual ainda e a 27.12.45; o QVET entra pelo C_A Update e na ISO no proximo trigger.",
+   "titulo_en": "Version 27.12.47 — QVET support (veterinary clinic) in Like Windows mode",
+   "descricao_en": "QVET support (the clinic's QVETWS) in Like Windows mode. QVET is the cloud veterinary-clinic management program (Go QVET), not an installed Windows program: new QVET Clinic app pinned to the taskbar and desktop, next to Microsoft Office and Solitaire, opening the official go.qvet.net access in an app window (no tabs), with the session kept in the browser profile. Command cao-qvet estado|abrir|url: if the clinic has its own address, cao-qvet url https://clinica.qvet.net stores it (validated: only HTTPS on qvet.net or a qvet.net subdomain, so fake sites cannot open) and cao-qvet url predefinido restores the official one; C_A OS never stores the QVET password. Printing prescriptions/invoices uses the included CUPS (Settings > Printers). It needs internet and the clinic's QVET account; the data stays in QVET, not in C_A OS. Proven in tests (official URL, address validation, pinned app); still to confirm with the clinic's real login and its printer. The current ISO is still 27.12.45; QVET arrives via C_A Update and in the ISO on the next trigger."
   },
   {
    "versao": "27.12.46",
    "build": 115,
    "titulo": "Versao 27.12.46 - Modo Como o Windows + Office e Solitaire da Microsoft",
-   "descricao": "Modo Como o Windows + Modo Facil + apps mesmo da Microsoft. Primeiro arranque pergunta o ambiente: Como o Windows (barra de tarefas em baixo com Iniciar, Pesquisar, relogio a direita, icones a esquerda, Win+E/Win+D), C_A normal (dock/Launchpad) ou Muito simples (Modo Facil de botoes grandes com Inicio Facil e ajuda guiada); muda-se depois em Definicoes > Acessibilidade > Modo do ambiente ou cao-modo windows|ca|facil, sem perder ficheiros. Office mesmo da Microsoft: nao existe Office desktop nativo para Linux e Wine/CrossOver nao instala o Microsoft 365 atual de forma fiavel, por isso Word, Excel, PowerPoint, Outlook, OneDrive e Microsoft 365 sao as apps web oficiais da Microsoft em janela de app (cao-office, sessao guardada), fixadas na barra de tarefas; precisa de internet e conta Microsoft (gratis chega), ficheiros no OneDrive. Microsoft Solitaire mesmo da Microsoft: colecao oficial na web (The Zone/MSN, gratis com anuncios), fixado na barra. Offline na ISO nova: LibreOffice Writer/Calc/Impress (abre/guarda .docx/.xlsx/.pptx, macros nao) e Aisleriot (solitario sem anuncios). Sem processos a desacelerar: sem anuncios/noticias/telemetria do sistema; terminal continua escondido. Provado em testes e janela real em Xvfb; falta confirmar no PC real e com a conta Microsoft do utilizador. A ISO atual ainda e a 27.12.45; LibreOffice/Aisleriot entram na ISO no proximo trigger."
+   "descricao": "Modo Como o Windows + Modo Facil + apps mesmo da Microsoft. Primeiro arranque pergunta o ambiente: Como o Windows (barra de tarefas em baixo com Iniciar, Pesquisar, relogio a direita, icones a esquerda, Win+E/Win+D), C_A normal (dock/Launchpad) ou Muito simples (Modo Facil de botoes grandes com Inicio Facil e ajuda guiada); muda-se depois em Definicoes > Acessibilidade > Modo do ambiente ou cao-modo windows|ca|facil, sem perder ficheiros. Office mesmo da Microsoft: nao existe Office desktop nativo para Linux e Wine/CrossOver nao instala o Microsoft 365 atual de forma fiavel, por isso Word, Excel, PowerPoint, Outlook, OneDrive e Microsoft 365 sao as apps web oficiais da Microsoft em janela de app (cao-office, sessao guardada), fixadas na barra de tarefas; precisa de internet e conta Microsoft (gratis chega), ficheiros no OneDrive. Microsoft Solitaire mesmo da Microsoft: colecao oficial na web (The Zone/MSN, gratis com anuncios), fixado na barra. Offline na ISO nova: LibreOffice Writer/Calc/Impress (abre/guarda .docx/.xlsx/.pptx, macros nao) e Aisleriot (solitario sem anuncios). Sem processos a desacelerar: sem anuncios/noticias/telemetria do sistema; terminal continua escondido. Provado em testes e janela real em Xvfb; falta confirmar no PC real e com a conta Microsoft do utilizador. A ISO atual ainda e a 27.12.45; LibreOffice/Aisleriot entram na ISO no proximo trigger.",
+   "titulo_en": "Version 27.12.46 — Like Windows mode + Microsoft Office and Solitaire",
+   "descricao_en": "Like Windows mode + Easy mode + real Microsoft apps. First boot asks the desktop: Like Windows (taskbar at the bottom with Start, Search, clock on the right, icons on the left, Win+E/Win+D), normal C_A (dock/Launchpad) or Very simple (big-button Easy mode with Easy Home and guided help); change later in Settings > Accessibility > Desktop mode or cao-modo windows|ca|facil, without losing files. Real Microsoft Office: there is no native desktop Office for Linux and Wine/CrossOver does not install current Microsoft 365 reliably, so Word, Excel, PowerPoint, Outlook, OneDrive and Microsoft 365 are the official Microsoft web apps in an app window (cao-office, session kept), pinned to the taskbar; it needs internet and a Microsoft account (free is enough), files in OneDrive. Real Microsoft Solitaire: official web collection (The Zone/MSN, free with ads), pinned to the bar. Offline in the new ISO: LibreOffice Writer/Calc/Impress (opens/saves .docx/.xlsx/.pptx, no macros) and Aisleriot (ad-free solitaire). No processes slowing things down: no system ads/news/telemetry; the terminal stays hidden. Proven in tests and a real window in Xvfb; still to confirm on a real PC and with the user's Microsoft account. The current ISO is still 27.12.45; LibreOffice/Aisleriot arrive in the ISO on the next trigger."
   },
   {
    "versao": "27.12.45",
    "build": 114,
    "titulo": "Versao 27.12.45 - ISO com Secure Boot (shim assinado)",
-   "descricao": "ISO arranca com Secure Boot ligado: a pen no Lenovo IdeaPad Slim 3 do amigo abria o Windows porque o grub-mkrescue gerava um GRUB EFI nao assinado e o firmware rejeitava-o em silencio. A ISO passa a usar a cadeia assinada Debian: shim assinado pela Microsoft (EFI/BOOT/BOOTX64.EFI, aceite pelo firmware) -> GRUB assinado pela Debian -> kernel Debian assinado, com imagem ESP para El Torito UEFI, particao EFI GPT na pen gravada em modo DD e ficheiros EFI/BOOT no filesystem da ISO para o Rufus em modo ISO; BIOS/Legacy continua com GRUB i386-pc hibrido. O build confirma a assinatura PE do shim e do GRUB e falha se faltarem. O instalador cao-instalar passa a usar grub-install --uefi-secure-boot, por isso o sistema instalado tambem arranca com Secure Boot ligado. Honesto: nao e uma assinatura C_A Studios nem dispensa o shim da Debian/Microsoft - e a rota normal das distros Linux; modulos de kernel fora da Debian podem ser recusados com Secure Boot. Provado em testes e no build da ISO; falta confirmar na pen/PC real com Secure Boot ligado."
+   "descricao": "ISO arranca com Secure Boot ligado: a pen no Lenovo IdeaPad Slim 3 do amigo abria o Windows porque o grub-mkrescue gerava um GRUB EFI nao assinado e o firmware rejeitava-o em silencio. A ISO passa a usar a cadeia assinada Debian: shim assinado pela Microsoft (EFI/BOOT/BOOTX64.EFI, aceite pelo firmware) -> GRUB assinado pela Debian -> kernel Debian assinado, com imagem ESP para El Torito UEFI, particao EFI GPT na pen gravada em modo DD e ficheiros EFI/BOOT no filesystem da ISO para o Rufus em modo ISO; BIOS/Legacy continua com GRUB i386-pc hibrido. O build confirma a assinatura PE do shim e do GRUB e falha se faltarem. O instalador cao-instalar passa a usar grub-install --uefi-secure-boot, por isso o sistema instalado tambem arranca com Secure Boot ligado. Honesto: nao e uma assinatura C_A Studios nem dispensa o shim da Debian/Microsoft - e a rota normal das distros Linux; modulos de kernel fora da Debian podem ser recusados com Secure Boot. Provado em testes e no build da ISO; falta confirmar na pen/PC real com Secure Boot ligado.",
+   "titulo_en": "Version 27.12.45 — Secure Boot ISO (signed shim)",
+   "descricao_en": "ISO boots with Secure Boot on: the stick on the friend's Lenovo IdeaPad Slim 3 opened Windows because grub-mkrescue generated an unsigned EFI GRUB and the firmware rejected it silently. The ISO now uses the signed Debian chain: Microsoft-signed shim (EFI/BOOT/BOOTX64.EFI, accepted by the firmware) -> Debian-signed GRUB -> signed Debian kernel, with an ESP image for El Torito UEFI, a GPT EFI partition on the stick written in DD mode and EFI/BOOT files in the ISO filesystem for Rufus in ISO mode; BIOS/Legacy keeps hybrid GRUB i386-pc. The build verifies the PE signature of the shim and GRUB and fails if they are missing. The cao-instalar installer now uses grub-install --uefi-secure-boot, so the installed system also boots with Secure Boot on. Honestly: it is not a C_A Studios signature and does not remove the Debian/Microsoft shim — it is the normal route for Linux distros; kernel modules outside Debian may be refused with Secure Boot. Proven in tests and in the ISO build; still to confirm on a real stick/PC with Secure Boot on."
   },
   {
    "versao": "27.12.44",
    "build": 113,
    "titulo": "Versao 27.12.44 - Apps e sites detetam C_A OS",
-   "descricao": "Apps e sites passam a detetar C_A OS em vez de Linux generico. /etc/os-release e /etc/lsb-release gerados com a versao real (PRETTY_NAME C_A OS 27.12.44, ID=cao-os, ID_LIKE=debian) na ISO e sincronizados pelo cao-update em instalacoes existentes; sessao grafica define XDG_CURRENT_DESKTOP=C_A e DESKTOP_SESSION=cao com ficheiro de sessao C_A OS; Chrome/Chromium e Pixlet-Go apresentam User-Agent com token C_A OS (mantendo Linux e a versao real do Chrome para nao partir logins), desligavel com cao-identidade desligar; o site/app mostra C_A OS nos dispositivos. Honesto: o kernel continua Linux (uname diz Linux, base Debian assumida) e sites que leem so Sec-CH-UA-Platform/navigator.platform do Chrome continuam a dizer Linux sem compilar um Chromium proprio. Provado em testes; falta confirmar no PC real."
+   "descricao": "Apps e sites passam a detetar C_A OS em vez de Linux generico. /etc/os-release e /etc/lsb-release gerados com a versao real (PRETTY_NAME C_A OS 27.12.44, ID=cao-os, ID_LIKE=debian) na ISO e sincronizados pelo cao-update em instalacoes existentes; sessao grafica define XDG_CURRENT_DESKTOP=C_A e DESKTOP_SESSION=cao com ficheiro de sessao C_A OS; Chrome/Chromium e Pixlet-Go apresentam User-Agent com token C_A OS (mantendo Linux e a versao real do Chrome para nao partir logins), desligavel com cao-identidade desligar; o site/app mostra C_A OS nos dispositivos. Honesto: o kernel continua Linux (uname diz Linux, base Debian assumida) e sites que leem so Sec-CH-UA-Platform/navigator.platform do Chrome continuam a dizer Linux sem compilar um Chromium proprio. Provado em testes; falta confirmar no PC real.",
+   "titulo_en": "Version 27.12.44 — Apps and sites detect C_A OS",
+   "descricao_en": "Apps and sites now detect C_A OS instead of generic Linux. /etc/os-release and /etc/lsb-release generated with the real version (PRETTY_NAME C_A OS 27.12.44, ID=cao-os, ID_LIKE=debian) in the ISO and synced by cao-update on existing installs; the graphical session sets XDG_CURRENT_DESKTOP=C_A and DESKTOP_SESSION=cao with a C_A OS session file; Chrome/Chromium and Pixlet-Go present a User-Agent with a C_A OS token (keeping Linux and the real Chrome version so logins do not break), can be turned off with cao-identidade desligar; the site/app shows C_A OS in devices. Honestly: the kernel is still Linux (uname says Linux, Debian base owned openly) and sites that only read Chrome's Sec-CH-UA-Platform/navigator.platform still say Linux without compiling our own Chromium. Proven in tests; still to confirm on a real PC."
   },
   {
    "versao": "27.12.43",
    "build": 112,
    "titulo": "Versao 27.12.43 - Launcher ja nao fica preso na 2.2.6 nas Definicoes",
-   "descricao": "O update do C_A Launcher no OS dizia que deu mas as Definicoes do Launcher continuavam a dizer 2.2.6. Causa principal no Launcher (corrigida na 2.2.9): a versao mostrada estava fixa no codigo da janela e nao acompanhava as atualizacoes; agora a janela le a versao do motor ao abrir. No OS, cao-launcher atualizar passa a descarregar o binario da Release vX.Y.Z mais recente pelo feed (nunca releases/latest, que pode ser a Release do HUD e dar 404), verifica SHA-256 e confirma a versao instalada com --version antes de dizer que deu; se cair para codigo-fonte, afasta o binario antigo para nao abrir como se estivesse atualizado, e o fallback copia todos os ficheiros que o motor importa (ca-hud-jar-263, python-win). cao-launcher estado mostra a versao real do binario. Provado em testes; falta confirmar no PC real."
+   "descricao": "O update do C_A Launcher no OS dizia que deu mas as Definicoes do Launcher continuavam a dizer 2.2.6. Causa principal no Launcher (corrigida na 2.2.9): a versao mostrada estava fixa no codigo da janela e nao acompanhava as atualizacoes; agora a janela le a versao do motor ao abrir. No OS, cao-launcher atualizar passa a descarregar o binario da Release vX.Y.Z mais recente pelo feed (nunca releases/latest, que pode ser a Release do HUD e dar 404), verifica SHA-256 e confirma a versao instalada com --version antes de dizer que deu; se cair para codigo-fonte, afasta o binario antigo para nao abrir como se estivesse atualizado, e o fallback copia todos os ficheiros que o motor importa (ca-hud-jar-263, python-win). cao-launcher estado mostra a versao real do binario. Provado em testes; falta confirmar no PC real.",
+   "titulo_en": "Version 27.12.43 — Launcher no longer stuck on 2.2.6 in Settings",
+   "descricao_en": "The C_A Launcher update in the OS said it worked but the Launcher Settings kept saying 2.2.6. Main cause in the Launcher (fixed in 2.2.9): the shown version was fixed in the window code and did not follow updates; now the window reads the engine version when it opens. In the OS, cao-launcher atualizar now downloads the binary from the latest vX.Y.Z Release via the feed (never releases/latest, which can be the HUD Release and 404), verifies SHA-256 and confirms the installed version with --version before saying it worked; if it falls back to source code, it moves the old binary aside so it does not open as if updated, and the fallback copies every file the engine imports (ca-hud-jar-263, python-win). cao-launcher estado shows the real binary version. Proven in tests; still to confirm on a real PC."
   },
   {
    "versao": "27.12.42",
    "build": 111,
    "titulo": "Versao 27.12.42 - Funny Features: boot logos sazonais, Spotlight pranks e Ctrl+Alt+Del",
-   "descricao": "Funny Features dos desenhos do Miguel. Boot logos sazonais: Christmas (20-26 dez), Halloween (25-31 out), New Year com a versao do ano (31 dez-2 jan), C_A Birthday (27 nov) e ??? (1 abr) - o splash do shell mostra a etiqueta sempre e o cao-bootlogo gera a variante Plymouth que o C_A Update poe no tema e no initramfs (entra no arranque seguinte a um update; fora das datas o logo normal fica). Spotlight Pranks inofensivos: escrever _jeb poe todas as cores a passar, procurar delete Cao32 mostra DO NOT DO THAT + DEVICE LOCKED de brincadeira (nada e apagado nem bloqueado, Esc/botao fecha) e buttons run faz o botao fugir do rato 6 vezes e depois deixa clicar. Ecra Ctrl+Alt+Del novo: Processos, Forcar paragem, Definicoes, Bloquear, Reiniciar, Desligar, Sair (Esc fecha). Loja como no desenho: C-A Apps + Debian Store, com Minecraft (C_A Launcher), Pomodoro e Lunar Client no topo. Definições > C_A Update: Atualizacao disponivel, Descarregar e atualizar, Avancado. Lock/login com wallpaper, horas e cara ja existiam e ficam. Provado com testes e geracao real das variantes; falta confirmar no PC real (Ctrl+Alt+Del e pranks no Spotlight)."
+   "descricao": "Funny Features dos desenhos do Miguel. Boot logos sazonais: Christmas (20-26 dez), Halloween (25-31 out), New Year com a versao do ano (31 dez-2 jan), C_A Birthday (27 nov) e ??? (1 abr) - o splash do shell mostra a etiqueta sempre e o cao-bootlogo gera a variante Plymouth que o C_A Update poe no tema e no initramfs (entra no arranque seguinte a um update; fora das datas o logo normal fica). Spotlight Pranks inofensivos: escrever _jeb poe todas as cores a passar, procurar delete Cao32 mostra DO NOT DO THAT + DEVICE LOCKED de brincadeira (nada e apagado nem bloqueado, Esc/botao fecha) e buttons run faz o botao fugir do rato 6 vezes e depois deixa clicar. Ecra Ctrl+Alt+Del novo: Processos, Forcar paragem, Definicoes, Bloquear, Reiniciar, Desligar, Sair (Esc fecha). Loja como no desenho: C-A Apps + Debian Store, com Minecraft (C_A Launcher), Pomodoro e Lunar Client no topo. Definições > C_A Update: Atualizacao disponivel, Descarregar e atualizar, Avancado. Lock/login com wallpaper, horas e cara ja existiam e ficam. Provado com testes e geracao real das variantes; falta confirmar no PC real (Ctrl+Alt+Del e pranks no Spotlight).",
+   "titulo_en": "Version 27.12.42 — Funny Features: seasonal boot logos, Spotlight pranks and Ctrl+Alt+Del",
+   "descricao_en": "Funny Features from Miguel's drawings. Seasonal boot logos: Christmas (20-26 Dec), Halloween (25-31 Oct), New Year with the year's version (31 Dec-2 Jan), C_A Birthday (27 Nov) and ??? (1 Apr) — the shell splash always shows the label and cao-bootlogo generates the Plymouth variant that C_A Update puts in the theme and initramfs (it takes effect on the boot after an update; outside the dates the normal logo stays). Harmless Spotlight Pranks: typing _jeb makes all the colours cycle, searching delete Cao32 shows DO NOT DO THAT + DEVICE LOCKED as a joke (nothing is deleted or locked, Esc/button closes) and buttons run makes the button run away from the mouse 6 times and then lets you click. New Ctrl+Alt+Del screen: Processes, Force stop, Settings, Lock, Restart, Shut down, Sign out (Esc closes). Store as in the drawing: C-A Apps + Debian Store, with Minecraft (C_A Launcher), Pomodoro and Lunar Client at the top. Settings > C_A Update: Update available, Download and update, Advanced. Lock/login with wallpaper, clock and face already existed and stay. Proven with tests and real generation of the variants; still to confirm on a real PC (Ctrl+Alt+Del and Spotlight pranks)."
   },
   {
    "versao": "27.12.41",
@@ -76,7 +106,9 @@
    "titulo": "Versao 27.12.41 - Chamada Discord com audio (PipeWire/portal/microfone)",
    "descricao": "Chamada do Discord com audio. O Discord (Flatpak) abria e o device certo estava escolhido, mas a chamada nao funcionava: o manifesto ja pede pulseaudio+devices, por isso a falha estava na sessao - portal de permissoes (xdg-desktop-portal) nao arrancava com a sessao grafica, o socket PulseAudio nao era anunciado (PULSE_SERVER), a fonte predefinida podia ser um monitor (som do sistema em vez do microfone) e entrada/saida podiam estar silenciadas. Agora a sessao arranca PipeWire+WirePlumber+pipewire-pulse+portal, espera o socket e anuncia-o, e corre cao-audio preparar-sessao (corrige monitor->microfone sem mexer num microfone ja escolhido, desilencia). Novo comando cao-audio estado|discord: reinicia o som, garante permissoes do Flatpak do Discord (socket pulseaudio, devices, microfone no portal), desilencia e poe o microfone a 100%; botao em Definicoes > Som: Reparar chamada Discord. A Loja aplica as permissoes ja ao instalar o Discord e o C_A Update garante PipeWire completo+pactl+rtkit em instalacoes antigas. Provado em simulacao com pactl/flatpak falsos e testes; falta confirmar na chamada real - depois de atualizar, fecha o Discord por completo e abre outra vez (se continuar, desligar Krisp/cancelamento de eco nas definicoes de voz do Discord).",
    "canal": "stable",
-   "tag": "stable"
+   "tag": "stable",
+   "titulo_en": "Version 27.12.41 — Discord call with audio (PipeWire/portal/microphone)",
+   "descricao_en": "Discord call with audio. Discord (Flatpak) opened and the right device was chosen, but the call did not work: the manifest already asks for pulseaudio+devices, so the failure was in the session — the permissions portal (xdg-desktop-portal) did not start with the graphical session, the PulseAudio socket was not announced (PULSE_SERVER), the default source could be a monitor (system sound instead of the microphone) and input/output could be muted. Now the session starts PipeWire+WirePlumber+pipewire-pulse+portal, waits for the socket and announces it, and runs cao-audio preparar-sessao (fixes monitor->microphone without touching an already-chosen microphone, unmutes). New command cao-audio estado|discord: restarts sound, ensures the Discord Flatpak permissions (pulseaudio socket, devices, microphone in the portal), unmutes and sets the microphone to 100%; button in Settings > Sound: Repair Discord call. The Store applies the permissions already when installing Discord and C_A Update ensures full PipeWire+pactl+rtkit on old installs. Proven in simulation with fake pactl/flatpak and tests; still to confirm in a real call — after updating, close Discord completely and open it again (if it continues, turn off Krisp/echo cancellation in Discord voice settings)."
   },
   {
    "versao": "27.12.40",
@@ -84,7 +116,9 @@
    "titulo": "Versao 27.12.40 - Boot direto: Plymouth fechado com sudo (causa raiz da recuperacao)",
    "descricao": "Arranque direto ao desktop: causa raiz da recuperação eterna encontrada. O socket de comando do Plymouth é só de root, por isso 'plymouth --ping/quit' como utilizador cao falhava sempre em silêncio: o Plymouth nunca fechava, ficava a segurar o DRM/VT, o startx falhava em todas as tentativas (normal e seguro) e todos os arranques caíam no menu de recuperação — manual com ESC/Ctrl+Alt+F3/startx funcionava porque entretanto o Plymouth já tinha saído. Agora o cao-desktop deteta o Plymouth pelo processo, fecha-o com sudo -n (o cao tem NOPASSWD), espera ele sair mesmo antes do startx e regista o resultado no log em vez de esconder o erro; o mesmo no .bash_profile e no shell. O C_A Update passa também a sincronizar /etc/sudoers.d/cao (0440) para instalações antigas. Provado em simulação (plymouth falso que só fecha com sudo: antes startx falhava sempre, agora fecha e arranca) e testes; falta confirmar no PC real.",
    "canal": "stable",
-   "tag": "stable"
+   "tag": "stable",
+   "titulo_en": "Version 27.12.40 — Direct boot: Plymouth closed with sudo (root cause of recovery)",
+   "descricao_en": "Direct boot to the desktop: root cause of the eternal recovery found. Plymouth's command socket is root-only, so 'plymouth --ping/quit' as user cao always failed silently: Plymouth never closed, kept holding DRM/VT, startx failed on every attempt (normal and safe) and every boot fell into the recovery menu — manual with ESC/Ctrl+Alt+F3/startx worked because by then Plymouth had already exited. Now cao-desktop detects Plymouth by process, closes it with sudo -n (cao has NOPASSWD), waits for it to really exit before startx and logs the result instead of hiding the error; the same in .bash_profile and the shell. C_A Update now also syncs /etc/sudoers.d/cao (0440) to old installs. Proven in simulation (fake plymouth that only closes with sudo: before, startx always failed, now it closes and boots) and tests; still to confirm on a real PC."
   },
   {
    "versao": "27.12.39",
@@ -92,13 +126,17 @@
    "titulo": "Versao 27.12.39 - Loja sem apt lock preso + Discord real (Flathub)",
    "descricao": "Loja sem apt lock preso + Discord real do Flathub. Causa do lock: cada clique em Instalar na Loja lançava outro apt-get — o primeiro segurava o lock do dpkg (e podia ficar pendurado numa pergunta escondida de conffile/needrestart que ninguém via na janela) e os outros, incluindo o terminal, ficavam em 'Waiting for cache lock' sem fim. Agora: uma só instalação de cada vez (trava na Loja e botões desativados enquanto instala), espera pelo lock limitada a 3 minutos com aviso claro de quem o segura, sem perguntas escondidas, e apt-get update só quando as listas têm mais de 6 horas. Discord: deixou de ser web/Chromium — é a app real do Flathub (com.discordapp.Discord) na Loja e com cao-loja discord; o remoto flathub é adicionado sozinho (antes falhava com 'No remote refs found for flathub'), preparar o Flathub já não toca no apt se o flatpak existir, e o C_A Update garante flatpak + remoto Flathub também em instalações antigas. Provado em simulação com apt/flatpak falsos e testes; falta confirmar no PC real.",
    "canal": "stable",
-   "tag": "stable"
+   "tag": "stable",
+   "titulo_en": "Version 27.12.39 — Store without stuck apt lock + real Discord (Flathub)",
+   "descricao_en": "Store without a stuck apt lock + real Discord from Flathub. Cause of the lock: every Install click in the Store launched another apt-get — the first held the dpkg lock (and could hang on a hidden conffile/needrestart question nobody saw in the window) and the others, including the terminal, sat in 'Waiting for cache lock' forever. Now: one installation at a time (lock in the Store and buttons disabled while installing), lock wait limited to 3 minutes with a clear warning of who holds it, no hidden questions, and apt-get update only when the lists are over 6 hours old. Discord: no longer web/Chromium — it is the real Flathub app (com.discordapp.Discord) in the Store and with cao-loja discord; the flathub remote is added by itself (before it failed with 'No remote refs found for flathub'), preparing Flathub no longer touches apt if flatpak exists, and C_A Update ensures flatpak + Flathub remote on old installs too. Proven in simulation with fake apt/flatpak and tests; still to confirm on a real PC."
   },
   {
    "versao": "27.12.38",
    "build": 107,
    "titulo": "Versao 27.12.38 - Desligar/reiniciar ignora inibidores + instalador leve (Rufus)",
-   "descricao": "Desligar/reiniciar ignora os inibidores: quando o utilizador confirma Desligar ou Reiniciar, o C_A OS faz bypass dos inibidores das apps (loginctl/systemctl com -i, --ignore-inhibitors) em vez de cair para o terminal a pedir para escrever/fechar coisas por causa de uma app a correr. Se o utilizador quer desligar, desliga. O mesmo no reinício do C_A Update e na opção Reiniciar da recuperação. A confirmação Desligar/Reiniciar continua a aparecer antes (guarda o trabalho). Instalador leve na raiz do repositório: instalar-ca-os.bat (Windows, duplo clique) e instalar-ca-os.sh (Linux/Mac) descarregam a ISO oficial iso-latest, verificam o SHA-256 e guiam passo a passo o Rufus (Windows) ou balenaEtcher/Ventoy (Linux/Mac) para pôr a ISO numa pen — sem gravar a pen nem apagar discos sozinhos. A ISO da Release é de 18 dez, por isso depois de instalar é preciso C_A Update. O .bat ainda não foi corrido em Windows real. Provado em testes; falta confirmar no PC real."
+   "descricao": "Desligar/reiniciar ignora os inibidores: quando o utilizador confirma Desligar ou Reiniciar, o C_A OS faz bypass dos inibidores das apps (loginctl/systemctl com -i, --ignore-inhibitors) em vez de cair para o terminal a pedir para escrever/fechar coisas por causa de uma app a correr. Se o utilizador quer desligar, desliga. O mesmo no reinício do C_A Update e na opção Reiniciar da recuperação. A confirmação Desligar/Reiniciar continua a aparecer antes (guarda o trabalho). Instalador leve na raiz do repositório: instalar-ca-os.bat (Windows, duplo clique) e instalar-ca-os.sh (Linux/Mac) descarregam a ISO oficial iso-latest, verificam o SHA-256 e guiam passo a passo o Rufus (Windows) ou balenaEtcher/Ventoy (Linux/Mac) para pôr a ISO numa pen — sem gravar a pen nem apagar discos sozinhos. A ISO da Release é de 18 dez, por isso depois de instalar é preciso C_A Update. O .bat ainda não foi corrido em Windows real. Provado em testes; falta confirmar no PC real.",
+   "titulo_en": "Version 27.12.38 — Shutdown/restart ignores inhibitors + light installer (Rufus)",
+   "descricao_en": "Shutdown/restart ignores inhibitors: when the user confirms Shut down or Restart, C_A OS bypasses app inhibitors (loginctl/systemctl with -i, --ignore-inhibitors) instead of falling to the terminal asking to type/close things because of a running app. If the user wants to shut down, it shuts down. The same in the C_A Update reboot and the recovery Restart option. The Shut down/Restart confirmation still appears first (save your work). Light installer at the repository root: instalar-ca-os.bat (Windows, double-click) and instalar-ca-os.sh (Linux/Mac) download the official iso-latest ISO, verify the SHA-256 and guide step by step through Rufus (Windows) or balenaEtcher/Ventoy (Linux/Mac) to put the ISO on a stick — without writing the stick or erasing disks by themselves. The Release ISO is from 18 Dec, so after installing you need C_A Update. The .bat has not been run on real Windows yet. Proven in tests; still to confirm on a real PC."
   },
   {
    "versao": "27.12.37",
@@ -106,7 +144,9 @@
    "titulo": "Versao 27.12.37 - Auto-reparacao do arranque, textos a caber nas caixas, antivirus/ufw",
    "descricao": "Auto-reparação do arranque: quando algo dá erro, o OS corrige sozinho o que é seguro (lock/socket velhos do X, permissões de /tmp/.X11-unix, .Xauthority sem permissão afastado sem apagar, pastas de estado em falta, JSON corrompido afastado e recriado, ufw/ClamAV em falta) com o novo comando cao-autoreparar, tenta sempre iniciar o desktop (normal → seguro → normal → seguro, auto-reparando entre tentativas) e só depois, já no desktop, mostra nas notificações um resumo do que reparou/avisou. Textos a caber nas caixas: toast de notificação cresce com o texto e nunca sai do ecrã, centro de notificações com scroll e texto dentro das bordas do cartão, caixa de update responsiva e C_A Update nas Definições com descrição/botões dentro da coluna (botões em duas linhas). Antivírus/ufw corrigido: o Shield diz a verdade (ufw instalado/ativo/inativo, nunca 'em falta' quando existe; cao-antivirus reparar) e o C_A Update garante ufw+clamav também em instalações antigas. Provado em testes; falta confirmar no PC real.",
    "canal": "stable",
-   "tag": "stable"
+   "tag": "stable",
+   "titulo_en": "Version 27.12.37 — Boot self-repair, text fitting in boxes, antivirus/ufw",
+   "descricao_en": "Boot self-repair: when something errors, the OS fixes by itself what is safe (stale X lock/socket, /tmp/.X11-unix permissions, .Xauthority without permission moved aside without deleting, missing state folders, corrupted JSON moved aside and recreated, missing ufw/ClamAV) with the new cao-autoreparar command, always tries to start the desktop (normal → safe → normal → safe, self-repairing between attempts) and only then, already on the desktop, shows in notifications a summary of what it repaired/warned. Text fitting in boxes: notification toast grows with the text and never leaves the screen, notification centre with scroll and text inside the card borders, responsive update box and C_A Update in Settings with description/buttons inside the column (buttons in two rows). Antivirus/ufw fixed: Shield tells the truth (ufw installed/active/inactive, never 'missing' when it exists; cao-antivirus reparar) and C_A Update ensures ufw+clamav on old installs too. Proven in tests; still to confirm on a real PC."
   },
   {
    "versao": "27.12.36",
@@ -114,7 +154,9 @@
    "titulo": "Versao 27.12.36 - Terminal secreto, screensaver no terminal, updater icone 27, boot ultima linha, modo simples",
    "descricao": "Terminal completamente escondido: fora da dock, Launchpad, Spotlight, Definicoes e atalhos; so abre escrevendo exatamente cao-secret-terminal na pesquisa e Enter. Screensaver tambem no terminal fora do ambiente grafico: cao-screensaver --screensaver. Updater com icone liquido 27, descricao e botao Ajuda no site para atualizacoes.html. Boot mostra sempre a ultima linha real do arranque no canto inferior direito. Modo simples (Definicoes > Acessibilidade ou cao-simples ligar): so apps essenciais. Provado em testes; falta confirmar no PC real.",
    "canal": "stable",
-   "tag": "stable"
+   "tag": "stable",
+   "titulo_en": "Version 27.12.36 — Secret terminal, terminal screensaver, updater icon 27, boot last line, simple mode",
+   "descricao_en": "Terminal completely hidden: out of the dock, Launchpad, Spotlight, Settings and shortcuts; it only opens by typing exactly cao-secret-terminal in search and Enter. Screensaver also in the terminal outside the graphical desktop: cao-screensaver --screensaver. Updater with liquid icon 27, description and Help button on the site to atualizacoes.html. Boot always shows the real last boot line in the bottom-right corner. Simple mode (Settings > Accessibility or cao-simples ligar): only essential apps. Proven in tests; still to confirm on a real PC."
   },
   {
    "versao": "27.12.35",
@@ -122,7 +164,9 @@
    "titulo": "Versao 27.12.35 - Dock fixar/desafixar + recentes, so interessantes, um so Chrome (real)",
    "descricao": "Dock a serio: clique direito num icone (dock ou Launchpad) Fixar na dock / Remover da dock, com a app aberta ou fechada, guardado na config do utilizador; apps abertas nao fixas ficam na dock enquanto correm e depois como RECENTES (ate 3), que desaparecem apos 7 dias sem uso (clique direito Remover dos recentes). Por defeito a dock so traz essenciais, favoritas e apps instaladas realmente interessantes (Discord, Spotify, Steam, LibreOffice, VS Code, jogos, etc.) - extensoes, picom, Openbox, definicoes do sistema e afins ficam fora da dock (continuam no Launchpad e podem ser fixadas a mao). Chrome/Chromium arranjado: havia tres icones (Chrome que abria Chromium, Chromium e Chrome Web Store) e so pelo login Microsoft do Launcher se chegava ao Chrome real. Agora ha UM so icone de browser: abre o Google Chrome REAL primeiro (cao-chromium e cao-abrir preferem google-chrome-stable; o update instala o .deb oficial da Google se faltar) e o Chromium e so fallback, chamado Chromium, nunca Chrome. Entradas .desktop duplicadas do browser saem da lista e uma janela de browser aberta acende o ponto do icone unico em vez de criar outro. Provado em Xvfb/testes; falta confirmar no PC real.",
    "canal": "stable",
-   "tag": "stable"
+   "tag": "stable",
+   "titulo_en": "Version 27.12.35 — Dock pin/unpin + recents, only interesting ones, one single (real) Chrome",
+   "descricao_en": "Real dock: right-click an icon (dock or Launchpad) Pin to dock / Remove from dock, with the app open or closed, saved in the user config; open unpinned apps stay in the dock while running and then as RECENTS (up to 3), which disappear after 7 days unused (right-click Remove from recents). By default the dock only brings essentials, favourites and really interesting installed apps (Discord, Spotify, Steam, LibreOffice, VS Code, games, etc.) — extensions, picom, Openbox, system settings and the like stay out of the dock (they remain in the Launchpad and can be pinned by hand). Chrome/Chromium fixed: there were three icons (Chrome opening Chromium, Chromium and Chrome Web Store) and only via the Launcher Microsoft login did you reach real Chrome. Now there is ONE single browser icon: it opens real Google Chrome first (cao-chromium and cao-abrir prefer google-chrome-stable; the update installs Google's official .deb if missing) and Chromium is only a fallback, called Chromium, never Chrome. Duplicate browser .desktop entries leave the list and an open browser window lights the single icon's dot instead of creating another. Proven in Xvfb/tests; still to confirm on a real PC."
   },
   {
    "versao": "27.12.34",
@@ -130,7 +174,9 @@
    "titulo": "Versao 27.12.34 - Arranque: recuperacao apos update corrigida (seguro sem -config, Plymouth espera, cookie X)",
    "descricao": "Correcao do arranque preso em recuperacao DEPOIS do update (foto do Miguel 25 dez: o grafico falhava e caia sempre no menu). Causas: (1) a tentativa segura usava startx -config /tmp/..., que o Xorg recusa a utilizador nao-root - falhava sempre logo a nascer; e como apos falhas o arranque forcava SO o modo seguro, nunca mais saia da recuperacao. Seguro agora e GL por software sem config, e a ordem e seguro->normal (ou normal->seguro->normal), com pausa entre tentativas. (2) Corrida com o Plymouth: quit e startx logo a seguir, com o DRM/VT ainda ocupado; agora espera o Plymouth sair mesmo antes do X. (3) Cookie XAUTHORITY velho fazia os clientes dizerem que nao conseguiam ligar ao servidor X com o X vivo; o .xinitrc larga o cookie se sem ele ligar. Se mesmo assim falhar, o ecra de recuperacao mostra as ultimas linhas do log com o erro exato. Provado em simulacao/testes; falta confirmar no PC real.",
    "canal": "stable",
-   "tag": "stable"
+   "tag": "stable",
+   "titulo_en": "Version 27.12.34 — Boot: recovery after update fixed (safe without -config, Plymouth wait, X cookie)",
+   "descricao_en": "Fix for boot stuck in recovery AFTER the update (Miguel's photo 25 Dec: graphics failed and always fell into the menu). Causes: (1) the safe attempt used startx -config /tmp/..., which Xorg refuses for a non-root user — it always failed at birth; and since after failures boot forced ONLY safe mode, it never left recovery again. Safe is now software GL without config, and the order is safe->normal (or normal->safe->normal), with a pause between attempts. (2) Race with Plymouth: quit and startx right after, with DRM/VT still busy; now it waits for Plymouth to really exit before X. (3) A stale XAUTHORITY cookie made clients say they could not connect to the X server with X alive; .xinitrc drops the cookie if it connects without it. If it still fails, the recovery screen shows the last log lines with the exact error. Proven in simulation/tests; still to confirm on a real PC."
   },
   {
    "versao": "27.12.33",
@@ -138,7 +184,9 @@
    "titulo": "Versao 27.12.33 - Notificacoes com X, dock/lixo, instalador com autorizacao, login com blur",
    "descricao": "Notificacoes com botao X: o aviso emergente, o centro de notificacoes (sino da barra) e cada cartao tem ✕ para fechar/apagar; Escape fecha sempre (bind global) e clicar outra vez no sino tambem fecha. Dock arranjada: o lixo abre a pasta do lixo (nao a Home), mostra quantos itens tem, clique direito Esvaziar o lixo com confirmacao; as apps INSTALADAS (Debian/Flatpak/AppImage) passam a aparecer na dock com o icone real - antes ficavam atras das apps internas e nunca cabiam no limite - e a dock leva ate 24 apps encolhendo os icones. Instalador de qualquer executavel estilo Windows: abrir um ficheiro descarregado pelo Chrome (Transferencias) abre o cao-abrir, que mostra o pedido de autorizacao - ficheiro, origem, editor desconhecido/sem assinatura, SHA-256 e permissoes - antes de instalar/executar. Novos tipos: .rpm (alien), .snap, .flatpak, .bat/.cmd/.com (Wine), .run/.elf/binarios sem extensao (deteccao ELF/PE/shebang), .desktop, .7z/.tar.bz2; .deb pede a password de administrador numa janela visivel (pkexec/xterm). Login novo: boot -> bloqueio (wallpaper nitido) -> inicio de sessao com o MESMO wallpaper com blur, cara do utilizador (foto associada/iniciais) e utilizadores do PC; os widgets/desktop so arrancam depois de iniciar sessao. Provado em Xvfb/testes; falta confirmar no PC real.",
    "canal": "stable",
-   "tag": "stable"
+   "tag": "stable",
+   "titulo_en": "Version 27.12.33 — Notifications with X, dock/trash, installer with authorisation, login with blur",
+   "descricao_en": "Notifications with an X button: the popup notice, the notification centre (bar bell) and each card have ✕ to close/delete; Escape always closes (global bind) and tapping the bell again also closes. Dock fixed: trash opens the trash folder (not Home), shows how many items it has, right-click Empty trash with confirmation; INSTALLED apps (Debian/Flatpak/AppImage) now appear in the dock with the real icon — before they stayed behind the internal apps and never fit the limit — and the dock takes up to 24 apps shrinking the icons. Installer for any executable Windows-style: opening a file downloaded by Chrome (Downloads) opens cao-abrir, which shows the authorisation request — file, origin, unknown publisher/unsigned, SHA-256 and permissions — before installing/running. New types: .rpm (alien), .snap, .flatpak, .bat/.cmd/.com (Wine), .run/.elf/binaries without extension (ELF/PE/shebang detection), .desktop, .7z/.tar.bz2; .deb asks for the administrator password in a visible window (pkexec/xterm). New login: boot -> lock (sharp wallpaper) -> sign-in with the SAME wallpaper blurred, user face (linked photo/initials) and PC users; widgets/desktop only start after signing in. Proven in Xvfb/tests; still to confirm on a real PC."
   },
   {
    "versao": "27.12.32",
@@ -146,7 +194,9 @@
    "titulo": "Versao 27.12.32 - Arranque ja nao fica preso em recuperacao: desktop direto",
    "descricao": "Correcao do arranque preso em recuperacao: o contador de falhas do cao-recuperar so subia (normal+seguro contava 2 falhas num so arranque) e ninguem chamava o sucesso para o limpar, por isso a partir de 2 falhas todos os arranques iam diretos ao menu de recuperacao/terminal e o desktop nunca arrancava sozinho - era preciso sair do ecra de boot com ESC para o terminal, sempre. Agora: o arranque tenta SEMPRE o desktop primeiro (modo seguro se ja houve falhas) e o menu de recuperacao so aparece se o grafico falhar mesmo nesse arranque; quando o desktop desenha (shell) ou a sessao grafica termina bem (cao-desktop, menu opcao 1), o contador de falhas e limpo; e conta-se uma so falha por arranque. Instalacoes ja presas desbloqueiam sozinhas no primeiro arranque apos atualizar. Provado em simulacao com contador a 5 falhas (desktop arranca na mesma e contador limpa) e testes; falta confirmar no PC real.",
    "canal": "stable",
-   "tag": "stable"
+   "tag": "stable",
+   "titulo_en": "Version 27.12.32 — Boot no longer stuck in recovery: straight to desktop",
+   "descricao_en": "Fix for boot stuck in recovery: the cao-recuperar failure counter only went up (normal+safe counted 2 failures in one boot) and nobody called success to clear it, so from 2 failures every boot went straight to the recovery/terminal menu and the desktop never started by itself — you had to leave the boot screen with ESC to the terminal, always. Now: boot ALWAYS tries the desktop first (safe mode if there were failures) and the recovery menu only appears if graphics really fail on that boot; when the desktop draws (shell) or the graphical session ends well (cao-desktop, menu option 1), the failure counter is cleared; and only one failure counts per boot. Installs already stuck unlock by themselves on the first boot after updating. Proven in simulation with the counter at 5 failures (desktop boots anyway and the counter clears) and tests; still to confirm on a real PC."
   },
   {
    "versao": "27.12.31",
@@ -154,7 +204,9 @@
    "titulo": "Versao 27.12.31 - Arranque grafico: lock/socket velhos do X ja nao prendem o desktop",
    "descricao": "Correcao do arranque grafico: quando uma sessao X morria a meio (desligar a forca, update que reinicia, watchdog), ficavam em /tmp o lock e o socket velhos do servidor X e o arranque seguinte falhava a dizer que nao conseguia ligar ao servidor X / Server is already active for display 0, sem desktop. Agora o cao-desktop, antes de cada tentativa (normal e seguro), remove lock/socket velhos apenas quando nao ha Xorg vivo, garante /tmp/.X11-unix 1777, afasta um .Xauthority sem permissao (sem apagar) e espera o X anterior morrer mesmo antes da tentativa seguinte. Se mesmo assim falhar, regista as linhas (EE) do log do Xorg em /tmp/cao-desktop.log para diagnostico. O .xinitrc espera ate 5s que o X aceite ligacoes antes de abrir o shell. Provado em simulacao com lock/socket velhos e startx falso (limpeza + arranque ok) e com startx a falhar (normal+seguro, diagnostico EE, sem pendurar); falta confirmar no PC real.",
    "canal": "stable",
-   "tag": "stable"
+   "tag": "stable",
+   "titulo_en": "Version 27.12.31 — Graphical boot: stale X lock/socket no longer trap the desktop",
+   "descricao_en": "Graphical boot fix: when an X session died midway (forced shutdown, update that reboots, watchdog), the old X server lock and socket stayed in /tmp and the next boot failed saying it could not connect to the X server / Server is already active for display 0, with no desktop. Now cao-desktop, before each attempt (normal and safe), removes stale lock/socket only when no Xorg is alive, ensures /tmp/.X11-unix 1777, moves aside an .Xauthority without permission (without deleting) and waits for the previous X to really die before the next attempt. If it still fails, it logs the (EE) lines from the Xorg log in /tmp/cao-desktop.log for diagnosis. .xinitrc waits up to 5s for X to accept connections before opening the shell. Proven in simulation with stale lock/socket and fake startx (cleanup + boot ok) and with startx failing (normal+safe, EE diagnosis, no hanging); still to confirm on a real PC."
   },
   {
    "versao": "27.12.30",
@@ -162,7 +214,9 @@
    "titulo": "Versao 27.12.30 - Botao Guardar da palavra-passe visivel nas Definicoes",
    "descricao": "Correcao nas Definicoes: o cartao da palavra-passe do bloqueio de ecra (Contas e Controlo parental) passa a mostrar o botao Guardar bem visivel por baixo do campo, em vez de ficar espremido ao lado e desaparecer em janelas estreitas. Carregar Enter no campo tambem guarda. Ao guardar, o campo limpa e aparece a confirmacao. Provado em Xvfb com a janela real das Definicoes estreita; falta confirmar no PC real.",
    "canal": "stable",
-   "tag": "stable"
+   "tag": "stable",
+   "titulo_en": "Version 27.12.30 — Password Save button visible in Settings",
+   "descricao_en": "Settings fix: the lock-screen password card (Accounts and Parental control) now shows the Save button clearly below the field, instead of squeezed beside it and disappearing in narrow windows. Pressing Enter in the field also saves. On save, the field clears and the confirmation appears. Proven in Xvfb with the real narrow Settings window; still to confirm on a real PC."
   },
   {
    "versao": "27.12.29",
@@ -170,290 +224,376 @@
    "titulo": "Versao 27.12.29 - cao-update aplicar atualiza tudo + stable/unstable + opt-out",
    "descricao": "cao-update aplicar atualiza TUDO o que precisa: C_A OS + comandos cao* + C_A Launcher (cao-launcher atualizar) + pacotes ca-launcher/ca-os do repo APT C_A + apps Flatpak + patches de seguranca Debian, com resumo honesto de cada extra. Etiquetas stable/unstable: canal stable (defeito) so recebe updates com etiqueta stable; canal unstable (opt-in, cao-update canal unstable) recebe unstable primeiro e todos os stable. Opt-out total: cao-update updates desligar (canal nenhum) = nao recebe updates do C_A OS, Launcher nem apps C_A, nem verificar nem aplicar, ate voltar a ligar (cao-update updates ligar). Patches Debian manuais continuam possiveis. Provado em testes locais; falta confirmar no PC real.",
    "canal": "stable",
-   "tag": "stable"
+   "tag": "stable",
+   "titulo_en": "Version 27.12.29 — cao-update aplicar updates everything + stable/unstable + opt-out",
+   "descricao_en": "cao-update aplicar updates EVERYTHING that needs it: C_A OS + cao* commands + C_A Launcher (cao-launcher atualizar) + ca-launcher/ca-os packages from the C_A APT repo + Flatpak apps + Debian security patches, with an honest summary of each extra. Stable/unstable labels: the stable channel (default) only receives updates labelled stable; the unstable channel (opt-in, cao-update canal unstable) receives unstable first and all stable. Total opt-out: cao-update updates desligar (no channel) = receives no C_A OS, Launcher or C_A app updates, neither checking nor applying, until turned back on (cao-update updates ligar). Manual Debian patches remain possible. Proven in local tests; still to confirm on a real PC."
   },
   {
    "versao": "27.12.28",
    "build": 97,
    "titulo": "Versao 27.12.28 - Launcher Liquid Glass transparente + dock no canto do rato",
    "descricao": "Launcher Liquid Glass transparente + compositor: o C_A Launcher 2.0.2 passa a ser vidro translucido (janela nativa 90% opaca por defeito, ve-se o desktop atraves dela; interruptor e controlo 70-100% em Definicoes do Launcher, guardado na config). Para a transparencia ser real no C_A OS, a sessao grafica arranca o compositor picom (backend xrender, leve, sem blur pesado) e o C_A Update instala o picom em instalacoes existentes; sem compositor a janela cai para opaca sem crashar. Honesto: alpha da janela inteira (texto tambem translucido a 90%), sem blur de fundo tipo macOS. Provado em Xvfb (alpha 0.88 aplicado, janela real) e testes; falta confirmar no PC real apos reiniciar. E a dock revela-se encostando o rato a um canto inferior do ecra, mesmo dentro das apps (internas ou externas), sem F11: a dock sobe por cima da app e esconde-se ao afastar o rato.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.28 — Transparent Liquid Glass Launcher + dock at the mouse corner",
+   "descricao_en": "Transparent Liquid Glass Launcher + compositor: C_A Launcher 2.0.2 becomes translucent glass (native window 90% opaque by default, you see the desktop through it; switch and 70-100% control in Launcher Settings, saved in the config). For the transparency to be real in C_A OS, the graphical session starts the picom compositor (xrender backend, light, no heavy blur) and C_A Update installs picom on existing installs; without a compositor the window falls back to opaque without crashing. Honestly: whole-window alpha (text also translucent at 90%), no macOS-style background blur. Proven in Xvfb (alpha 0.88 applied, real window) and tests; still to confirm on a real PC after rebooting. And the dock reveals itself by pushing the mouse into a bottom screen corner, even inside apps (internal or external), without F11: the dock rises over the app and hides when the mouse moves away."
   },
   {
    "versao": "27.12.27",
    "build": 96,
    "titulo": "Versao 27.12.27 - Cao32 sem Tk (backend X11 direto)",
    "descricao": "Cao32 sem Tk: o backend do Cao32 passa a ser X11 direto (libX11 via ctypes, com Xft para fontes TrueType quando existe) - zero import tkinter no cao32 e no cao-bsod. O ecra azul do Cao triste e a janela demo sao desenhados pelo Cao32/X11; se o X11 nao abrir, o BSOD sai logo para o terminal em vez de ficar pendurado (ninguem fica preso). Honesto: o shell completo do desktop ainda corre sobre Tk por baixo ate migrar app a app para o Cao32 - nao e verdade que ja nao haja Tk em lado nenhum do OS. Provado em Xvfb (BSOD real desenhado + contagem a sair sozinha, e sem X11 sai com codigo 3); falta confirmar no PC real.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.27 — Cao32 without Tk (direct X11 backend)",
+   "descricao_en": "Cao32 without Tk: the Cao32 backend becomes direct X11 (libX11 via ctypes, with Xft for TrueType fonts when present) — zero import tkinter in cao32 and cao-bsod. The sad Cao blue screen and the demo window are drawn by Cao32/X11; if X11 does not open, the BSOD exits straight to the terminal instead of hanging (nobody gets stuck). Honestly: the full desktop shell still runs on Tk underneath until it migrates app by app to Cao32 — it is not true that there is no Tk anywhere in the OS yet. Proven in Xvfb (real BSOD drawn + countdown exiting by itself, and without X11 exits with code 3); still to confirm on a real PC."
   },
   {
    "versao": "27.12.26",
    "build": 95,
    "titulo": "Versao 27.12.26 - Cao32 + ecra azul do Cao triste",
    "descricao": "Cao32 + ecra azul do Cao triste: nasce o Cao32, a camada de janelas propria do C_A OS (como o Win32/DWM e a do Windows) - as apps pedem janelas/botoes/etiquetas/ciclo de mensagens ao Cao32, nao ao toolkit por baixo (honesto: backend inicial ainda Tk, shell completo ainda nao migrou; cao32 demo mostra uma janela Cao32). E quando o DESKTOP crasha (so no desktop, no terminal nao), aparece o ecra azul estilo Windows mas do Cao: cabeca do Cao_Atrevido triste, :(, codigo CAO_DESKTOP_CRASH, contagem de 10s para o desktop voltar sozinho, Enter volta ja, T sai para o terminal, R abre a recuperacao. Por confirmar no PC real.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.26 — Cao32 + sad Cao blue screen",
+   "descricao_en": "Cao32 + sad Cao blue screen: Cao32 is born, C_A OS's own window layer (like Windows Win32/DWM) — apps ask Cao32 for windows/buttons/labels/message loop, not the toolkit underneath (honestly: initial backend still Tk, full shell not migrated yet; cao32 demo shows a Cao32 window). And when the DESKTOP crashes (only on the desktop, not in the terminal), the Windows-style blue screen appears but Cao's: sad Cao_Atrevido head, :(, code CAO_DESKTOP_CRASH, 10s countdown for the desktop to come back by itself, Enter returns now, T exits to the terminal, R opens recovery. To confirm on a real PC."
   },
   {
    "versao": "27.12.25",
    "build": 94,
    "titulo": "Versao 27.12.25 - Manutencao do C_A Update",
    "descricao": "Manutencao do C_A Update: verificacao de updates mais robusta, canais de atualizacao revistos e numeracao interna de revisoes preparada. Sem mudancas visiveis para utilizadores normais. Por confirmar no PC real.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.25 — C_A Update maintenance",
+   "descricao_en": "C_A Update maintenance: more robust update checking, reviewed update channels and internal revision numbering prepared. No visible changes for normal users. To confirm on a real PC."
   },
   {
    "versao": "27.12.24",
    "build": 93,
    "titulo": "Versao 27.12.24 - Screensaver Cao DVD + Launcher mods compativeis",
    "descricao": "Screensaver Cao DVD: apos 5 minutos sem mexer no rato/teclado, ecra preto com a cabeca Cao_Atrevido a saltar de borda em borda tipo DVD, a mudar a cor do selo a cada batida; qualquer tecla ou movimento fecha. Comando cao-screensaver agora|ligar|desligar|minutos N. E o C_A Launcher 2.0.1 corrige os mods incompativeis da foto: Minecraft 26.3 usa Java 25 (runtime oficial Mojang descarregado se faltar, 1.21 continua Java 21), dependencias Modrinth obrigatorias instaladas (cloth-config do MoreCulling/FastQuit) e jars de outra versao (HUD 1.21 em 26.3) desativados antes de jogar em vez de rebentar com Incompatible mods. Por confirmar no PC real.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.24 — Cao DVD screensaver + compatible Launcher mods",
+   "descricao_en": "Cao DVD screensaver: after 5 minutes without touching mouse/keyboard, black screen with the Cao_Atrevido head bouncing edge to edge DVD-style, changing the badge colour on each hit; any key or movement closes it. Command cao-screensaver agora|ligar|desligar|minutos N. And C_A Launcher 2.0.1 fixes the incompatible mods from the photo: Minecraft 26.3 uses Java 25 (official Mojang runtime downloaded if missing, 1.21 stays Java 21), required Modrinth dependencies installed (cloth-config for MoreCulling/FastQuit) and jars from another version (HUD 1.21 on 26.3) disabled before playing instead of blowing up with Incompatible mods. To confirm on a real PC."
   },
   {
    "versao": "27.12.23",
    "build": 92,
    "titulo": "Versao 27.12.23 - Repositorio APT (sudo apt install ca-launcher)",
    "descricao": "Repositorio APT do C_A OS: sudo apt install ca-launcher (e ca-os). Pacotes .deb construidos por workflow a partir do codigo: ca-launcher 2.0.0 (janela nativa Tkinter sem HTML + motor, Bun oficial verificado na primeira utilizacao, Java 21 recomendado) e ca-os (meta que adiciona o repositorio as fontes APT e depende do ca-launcher; nao instala o SO inteiro, isso continua a ISO). Repo flat servido no GitHub Pages em /apt/; honesto: ainda sem assinatura GPG, por isso trusted=yes sobre HTTPS com hashes SHA-256 no indice. Provado localmente com apt update/download reais; falta o Miguel colar o workflow apt-repo.yml para os .deb serem construidos e publicados, e confirmar no PC real.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.23 — APT repository (sudo apt install ca-launcher)",
+   "descricao_en": "C_A OS APT repository: sudo apt install ca-launcher (and ca-os). .deb packages built by workflow from the code: ca-launcher 2.0.0 (native Tkinter window without HTML + engine, official Bun verified on first use, Java 21 recommended) and ca-os (meta that adds the repository to the APT sources and depends on ca-launcher; it does not install the whole OS, that is still the ISO). Flat repo served on GitHub Pages at /apt/; honestly: still without a GPG signature, hence trusted=yes over HTTPS with SHA-256 hashes in the index. Proven locally with real apt update/download; Miguel still needs to paste the apt-repo.yml workflow for the .deb files to be built and published, and to confirm on a real PC."
   },
   {
    "versao": "27.12.22",
    "build": 91,
    "titulo": "Versao 27.12.22 - Launcher nativo sem HTML",
    "descricao": "C_A Launcher 2.0.0 como aplicacao nativa normal, sem HTML: janela Tkinter propria com botoes pequenos (Inicio/Versoes/Servidores/Mods/Definicoes, JOGAR), sem browser, sem Chromium --app e sem servidor local. O cao-launcher passa a instalar native/gui.py e abre-o direto; o binario Linux tambem abre a mesma janela. Jogo original Mojang (download oficial SHA1, Fabric, otimizacao por defeito); conta Microsoft so no launcher oficial. Provado em Xvfb (janela real + binario compilado a abrir a janela); falta confirmar no PC real.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.22 — Native launcher without HTML",
+   "descricao_en": "C_A Launcher 2.0.0 as a normal native application, without HTML: its own Tkinter window with small buttons (Home/Versions/Servers/Mods/Settings, PLAY), no browser, no Chromium --app and no local server. cao-launcher now installs native/gui.py and opens it directly; the Linux binary also opens the same window. Original Mojang game (official SHA1 download, Fabric, optimisation by default); Microsoft account only in the official launcher. Proven in Xvfb (real window + compiled binary opening the window); still to confirm on a real PC."
   },
   {
    "versao": "27.12.21",
    "build": 90,
    "titulo": "Versao 27.12.21 - Definicoes/dock vazias corrigidas",
    "descricao": "Definicoes vazias + dock vazia, causa real encontrada: Canvas.lift() no Tkinter e tag_raise e rebentava sem argumento - a dock morria antes de desenhar as celulas e, como window() chamava _rebuild_dock, as Definicoes (e qualquer app) abriam vazias. Corrigido para tk.Misc.lift nos canvas da dock/desktop, window() isolado de falhas da dock e open_app com aviso em vez de janela vazia silenciosa. Reproduzido e provado em Xvfb: dock com botoes e Definicoes com conteudo; falta confirmar no PC real.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.21 — Empty Settings/dock fixed",
+   "descricao_en": "Empty Settings + empty dock, real cause found: Canvas.lift() in Tkinter is tag_raise and blew up without an argument — the dock died before drawing the cells and, since window() called _rebuild_dock, Settings (and any app) opened empty. Fixed to tk.Misc.lift on the dock/desktop canvases, window() isolated from dock failures and open_app with a warning instead of a silent empty window. Reproduced and proven in Xvfb: dock with buttons and Settings with content; still to confirm on a real PC."
   },
   {
    "versao": "27.12.20",
    "build": 89,
    "titulo": "Versao 27.12.20 - Dock nunca vazia + Launcher aplicacao",
    "descricao": "Dock nunca vazia + C_A Launcher como aplicacao: no desktop seguro/recovery a dock ficava uma barra sem icones (foto real). Agora os essenciais estao sempre na dock (Ficheiros, Definicoes/C_A Update, Terminal, Chromium, Pixlet-Go, C_A Launcher, Launchpad), em modo seguro so os essenciais, cada celula isolada, etiquetas com contraste do tema e, se a dock falhar, fallback simples de texto + nova tentativa - nunca barra vazia. E o C_A Launcher abre como aplicacao, nao como pagina web: janela propria (Chromium em modo --app, sem abas nem barra de endereco, perfil/classe proprios) servida localmente; ao fechar a janela o servidor local termina. Instalacao direta do binario Linux: cao-launcher descarrega o executavel nativo C_A-Launcher-linux-x64 da Release oficial do C_A-Launcher (SHA-256 verificado se houver SHA256SUMS.txt) e executa-o direto, sem Bun nem browser; enquanto nao houver Release publicada, cai automaticamente para a janela de aplicacao. Provado em testes, falta confirmar no PC real.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.20 — Dock never empty + Launcher as an application",
+   "descricao_en": "Dock never empty + C_A Launcher as an application: on the safe/recovery desktop the dock was a bar without icons (real photo). Now the essentials are always in the dock (Files, Settings/C_A Update, Terminal, Chromium, Pixlet-Go, C_A Launcher, Launchpad), in safe mode only the essentials, each cell isolated, labels with theme contrast and, if the dock fails, a simple text fallback + retry — never an empty bar. And the C_A Launcher opens as an application, not a web page: its own window (Chromium in --app mode, no tabs or address bar, own profile/class) served locally; closing the window ends the local server. Direct install of the Linux binary: cao-launcher downloads the native C_A-Launcher-linux-x64 executable from the official C_A-Launcher Release (SHA-256 verified if there is a SHA256SUMS.txt) and runs it directly, without Bun or browser; while there is no published Release, it falls back automatically to the application window. Proven in tests, still to confirm on a real PC."
   },
   {
    "versao": "27.12.19",
    "build": 88,
    "titulo": "Versao 27.12.19 - Wiki: problemas de arranque e recuperacao",
    "descricao": "Wiki com guias de arranque e recuperacao para qualquer PC: nova seccao Problemas de arranque e recuperacao no site e no OS (a mesma wiki nos dois lados), passo a passo - bootlogo preso, entrar em recovery mode (Shift/Esc ao ligar, Advanced options, Enter), desbloquear o disco encriptado (nao aparece nada ao escrever, Enter), ecra preto depois do bootlogo (Ctrl+Alt+F2, startx), letras estranhas/caixas ao premir Esc, atualizar a partir de recovery/terminal (sudo cao-update aplicar, reinicia sozinho) e desktop/janelas (Alt+Tab, dock/Launchpad restauram). Linguagem simples, sem mencionar nenhum modelo de computador.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.19 — Wiki: boot and recovery problems",
+   "descricao_en": "Wiki with boot and recovery guides for any PC: new Boot and recovery problems section on the site and in the OS (the same wiki on both sides), step by step — stuck bootlogo, entering recovery mode (Shift/Esc at power-on, Advanced options, Enter), unlocking the encrypted disk (nothing shows as you type, Enter), black screen after the bootlogo (Ctrl+Alt+F2, startx), strange letters/boxes when pressing Esc, updating from recovery/terminal (sudo cao-update aplicar, reboots by itself) and desktop/windows (Alt+Tab, dock/Launchpad restore). Simple language, without mentioning any computer model."
   },
   {
    "versao": "27.12.18",
    "build": 87,
    "titulo": "Versao 27.12.18 - Boot/Plymouth corrigido",
-   "descricao": "Boot corrigido (evidencia real OptiPlex): apos LUKS o bootlogo ficava minutos e o desktop nao arrancava, e Esc mostrava corrupcao/caixas. Causas: Plymouth vivo a segurar o DRM impedia o X (27.12.11) e o glifo unicode da seta nao existe na fonte do initramfs. Agora o Plymouth fecha ANTES do X com --retain-splash (liberta o DRM, mantem imagem ate ao primeiro desenho, sem preto), loading ASCII |/-\\ sem Rotate, fonte de consola (console-setup/kbd) para os detalhes do Esc lerem-se, e watchdog de 45s mata X/shell presos sem desenho e tenta modo seguro/recuperacao em vez de ficar preso. Provado em testes, falta confirmar no OptiPlex."
+   "descricao": "Boot corrigido (evidencia real OptiPlex): apos LUKS o bootlogo ficava minutos e o desktop nao arrancava, e Esc mostrava corrupcao/caixas. Causas: Plymouth vivo a segurar o DRM impedia o X (27.12.11) e o glifo unicode da seta nao existe na fonte do initramfs. Agora o Plymouth fecha ANTES do X com --retain-splash (liberta o DRM, mantem imagem ate ao primeiro desenho, sem preto), loading ASCII |/-\\ sem Rotate, fonte de consola (console-setup/kbd) para os detalhes do Esc lerem-se, e watchdog de 45s mata X/shell presos sem desenho e tenta modo seguro/recuperacao em vez de ficar preso. Provado em testes, falta confirmar no OptiPlex.",
+   "titulo_en": "Version 27.12.18 — Boot/Plymouth fixed",
+   "descricao_en": "Boot fixed (real OptiPlex evidence): after LUKS the bootlogo stayed for minutes and the desktop did not start, and Esc showed corruption/boxes. Causes: Plymouth alive holding DRM blocked X (27.12.11) and the unicode arrow glyph does not exist in the initramfs font. Now Plymouth closes BEFORE X with --retain-splash (frees DRM, keeps the image until the first draw, no black), ASCII loading |/-\\ without Rotate, console font (console-setup/kbd) so the Esc details are readable, and a 45s watchdog kills stuck X/shell without drawing and tries safe mode/recovery instead of staying stuck. Proven in tests, still to confirm on the OptiPlex."
   },
   {
    "versao": "27.12.17",
    "build": 86,
    "titulo": "Versao 27.12.17 - Dock sem defeito + restore",
-   "descricao": "Dock arranjada a serio (foto real do OptiPlex): etiquetas curtas que cabem na celula sem se sobreporem (Chrome/Pixlet/Launcher/Apps/Calc.), largura da dock calculada com TODAS as apps. Apps a correr aparecem na dock ate serem fechadas - internas abertas pelo Launchpad fora das fixas e externas (Minecraft/Lunar/Chromium) - e clicar na dock ou no Launchpad RESTAURA/foca a janela aberta (minimizada incluida) em vez de abrir outra copia; Launchpad mostra selo aberta/minimizada. Provado em testes, falta confirmar no OptiPlex."
+   "descricao": "Dock arranjada a serio (foto real do OptiPlex): etiquetas curtas que cabem na celula sem se sobreporem (Chrome/Pixlet/Launcher/Apps/Calc.), largura da dock calculada com TODAS as apps. Apps a correr aparecem na dock ate serem fechadas - internas abertas pelo Launchpad fora das fixas e externas (Minecraft/Lunar/Chromium) - e clicar na dock ou no Launchpad RESTAURA/foca a janela aberta (minimizada incluida) em vez de abrir outra copia; Launchpad mostra selo aberta/minimizada. Provado em testes, falta confirmar no OptiPlex.",
+   "titulo_en": "Version 27.12.17 — Dock without defects + restore",
+   "descricao_en": "Dock properly fixed (real OptiPlex photo): short labels that fit the cell without overlapping (Chrome/Pixlet/Launcher/Apps/Calc.), dock width calculated with ALL apps. Running apps appear in the dock until closed — internal ones opened by the Launchpad outside the pinned ones and external ones (Minecraft/Lunar/Chromium) — and clicking in the dock or Launchpad RESTORES/focuses the open window (minimised included) instead of opening another copy; the Launchpad shows an open/minimised badge. Proven in tests, still to confirm on the OptiPlex."
   },
   {
    "versao": "27.12.16",
    "build": 85,
    "titulo": "Versao 27.12.16 - Mickey Macumbas com IA",
    "descricao": "Mickey Macumbas com IA: identidade modificada (system prompt Mickey, comeca sempre Oh Oh!) via Pollinations Classic, IA gratuita sem login nem chave. Honesto: nao existe IA ilimitada gratis - o servico limita ~1 pedido/45s e 100 respostas/dia por IP; se falhar, limitar ou nao houver rede, responde automaticamente o bot local. Historico so neste aparelho, nada no Firebase, nao partilhes passwords/dados sensiveis com o servico externo. SW v36.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.16 — Mickey Macumbas with AI",
+   "descricao_en": "Mickey Macumbas with AI: modified identity (Mickey system prompt, always starts Oh Oh!) via Pollinations Classic, free AI without login or key. Honestly: there is no unlimited free AI — the service limits ~1 request/45s and 100 answers/day per IP; if it fails, limits or there is no network, the local bot answers automatically. History only on this device, nothing in Firebase, do not share passwords/sensitive data with the external service. SW v36."
   },
   {
    "versao": "27.12.15",
    "build": 84,
    "titulo": "Versao 27.12.15 - Emojis a cores no OS",
    "descricao": "Emojis a cores no OS: o Miguel nao via os emojis enviados (caixas vazias) porque so havia DejaVu. Nova fonte Noto Color Emoji (+ Noto core para simbolos) na imagem e instalada pelo C_A Update em instalacoes existentes, com regra fontconfig 99-cao-emoji.conf que poem Noto Color Emoji como fallback de emoji para sans/serif/monospace - Chromium/WhatsApp Web, apps e terminal passam a mostrar emojis a cores. Limite honesto: apps Tkinter antigas podem mostrar emoji a preto/branco ou caixa em alguns glifos; o browser mostra a cores. Falta confirmar no OptiPlex.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.15 — Colour emojis in the OS",
+   "descricao_en": "Colour emojis in the OS: Miguel could not see sent emojis (empty boxes) because there was only DejaVu. New Noto Color Emoji font (+ Noto core for symbols) in the image and installed by C_A Update on existing installs, with a fontconfig rule 99-cao-emoji.conf that puts Noto Color Emoji as the emoji fallback for sans/serif/monospace — Chromium/WhatsApp Web, apps and terminal now show colour emojis. Honest limit: old Tkinter apps may show emoji in black/white or a box for some glyphs; the browser shows colour. Still to confirm on the OptiPlex."
   },
   {
    "versao": "27.12.14",
    "build": 83,
    "titulo": "Versao 27.12.14 - C_A Launcher integrado no OS",
    "descricao": "C_A Launcher integrado no OS: icone novo C_A Launcher na dock/Launchpad e comando cao-launcher (abrir/instalar/atualizar/estado; outros argumentos passam para o Launcher, ex. --version/--check). No primeiro clique instala sozinho em ~/.local/share/cao/ca-launcher: descarrega o runtime Bun oficial (SHA-256 verificado contra o SHASUMS256.txt da release) e faz clone git do repo JeronymusAnonymus/C_A-Launcher, com progresso visivel numa janela; depois abre direto (splash A abrir... + interface local 127.0.0.1:47615 no Chromium). Entrada .desktop propria, sincronizada pelo C_A Update para instalacoes existentes. Java 21 ja vem na imagem. Limites honestos: primeiro clique precisa de rede e descarrega o Bun (binario grande, uma vez); login Microsoft so no launcher oficial, nunca pede a password; contas offline nao entram em servidores premium. Provado na VM: instalou Bun verificado + Launcher 1.8.0 (086a629), --version respondeu 1.8.0 e a interface serviu HTTP 200; falta confirmar no OptiPlex e o jogo a abrir.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.14 — C_A Launcher integrated into the OS",
+   "descricao_en": "C_A Launcher integrated into the OS: new C_A Launcher icon in the dock/Launchpad and cao-launcher command (open/install/update/status; other arguments pass to the Launcher, e.g. --version/--check). On first click it installs by itself in ~/.local/share/cao/ca-launcher: downloads the official Bun runtime (SHA-256 verified against the release SHASUMS256.txt) and git-clones the JeronymusAnonymus/C_A-Launcher repo, with visible progress in a window; then it opens directly (Opening... splash + local interface 127.0.0.1:47615 in Chromium). Its own .desktop entry, synced by C_A Update to existing installs. Java 21 already comes in the image. Honest limits: first click needs network and downloads Bun (large binary, once); Microsoft login only in the official launcher, it never asks for the password; offline accounts do not enter premium servers. Proven in the VM: installed verified Bun + Launcher 1.8.0 (086a629), --version answered 1.8.0 and the interface served HTTP 200; still to confirm on the OptiPlex and the game opening."
   },
   {
    "versao": "27.12.13",
    "build": 82,
    "titulo": "Versao 27.12.13 - Chromium sessao + passkeys",
    "descricao": "Chromium com sessao que fica iniciada + passkeys sem insistir: faltava o cofre de chaves da sessao (gnome-keyring/libsecret via D-Bus), por isso o Chromium nao guardava os cookies e a sessao nao iniciava. Agora a sessao grafica arranca D-Bus + gnome-keyring desbloqueado com o login (sem segunda palavra-passe), novo wrapper cao-chromium e a entrada unica (dock/Launchpad/ficheiros) com perfil persistente e --password-store=gnome-libsecret, e o update instala gnome-keyring/libsecret/xdg-desktop-portal em instalacoes existentes. Passkeys: o Chromium no Linux nao tem autenticador de plataforma (o aviso 'device nao suporta passkeys' e real) - deixa de insistir e cai para palavra-passe; passkey continua a precisar de chave USB ou telemovel, nao se finge suporte. Provado em testes, falta confirmar no OptiPlex: iniciar sessao, fechar e reabrir e continuar dentro.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.13 — Chromium session + passkeys",
+   "descricao_en": "Chromium with a session that stays signed in + passkeys without insisting: the session key vault was missing (gnome-keyring/libsecret via D-Bus), so Chromium did not keep cookies and the session did not sign in. Now the graphical session starts D-Bus + gnome-keyring unlocked with the login (no second password), new cao-chromium wrapper and the single entry (dock/Launchpad/files) with a persistent profile and --password-store=gnome-libsecret, and the update installs gnome-keyring/libsecret/xdg-desktop-portal on existing installs. Passkeys: Chromium on Linux has no platform authenticator (the 'device does not support passkeys' warning is real) — it stops insisting and falls back to password; a passkey still needs a USB key or phone, support is not faked. Proven in tests, still to confirm on the OptiPlex: sign in, close and reopen and stay in."
   },
   {
    "versao": "27.12.12",
    "build": 81,
    "titulo": "Versao 27.12.12 - Estatisticas de PCs no site",
    "descricao": "Estatisticas no site: quantos PCs usam C_A OS, contagem honesta e opt-in. Novo comando cao-estatisticas (estado/ligar/desligar/enviar): desligado por defeito; so se ligares e que envia um ID aleatorio anonimo + versao + mes para o Firebase (sem nome, sem conta, sem IP guardado por nos, sem hardware). O site mostra o numero de PCs registados assim, lido ao vivo; se ainda nao houver registos ou a leitura falhar, diz isso em vez de inventar. Regras RTDB novas (publicStats) para colar na Console.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.12 — PC statistics on the site",
+   "descricao_en": "Statistics on the site: how many PCs use C_A OS, honest opt-in count. New cao-estatisticas command (status/on/off/send): off by default; only if you turn it on does it send an anonymous random ID + version + month to Firebase (no name, no account, no IP stored by us, no hardware). The site shows the number of PCs registered this way, read live; if there are no records yet or the read fails, it says so instead of inventing. New RTDB rules (publicStats) to paste in the Console."
   },
   {
    "versao": "27.12.11",
    "build": 80,
    "titulo": "Versao 27.12.11 - Boot sem ecra preto",
    "descricao": "Boot sem ecra preto e mais rapido + desktop que nao morre: o watchdog ja nao fecha o bootlogo aos 30s enquanto o desktop tenta arrancar (180s e so sem cao-desktop/startx/Xorg/cao-shell); o Plymouth ja nao fecha antes do X nem no .xinitrc - fica ate ao shell desenhar o primeiro ecra com rato e fechar com --retain-splash; splash inicial imediato no shell antes de wallpaper/dock; supervisor no .xinitrc reabre o cao-shell se crashar (ate 10x) em vez de ecra preto; seccoes do desktop isoladas (uma a falhar nao mata as outras); arranque mais rapido (sem sleep do PipeWire, widgets adiados, splash 1800->700ms).",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.11 — Boot without black screen",
+   "descricao_en": "Boot without black screen and faster + desktop that does not die: the watchdog no longer closes the bootlogo at 30s while the desktop tries to start (180s and only without cao-desktop/startx/Xorg/cao-shell); Plymouth no longer closes before X nor in .xinitrc — it stays until the shell draws the first screen with mouse and closes with --retain-splash; immediate initial splash in the shell before wallpaper/dock; supervisor in .xinitrc reopens cao-shell if it crashes (up to 10x) instead of a black screen; desktop sections isolated (one failing does not kill the others); faster boot (no PipeWire sleep, deferred widgets, splash 1800->700ms)."
   },
   {
    "versao": "27.12.10",
    "build": 79,
    "titulo": "Versao 27.12.10 - Requisitos de hardware",
    "descricao": "Requisitos de hardware oficiais: minimo suportado amd64/x86_64, 2 nucleos, 2 GB RAM, 3 GB livres no disco (recomendado 4 nucleos, 4 GB RAM, 20 GB livres). O Dell OptiPlex 3010 do Miguel fica SUPORTADO. PCs nao suportados/obsoletos (32-bit, 1 nucleo, <2 GB RAM ou <3 GB livres) deixam de receber updates novos do C_A OS: o cao-update verifica o hardware antes de oferecer/aplicar (verificar/arranque/info/aplicar), explica as razoes e recusa o update - o sistema atual continua a funcionar e os patches de seguranca Debian continuam. Novo comando cao-update hardware (JSON). Detecao desconhecida nunca bloqueia, para nao haver falsos positivos. Requisitos vivem no VERSION.json (hardware_requirements), por isso futuras versoes podem subi-los.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.10 — Hardware requirements",
+   "descricao_en": "Official hardware requirements: minimum supported amd64/x86_64, 2 cores, 2 GB RAM, 3 GB free on disk (recommended 4 cores, 4 GB RAM, 20 GB free). Miguel's Dell OptiPlex 3010 stays SUPPORTED. Unsupported/obsolete PCs (32-bit, 1 core, <2 GB RAM or <3 GB free) stop receiving new C_A OS updates: cao-update checks the hardware before offering/applying (check/boot/info/apply), explains the reasons and refuses the update — the current system keeps working and Debian security patches continue. New cao-update hardware command (JSON). Unknown detection never blocks, so there are no false positives. Requirements live in VERSION.json (hardware_requirements), so future versions can raise them."
   },
   {
    "versao": "27.12.9",
    "build": 78,
    "titulo": "Versao 27.12.9 - Seta de loading no boot",
    "descricao": "Seta de loading no boot: por baixo da cabeca centrada no ecra preto aparece uma seta circular dourada a rodar sem parar (spinner Plymouth, SetRefreshFunction + Image.Rotate, 36 frames pre-renderizados) para se ver que o OS esta a arrancar e nao crashou - tambem durante o pedido de palavra-passe LUKS. Mantem a ultima linha pequena no canto inferior direito. O C_A Update sincroniza o tema e regenera o initramfs, por isso chega a instalacoes existentes sem ISO nova. Provado em testes/cartao, falta confirmar no OptiPlex.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.9 — Loading arrow at boot",
+   "descricao_en": "Loading arrow at boot: below the centred head on the black screen a golden circular arrow spins non-stop (Plymouth spinner, SetRefreshFunction + Image.Rotate, 36 pre-rendered frames) so you can see the OS is booting and did not crash — also during the LUKS password prompt. Keeps the small last line in the bottom-right corner. C_A Update syncs the theme and regenerates the initramfs, so it reaches existing installs without a new ISO. Proven in tests/card, still to confirm on the OptiPlex."
   },
   {
    "versao": "27.12.8",
    "build": 77,
    "titulo": "Versao 27.12.8 - Partilhar ecra + C_A Ponte",
    "descricao": "Partilhar ecra tipo WhatsApp + C_A Ponte: nova app Partilhar ecra no Launchpad - mostra o desktop inteiro ou SO UMA janela (cao-remoto janelas / partilhar --janela ID) a outro PC da rede de casa, SO VER por defeito (quem ve nao mexe; controlo so com --controlo explicito), PIN novo + aprovacao neste ecra, 1 pessoa, 30 min, nunca pela internet. E a funcao unica do C_A OS, C_A Ponte - o desktop que te segue: um clique embala ficheiros do Desktop, definicoes, area de transferencia e janelas abertas num ficheiro .caoponte (cao-ponte embalar); levas para outro C_A OS (pen/rede/email) e abres (cao-ponte abrir) - verifica checksums SHA-256 e repoe tudo numa pasta nova sem apagar nem sobrescrever nada, sem conta nem nuvem. Nunca embala Kapes/PIN/segredos, nunca executa nada do pacote; limite honesto: o pacote nao e encriptado e o screenshare e so rede local (VNC nao e TLS). Provado em testes/VM, falta confirmar no OptiPlex.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.8 — Screen sharing + C_A Ponte",
+   "descricao_en": "WhatsApp-style screen sharing + C_A Ponte: new Share screen app in the Launchpad — shows the whole desktop or JUST ONE window (cao-remoto janelas / partilhar --janela ID) to another PC on the home network, VIEW ONLY by default (the viewer cannot touch; control only with explicit --controlo), new PIN + approval on this screen, 1 person, 30 min, never over the internet. And C_A OS's unique feature, C_A Ponte — the desktop that follows you: one click packs Desktop files, settings, clipboard and open windows into a .caoponte file (cao-ponte embalar); take it to another C_A OS (stick/network/email) and open it (cao-ponte abrir) — it verifies SHA-256 checksums and restores everything into a new folder without deleting or overwriting anything, no account or cloud. It never packs Kapês/PIN/secrets, never runs anything from the package; honest limit: the package is not encrypted and screenshare is local network only (VNC is not TLS). Proven in tests/VM, still to confirm on the OptiPlex."
   },
   {
    "versao": "27.12.7",
    "build": 76,
    "titulo": "Versao 27.12.7 - Ficheiros, icones, lock e sons",
    "descricao": "Ficheiros e sons: cao-abrir abre/instala .appimage, .deb, .flatpakref, .tar.gz/.zip de apps, .exe/.msi via Wine (se existir, nem todos correm), .jar, imagens/PDF/audio/video/texto/Office/html com confirmacao antes de executar; associacoes MIME + icones (Chromium com icone e entrada propria, downloads abrem no cao-abrir). Ao abrir uma app aparece cartao 'A abrir...' em vez de terminal. Depois do bootlogo o OS entra sempre no lock screen. Sons originais gerados para tudo: boas-vindas ao ligar, lock screen, desbloquear (tres diferentes), clique, abrir/fechar, notificacao, erro, ligar/desligar, volume - cao-sons, toggle em Definicoes > Som. Provado em testes/VM, falta confirmar no OptiPlex.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.7 — Files, icons, lock and sounds",
+   "descricao_en": "Files and sounds: cao-abrir opens/installs .appimage, .deb, .flatpakref, .tar.gz/.zip of apps, .exe/.msi via Wine (if present, not all run), .jar, images/PDF/audio/video/text/Office/html with confirmation before running; MIME associations + icons (Chromium with its own icon and entry, downloads open in cao-abrir). Opening an app shows an 'Opening...' card instead of a terminal. After the bootlogo the OS always enters the lock screen. Original generated sounds for everything: welcome at power-on, lock screen, unlock (three different ones), click, open/close, notification, error, power on/off, volume — cao-sons, toggle in Settings > Sound. Proven in tests/VM, still to confirm on the OptiPlex."
   },
   {
    "versao": "27.12.6",
    "build": 75,
    "titulo": "Versão 27.12.6 — AutoBuild: permissões + IA externa",
    "descricao": "AutoBuild com permissoes e IA externa: ficheiro autobuild/permissions.json com allow_all/restrict/ask_all (allow_all ligado para teste). IA externa por defeito (chave so no secret); sem chave ou se falhar, cai para a fila offline. Gate de testes corrigido.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.6 — AutoBuild: permissions + external AI",
+   "descricao_en": "AutoBuild with permissions and external AI: autobuild/permissions.json file with allow_all/restrict/ask_all (allow_all on for testing). External AI by default (key only in the secret); without a key or if it fails, it falls back to the offline queue. Test gate fixed."
   },
   {
    "versao": "27.12.5",
    "build": 74,
    "titulo": "Versão 27.12.5 — Mickey Macumbas",
    "descricao": "Bot Mickey Macumbas nas Mensagens da app: conversa fixada depois da PAixel AI, respostas locais em portugues que comecam sempre por Oh Oh! (prefixo forcado no codigo, tambem ajuda/erros), historico so neste aparelho por conta - sem Firebase, sem regras novas, sem conta externa nem rede. Service worker v35: fecha e reabre a app para atualizar.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.5 — Mickey Macumbas",
+   "descricao_en": "Mickey Macumbas bot in the app Messages: pinned conversation after PAixel AI, local answers in Portuguese that always start with Oh Oh! (prefix forced in code, also help/errors), history only on this device per account — no Firebase, no new rules, no external account or network. Service worker v35: close and reopen the app to update."
   },
   {
    "versao": "27.12.4",
    "build": 73,
    "titulo": "Versão 27.12.4 — AutoBuild sem Puter",
-   "descricao": "AutoBuild sem Puter: fila offline de 3 para 28 ideias de risco baixo, escolhe a primeira nao aplicada; workflow corrigido em txt (o antigo estava em dry_run, nunca publicava). Puter/PAixel opcional e manual."
+   "descricao": "AutoBuild sem Puter: fila offline de 3 para 28 ideias de risco baixo, escolhe a primeira nao aplicada; workflow corrigido em txt (o antigo estava em dry_run, nunca publicava). Puter/PAixel opcional e manual.",
+   "titulo_en": "Version 27.12.4 — AutoBuild without Puter",
+   "descricao_en": "AutoBuild without Puter: offline queue from 3 to 28 low-risk ideas, picks the first not applied; corrected workflow in txt (the old one was in dry_run, never published). Puter/PAixel optional and manual."
   },
   {
    "versao": "27.12.3",
    "build": 72,
    "titulo": "Versão 27.12.3 — Dock arranjada + ISO semanal",
    "descricao": "Dock arranjada: deixa de ocupar a largura toda do ecra e passa a ter a largura do conteudo, centrada; icones encolhem em ecras pequenos (1024/1280) para nada ficar cortado, etiquetas truncadas com reticencias, celulas fixas para o hover ampliar sem empurrar os vizinhos, apps externas limitadas a 6 na dock. ISO nova de tempos em tempos: workflow semanal (segunda-feira) preparado em txt para o Miguel colar em .github/workflows/iso.yml - constroi e publica a ISO na Release iso-latest sozinho; ate colar, a ISO atual pode ser anterior (C_A Update atualiza depois de instalar). Provado em testes/Xvfb, falta confirmar no OptiPlex.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.3 — Dock fixed + weekly ISO",
+   "descricao_en": "Dock fixed: it no longer takes the whole screen width and now has the content width, centred; icons shrink on small screens (1024/1280) so nothing is cut, labels truncated with ellipses, fixed cells so hover magnifies without pushing neighbours, external apps limited to 6 in the dock. New ISO from time to time: weekly workflow (Monday) prepared in txt for Miguel to paste into .github/workflows/iso.yml — builds and publishes the ISO to the iso-latest Release by itself; until pasted, the current ISO may be older (C_A Update updates after installing). Proven in tests/Xvfb, still to confirm on the OptiPlex."
   },
   {
    "versao": "27.12.2",
    "build": 71,
    "titulo": "Versão 27.12.2 — Pixlet-Go é browser Python",
    "descricao": "Correcao Pixlet-Go: e o browser criado em Python pelo Miguel, nao um site. O icone Pixlet-Go do OS Linux deixou de abrir pixlet.netlify.app no Chromium e passa a lancar o browser Python verdadeiro: novo comando cao-pixlet-go (abrir/atualizar/estado/ajuda) instala/atualiza o codigo de MCAI14/Pixlet-Go num venv isolado em ~/.local/share/cao/pixlet-go, verifica hashes Git e lanca qt_browser.py, com progresso visivel no primeiro clique. A conta/site Pixlet (ligacao Premium/PAixel) e outra coisa e fica como esta. Limite honesto: primeiro clique descarrega dependencias Python grandes (PySide6/Chromium) e precisa de rede; confirmado em testes/VM, falta confirmar no OptiPlex.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.2 — Pixlet-Go is a Python browser",
+   "descricao_en": "Pixlet-Go correction: it is the browser created in Python by Miguel, not a site. The Pixlet-Go icon in the Linux OS no longer opens pixlet.netlify.app in Chromium and now launches the real Python browser: new cao-pixlet-go command (open/update/status/help) installs/updates the MCAI14/Pixlet-Go code in an isolated venv at ~/.local/share/cao/pixlet-go, verifies Git hashes and launches qt_browser.py, with visible progress on first click. The Pixlet account/site (Premium/PAixel link) is something else and stays as is. Honest limit: first click downloads large Python dependencies (PySide6/Chromium) and needs network; confirmed in tests/VM, still to confirm on the OptiPlex."
   },
   {
    "versao": "27.12.1",
    "build": 70,
    "titulo": "Versão 27.12.1 — Instalador Windows e Mac",
    "descricao": "Instalador do C_A OS para Windows e Mac (installer-app/, binario unico sem Python nem dependencias): descarrega a ISO oficial com progresso, verifica o SHA-256 e compara com o digest do GitHub quando existe, cria a pen de arranque com seguranca (so pens removiveis, nunca o disco do sistema, confirmacao escrita APAGAR, verificacao por leitura da pen no fim) e mostra o guia dual boot (backup, BitLocker, reduzir volume, Secure Boot, menu de arranque por marca, Mac Intel Option). Limites honestos: binarios nao assinados (SmartScreen/Gatekeeper avisam), escrever na pen pede administrador/password, ISO amd64 nao arranca em Mac Apple Silicon, e a ISO atual pode ser anterior a versao mais recente (o C_A Update atualiza depois de instalar).",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12.1 — Windows and Mac installer",
+   "descricao_en": "C_A OS installer for Windows and Mac (installer-app/, single binary without Python or dependencies): downloads the official ISO with progress, verifies the SHA-256 and compares with the GitHub digest when present, creates the boot stick safely (removable sticks only, never the system disk, written APAGAR confirmation, read-back verification of the stick at the end) and shows the dual-boot guide (backup, BitLocker, shrink volume, Secure Boot, boot menu by brand, Intel Mac Option). Honest limits: unsigned binaries (SmartScreen/Gatekeeper warn), writing to the stick asks for administrator/password, amd64 ISO does not boot on Apple Silicon Macs, and the current ISO may be older than the latest version (C_A Update updates after installing)."
   },
   {
    "versao": "27.12",
    "build": 69,
    "titulo": "Versão 27.12 — Kernel único 0.2: 100 coisas",
    "descricao": "kernel unico C_A 0.2 com 100 coisas: IDT/excecoes explicadas em PT, timer PIT 100 Hz, teclado por interrupcao com historico/Tab/Ctrl+C, heap kmalloc/kfree e paginas, ramfs (ls/cat/escreve/rm/cp/mv/wc/grep/head/tail/du), framebuffer 1024x768 (gfx, Bochs VBE/QEMU), apps no kernel (calc, notas, relogio RTC, cronometro, adivinha, dados, senha, primos), prompt e erros explicitos em portugues - lista completa no comando coisas e em kernel/README.md. Meta: tudo no kernel por fases; honesto, ainda NAO substitui o Debian, que continua omissao e fallback no GRUB; o C_A Update instala a entrada GRUB C_A Kernel 0.2 experimental. Crash grafico: opcoes aparecem automaticamente sem premir Enter. Terminal Debian/Linux mais explicito: prompt claro, comando ajuda, erros em PT com sugestao do comando parecido.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.12 — Single kernel 0.2: 100 things",
+   "descricao_en": "Single C_A kernel 0.2 with 100 things: IDT/exceptions explained in PT, PIT timer 100 Hz, interrupt keyboard with history/Tab/Ctrl+C, kmalloc/kfree heap and pages, ramfs (ls/cat/escreve/rm/cp/mv/wc/grep/head/tail/du), 1024x768 framebuffer (gfx, Bochs VBE/QEMU), in-kernel apps (calc, notes, RTC clock, stopwatch, guess, dice, password, primes), prompt and explicit errors in Portuguese — full list in the coisas command and in kernel/README.md. Goal: everything in the kernel in phases; honestly, it does NOT replace Debian yet, which stays the default and fallback in GRUB; C_A Update installs the experimental C_A Kernel 0.2 GRUB entry. Graphical crash: options appear automatically without pressing Enter. More explicit Debian/Linux terminal: clear prompt, ajuda command, errors in PT with a similar-command suggestion."
   },
   {
    "versao": "27.11.4",
    "build": 68,
    "titulo": "Versão 27.11.4 — Layers da skin",
    "descricao": "Layers da skin (outer layer): pré-visualização da skin completa com chapéu, casaco, mangas e calças ligáveis/desligáveis no perfil da app (canvas a partir da textura 64×64; skins legacy 64×32 suportadas) e avatar cabeça+chapéu. O mesmo no C_A Launcher (Home, contas e PWA).",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.11.4 — Skin layers",
+   "descricao_en": "Skin layers (outer layer): full skin preview with hat, jacket, sleeves and trousers toggleable in the app profile (canvas from the 64×64 texture; legacy 64×32 skins supported) and head+hat avatar. The same in the C_A Launcher (Home, accounts and PWA)."
   },
   {
    "versao": "27.11.3",
    "build": 67,
    "titulo": "Versão 27.11.3 — Canal Muse só para o Miguel",
    "descricao": "Canal Muse no site/app do C_A OS, só para o Miguel: nas Mensagens aparece a conversa privada «Muse · C_A AI» (só na conta admin dele, invisível para outros), onde ele escreve e a Muse responde na mesma conversa — para quando ele pedir falar por lá ou não responder há muito tempo noutro canal. Verificação regular por tarefa agendada da Muse, que lê e responde na sessão guardada dele (login normal, 2FA/Shield): sem token, password ou backdoor no repo. Regras Firestore novas (museMessages, 1178 linhas) para colar na Console.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.11.3 — Muse channel only for Miguel",
+   "descricao_en": "Muse channel on the C_A OS site/app, only for Miguel: in Messages the private “Muse · C_A AI” conversation appears (only on his admin account, invisible to others), where he writes and Muse answers in the same conversation — for when he asks to talk there or does not reply for a long time on another channel. Regular checking by Muse's scheduled task, which reads and answers in his saved session (normal login, 2FA/Shield): no token, password or backdoor in the repo. New Firestore rules (museMessages, 1178 lines) to paste in the Console."
   },
   {
    "versao": "27.11.2",
    "build": 66,
    "titulo": "Versão 27.11.2 — Liquid Glass por defeito",
-   "descricao": "Liquid Glass por defeito em todo o C_A OS: tema predefinido novo (configs antigas sem tema ou «escuro» migram; só «claro» explícito fica vidro claro) em shell, dock, barra de menus, janelas e apps — camadas de vidro, aro especular, refração e pílulas, com ícones «vidro líquido» já predefinidos. Honesto: no Tkinter/X11 é vidro simulado (sem blur real do compositor). Seletor em Personalização: Liquid Glass/Claro."
+   "descricao": "Liquid Glass por defeito em todo o C_A OS: tema predefinido novo (configs antigas sem tema ou «escuro» migram; só «claro» explícito fica vidro claro) em shell, dock, barra de menus, janelas e apps — camadas de vidro, aro especular, refração e pílulas, com ícones «vidro líquido» já predefinidos. Honesto: no Tkinter/X11 é vidro simulado (sem blur real do compositor). Seletor em Personalização: Liquid Glass/Claro.",
+   "titulo_en": "Version 27.11.2 — Liquid Glass by default",
+   "descricao_en": "Liquid Glass by default across C_A OS: new default theme (old configs without a theme or “dark” migrate; only explicit “light” stays light glass) in shell, dock, menu bar, windows and apps — glass layers, specular rim, refraction and pills, with “liquid glass” icons already default. Honestly: in Tkinter/X11 it is simulated glass (no real compositor blur). Selector in Personalisation: Liquid Glass/Light."
   },
   {
    "versao": "27.11.1",
    "build": 65,
    "titulo": "Versão 27.11.1 — update de teste",
    "descricao": "Update de teste 27.11.1 (build 65) para o Miguel confirmar no OptiPlex que o aviso/GUI do C_A Update funciona: selo TESTE na descrição. Correção permanente do arranque preso no Plymouth (evidência real no OptiPlex, 21 dez: plymouth-quit-wait a correr >4 min sem limite): novo drop-in plymouth-quit-wait.service.d/cao.conf torna a espera um no-op (/bin/true), sincronizado pelo updater e escrito por ensure_boot_splash, porque quem fecha o splash é o .xinitrc/cao-desktop — nunca mais espera para sempre. Comparação de versões com 3 partes verificada: 27.11.1 > 27.11.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.11.1 — test update",
+   "descricao_en": "Test update 27.11.1 (build 65) for Miguel to confirm on the OptiPlex that the C_A Update notice/GUI works: TEST badge in the description. Permanent fix for boot stuck in Plymouth (real OptiPlex evidence, 21 Dec: plymouth-quit-wait running >4 min with no limit): new plymouth-quit-wait.service.d/cao.conf drop-in makes the wait a no-op (/bin/true), synced by the updater and written by ensure_boot_splash, because who closes the splash is .xinitrc/cao-desktop — never waits forever again. 3-part version comparison verified: 27.11.1 > 27.11."
   },
   {
    "versao": "27.11",
    "build": 64,
    "titulo": "Versão 27.11",
-   "descricao": "Ficheiros e pastas no desktop: os itens de ~/Desktop aparecem como ícones no ambiente de trabalho, podes arrastá-los para qualquer sítio e a posição fica guardada entre sessões (~/.config/cao/desktop-positions.json). Duplo clique abre (pasta no Ficheiros, ficheiro na app certa/xdg-open); clique direito num ícone: Abrir, Renomear, Mover para o lixo (recuperável, com .trashinfo); clique direito no fundo: Nova pasta, Novo ficheiro, Atualizar desktop, Abrir pasta Desktop. Ícones por tipo, grelha inicial à esquerda sem tapar as apps nem a dock."
+   "descricao": "Ficheiros e pastas no desktop: os itens de ~/Desktop aparecem como ícones no ambiente de trabalho, podes arrastá-los para qualquer sítio e a posição fica guardada entre sessões (~/.config/cao/desktop-positions.json). Duplo clique abre (pasta no Ficheiros, ficheiro na app certa/xdg-open); clique direito num ícone: Abrir, Renomear, Mover para o lixo (recuperável, com .trashinfo); clique direito no fundo: Nova pasta, Novo ficheiro, Atualizar desktop, Abrir pasta Desktop. Ícones por tipo, grelha inicial à esquerda sem tapar as apps nem a dock.",
+   "titulo_en": "Version 27.11",
+   "descricao_en": "Files and folders on the desktop: ~/Desktop items appear as icons on the desktop, you can drag them anywhere and the position is saved between sessions (~/.config/cao/desktop-positions.json). Double-click opens (folder in Files, file in the right app/xdg-open); right-click an icon: Open, Rename, Move to trash (recoverable, with .trashinfo); right-click the background: New folder, New file, Refresh desktop, Open Desktop folder. Icons by type, initial grid on the left without covering apps or the dock."
   },
   {
    "versao": "27.10",
    "build": 63,
    "titulo": "Versão 27.10",
    "descricao": "Tradução para 200+ línguas e vantagens Premium no OS: catálogo com 208 línguas (código, nome, RTL), 45 com textos principais traduzidos (core) e o resto parcial com fallback honesto para inglês — sem afirmar tradução completa de todas as apps. Seletor com procura em Definições → Hora e idioma (cao-idiomas lista/procurar/definir/traduzir). Premium dentro do OS (cao-premium): Starter perfil+selo+tema extra; Premium cor, nome colorido + selo ★, temas/wallpapers exclusivos, jogo ppt e widgets Premium; Plus tudo + linha admin/AutoBuild (só Miguel). Grátis nunca bloqueado do essencial: apps, loja, updates stable, idiomas e segurança para todos.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.10",
+   "descricao_en": "Translation to 200+ languages and Premium perks in the OS: catalogue with 208 languages (code, name, RTL), 45 with main texts translated (core) and the rest partial with honest fallback to English — without claiming full translation of every app. Selector with search in Settings → Time and language (cao-idiomas lista/procurar/definir/traduzir). Premium inside the OS (cao-premium): Starter profile+badge+extra theme; Premium colour, coloured name + ★ badge, exclusive themes/wallpapers, rock-paper-scissors game and Premium widgets; Plus everything + admin/AutoBuild line (Miguel only). Free never locks the essentials: apps, store, stable updates, languages and security for everyone."
   },
   {
    "versao": "27.9",
    "build": 62,
    "titulo": "Versão 27.9",
    "descricao": "Linha de updates separada para o admin, só para o Miguel: canal admin (branch própria) só visível e ativável na conta dele (@cao_atrevido) no C_A Update — é por esta linha que chegam updates só dele, como o AutoBuild em papel. Updates marcados admin_only nunca são mostrados nem instalados noutras contas, que ficam no stable. Qualquer computador com C_A OS pode digitalizar a folha, mas a linha admin não. Opt-in e reversível (cao-update canal admin|stable). Limite honesto: o repo é público, por isso o código da linha admin não é secreto — a separação é quem vê/recebe pelo updater, não esconder código. Novo wallpaper alternativo «The inspiration» (foto do cão do Miguel), selecionável em Personalização.",
-   "canal": "stable"
+   "canal": "stable",
+   "titulo_en": "Version 27.9",
+   "descricao_en": "Separate update line for the admin, only for Miguel: admin channel (its own branch) only visible and activatable on his account (@cao_atrevido) in C_A Update — updates just for him arrive through this line, like paper AutoBuild. Updates marked admin_only are never shown or installed on other accounts, which stay on stable. Any computer with C_A OS can scan the sheet, but the admin line cannot. Opt-in and reversible (cao-update canal admin|stable). Honest limit: the repo is public, so the admin-line code is not secret — the separation is who sees/receives via the updater, not hiding code. New alternative wallpaper “The inspiration” (photo of Miguel's dog), selectable in Personalisation."
   },
   {
    "versao": "27.8",
    "build": 61,
    "titulo": "Versão 27.8",
-   "texto": "AutoBuild em papel só para o Miguel (@cao_atrevido): imprimir/pedir a folha e aplicar a decisão só na conta dele, invisível e recusado para outros (sem bypass por config). Qualquer computador com C_A OS pode digitalizar/ler a folha, mas a decisão só é válida com código emitido para o Miguel, uso único, 24h. Fechado bypass admin_only=false e entradas AutoBuild escondidas de não-admins. Uma folha por proposta em todos os PCs do Miguel: registo de impressão sincronizado (pasta sync/Firestore), outro PC vê já impressa e não imprime outra."
+   "texto": "AutoBuild em papel só para o Miguel (@cao_atrevido): imprimir/pedir a folha e aplicar a decisão só na conta dele, invisível e recusado para outros (sem bypass por config). Qualquer computador com C_A OS pode digitalizar/ler a folha, mas a decisão só é válida com código emitido para o Miguel, uso único, 24h. Fechado bypass admin_only=false e entradas AutoBuild escondidas de não-admins. Uma folha por proposta em todos os PCs do Miguel: registo de impressão sincronizado (pasta sync/Firestore), outro PC vê já impressa e não imprime outra.",
+   "titulo_en": "Version 27.8",
+   "texto_en": "Paper AutoBuild only for Miguel (@cao_atrevido): print/request the sheet and apply the decision only on his account, invisible and refused for others (no config bypass). Any computer with C_A OS can scan/read the sheet, but the decision is only valid with a code issued for Miguel, single use, 24h. Closed admin_only=false bypass and AutoBuild entries hidden from non-admins. One sheet per proposal across all of Miguel's PCs: synchronised print record (sync folder/Firestore), another PC sees it already printed and does not print another."
   },
   {
    "versao": "27.7",
    "build": 60,
    "titulo": "Versão 27.7",
-   "texto": "AutoBuild em papel só para o Miguel (@cao_atrevido): imprimir/pedir e aplicar só na conta dele. Qualquer C_A OS pode digitalizar/ler a folha, decisão só com código emitido para ele, 24h, uso único."
+   "texto": "AutoBuild em papel só para o Miguel (@cao_atrevido): imprimir/pedir e aplicar só na conta dele. Qualquer C_A OS pode digitalizar/ler a folha, decisão só com código emitido para ele, 24h, uso único.",
+   "titulo_en": "Version 27.7",
+   "texto_en": "Paper AutoBuild only for Miguel (@cao_atrevido): print/request and apply only on his account. Any C_A OS can scan/read the sheet, decision only with a code issued for him, 24h, single use."
   },
   {
    "versao": "27.6",
    "build": 59,
    "titulo": "Versão 27.6",
-   "texto": "Página de download redesenhada (ISO direta, requisitos, 5 passos) + instalar em discos não-GPT (MBR/BIOS antigo): apagar mantendo MBR, dual-boot no espaço livre e partição escolhida, GRUB no MBR. Limites: MBR não arranca em firmware só-UEFI nem passa de 2 TiB."
+   "texto": "Página de download redesenhada (ISO direta, requisitos, 5 passos) + instalar em discos não-GPT (MBR/BIOS antigo): apagar mantendo MBR, dual-boot no espaço livre e partição escolhida, GRUB no MBR. Limites: MBR não arranca em firmware só-UEFI nem passa de 2 TiB.",
+   "titulo_en": "Version 27.6",
+   "texto_en": "Redesigned download page (direct ISO, requirements, 5 steps) + install on non-GPT disks (MBR/old BIOS): erase keeping MBR, dual-boot in free space and chosen partition, GRUB in the MBR. Limits: MBR does not boot on UEFI-only firmware nor go beyond 2 TiB."
   },
   {
    "versao": "27.5",
    "build": 58,
    "titulo": "Versão 27.5",
-   "texto": "cao-rapido: diagnostico de arranque so de leitura (servicos lentos, unidades falhadas, apps de arranque, disco) + sitemap/paginas indexaveis verificados e corrigidos no site."
+   "texto": "cao-rapido: diagnostico de arranque so de leitura (servicos lentos, unidades falhadas, apps de arranque, disco) + sitemap/paginas indexaveis verificados e corrigidos no site.",
+   "titulo_en": "Version 27.5",
+   "texto_en": "cao-rapido: read-only boot diagnosis (slow services, failed units, startup apps, disk) + sitemap/indexable pages verified and fixed on the site."
   },
   {
    "versao": "27.4",
    "build": 57,
    "titulo": "Versão 27.4",
-   "texto": "Arranque só bootlogo, sem terminal: GRUB escondido timeout 0, kernel/systemd silenciosos, Plymouth até ao desktop. Shift/Esc mostra recuperação."
+   "texto": "Arranque só bootlogo, sem terminal: GRUB escondido timeout 0, kernel/systemd silenciosos, Plymouth até ao desktop. Shift/Esc mostra recuperação.",
+   "titulo_en": "Version 27.4",
+   "texto_en": "Bootlogo-only boot, no terminal: hidden GRUB timeout 0, silent kernel/systemd, Plymouth until the desktop. Shift/Esc shows recovery."
   },
   {
    "versao": "27.3",
    "build": 56,
    "titulo": "Versão 27.3",
-   "texto": "Backlog: Simon e Reflexo offline na app (cache v32) + acessibilidade no OS (texto, contraste, cursor, reduzir movimento)."
+   "texto": "Backlog: Simon e Reflexo offline na app (cache v32) + acessibilidade no OS (texto, contraste, cursor, reduzir movimento).",
+   "titulo_en": "Version 27.3",
+   "texto_en": "Backlog: Simon and Reflex offline in the app (cache v32) + accessibility in the OS (text, contrast, cursor, reduce motion)."
   }
  ],
  "versao": "27.12.52",

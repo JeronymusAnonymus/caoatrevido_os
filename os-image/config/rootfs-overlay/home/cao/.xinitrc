@@ -1,7 +1,21 @@
 #!/bin/sh
 # Sessão gráfica C_A OS: Openbox por baixo do shell do C_A
 # (dock/menus/Launchpad estilo Tahoe). Sair do shell termina o X.
-export LANG=pt_PT.UTF-8
+# Lingua da sessao: escolha guardada em ~/.config/cao/idioma.json
+# (Definições > Hora e idioma / cao-idiomas definir). pt -> pt_PT,
+# en e restantes -> en_GB (shell completo em PT/EN; outras linguas
+# usam o shell em ingles). Sem escolha: respeita um LANG ja posto
+# (ex.: live/instalador em ingles) e so depois cai para pt_PT.
+CAO_IDIOMA=""
+if [ -f "$HOME/.config/cao/idioma.json" ]; then
+    CAO_IDIOMA=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('codigo',''))" "$HOME/.config/cao/idioma.json" 2>/dev/null || echo "")
+fi
+case "$CAO_IDIOMA" in
+    pt*) export LANG=pt_PT.UTF-8 ;;
+    ?*)  export LANG=en_GB.UTF-8 ;;
+    *)   export LANG="${LANG:-pt_PT.UTF-8}" ;;
+esac
+export LC_ALL="$LANG"
 # 27.12.44: apps/portal detetam o desktop C_A, nao generico.
 export XDG_CURRENT_DESKTOP=C_A
 export DESKTOP_SESSION=cao

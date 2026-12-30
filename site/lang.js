@@ -1,11 +1,13 @@
-// Per-account language for the C_A OS site.
+// Language catalogue for the C_A OS site.
 //
-// Portuguese ("pt") is the default and the language everything was
-// written in; English ("en") is the second language. The setting
-// follows the account — it lives in Firestore at
-// users/{uid}/settings/preferences ("language" field) — so the same
-// user sees the same language on the site, in the terminal and on
-// the desktop.
+// Portuguese ("pt") is the language everything was written in;
+// English ("en") is the second language. Which one a visitor sees
+// is decided by cao-lang.js before first paint: manual PT/EN
+// choice (shared localStorage key) > account preference
+// (Firestore users/{uid}/settings/preferences "language", applied
+// by app.js only with no manual choice) > browser locale (pt*
+// browsers get PT, everyone else EN). This file only holds the
+// keyed strings and applies them to [data-i18n] elements.
 //
 // One string per key, in both languages. Static text is applied
 // with data-i18n attributes (and data-i18n-placeholder for input
@@ -274,7 +276,7 @@ export const STRINGS = {
     // Language (account tab, next to the notification centre).
     language_title: "Idioma",
     language_text:
-      "O idioma segue a tua conta: muda aqui e o terminal e o ambiente de trabalho seguem. O idioma predefinido é o português.",
+      "O idioma segue a tua conta: muda aqui e o terminal e o ambiente de trabalho seguem. Sem escolha manual, o site segue o idioma do browser (português para browsers pt, inglês para os outros); o seletor PT/EN no topo manda neste browser.",
     language_label: "Idioma da conta",
     language_saved: "Idioma guardado.",
     language_not_saved: "Não foi possível guardar o idioma. Tenta novamente.",
@@ -596,7 +598,7 @@ export const STRINGS = {
     // Language (account tab, next to the notification centre).
     language_title: "Language",
     language_text:
-      "The language follows your account: change it here and the terminal and desktop follow. The default language is Portuguese.",
+      "The language follows your account: change it here and the terminal and desktop follow. With no manual choice, the site follows the browser language (Portuguese for pt browsers, English for others); the PT/EN selector at the top wins in this browser.",
     language_label: "Account language",
     language_saved: "Language saved.",
     language_not_saved: "Could not save the language. Try again.",

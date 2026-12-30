@@ -97,12 +97,27 @@ def catalog():
              "cobertura": "core"} for c in CORE]
 
 
+def _detected():
+    # Sem escolha guardada: deteta do LANG/LC_ALL como o shell
+    # (pt* -> pt, en*/outro -> en).
+    env = (os.environ.get("LC_ALL")
+           or os.environ.get("LANG") or "").strip().lower()
+    return "pt" if env.startswith("pt") else "en"
+
+
 def current():
     try:
-        code = json.loads(CONFIG.read_text()).get("codigo", "pt")
+        code = json.loads(CONFIG.read_text()).get("codigo", "")
     except Exception:
-        code = "pt"
-    return code if any(l["codigo"] == code for l in catalog()) else "pt"
+        code = ""
+    if not code:
+        code = _detected()
+    return code if any(l["codigo"] == code for l in catalog()) else "en"
+
+
+def _en(code=None):
+    """Mensagens da CLI em ingles salvo escolha portuguesa."""
+    return not str(code or current()).lower().startswith("pt")
 
 
 def info(code):
@@ -131,7 +146,8 @@ def main(argv):
             for l in langs:
                 print(f"{l['codigo']:<4} {l['nome']:<28} "
                       f"{'RTL' if l['rtl'] else 'LTR'}  {l['cobertura']}")
-            print(f"Total: {len(langs)} linguas "
+            word = "languages" if _en() else "linguas"
+            print(f"Total: {len(langs)} {word} "
                   f"({sum(1 for l in langs if l['cobertura']=='core')} core, "
                   f"{sum(1 for l in langs if l['rtl'])} RTL)")
         return 0
@@ -141,22 +157,47 @@ def main(argv):
                 or term in l["nome"].lower()]
         for l in hits:
             print(f"{l['codigo']}  {l['nome']}  {l['cobertura']}")
-        print(f"{len(hits)} resultado(s)")
+        print(f"{len(hits)} "
+              f"{'result(s)' if _en() else 'resultado(s)'}")
         return 0 if hits else 1
     if cmd == "definir":
         code = argv[2].lower() if len(argv) > 2 else ""
         lang = info(code)
         if not lang:
-            print(f"Lingua desconhecida: {code}. Usa: cao-idiomas lista")
+            if _en(code or None):
+                print(f"Unknown language: {code}. "
+                      "Use: cao-idiomas lista")
+            else:
+                print(f"Lingua desconhecida: {code}. "
+                      "Usa: cao-idiomas lista")
             return 1
         CONFIG.parent.mkdir(parents=True, exist_ok=True)
         CONFIG.write_text(json.dumps(
             {"codigo": code, "rtl": lang["rtl"]}, ensure_ascii=False))
-        print(f"Idioma: {lang['nome']} ({code}, "
-              f"{'RTL' if lang['rtl'] else 'LTR'}, {lang['cobertura']})"
-              f" — {translate('ola', code)}!")
+        if _en(code):
+            print(f"Language: {lang['nome']} ({code}, "
+                  f"{'RTL' if lang['rtl'] else 'LTR'}, "
+                  f"{lang['cobertura']})"
+                  f" — {translate('ola', code)}!")
+            print("Applies after restarting the desktop "
+                  "(sign out and back in).")
+            if code != "en":
+                print("Honest note: the desktop shell is fully "
+                      "translated in Portuguese and English; other "
+                      "languages use the English shell with core "
+                      "words in the chosen language.")
+        else:
+            print(f"Idioma: {lang['nome']} ({code}, "
+                  f"{'RTL' if lang['rtl'] else 'LTR'}, "
+                  f"{lang['cobertura']})"
+                  f" — {translate('ola', code)}!")
+            print("Aplica-se ao reiniciar o ambiente grafico "
+                  "(terminar sessao e voltar a entrar).")
         if lang["cobertura"] != "core":
-            print("Nota honesta: pacote parcial; textos principais "
+            print("Honest note: partial pack; main texts fall back "
+                  "to English until a core translation exists."
+                  if _en(code) else
+                  "Nota honesta: pacote parcial; textos principais "
                   "caem para ingles ate haver traducao core.")
         return 0
     if cmd == "traduzir":
@@ -168,9 +209,16 @@ def main(argv):
     if cmd == "estado":
         code = current()
         lang = info(code) or {}
-        print(f"Idioma atual: {lang.get('nome', code)} ({code}, "
-              f"{'RTL' if lang.get('rtl') else 'LTR'}, "
-              f"{lang.get('cobertura', '?')}) de {len(langs)} linguas")
+        if _en(code):
+            print(f"Current language: {lang.get('nome', code)} "
+                  f"({code}, {'RTL' if lang.get('rtl') else 'LTR'}, "
+                  f"{lang.get('cobertura', '?')}) of {len(langs)} "
+                  "languages")
+        else:
+            print(f"Idioma atual: {lang.get('nome', code)} ({code}, "
+                  f"{'RTL' if lang.get('rtl') else 'LTR'}, "
+                  f"{lang.get('cobertura', '?')}) de {len(langs)} "
+                  "linguas")
         print(" · ".join(translate(k, code) for k in
                           ("ola", "definicoes", "ficheiros", "apps",
                            "procurar", "atualizar")))

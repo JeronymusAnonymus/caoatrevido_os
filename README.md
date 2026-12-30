@@ -3,8 +3,11 @@
 A free, bootable Linux operating system by **C_A Studios**
 (Cao_Atrevido), honestly based on **Debian 13**.
 
-- **Current version: 27.12.52 build 121** — ISO boots with
+- **Current version: 27.12.53 build 122** — ISO boots with
   **Secure Boot on** (Microsoft-signed shim + Debian-signed GRUB).
+- **Full English translation (27.12.53):** website/app auto-detect
+  browser language (non-Portuguese → English, PT/EN selector on every
+  page) and the OS desktop speaks English (Settings → Time & language).
 - **Website / download:** https://jeronymusanonymus.github.io/caoatrevido_os/
 - **ISO:** https://github.com/JeronymusAnonymus/caoatrevido_os/releases/download/iso-latest/cao-os-0.1-amd64.iso
 - **C_A Launcher** (Minecraft, 3.0.10 + HUD 1.7.0):

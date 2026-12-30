@@ -6721,15 +6721,20 @@ function applyThemePreference(preference) {
   }
 }
 
-function applyLanguagePreference(language) {
+function applyLanguagePreference(language, options) {
   currentLanguage = normalizeAppLanguage(language);
   applyAppLanguage(currentLanguage);
   const select = $("language-select");
   if (select) select.value = currentLanguage;
-  try {
-    localStorage.setItem(LANGUAGE_CACHE_KEY, currentLanguage);
-  } catch (error) {
-    // Cache is best-effort; the account preference still saves.
+  // Only a manual choice writes the shared cache key; the
+  // detected locale and the account preference must not turn
+  // into a fake manual choice (manual > account > locale).
+  if (!options || options.cache !== false) {
+    try {
+      localStorage.setItem(LANGUAGE_CACHE_KEY, currentLanguage);
+    } catch (error) {
+      // Cache is best-effort; the account preference still saves.
+    }
   }
   if (currentUser) {
     // Dates, relative times and presence labels are rendered
@@ -6753,7 +6758,13 @@ async function loadPreferences() {
     );
     const data = snapshot.exists() ? snapshot.data() : {};
     applyThemePreference(data.theme);
-    applyLanguagePreference(data.language);
+    // A manual PT/EN choice on this device wins over the account.
+    if (window.CAO_LANG_SOURCE !== "saved") {
+      applyLanguagePreference(data.language, { cache: false });
+      if (typeof window.caoApplyLanguage === "function") {
+        window.caoApplyLanguage(currentLanguage);
+      }
+    }
   } catch (error) {
     // Offline / rules not published: keep the cached surface
     // preference and never block sign-in.
@@ -6787,7 +6798,17 @@ $("theme-select").addEventListener("change", (event) => {
 });
 $("language-select").addEventListener("change", (event) => {
   applyLanguagePreference(event.target.value);
+  if (typeof window.caoSetLanguage === "function") {
+    window.caoSetLanguage(currentLanguage);
+  }
   void savePreferences();
+});
+// Nav/auth PT/EN selector (cao-lang.js, visible without an
+// account): manual local choice; it does not rewrite the account
+// preference by itself.
+document.addEventListener("cao-language", (event) => {
+  const lang = event.detail && event.detail.lang;
+  if (lang && lang !== currentLanguage) applyLanguagePreference(lang);
 });
 darkSchemeQuery.addEventListener("change", () => {
   if (currentThemePreference === "auto") {
@@ -6795,14 +6816,19 @@ darkSchemeQuery.addEventListener("change", () => {
   }
 });
 
-// Cached preference first (the inline script already set
-// data-theme before paint; this syncs selectors + dictionary).
+// Detected language first: cao-lang.js already decided before
+// paint (manual choice, else browser locale — non-pt browsers
+// land in English). The account preference reconciles after
+// sign-in only when there is no manual choice.
 try {
   applyThemePreference(localStorage.getItem(THEME_CACHE_KEY));
-  applyLanguagePreference(localStorage.getItem(LANGUAGE_CACHE_KEY));
+  applyLanguagePreference(
+    window.CAO_LANG || localStorage.getItem(LANGUAGE_CACHE_KEY),
+    { cache: false }
+  );
 } catch (error) {
   applyThemePreference("auto");
-  applyLanguagePreference("pt");
+  applyLanguagePreference(window.CAO_LANG || "pt", { cache: false });
 }
 
 // ---------- Jogo do galo multijogador ----------

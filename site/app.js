@@ -2357,7 +2357,9 @@ onAuthStateChanged(auth, (user) => {
     renderLinkedAccounts();
     renderPremium();
     if (contaGestao) contaGestao.setUser(null);
-    setSiteLanguage("pt");
+    // Sign-out keeps the visitor language (manual choice or
+    // browser locale, decided by cao-lang.js) — never force PT.
+    setSiteLanguage(window.CAO_LANG || "pt");
     return;
   }
   void runSiteGate(user, openAccount);
@@ -2396,13 +2398,15 @@ function openAccount(user) {
 }
 
 // ---------- Language ----------
-// The account's language (Portuguese by default) follows the user
-// between the site, the terminal and the desktop. It lives in
-// Firestore at users/{uid}/settings/preferences ("language"), and
-// the site reads it when the session starts and writes it from the
-// selector on the account page. Until the draft rules are published
-// the read/write fails and the site stays in Portuguese — nothing
-// blocks, nothing crashes.
+// Precedence (30 Dec 2026): manual PT/EN choice (nav selector, no
+// account needed, localStorage "cao-app-language" shared with the
+// app) > account preference (Firestore
+// users/{uid}/settings/preferences "language", written from the
+// selector on the account page) > browser locale (pt* -> PT,
+// anything else -> EN). cao-lang.js decides before first paint and
+// exposes window.CAO_LANG / window.CAO_LANG_SOURCE ("saved" when a
+// manual choice exists); the account preference is applied only
+// when there is no manual choice, so it never overrides one.
 let currentLanguage = "pt";
 let currentTheme = "auto";
 
@@ -2451,13 +2455,22 @@ async function loadLanguagePreference() {
     );
     if (snapshot.exists()) {
       const data = snapshot.data();
-      if (typeof data.language === "string") {
-        setSiteLanguage(data.language);
+      if (
+        typeof data.language === "string" &&
+        window.CAO_LANG_SOURCE !== "saved"
+      ) {
+        // Soft-apply: phrase pass + selector follow the account
+        // language without writing the manual-choice key.
+        if (typeof window.caoApplyLanguage === "function") {
+          window.caoApplyLanguage(data.language);
+        } else {
+          setSiteLanguage(data.language);
+        }
       }
       applySiteTheme(data.theme);
     }
   } catch (error) {
-    // Unpublished rules / offline: stay in Portuguese, silently.
+    // Unpublished rules / offline: keep the detected language.
   }
 }
 
@@ -2470,7 +2483,13 @@ async function setLanguagePreference(code) {
       doc(db, "users", currentUser.uid, "settings", "preferences"),
       { language, theme: currentTheme, updatedAt: serverTimestamp() }
     );
-    setSiteLanguage(language);
+    // Account selector = also the manual choice on this browser:
+    // persist the shared key and run the phrase pass.
+    if (typeof window.caoSetLanguage === "function") {
+      window.caoSetLanguage(language);
+    } else {
+      setSiteLanguage(language);
+    }
     if (statusEl) {
       statusEl.textContent = tSite("language_saved", currentLanguage);
     }
@@ -2515,10 +2534,20 @@ on("theme-select", "change", (event) => {
   void setThemePreference(event.target.value);
 });
 
-// The page starts in Portuguese; a signed-in session switches to
-// the account's language as soon as the preference is read. The
-// theme starts from the cache the inline script already applied.
-setSiteLanguage("pt");
+// The page starts in the language cao-lang.js detected before
+// paint (manual choice, else browser locale); a signed-in session
+// then applies the account preference only if there is no manual
+// choice. The nav PT/EN selector (cao-lang.js) switches live.
+// The theme starts from the cache the inline script applied.
+setSiteLanguage(window.CAO_LANG || "pt");
+document.addEventListener("cao-language", (event) => {
+  const lang = event.detail && event.detail.lang;
+  if (lang && lang !== currentLanguage) setSiteLanguage(lang);
+  if (wikiPages.length) {
+    renderWikiList(($("wiki-search") || {}).value || "");
+    if (wikiCurrentId) showWikiPage(wikiCurrentId);
+  }
+});
 try {
   applySiteTheme(
     localStorage.getItem("cao-site-theme") ||
@@ -2543,6 +2572,9 @@ function wikiPageMatches(page, query) {
     page.title,
     page.summary,
     page.body,
+    page.title_en || "",
+    page.summary_en || "",
+    page.body_en || "",
     (page.tags || []).join(" "),
   ]
     .join(" ")
@@ -2557,7 +2589,10 @@ function renderWikiList(query) {
   const visible = wikiPages.filter((page) => wikiPageMatches(page, query));
   if (visible.length === 0) {
     const item = document.createElement("li");
-    item.textContent = "Nenhuma página corresponde à procura.";
+    item.textContent =
+      currentLanguage === "en"
+        ? "No page matches your search."
+        : "Nenhuma página corresponde à procura.";
     listEl.append(item);
     return;
   }
@@ -2565,7 +2600,8 @@ function renderWikiList(query) {
     const item = document.createElement("li");
     const link = document.createElement("a");
     link.href = `wiki.html?page=${encodeURIComponent(page.id)}`;
-    link.textContent = page.title;
+    link.textContent =
+      currentLanguage === "en" && page.title_en ? page.title_en : page.title;
     link.addEventListener("click", (event) => {
       event.preventDefault();
       showWikiPage(page.id);
@@ -2573,7 +2609,10 @@ function renderWikiList(query) {
     });
     const summary = document.createElement("p");
     summary.className = "wiki-summary";
-    summary.textContent = page.summary;
+    summary.textContent =
+      currentLanguage === "en" && page.summary_en
+        ? page.summary_en
+        : page.summary;
     item.append(link, summary);
     if (page.tags && page.tags.length > 0) {
       const tags = document.createElement("p");
@@ -2598,13 +2637,20 @@ function showWikiPage(pageId) {
   const titleEl = $("wiki-detail-title");
   const metaEl = $("wiki-detail-meta");
   const bodyEl = $("wiki-detail-body");
-  if (titleEl) titleEl.textContent = page.title;
+  if (titleEl)
+    titleEl.textContent =
+      currentLanguage === "en" && page.title_en ? page.title_en : page.title;
   if (metaEl) {
-    metaEl.textContent = `Atualizada em ${page.updated} · ${
-      page.kind === "erro" ? "Erro" : "Guia"
-    }`;
+    metaEl.textContent =
+      currentLanguage === "en"
+        ? `Updated on ${page.updated} · ${page.kind === "erro" ? "Error" : "Guide"}`
+        : `Atualizada em ${page.updated} · ${
+            page.kind === "erro" ? "Erro" : "Guia"
+          }`;
   }
-  if (bodyEl) bodyEl.textContent = page.body;
+  if (bodyEl)
+    bodyEl.textContent =
+      currentLanguage === "en" && page.body_en ? page.body_en : page.body;
   detailEl.hidden = false;
   updateWikiReportForm();
 }
@@ -2642,7 +2688,12 @@ async function loadWiki() {
     const requested = new URLSearchParams(window.location.search).get("page");
     if (requested) showWikiPage(requested);
   } catch (error) {
-    showError(errorEl, "Não foi possível carregar a wiki. Tenta recarregar a página.");
+    showError(
+      errorEl,
+      currentLanguage === "en"
+        ? "Could not load the wiki. Try reloading the page."
+        : "Não foi possível carregar a wiki. Tenta recarregar a página."
+    );
   }
 }
 
