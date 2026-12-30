@@ -2547,6 +2547,8 @@ class Shell:
             # Só o Cao_Atrevido vê o AutoBuild (dock/Launchpad/
             # Spotlight passam todos por apps()).
             base.insert(14, ("autobuild", "⬢", "AutoBuild"))
+            # Painel do Dono: idem, só para o Miguel.
+            base.insert(15, ("dono", "♛", "Painel do Dono"))
         todas = [a for a in base + self._third_party_apps() if a[0]!="terminal" and "terminal" not in a[2].lower()]
         if simple_mode_enabled():
             keep=set(SIMPLE_APPS); todas=[a for a in todas if a[0] in keep]
@@ -3769,6 +3771,8 @@ class Shell:
     def open_app(self, app_id):
         if app_id == "autobuild" and not is_admin():
             return  # não existe para quem não é o Cao_Atrevido
+        if app_id == "dono" and not is_admin():
+            return  # Painel do Dono: idem, só o Miguel
         # Fase 19: controlos parentais (allowlist/horario/limite).
         ok, motivo = _parental_check(_parental_load(), app_id)
         if not ok:
@@ -14932,6 +14936,49 @@ def app_noter(self):
 Shell._fase7_start = _fase7_start
 Shell._start_desktop_widgets = _start_desktop_widgets
 
+def app_dono(self):
+    """Painel do Dono (cao-dono): estado do PC e acoes de lista
+    fechada. So para o Miguel (@cao_atrevido); para os outros
+    a app nem aparece (apps()/open_app())."""
+    if not is_admin():
+        return
+    body = self.window("dono", "Painel do Dono", 820, 600)
+    if body is None:
+        return
+    self._app_header(body, "dono", "Painel do Dono — só para ti",
+                     pady=(14, 4))
+    out = tk.Text(body, bg="#141418", fg=TEXT, height=22,
+                  font=("DejaVu Sans Mono", 11), borderwidth=0,
+                  wrap="word")
+    out.pack(fill="both", expand=True, padx=16, pady=4)
+    def run_cli(*args):
+        try:
+            r = subprocess.run(["cao-dono", *args],
+                               capture_output=True, text=True,
+                               timeout=180)
+            return (r.stdout + r.stderr).strip()
+        except Exception as exc:
+            return f"Erro: {exc}"
+    def show(text):
+        out.delete("1.0", "end"); out.insert("1.0", text)
+    def refresh():
+        show(run_cli("estado"))
+    row = tk.Frame(body, bg=GLASS_BG)
+    row.pack(fill="x", padx=16, pady=8)
+    for label, args in (
+            ("↻ Estado", ("estado",)),
+            ("♛ Registar esta conta", ("registar",)),
+            ("⏹ Parar remoto", ("acao", "parar-remoto")),
+            ("⇩ Verificar update", ("acao", "verificar-update")),
+            ("≣ Registo", ("registo",))):
+        btn = tk.Label(row, text=label, bg=GLASS_LIGHT, fg=TEXT,
+                       cursor="hand2", font=("DejaVu Sans", 12))
+        btn.pack(side="left", padx=4, ipadx=10, ipady=8)
+        btn.bind("<Button-1>",
+                 lambda e, a=args: show(run_cli(*a)))
+    refresh()
+
+
 def app_autobuild(self):
     """C_A AutoBuild: o OS propõe melhorias a si mesmo (fase 8).
 
@@ -16108,6 +16155,7 @@ Shell.app_mensagens = app_mensagens
 Shell.app_encrypter = app_encrypter
 Shell.app_noter = app_noter
 Shell.app_autobuild = app_autobuild
+Shell.app_dono = app_dono
 Shell.app_explorer = app_explorer
 Shell.app_memorias = app_memorias
 Shell.app_personalizacao = app_personalizacao

@@ -1,0 +1,847 @@
+#!/usr/bin/env python3
+"""cao-controlo - Controlo do dono do C_A OS (27.12.54).
+
+Cada utilizador controla o SEU PC a partir da app/site C_A, com
+a SUA conta: a app escreve comandos em
+users/{uid}/remoteCommands e este servico, a correr no OS, le
+so os comandos da propria conta dirigidos a este deviceId e
+executa SO uma lista fixa de acoes seguras (allowlist). Nunca
+executa texto livre, nunca abre shell com dados da rede.
+(O painel admin do Miguel e outra coisa: cao-dono/admin.html,
+so dele. Isto aqui e por utilizador, cada um no seu PC.)
+
+Seguranca:
+- Emparelhamento explicito no PC: `cao-controlo entrar` pede
+  email + palavra-passe (sem eco; a palavra-passe NUNCA fica
+  guardada). Fica so o refresh token + uid + deviceId em
+  ~/.config/cao/controlo.json (chmod 600), como o
+  cao-pixelcloud faz com a sessao dele.
+- So comandos pending para este deviceId, com menos de 10
+  minutos, executados uma vez cada (os ids executados ficam
+  registados localmente ANTES de executar, por isso uma falha
+  de rede no ack nunca repete um reiniciar/desligar).
+- Dispositivo revogado (ou removido) no Shield => para de
+  executar, desliga o servico e sai. Registar/heartbeat nunca
+  escreve revoked/trusted: um PC nao se des-revoga sozinho.
+- Acoes destrutivas (reiniciar/desligar/instalar updates)
+  exigem confirmacao na app: confirm == nome do dispositivo
+  (o nome registado no Shield, verificado outra vez aqui).
+- O resultado de cada comando volta para a app
+  (status done/failed/expired + result ate 500 chars +
+  completedAt), por PATCH com updateMask (type/targetDeviceId/
+  createdAt nunca mudam, como as regras exigem).
+
+Comandos: entrar [email] | ligar | desligar | estado |
+          daemon | sair
+Sem emparelhamento e sem `ligar`, nada corre (opt-in a serio).
+"""
+import datetime
+import getpass
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+# Identificadores PUBLICOS da app web (os mesmos do site e do
+# cao-pixelcloud), nao sao segredos: quem protege os comandos
+# sao as regras do servidor (so o dono le/escreve a sua area).
+FIREBASE = {"apiKey": "AIzaSyA6F4G0yVFWNEaynsfDBM9qVbPWqc0bzrM",
+            "projectId": "pixelcloudarchive"}
+CONFIG_DIR = Path.home() / ".config" / "cao"
+MAX_COMMAND_AGE_S = 600          # 10 minutos, depois expira
+POLL_S = 20
+HEARTBEAT_S = 300                # lastSeen no Shield, 5 em 5 min
+MAX_SEEN_IDS = 200
+
+
+def state_path():
+    custom = os.environ.get("CAO_CONTROLO_STATE", "").strip()
+    return Path(custom) if custom else CONFIG_DIR / "controlo.json"
+
+
+# Allowlist: tipo -> (descricao PT, precisa_confirmacao)
+ALLOWLIST = {
+    "ping": ("Testar ligacao", False),
+    "status": ("Estado do PC (versao, disco, bateria, uptime)", False),
+    "check-updates": ("Verificar updates", False),
+    "install-pending": ("Instalar fila da Loja", False),
+    "sync": ("Sincronizar PixelCloud", False),
+    "lock": ("Bloquear ecra", False),
+    "message": ("Mostrar mensagem no PC", False),
+    "find": ("Encontrar o PC (som + aviso)", False),
+    "screenshot-note": ("Pedir captura (o dono confirma no PC)", False),
+    "apply-updates": ("Instalar updates (reinicia no fim)", True),
+    "restart": ("Reiniciar o PC", True),
+    "shutdown": ("Desligar o PC", True),
+}
+# Ack ANTES de executar: reiniciar/desligar pode matar o daemon
+# antes do PATCH; o resultado diz que o pedido foi aceite.
+PRE_ACK = {"apply-updates", "restart", "shutdown"}
+
+
+class ControloError(Exception):
+    """Erro mostravel ao utilizador."""
+
+
+class OfflineError(ControloError):
+    """Sem rede/servidor: tenta outra vez no proximo poll."""
+
+
+# ---------- estado local (600) ----------
+
+def load_state(path=None):
+    try:
+        data = json.loads((path or state_path()).read_text(
+            encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_state(state, path=None):
+    path = path or state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(state, ensure_ascii=False),
+                   encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+    return path
+
+
+def device_id(state):
+    if not state.get("deviceId"):
+        state["deviceId"] = "cao-" + uuid.uuid4().hex[:16]
+    return state["deviceId"]
+
+
+def device_name(state):
+    return str(state.get("deviceName") or platform.node()
+               or "C_A OS")[:80]
+
+
+def os_version():
+    for candidate in ("/usr/share/cao/VERSION.json",
+                      "os-image/VERSION.json"):
+        try:
+            return str(json.loads(Path(candidate).read_text(
+                encoding="utf-8")).get("version") or "")
+        except Exception:
+            continue
+    return ""
+
+
+def rfc3339(epoch=None):
+    moment = datetime.datetime.fromtimestamp(
+        time.time() if epoch is None else epoch,
+        tz=datetime.timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_timestamp(value):
+    """ISO/RFC3339 do Firestore (timestampValue) -> epoch, ou
+    None. Aceita tambem numero (epoch) para testes/legado."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    if not isinstance(value, str) or not value:
+        return None
+    text = value.replace("Z", "+00:00")
+    try:
+        moment = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=datetime.timezone.utc)
+    return moment.timestamp()
+
+
+def command_created_epoch(cmd):
+    # A app grava createdAt = serverTimestamp() (timestampValue
+    # no REST). createdAtEpoch nunca e gravado pela app atual;
+    # aceita-se so como legado/teste.
+    epoch = parse_timestamp(cmd.get("createdAt"))
+    if epoch is None:
+        epoch = parse_timestamp(cmd.get("createdAtEpoch"))
+    return epoch
+
+
+def command_is_valid(cmd, my_device, now=None, my_device_name=None):
+    """Puro/testavel: decide se um comando pode executar.
+    Devolve (ok, motivo). Motivo 'expirado' e especial: o
+    daemon marca expired em vez de failed."""
+    now = time.time() if now is None else now
+    if cmd.get("status") != "pending":
+        return False, "nao pendente"
+    if cmd.get("targetDeviceId") != my_device:
+        return False, "outro dispositivo"
+    ctype = cmd.get("type")
+    if ctype not in ALLOWLIST:
+        return False, "tipo fora da allowlist"
+    created = command_created_epoch(cmd)
+    if created is None:
+        return False, "sem data de criacao valida"
+    if created > now + 120:
+        return False, "data no futuro"
+    if now - created > MAX_COMMAND_AGE_S:
+        return False, "expirado"
+    _desc, needs_confirm = ALLOWLIST[ctype]
+    if needs_confirm:
+        confirm = cmd.get("confirm")
+        if not (isinstance(confirm, str) and confirm
+                and confirm == cmd.get("deviceName")):
+            return False, "sem confirmacao"
+        # E tem de ser o nome DESTE PC no Shield, nao um nome
+        # inventado que bate certo consigo proprio.
+        if my_device_name and confirm != my_device_name:
+            return False, "confirmacao nao e o nome deste PC"
+    if ctype == "message":
+        text = cmd.get("text", "")
+        if not isinstance(text, str) or not (1 <= len(text) <= 200):
+            return False, "mensagem invalida"
+    return True, "ok"
+
+
+# ---------- HTTP / Firebase (padrao cao-pixelcloud) ----------
+
+def _http_json(url, payload=None, headers=None, method=None,
+               form=False):
+    data = None
+    hdrs = dict(headers or {})
+    if payload is not None:
+        if form:
+            data = urllib.parse.urlencode(payload).encode()
+            hdrs["Content-Type"] = "application/x-www-form-urlencoded"
+        else:
+            data = json.dumps(payload).encode()
+            hdrs["Content-Type"] = "application/json"
+    req = urllib.request.Request(
+        url, data=data, headers=hdrs,
+        method=method or ("POST" if data else "GET"))
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            body = resp.read().decode("utf-8", "replace")
+            return json.loads(body) if body.strip() else {}
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", "replace")[:400]
+        raise ControloError(f"Servidor respondeu {exc.code}: {body}")
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise OfflineError(f"Sem ligacao: {exc}")
+
+
+def sign_in(email, password, http=_http_json):
+    """Entra com email/palavra-passe; devolve {uid,
+    refreshToken}. A palavra-passe nao e guardada."""
+    url = ("https://identitytoolkit.googleapis.com/v1/"
+           "accounts:signInWithPassword?key=" + FIREBASE["apiKey"])
+    resp = http(url, {"email": email, "password": password,
+                      "returnSecureToken": True})
+    if not resp.get("refreshToken") or not resp.get("localId"):
+        raise ControloError("A conta nao devolveu sessao valida.")
+    return {"uid": resp["localId"],
+            "refreshToken": resp["refreshToken"]}
+
+
+def _fs_value(v):
+    if isinstance(v, bool):
+        return {"booleanValue": v}
+    if isinstance(v, int):
+        return {"integerValue": str(v)}
+    if isinstance(v, float):
+        return {"doubleValue": v}
+    return {"stringValue": str(v)}
+
+
+def _fs_unwrap(fields):
+    out = {}
+    for key, val in (fields or {}).items():
+        if not isinstance(val, dict):
+            continue
+        if "stringValue" in val:
+            out[key] = val["stringValue"]
+        elif "timestampValue" in val:
+            out[key] = val["timestampValue"]
+        elif "integerValue" in val:
+            try:
+                out[key] = int(val["integerValue"])
+            except (TypeError, ValueError):
+                pass
+        elif "doubleValue" in val:
+            out[key] = val["doubleValue"]
+        elif "booleanValue" in val:
+            out[key] = val["booleanValue"]
+    return out
+
+
+class Backend:
+    """Firestore REST da propria conta: devices/{deviceId} e
+    remoteCommands. `state` e o dict local; se o refresh token
+    rodar, grava-se outra vez (600) via save_fn."""
+
+    def __init__(self, state, http=_http_json, save_fn=None):
+        self.state = state
+        self.http = http
+        self.save_fn = save_fn or (lambda: save_state(self.state))
+        self._id_token = None
+        self._token_until = 0
+
+    def _token(self):
+        if self._id_token and time.time() < self._token_until - 60:
+            return self._id_token
+        url = ("https://securetoken.googleapis.com/v1/token?key="
+               + FIREBASE["apiKey"])
+        resp = self.http(url, {"grant_type": "refresh_token",
+                               "refresh_token":
+                               self.state["refreshToken"]},
+                         form=True)
+        if not resp.get("id_token"):
+            raise ControloError(
+                "Sessao expirada: cao-controlo entrar")
+        self._id_token = resp["id_token"]
+        self._token_until = time.time() + int(
+            resp.get("expires_in", 3600))
+        if resp.get("refresh_token") and \
+                resp["refresh_token"] != self.state["refreshToken"]:
+            self.state["refreshToken"] = resp["refresh_token"]
+            self.save_fn()
+        return self._id_token
+
+    def _base(self):
+        return ("https://firestore.googleapis.com/v1/projects/"
+                + FIREBASE["projectId"]
+                + "/databases/(default)/documents/users/"
+                + urllib.parse.quote(str(self.state["uid"]),
+                                     safe=""))
+
+    def _call(self, url, payload=None, method=None):
+        return self.http(
+            url, payload,
+            {"Authorization": "Bearer " + self._token()},
+            method=method)
+
+    def _device_url(self):
+        return (self._base() + "/devices/"
+                + urllib.parse.quote(device_id(self.state),
+                                     safe=""))
+
+    def get_device(self):
+        """Doc do Shield deste PC, ou None se nao existir
+        (removido na app)."""
+        try:
+            doc = self._call(self._device_url())
+        except ControloError as exc:
+            if "404" in str(exc):
+                return None
+            raise
+        return _fs_unwrap(doc.get("fields"))
+
+    def register_device(self, name=None):
+        """Regista/atualiza este PC no Shield. So name, lastSeen,
+        activated, osVersion (updateMask): revoked/trusted nunca
+        sao escritos aqui, como no registo do OS."""
+        fields = ("name", "lastSeen", "activated", "osVersion")
+        mask = "&".join("updateMask.fieldPaths=" + f
+                        for f in fields)
+        self._call(self._device_url() + "?" + mask, {"fields": {
+            "name": _fs_value(name or device_name(self.state)),
+            "lastSeen": {"timestampValue": rfc3339()},
+            "activated": _fs_value(True),
+            "osVersion": _fs_value(os_version()),
+        }}, method="PATCH")
+
+    def heartbeat(self):
+        mask = ("updateMask.fieldPaths=lastSeen"
+                "&updateMask.fieldPaths=osVersion")
+        self._call(self._device_url() + "?" + mask, {"fields": {
+            "lastSeen": {"timestampValue": rfc3339()},
+            "osVersion": _fs_value(os_version()),
+        }}, method="PATCH")
+
+    def list_pending(self):
+        """So pending dirigidos a este PC (runQuery com dois
+        filtros de igualdade; nao lista a fila toda a cada 20 s
+        nem toca nos comandos de outros dispositivos)."""
+        # Parent = users/{uid}: a query corre dentro da area do
+        # dono, por isso as regras isOwner chegam.
+        url = self._base() + ":runQuery"
+        where = {"compositeFilter": {"op": "AND", "filters": [
+            {"fieldFilter": {
+                "field": {"fieldPath": "targetDeviceId"},
+                "op": "EQUAL",
+                "value": _fs_value(device_id(self.state))}},
+            {"fieldFilter": {
+                "field": {"fieldPath": "status"},
+                "op": "EQUAL", "value": _fs_value("pending")}},
+        ]}}
+        resp = self._call(url, {"structuredQuery": {
+            "from": [{"collectionId": "remoteCommands"}],
+            "where": where, "limit": 20}})
+        commands = []
+        for row in resp if isinstance(resp, list) else []:
+            doc = (row or {}).get("document") or {}
+            if not doc.get("name"):
+                continue
+            cmd = _fs_unwrap(doc.get("fields"))
+            cmd["id"] = doc["name"].rsplit("/", 1)[-1]
+            commands.append(cmd)
+        commands.sort(key=lambda c: command_created_epoch(c) or 0)
+        return commands
+
+    def patch_command(self, command_id, status, result):
+        """Ack: so status/result/completedAt mudam."""
+        mask = "&".join("updateMask.fieldPaths=" + f for f in
+                        ("status", "result", "completedAt"))
+        url = (self._base() + "/remoteCommands/"
+               + urllib.parse.quote(str(command_id), safe="")
+               + "?" + mask)
+        self._call(url, {"fields": {
+            "status": _fs_value(status),
+            "result": _fs_value(str(result)[:500]),
+            "completedAt": {"timestampValue": rfc3339()},
+        }}, method="PATCH")
+
+
+# ---------- acoes (allowlist, sem shell) ----------
+
+def pc_status():
+    total, _used, free = shutil.disk_usage(str(Path.home()))
+    uptime = ""
+    try:
+        secs = float(Path("/proc/uptime").read_text(
+            encoding="utf-8").split()[0])
+        uptime = f"{int(secs // 3600)}h{int(secs % 3600 // 60):02d}m"
+    except Exception:
+        pass
+    battery = ""
+    try:
+        for cap in sorted(Path("/sys/class/power_supply").glob(
+                "BAT*/capacity")):
+            battery = " · bateria " + cap.read_text(
+                encoding="utf-8").strip() + "%"
+            break
+    except Exception:
+        pass
+    return (f"C_A OS {os_version()} · {platform.node()} · "
+            f"disco livre {free // (1024 ** 3)} GB/"
+            f"{total // (1024 ** 3)} GB{battery} · "
+            f"ligado ha {uptime}")[:500]
+
+
+def notify(title, body):
+    """Aviso visivel (notify-send) + registo no centro de
+    notificacoes do OS. Melhor esforco, nunca falha a acao."""
+    if shutil.which("notify-send"):
+        try:
+            subprocess.run(["notify-send", title, body],
+                           timeout=10, check=False,
+                           capture_output=True)
+        except Exception:
+            pass
+    if shutil.which("cao-notificacoes"):
+        try:
+            subprocess.run(["cao-notificacoes", "enviar", title,
+                            body], timeout=10, check=False,
+                           capture_output=True)
+        except Exception:
+            pass
+
+
+def _run_fixed(argv, timeout):
+    out = subprocess.run(argv, capture_output=True, text=True,
+                         timeout=timeout, check=False)
+    text = (out.stdout or out.stderr or "").strip()
+    if out.returncode != 0 and not text:
+        text = f"{argv[0]} saiu com codigo {out.returncode}"
+    return text[-500:] or "sem saida"
+
+
+def execute(cmd):
+    """Executa SO acoes da allowlist, argumentos fixos, sem
+    shell. O unico texto da rede que chega a um processo e a
+    mensagem (argumento unico de notify-send, nunca shell)."""
+    ctype = cmd["type"]
+    if ctype == "ping":
+        return "pong · " + pc_status()
+    if ctype == "status":
+        return pc_status()
+    if ctype == "lock":
+        out = subprocess.run(["loginctl", "lock-session"],
+                             timeout=10, check=False,
+                             capture_output=True, text=True)
+        if out.returncode != 0:
+            raise ControloError(
+                "loginctl lock-session falhou: "
+                + (out.stderr or "").strip()[:200])
+        return "ecra bloqueado"
+    if ctype == "message":
+        notify("Mensagem do dono", cmd["text"])
+        return "mensagem mostrada"
+    if ctype == "find":
+        notify("Estou aqui!", "O dono esta a procurar este PC.")
+        played = False
+        for _ in range(3):
+            if shutil.which("paplay"):
+                played = subprocess.run(
+                    ["paplay",
+                     "/usr/share/sounds/freedesktop/stereo/bell.oga"],
+                    timeout=10, check=False,
+                    capture_output=True).returncode == 0 or played
+        return "aviso mostrado" + (" e som tocado" if played
+                                   else " (sem som neste PC)")
+    if ctype == "check-updates":
+        return _run_fixed(["cao-update", "verificar"], 120)
+    if ctype == "sync":
+        return _run_fixed(["cao-pixelcloud", "sincronizar"], 180)
+    if ctype == "install-pending":
+        # Honesto: ainda nao ha consumidor da fila pendingInstalls
+        # no OS Linux; assinala-se no PC em vez de fingir instalar.
+        notify("Loja C_A",
+               "Fila de instalacao pedida pelo dono na app.")
+        return ("fila assinalada no PC (a instalacao automatica "
+                "da fila ainda nao existe no OS)")
+    if ctype == "screenshot-note":
+        notify("Captura pedida",
+               "O dono pediu uma captura deste ecra.")
+        return "pedido mostrado no PC (sem captura automatica)"
+    if ctype == "apply-updates":
+        subprocess.Popen(["cao-update", "aplicar"])
+        return "pedido aceite: update a instalar (reinicia no fim)"
+    if ctype == "restart":
+        subprocess.Popen(["systemctl", "reboot"])
+        return "pedido aceite: a reiniciar"
+    if ctype == "shutdown":
+        subprocess.Popen(["systemctl", "poweroff"])
+        return "pedido aceite: a desligar"
+    raise ValueError("fora da allowlist")
+
+
+# ---------- poll / daemon ----------
+
+def poll_once(state, backend, execute_fn=execute, save_fn=None,
+              now=None):
+    """Uma passagem: confirma o Shield, executa os pending
+    validos uma vez e faz ack. Devolve resumo dict."""
+    now = time.time() if now is None else now
+    save_fn = save_fn or (lambda: save_state(state))
+    summary = {"executados": [], "falhados": [], "expirados": [],
+               "revogado": False, "removido": False}
+    device = backend.get_device()
+    if device is None:
+        summary["removido"] = True
+        return summary
+    if device.get("revoked"):
+        summary["revogado"] = True
+        return summary
+    if device.get("name"):
+        # Renomear no Shield muda o nome de confirmacao.
+        state["deviceName"] = str(device["name"])[:80]
+    seen = list(state.get("executedIds") or [])
+    for cmd in backend.list_pending():
+        if cmd.get("targetDeviceId") != device_id(state):
+            continue  # defesa extra; a query ja filtra
+        cid = str(cmd.get("id") or "")
+        if cid and cid in seen:
+            # Ja executou numa passagem anterior e o ack falhou:
+            # nunca repetir, so fechar o comando.
+            _ack(backend, cid, "done",
+                 "ja executado neste PC (ack repetido)")
+            continue
+        ok, reason = command_is_valid(
+            cmd, device_id(state), now, device_name(state))
+        if not ok:
+            if reason == "expirado":
+                if _ack(backend, cid, "expired",
+                        "expirou sem o PC executar (10 min)"):
+                    summary["expirados"].append(cid)
+            else:
+                if _ack(backend, cid, "failed",
+                        "recusado no PC: " + reason):
+                    summary["falhados"].append(cid)
+            continue
+        # Registar ANTES de executar: uma vez, mesmo se o ack
+        # ou o PC cair a meio.
+        if cid:
+            seen = (seen + [cid])[-MAX_SEEN_IDS:]
+            state["executedIds"] = seen
+            save_fn()
+        if cmd["type"] in PRE_ACK:
+            _ack(backend, cid, "done",
+                 "pedido aceite neste PC: " + cmd["type"])
+            try:
+                execute_fn(cmd)
+                summary["executados"].append(cid)
+            except Exception as exc:
+                summary["falhados"].append(cid)
+                print(f"cao-controlo: {cmd['type']} falhou apos "
+                      f"ack: {exc}", flush=True)
+            continue
+        try:
+            result = execute_fn(cmd)
+        except Exception as exc:
+            _ack(backend, cid, "failed", f"falhou no PC: {exc}")
+            summary["falhados"].append(cid)
+            continue
+        _ack(backend, cid, "done", result)
+        summary["executados"].append(cid)
+    if now - float(state.get("lastHeartbeat") or 0) >= HEARTBEAT_S:
+        try:
+            backend.heartbeat()
+            state["lastHeartbeat"] = now
+            save_fn()
+        except ControloError:
+            pass  # heartbeat nao trava comandos
+    return summary
+
+
+def _ack(backend, command_id, status, result):
+    """PATCH do resultado. 'expired' so existe nas regras novas;
+    com as regras antigas cai para failed/expirado em vez de
+    deixar o comando pending para sempre."""
+    if not command_id:
+        return False
+    try:
+        backend.patch_command(command_id, status, result)
+        return True
+    except OfflineError:
+        raise
+    except ControloError:
+        if status == "expired":
+            backend.patch_command(command_id, "failed",
+                                  "expirado: " + result)
+            return True
+        raise
+
+
+def daemon(state=None, backend=None, max_passes=None,
+           sleep=time.sleep, execute_fn=execute):
+    state = load_state() if state is None else state
+    if not state.get("refreshToken") or not state.get("uid"):
+        print("Controlo do dono: nao emparelhado "
+              "(cao-controlo entrar).")
+        return 0
+    if not state.get("enabled"):
+        print("Controlo do dono: desligado (cao-controlo ligar).")
+        return 0
+    backend = backend or Backend(state)
+    passes = 0
+    while True:
+        try:
+            summary = poll_once(state, backend,
+                                execute_fn=execute_fn)
+        except OfflineError:
+            print("cao-controlo: sem ligacao, tento outra vez.",
+                  flush=True)
+            summary = {}
+        except ControloError as exc:
+            # Sessao invalida/revogada do lado Auth: parar sem
+            # loop de restart; o dono emparelha outra vez.
+            print(f"cao-controlo: erro de sessao: {exc}",
+                  flush=True)
+            state["enabled"] = False
+            save_state(state)
+            _systemctl_user("disable", "cao-controlo.service")
+            return 1
+        if summary.get("revogado") or summary.get("removido"):
+            why = ("revogado no Shield" if summary.get("revogado")
+                   else "removido no Shield")
+            print(f"cao-controlo: dispositivo {why}; a parar.",
+                  flush=True)
+            notify("Controlo do dono desligado",
+                   f"Este PC foi {why}.")
+            state["enabled"] = False
+            save_state(state)
+            _systemctl_user("disable", "cao-controlo.service")
+            return 0
+        if summary.get("executados") or summary.get("falhados"):
+            print("cao-controlo:", summary, flush=True)
+        passes += 1
+        if max_passes and passes >= max_passes:
+            return 0
+        sleep(POLL_S)
+        state = load_state()
+        if not state.get("enabled") or not state.get("refreshToken"):
+            print("cao-controlo: desligado, a sair.")
+            return 0
+        backend.state = state
+
+
+# ---------- servico systemd --user ----------
+
+UNIT = """[Unit]
+Description=Controlo do dono - comandos seguros da app C_A (C_A OS)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/cao-controlo daemon
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+"""
+
+
+def _systemctl_user(*args):
+    if not shutil.which("systemctl"):
+        return False
+    try:
+        return subprocess.run(["systemctl", "--user", *args],
+                              timeout=20,
+                              capture_output=True).returncode == 0
+    except Exception:
+        return False
+
+
+def enable_service(home=None):
+    """Instala (se preciso) e liga o servico do utilizador.
+    A unit tambem vai na imagem em
+    /usr/lib/systemd/user/cao-controlo.service; a copia local
+    garante o mesmo em instalacoes antigas."""
+    home = Path(home or Path.home())
+    unit_dir = home / ".config" / "systemd" / "user"
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    (unit_dir / "cao-controlo.service").write_text(UNIT)
+    _systemctl_user("daemon-reload")
+    if _systemctl_user("enable", "--now", "cao-controlo.service"):
+        return "systemd --user (cao-controlo.service)"
+    auto = home / ".config" / "autostart"
+    auto.mkdir(parents=True, exist_ok=True)
+    (auto / "cao-controlo.desktop").write_text(
+        "[Desktop Entry]\nType=Application\n"
+        "Name=Controlo do dono\nExec=cao-controlo daemon\n"
+        "X-GNOME-Autostart-enabled=true\n")
+    return "autostart XDG (arranca no proximo inicio de sessao)"
+
+
+def disable_service(home=None):
+    home = Path(home or Path.home())
+    _systemctl_user("disable", "--now", "cao-controlo.service")
+    try:
+        (home / ".config" / "autostart"
+         / "cao-controlo.desktop").unlink()
+    except Exception:
+        pass
+
+
+# ---------- CLI ----------
+
+def estado_text(state=None):
+    state = load_state() if state is None else state
+    paired = bool(state.get("refreshToken") and state.get("uid"))
+    lines = [
+        "Controlo do dono: "
+        + ("emparelhado" if paired else "nao emparelhado"),
+        f"Dispositivo: {device_name(state)} "
+        f"({state.get('deviceId') or 'id gerado no emparelhamento'})",
+        "Servico: " + ("ligado" if state.get("enabled")
+                       else "desligado"),
+        "Acoes permitidas: " + ", ".join(sorted(ALLOWLIST)),
+    ]
+    if not paired:
+        lines.append("Emparelhar: cao-controlo entrar "
+                     "(conta C_A; a palavra-passe nao fica "
+                     "guardada). Depois: cao-controlo ligar")
+    elif not state.get("enabled"):
+        lines.append("Ligar: cao-controlo ligar. "
+                     "Desemparelhar: cao-controlo sair")
+    else:
+        lines.append("A app controla este PC com a tua conta "
+                     "(poll 20 s, comandos expiram em 10 min). "
+                     "Parar: cao-controlo desligar")
+    return "\n".join(lines)
+
+
+def cmd_entrar(argv, http=_http_json, input_fn=input,
+               getpass_fn=getpass.getpass):
+    state = load_state()
+    email = argv[1] if len(argv) > 1 else \
+        input_fn("Email da conta C_A: ").strip()
+    password = getpass_fn("Palavra-passe (nao fica guardada): ")
+    try:
+        session = sign_in(email, password, http=http)
+    except ControloError as exc:
+        print(f"Erro: {exc}")
+        return 1
+    finally:
+        password = ""
+    state.update(session)
+    device_id(state)
+    state.setdefault("deviceName",
+                     (platform.node() or "C_A OS")[:80])
+    backend = Backend(state, http=http,
+                      save_fn=lambda: save_state(state))
+    try:
+        existing = backend.get_device()
+        if existing and existing.get("revoked"):
+            print("Este dispositivo esta revogado no Shield. "
+                  "Des-revoga-o na app/site (Shield > "
+                  "Dispositivos) e tenta outra vez; nada ficou "
+                  "guardado.")
+            return 1
+        if existing and existing.get("name"):
+            state["deviceName"] = str(existing["name"])[:80]
+        backend.register_device()
+    except ControloError as exc:
+        print(f"Erro ao registar no Shield: {exc}")
+        print("Nada ficou guardado; tenta outra vez com rede.")
+        return 1
+    save_state(state)
+    print(f"Emparelhado: {device_name(state)} "
+          f"({state['deviceId']}) registado no Shield "
+          "(so o token de sessao ficou guardado, permissoes 600).")
+    print("Agora: cao-controlo ligar")
+    return 0
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    action = argv[0] if argv else "estado"
+    state = load_state()
+    if action in ("estado", "status"):
+        print(estado_text(state))
+        return 0
+    if action == "entrar":
+        return cmd_entrar(argv)
+    if action == "sair":
+        state["enabled"] = False
+        state.pop("refreshToken", None)
+        state.pop("uid", None)
+        save_state(state)
+        disable_service()
+        print("Desemparelhado e servico desligado. A app deixa "
+              "de controlar este PC. O dispositivo continua "
+              "listado no Shield ate o removeres/revogares la.")
+        return 0
+    if action == "ligar":
+        if not state.get("refreshToken") or not state.get("uid"):
+            print("Primeiro emparelha com a tua conta C_A: "
+                  "cao-controlo entrar")
+            return 1
+        state["enabled"] = True
+        save_state(state)
+        print(f"Controlo do dono ligado via {enable_service()}.")
+        print("A app ja pode enviar comandos para "
+              f"\"{device_name(state)}\".")
+        return 0
+    if action == "desligar":
+        state["enabled"] = False
+        save_state(state)
+        disable_service()
+        print("Controlo do dono desligado. O emparelhamento "
+              "fica; cao-controlo ligar volta a ligar.")
+        return 0
+    if action == "daemon":
+        return daemon()
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

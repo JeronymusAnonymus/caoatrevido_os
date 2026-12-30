@@ -332,7 +332,7 @@ service cloud.firestore {
         && data.keys().hasAll(['level', 'active', 'grantedBy', 'grantedAt'])
         && data.level in ['starter', 'premium', 'plus']
         && data.active is bool
-        && data.grantedBy is string
+        && data.grantedBy == adminUid()
         && data.grantedAt is timestamp;
     }
 
@@ -728,8 +728,7 @@ service cloud.firestore {
         && data.type in ['warn', 'suspend', 'ban']
         && data.reason is string
         && data.reason.size() >= 3 && data.reason.size() <= 500
-        && data.issuedBy is string
-        && data.issuedBy.size() >= 1 && data.issuedBy.size() <= 128
+        && data.issuedBy == adminUid()
         && data.issuedAt is timestamp
         && data.active is bool;
     }
@@ -825,14 +824,22 @@ service cloud.firestore {
     // allowlist only: no arbitrary shell text can be stored.
     function validRemoteCommand() {
       let data = request.resource.data;
-      return data.keys().hasOnly(['type','targetDeviceId','status','createdAt','result','completedAt'])
+      return data.keys().hasOnly(['type','targetDeviceId','status','createdAt','result','completedAt','text','confirm','deviceName'])
         && data.keys().hasAll(['type','targetDeviceId','status','createdAt'])
-        && data.type in ['ping','check-updates','lock','sync','install-pending']
+        && data.type in ['ping','check-updates','lock','sync','install-pending',
+                         'status','message','find','screenshot-note',
+                         'apply-updates','restart','shutdown']
         && data.targetDeviceId is string
         && data.targetDeviceId.size() >= 1 && data.targetDeviceId.size() <= 128
-        && data.status in ['pending','done','failed']
+        && data.status in ['pending','done','failed','expired']
         && data.createdAt is timestamp
         && (!('result' in data) || (data.result is string && data.result.size() <= 500))
+        && (!('text' in data) || (data.text is string && data.text.size() <= 200))
+        && (!('confirm' in data) || (data.confirm is string && data.confirm.size() <= 80))
+        && (!('deviceName' in data) || (data.deviceName is string && data.deviceName.size() <= 80))
+        && (!(data.type in ['apply-updates','restart','shutdown'])
+            || ('confirm' in data && 'deviceName' in data
+                && data.confirm == data.deviceName && data.confirm.size() >= 1))
         && (!('completedAt' in data) || data.completedAt is timestamp);
     }
 
@@ -908,13 +915,17 @@ service cloud.firestore {
       // summaries / authorization requests; Miguel approves or
       // rejects via status. Nobody else sees this conversation.
       match /autobuildMessages/{messageId} {
-        allow read, create: if isOwner(userId) && isAdmin()
+        allow read: if isOwner(userId) && isAdmin();
+        allow create: if isOwner(userId) && isAdmin()
           && request.resource.data.keys().hasOnly(['text','kind','proposalId','status','createdAt'])
           && request.resource.data.text is string
           && request.resource.data.text.size() >= 1
           && request.resource.data.text.size() <= 2000
           && request.resource.data.kind in ['resumo','autorizacao']
-          && request.resource.data.status in ['pendente','aprovado','rejeitado'];
+          && request.resource.data.status == 'pendente'
+          && request.resource.data.proposalId is string
+          && request.resource.data.proposalId.size() <= 128
+          && request.resource.data.createdAt is timestamp;
         allow update: if isOwner(userId) && isAdmin()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decidedAt'])
           && request.resource.data.status in ['aprovado','rejeitado'];
@@ -927,13 +938,15 @@ service cloud.firestore {
       // session (saved login, normal 2FA/Shield) — no token, password
       // or backdoor in the repo. Nobody else sees this conversation.
       match /museMessages/{messageId} {
-        allow read, create: if isOwner(userId) && isAdmin()
+        allow read: if isOwner(userId) && isAdmin();
+        allow create: if isOwner(userId) && isAdmin()
           && request.resource.data.keys().hasOnly(['text','from','status','createdAt'])
           && request.resource.data.text is string
           && request.resource.data.text.size() >= 1
           && request.resource.data.text.size() <= 2000
           && request.resource.data.from in ['miguel','muse']
-          && request.resource.data.status in ['pendente','lido','respondido'];
+          && request.resource.data.status in ['pendente','lido','respondido']
+          && request.resource.data.createdAt is timestamp;
         allow update: if isOwner(userId) && isAdmin()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decidedAt'])
           && request.resource.data.status in ['lido','respondido'];
@@ -941,7 +954,13 @@ service cloud.firestore {
       }
 
       match /devices/{deviceId} {
-        allow read, write: if isOwner(userId);
+        allow read: if isOwner(userId) || isAdmin();
+        allow create, delete: if isOwner(userId);
+        allow update: if isOwner(userId)
+          || (isAdmin()
+            && request.resource.data.diff(resource.data)
+                 .affectedKeys().hasOnly(['revoked'])
+            && request.resource.data.revoked == true);
       }
 
       // Web (browser) devices: the owner's browsers, registered
@@ -953,11 +972,15 @@ service cloud.firestore {
       // interface gate — the Firebase session exists behind it;
       // these rules stay owner-only either way.)
       match /webDevices/{deviceId} {
-        allow read: if isOwner(userId);
+        allow read: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId) && validWebDevice()
           && request.resource.data.revoked == false
           && request.resource.data.trusted == false;
-        allow update: if isOwner(userId) && validWebDevice();
+        allow update: if (isOwner(userId) && validWebDevice())
+          || (isAdmin() && validWebDevice()
+            && request.resource.data.diff(resource.data)
+                 .affectedKeys().hasOnly(['revoked'])
+            && request.resource.data.revoked == true);
         allow delete: if isOwner(userId);
       }
 
@@ -1072,6 +1095,7 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow create, update: if isSignedIn()
           && request.auth.uid != userId
+          && request.resource.data.type != 'autobuild'
           && request.resource.data.fromUid == request.auth.uid
           && notificationId ==
             (request.resource.data.type == 'group_message'

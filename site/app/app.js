@@ -666,6 +666,16 @@ function updateAdminTerminalVisibility(user) {
   }
   if (!admin) {
     terminalGreeted = false;
+    terminalHistory = [];
+    terminalHistoryIndex = -1;
+    const termLog = $("app-terminal-log");
+    if (termLog) termLog.textContent = "";
+    museMessages = [];
+    autobuildMessages = [];
+    autobuildPendingCount = 0;
+    seenAutobuildIds = null;
+    const threadLog = $("thread-messages");
+    if (threadLog) threadLog.textContent = "";
     const screen = $("screen-terminal");
     if (screen && !screen.hidden) switchTab("inicio");
   }
@@ -5029,15 +5039,34 @@ document.querySelectorAll("[data-remote-command]").forEach((buttonEl) => {
   buttonEl.addEventListener("click", async () => {
     const deviceId = $("remote-device").value;
     if (!currentUser || !deviceId) return;
+    const type = buttonEl.dataset.remoteCommand;
+    const device = devices.find((d) => d.id === deviceId);
+    const deviceName = (device && device.name) || deviceId;
+    const command = {
+      type,
+      targetDeviceId: deviceId,
+      status: "pending",
+      createdAt: serverTimestamp(),
+    };
+    if (type === "message") {
+      const text = (window.prompt("Mensagem para mostrar no PC (máx. 200 caracteres):") || "").trim();
+      if (!text) return;
+      command.text = text.slice(0, 200);
+    }
+    if (buttonEl.dataset.remoteConfirm) {
+      const typed = (window.prompt(
+        `Confirmar "${type}" em ${deviceName}: escreve o nome do dispositivo:`) || "").trim();
+      if (typed !== deviceName) {
+        $("remote-status").textContent = "Cancelado: o nome não bate certo.";
+        return;
+      }
+      command.confirm = typed;
+      command.deviceName = deviceName;
+    }
     buttonEl.disabled = true;
     try {
-      await addDoc(collection(db, "users", currentUser.uid, "remoteCommands"), {
-        type: buttonEl.dataset.remoteCommand,
-        targetDeviceId: deviceId,
-        status: "pending",
-        createdAt: serverTimestamp(),
-      });
-      $("remote-status").textContent = "Comando na fila. O OS executa quando estiver ligado (até 45 s).";
+      await addDoc(collection(db, "users", currentUser.uid, "remoteCommands"), command);
+      $("remote-status").textContent = "Comando na fila. O OS executa quando estiver ligado e emparelhado (até 20 s); expira em 10 minutos.";
     } catch (error) {
       $("remote-status").textContent = "Não foi possível enviar. Se as regras novas ainda não foram publicadas, publica-as primeiro.";
     } finally { buttonEl.disabled = false; }
@@ -5705,7 +5734,7 @@ function renderFriendNotifications(snapshot) {
     ...entryDoc.data(),
   }));
   messageNotificationCount = entries.filter(
-    (entry) => entry.type === "message" || entry.type === "group_message" || entry.type === "autobuild"
+    (entry) => entry.type === "message" || entry.type === "group_message" || (entry.type === "autobuild" && entry.fromUid === ADMIN_UID)
   ).length;
   renderHome();
   updateMessagesBadge();
@@ -5747,7 +5776,7 @@ function renderFriendNotifications(snapshot) {
           "mensagens",
           () => markNotificationNotified(entry.id)
         );
-      } else if (entry.type === "autobuild") {
+      } else if (entry.type === "autobuild" && entry.fromUid === ADMIN_UID) {
         announceArrival(
           "AutoBuild",
           entry.preview || "Nova mensagem do AutoBuild.",

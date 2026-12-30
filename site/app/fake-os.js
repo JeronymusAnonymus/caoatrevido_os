@@ -301,6 +301,8 @@ export function initFakeOs(ctx) {
     unlock.type = "button";
     unlock.addEventListener("click", () => {
       lockScreen.hidden = true;
+    windows.clear();
+    windowLayer.textContent = "";
     });
     lockScreen.append(
       el("div", "fos-lock-time", now.toLocaleTimeString(lang, {

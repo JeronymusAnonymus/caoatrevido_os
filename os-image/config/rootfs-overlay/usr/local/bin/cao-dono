@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""cao-dono - Painel do Dono: controlo local SO do Miguel.
+
+So para a identidade admin (@cao_atrevido / UID admin, o mesmo
+padrao de cao-shell/cao-autobuild/cao-kapes). Para qualquer
+outra identidade recusa sem mostrar estado nenhum: o painel
+nem existe para os outros utilizadores.
+
+  cao-dono estado [--json]   estado do PC num so sitio: versao,
+                             canal de updates, utilizadores e
+                             quem tem sudo, autologin, sudo sem
+                             password, remoto ativo?, Kapês
+                             presente? (so contagem, nunca o
+                             conteudo), AutoBuild, avisos.
+  cao-dono registar          liga este painel a ESTE utilizador
+                             Linux (registo local 600). As acoes
+                             passam a exigir identidade admin E
+                             o utilizador registado: copiar a
+                             identidade para outra conta nao
+                             chega, e a diferenca fica visivel
+                             no estado.
+  cao-dono acao <nome>       acoes de uma lista fechada, sem
+                             shell nem texto livre:
+                               parar-remoto       cao-remoto parar
+                               estado-remoto      cao-remoto estado
+                               verificar-update   cao-update verificar
+  cao-dono registo           ultimas linhas do registo local
+                             de acoes do painel (600).
+
+Limites honestos (importante): a identidade local e um ficheiro
+na home - quem tiver sudo/root ou o disco sem encriptacao pode
+falsifica-la. Na imagem atual o utilizador principal tem sudo
+sem password, por isso este painel e controlo e visibilidade
+para o dono, NAO uma muralha contra quem ja esta dentro dessa
+conta. A muralha a serio e password propria + sudo com
+password + sem autologin (decisao do Miguel, nao feita aqui
+para nao partir o arranque de ninguem). Sem backdoor: nenhuma
+acao fora da lista, nenhum segredo neste ficheiro, o Kapês
+nunca e lido para mostrar (so se conta quantas entradas tem).
+"""
+import getpass
+import grp
+import json
+import os
+import pwd
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+CFG = HOME / ".config" / "cao"
+IDENTITY_PATH = Path(os.environ.get(
+    "CAO_IDENTITY_FILE", CFG / "identity.json"))
+ENROL_PATH = CFG / "owner-enrol.json"
+AUDIT_PATH = HOME / ".local" / "share" / "cao" / "owner-audit.log"
+# Raiz do sistema (testes apontam para uma arvore falsa).
+SYS_ROOT = Path(os.environ.get("CAO_DONO_ROOT", "/"))
+ADMIN_UID = "MMfPDwIF21Y7ikGsvHZ43meDVOI2"  # Miguel; nunca imprimir
+ADMIN_NICK = "cao_atrevido"
+
+# Lista fechada de acoes: nome -> comando exato (sem shell).
+ACOES = {
+    "parar-remoto": ["cao-remoto", "parar"],
+    "estado-remoto": ["cao-remoto", "estado"],
+    "verificar-update": ["cao-update", "verificar"],
+}
+
+
+def _load_json(path):
+    try:
+        data = json.loads(Path(path).read_text())
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def is_owner(identity=None):
+    """True so para o Miguel: UID admin ou @cao_atrevido."""
+    ident = _load_json(IDENTITY_PATH) if identity is None else identity
+    if not isinstance(ident, dict):
+        return False
+    if ident.get("uid") == ADMIN_UID:
+        return True
+    nick = str(ident.get("nick") or "").strip().lstrip("@").lower()
+    return nick == ADMIN_NICK
+
+
+def current_user():
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except Exception:
+        return getpass.getuser()
+
+
+def enrolment():
+    data = _load_json(ENROL_PATH)
+    user = str(data.get("linux_user") or "").strip()
+    return {"linux_user": user,
+            "registado_em": data.get("registado_em")} if user else None
+
+
+def _save_private(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    path.write_text(text)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def registar(user=None):
+    """Liga o painel a este utilizador Linux. So o dono."""
+    if not is_owner():
+        return 1, "Recusado: o Painel do Dono e so do Miguel."
+    user = user or current_user()
+    _save_private(ENROL_PATH, json.dumps(
+        {"linux_user": user, "nick": ADMIN_NICK,
+         "registado_em": int(time.time())}, ensure_ascii=False))
+    audit("registar", f"utilizador={user}")
+    return 0, (f"Painel do Dono registado para o utilizador "
+               f"Linux '{user}'. As acoes exigem esta conta + "
+               f"a identidade @cao_atrevido.")
+
+
+def audit(evento, detalhe=""):
+    """Registo local do painel (600). Nunca segredos."""
+    try:
+        AUDIT_PATH.parent.mkdir(parents=True, exist_ok=True)
+        linha = (time.strftime("%Y-%m-%d %H:%M:%S") +
+                 f" user={current_user()} {evento} {detalhe}\n")
+        with AUDIT_PATH.open("a") as fh:
+            fh.write(linha)
+        os.chmod(AUDIT_PATH, 0o600)
+    except OSError:
+        pass
+
+
+def _human_users():
+    users = []
+    try:
+        sudo_members = set(grp.getgrnam("sudo").gr_mem)
+    except Exception:
+        sudo_members = set()
+    for entry in pwd.getpwall():
+        if entry.pw_uid >= 1000 and "nologin" not in (entry.pw_shell or "") \
+                and "false" not in (entry.pw_shell or ""):
+            users.append({"nome": entry.pw_name,
+                          "sudo": entry.pw_name in sudo_members})
+    return sorted(users, key=lambda u: u["nome"])
+
+
+def _scan(patterns):
+    """True se algum ficheiro em SYS_ROOT contem algum padrao."""
+    for rel, needle in patterns:
+        try:
+            if needle in (SYS_ROOT / rel).read_text(errors="ignore"):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def estado():
+    """Estado do PC para o dono. So chamar depois de is_owner()."""
+    release = {}
+    try:
+        for linha in (SYS_ROOT / "etc/cao-os-release").read_text().splitlines():
+            if "=" in linha:
+                k, v = linha.split("=", 1)
+                release[k.strip()] = v.strip()
+    except OSError:
+        pass
+    try:
+        canal = (CFG / "update-channel").read_text().strip() or "stable"
+    except OSError:
+        canal = "stable"
+    sudoers = SYS_ROOT / "etc/sudoers.d"
+    nopasswd = False
+    try:
+        for f in sudoers.iterdir():
+            try:
+                if "NOPASSWD" in f.read_text(errors="ignore"):
+                    nopasswd = True
+            except OSError:
+                continue
+    except OSError:
+        pass
+    autologin = _scan([
+        ("etc/systemd/system/getty@tty1.service.d/autologin.conf",
+         "--autologin")])
+    remoto = _load_json(CFG / "remoto" / "estado.json")
+    kapes = _load_json(CFG / "kapes.json")
+    autobuild = _load_json(CFG / "autobuild.json")
+    reg = enrolment()
+    eu = current_user()
+    users = _human_users()
+    avisos = []
+    if nopasswd:
+        avisos.append("sudo SEM password ativo (quem entra nesta "
+                      "conta e root sem pedir nada)")
+    if autologin:
+        avisos.append("autologin na consola ligado (arranca ja "
+                      "dentro da conta principal)")
+    outros_sudo = [u["nome"] for u in users
+                   if u["sudo"] and u["nome"] != eu]
+    if outros_sudo:
+        avisos.append("outros utilizadores com sudo: " +
+                      ", ".join(outros_sudo))
+    if reg is None:
+        avisos.append("painel ainda nao registado: "
+                      "corre 'cao-dono registar'")
+    elif reg["linux_user"] != eu:
+        avisos.append(f"identidade admin numa conta diferente da "
+                      f"registada ({reg['linux_user']} != {eu})")
+    return {
+        "dono": "@" + ADMIN_NICK,
+        "utilizador_linux": eu,
+        "registado_para": reg["linux_user"] if reg else None,
+        "versao": release.get("VERSION", "?"),
+        "build": release.get("BUILD", "?"),
+        "canal_updates": canal,
+        "utilizadores": users,
+        "sudo_sem_password": nopasswd,
+        "autologin": autologin,
+        "remoto_ativo": bool(remoto),
+        "kapes_presente": bool(kapes),
+        "kapes_entradas": len(kapes),
+        "autobuild": {k: autobuild.get(k) for k in
+                      ("dry_run", "push_enabled", "admin_only")
+                      if k in autobuild},
+        "avisos": avisos,
+    }
+
+
+def estado_texto(st=None):
+    st = st or estado()
+    linhas = [
+        f"Painel do Dono — {st['dono']} (so tu ves isto)",
+        f"C_A OS {st['versao']} build {st['build']} · "
+        f"canal {st['canal_updates']}",
+        f"Utilizador Linux: {st['utilizador_linux']} · "
+        f"registado para: {st['registado_para'] or '(ninguem)'}",
+        "Utilizadores: " + (", ".join(
+            u["nome"] + (" (sudo)" if u["sudo"] else "")
+            for u in st["utilizadores"]) or "(nenhum)"),
+        f"Sudo sem password: {'SIM' if st['sudo_sem_password'] else 'nao'}"
+        f" · Autologin: {'SIM' if st['autologin'] else 'nao'}"
+        f" · Remoto ativo: {'SIM' if st['remoto_ativo'] else 'nao'}",
+        f"Kapês local: {'presente' if st['kapes_presente'] else 'ausente'}"
+        f" ({st['kapes_entradas']} entradas; conteudo nunca mostrado)",
+        f"AutoBuild: {st['autobuild'] or '(sem config local)'}",
+    ]
+    if st["avisos"]:
+        linhas.append("Avisos:")
+        linhas += ["  ! " + a for a in st["avisos"]]
+    else:
+        linhas.append("Avisos: nenhum.")
+    linhas.append("Acoes (lista fechada): " + ", ".join(sorted(ACOES)))
+    return "\n".join(linhas)
+
+
+def acao(nome, runner=None, user=None):
+    """Acao da lista fechada: dono + conta registada, sem shell."""
+    if not is_owner():
+        return 1, "Recusado: o Painel do Dono e so do Miguel."
+    if nome not in ACOES:
+        return 2, ("Acao desconhecida. Lista fechada: " +
+                   ", ".join(sorted(ACOES)))
+    reg = enrolment()
+    eu = user or current_user()
+    if reg is None:
+        return 1, ("Painel nao registado. Corre primeiro: "
+                   "cao-dono registar")
+    if reg["linux_user"] != eu:
+        audit("acao-recusada", f"{nome} conta={eu}")
+        return 1, ("Recusado: esta conta Linux nao e a registada "
+                   "para o dono.")
+    runner = runner or (lambda cmd: subprocess.run(
+        cmd, capture_output=True, text=True, timeout=120))
+    try:
+        proc = runner(ACOES[nome])
+        out = ((proc.stdout or "") + (proc.stderr or "")).strip()
+        code = proc.returncode
+    except Exception as exc:
+        out, code = f"Erro: {exc}", 1
+    audit("acao", f"{nome} codigo={code}")
+    return code, out or f"{nome}: feito (codigo {code})."
+
+
+def main(argv):
+    cmd = argv[0] if argv else "estado"
+    if cmd in ("ajuda", "--help", "-h"):
+        print(__doc__)
+        return 0
+    if not is_owner():
+        print("Recusado: o Painel do Dono e so do Miguel "
+              "(@cao_atrevido).")
+        return 1
+    if cmd == "estado":
+        st = estado()
+        print(json.dumps(st, ensure_ascii=False, indent=1)
+              if "--json" in argv else estado_texto(st))
+        return 0
+    if cmd == "registar":
+        code, msg = registar()
+        print(msg)
+        return code
+    if cmd == "acao":
+        if len(argv) < 2:
+            print("Uso: cao-dono acao <" + "|".join(sorted(ACOES)) + ">")
+            return 2
+        code, msg = acao(argv[1])
+        print(msg)
+        return code
+    if cmd == "registo":
+        try:
+            linhas = AUDIT_PATH.read_text().splitlines()
+        except OSError:
+            linhas = []
+        print("\n".join(linhas[-30:]) or "Registo vazio.")
+        return 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.53",
-  "build": 122
+  "versao": "27.12.54",
+  "build": 123
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.54",
+   "build": 123,
+   "titulo": "Versao 27.12.54 - Controlo do dono (Painel so do Miguel + controlo remoto que executa), correcoes admin e montra honesta",
+   "descricao": "Controlo do dono a serio e so do Miguel onde deve ser: Painel do Dono (cao-dono, app no shell so visivel para o @cao_atrevido) com estado do PC, registo da conta do dono, acoes de lista fechada e avisos honestos (sudo sem password/autologin continuam por decidir); controlo remoto que finalmente executa - cao-controlo emparelha o PC com a tua conta C_A (so refresh token chmod 600) e executa 12 acoes seguras da app Shield (estado, mensagem, encontrar o PC, bloquear, updates, reiniciar/desligar com confirmacao pelo nome), expira em 10 min, revogar no Shield corta, nunca shell livre. Correcoes admin: anti-spoof AutoBuild, canal Muse/AutoBuild legivel so para o admin, ban revoga dispositivos, residuos admin limpos ao sair, AutoBuild em restrict. Montra honesta para publicidade: homepage/README na 27.12.54, Launcher 3.1.0, Secure Boot dito como beta com testadores procurados, link PixelCloud 404 escondido. Regras Firestore do repo passam a 1496 linhas (publicadas continuam 1435 ate colares). Limites: ISO descarregavel continua 27.12.52, prova real do controlo no PC dele e boot da pen em PC real ainda em falta; entra pelo C_A Update (guarda e fecha antes: reinicia no fim).",
+   "titulo_en": "Version 27.12.54 - Owner control (Miguel-only panel + remote control that executes), admin fixes and honest storefront",
+   "descricao_en": "Real owner control, Miguel-only where it should be: Owner Panel (cao-dono, shell app visible only to @cao_atrevido) with PC status, owner-account enrolment, allowlisted actions and honest warnings (passwordless sudo/autologin still to decide); remote control that finally executes - cao-controlo pairs the PC with your C_A account (refresh token only, chmod 600) and runs 12 safe Shield app actions (status, message, find the PC, lock, updates, restart/shutdown confirmed by device name), expires in 10 min, Shield revocation cuts it, never a free shell. Admin fixes: AutoBuild anti-spoof, Muse/AutoBuild channel readable only by admin, bans revoke devices, admin leftovers cleared on sign-out, AutoBuild set to restrict. Honest storefront for publicity: homepage/README at 27.12.54, Launcher 3.1.0, Secure Boot stated as beta with testers wanted, dead PixelCloud link hidden. Repo Firestore rules are now 1496 lines (published stay 1435 until pasted). Limits: downloadable ISO is still 27.12.52; real-PC proof of control and USB boot still missing; arrives via C_A Update (save and close first: it restarts at the end)."
+  },
   {
    "versao": "27.12.53",
    "build": 122,

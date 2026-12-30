@@ -29,7 +29,7 @@ privado Muse continua só com gate admin nas regras
 
 | Regras | Ficheiro | Repo | Publicado (Console) |
 |---|---|---|---|
-| Firestore | `site/firestore.rules` | 1472 linhas (29 dez, +`profileLinks`) | 1435 linhas, coladas pelo Miguel a 29 dez |
+| Firestore | `site/firestore.rules` | 1496 linhas (30 dez, +profileLinks/controlo/admin) | 1435 linhas, coladas pelo Miguel a 29 dez |
 | Realtime Database | `site/realtime-database.rules.json` | 271 linhas (30 dez, correção `publicStats`) | 265 linhas, 23 dez |
 
 `site/regras-manifest.json` regista repo **e** publicado (linhas,
@@ -42,7 +42,7 @@ liga para a Console/Actions.
 
 **Ordem segura código vs regras:** regras que só acrescentam
 permissões/coleções → publicar regras primeiro; regras que apertam →
-código compatível primeiro, regras depois. As 1472/271 são
+código compatível primeiro, regras depois. As 1496/271 são
 acréscimo/correção: qualquer ordem serve, nada parte entretanto.
 
 ## Validar e dividir (sem rede, sem credenciais)

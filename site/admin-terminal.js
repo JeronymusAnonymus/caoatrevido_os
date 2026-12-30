@@ -614,6 +614,12 @@ if (terminalEl || unavailableEl) onAuthStateChanged(auth, (user) => {
   const admin = isAdmin(user);
   if (terminalEl) terminalEl.hidden = !admin;
   if (unavailableEl) unavailableEl.hidden = admin;
+  if (!admin) {
+    if (logEl) logEl.textContent = "";
+    if (statusEl) statusEl.textContent = "";
+    const input = $("admin-terminal-input");
+    if (input) input.value = "";
+  }
   if (admin) {
     if (statusEl) statusEl.textContent = `Sessão iniciada como ${user.email}.`;
     printLine("Terminal de administração — escreve help para ver os comandos.");

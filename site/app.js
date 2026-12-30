@@ -2324,6 +2324,15 @@ onAuthStateChanged(auth, (user) => {
     if (adminReports) adminReports.hidden = true;
     const adminWarnings = $("admin-warnings");
     if (adminWarnings) adminWarnings.hidden = true;
+    for (const id of ["admin-reports-list", "admin-warnings-list"]) {
+      const list = $(id);
+      if (list) list.textContent = "";
+    }
+    for (const id of ["admin-reports-status", "admin-warnings-status",
+                      "punishment-notice-text"]) {
+      const el = $(id);
+      if (el) el.textContent = "";
+    }
     const punishmentNotice = $("punishment-notice");
     if (punishmentNotice) punishmentNotice.hidden = true;
     const accessLogSection = $("access-log");

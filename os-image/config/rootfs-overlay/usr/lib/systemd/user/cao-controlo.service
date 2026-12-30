@@ -1,0 +1,11 @@
+[Unit]
+Description=Controlo do dono - comandos seguros da app C_A (C_A OS)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/cao-controlo daemon
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

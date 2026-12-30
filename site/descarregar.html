@@ -86,15 +86,15 @@
       .dl-warn{background:#fff7ed;border:1px solid #fdba74;border-radius:14px;padding:1rem;max-width:880px;margin:1rem auto;color:#7c2d12}
     </style>
     <section class="dl-hero" aria-label="Descarregar o C_A OS">
-      <span class="dl-badge">Versão 27.12.53 · build 122</span>
+      <span class="dl-badge">Versão 27.12.54 · build 123 · ISO 27.12.52</span>
       <h2>C_A OS Linux — ISO arrancável grátis</h2>
       <p>Testa em modo live ou instala no disco: dual-boot, partição à
-      escolha ou apagar tudo. <strong>Novo na 27.12.53: tradução completa para inglês do site, da app e do ambiente gráfico do OS (deteção automática do idioma do navegador + seletor PT/EN)</strong>; antes, na 27.12.52: PixelCloud sincroniza em segundo plano (opt-in) e links diretos no ecossistema; antes, na 27.12.51: Loja do site com pesquisa sem acentos e categorias, ligar contas USC/Pixlet corrigido e secção Ecossistema (ISO 27.12.52, com setup.exe na raiz para preparar o dual-boot a partir do Windows); antes, na 27.12.50: PixelCloud integrada (a tua nuvem de ficheiros na dock e no Explorador, pasta ~/PixelCloud offline), dock organizada estilo Mac, gestor chamado só Explorador e janela do Lixo com restaurar, QVET da clínica e Office/Solitaire da Microsoft no modo Como o Windows e arranca com Secure Boot ligado. Discos GPT e MBR/BIOS antigo instalam.</p>
+      escolha ou apagar tudo. <strong>Novo na 27.12.54: Painel do Dono só do Miguel, controlo remoto do PC pela app Shield (emparelhar com cao-controlo entrar + ligar) e correções admin</strong>; antes, na 27.12.53: tradução completa para inglês do site, da app e do ambiente gráfico do OS (deteção automática do idioma do navegador + seletor PT/EN)</strong>; antes, na 27.12.52: PixelCloud sincroniza em segundo plano (opt-in) e links diretos no ecossistema; antes, na 27.12.51: Loja do site com pesquisa sem acentos e categorias, ligar contas USC/Pixlet corrigido e secção Ecossistema (ISO 27.12.52, com setup.exe na raiz para preparar o dual-boot a partir do Windows); antes, na 27.12.50: PixelCloud integrada (a tua nuvem de ficheiros na dock e no Explorador, pasta ~/PixelCloud offline), dock organizada estilo Mac, gestor chamado só Explorador e janela do Lixo com restaurar, QVET da clínica e Office/Solitaire da Microsoft no modo Como o Windows e arranca com Secure Boot ligado. Discos GPT e MBR/BIOS antigo instalam.</p>
       <p><a class="button button-primary" href="https://github.com/JeronymusAnonymus/caoatrevido_os/releases/download/iso-latest/cao-os-0.1-amd64.iso">⬇ Descarregar ISO (amd64)</a>
       <a class="button" href="atualizacoes.html">O que mudou →</a>
       <a class="button" href="vm.html">Testar no browser</a></p>
       <p><small>ISO construída no GitHub Actions (release <code>iso-latest</code>).
-      Baseado em Debian, com Secure Boot: shim assinado pela Microsoft + GRUB assinado pela Debian — não precisas de desligar o Secure Boot.</small></p>
+      Baseado em Debian, desenhado para Secure Boot: shim assinado pela Microsoft + GRUB assinado pela Debian. Honesto (beta): o arranque da pen num PC real ainda está em teste — procuram-se testadores; se a pen não arrancar, diz-nos o modelo do PC e o que apareceu.</small></p>
     </section>
 
     <section class="dl-steps"><h3>Instalar por APT (Debian/Ubuntu/C_A OS)</h3>
@@ -130,7 +130,7 @@ sudo apt install ca-launcher</pre>
       <ol>
         <li><strong>Descarrega a ISO</strong> no botão acima.</li>
         <li><strong>Grava numa pen</strong> com Rufus ou Ventoy (a pen é apagada).</li>
-        <li><strong>Arranca pela pen</strong> (menu de boot: F12/Esc/F8, conforme o PC; Secure Boot pode ficar ligado).</li>
+        <li><strong>Arranca pela pen</strong> (menu de boot: F12/Esc/F8, conforme o PC; Secure Boot pode ficar ligado — arranque real ainda em teste).</li>
         <li><strong>Testa em live</strong> e, quando estiveres pronto, corre <code>sudo cao-instalar</code> e segue as perguntas — ele mostra os discos, o sistema detetado e pede confirmação escrita antes de mexer.</li>
         <li><strong>Reinicia sem a pen.</strong> Em dual-boot MBR, o menu GRUB deixa escolher o outro sistema; em GPT/UEFI, escolhe <em>C_A_OS</em> no firmware se preciso.</li>
       </ol>

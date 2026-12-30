@@ -1,14 +1,14 @@
 {
   "project": "pixelcloudarchive",
   "note": "Fonte de verdade no repo: site/firestore.rules + site/realtime-database.rules.json. repo = o que esta no GitHub (a Muse prepara e valida). published = versao confirmada na Firebase Console. DIFERENTE = repo a frente a espera de publicacao aprovada pelo Miguel (workflow com aprovacao ou colar na Console). Automatizacao AINDA NAO provada: workflow 'Publicar regras Firebase' run #4 falhou a 29 dez 2026 17:15; so conta como automatico depois de uma corrida verde publicar E verificar ao vivo (regras/verificar_publicado.py).",
-  "safeOrder": "Regras que so ACRESCENTAM permissoes/colecoes: publicar regras primeiro, codigo depois. Regras que APERTAM: codigo primeiro (compativel com as regras velhas), regras depois. Firestore 1472 (+profileLinks) e acrescento: pode publicar antes ou depois do codigo, sem partir nada. RTDB 271 (correcao publicStats versao/mes explicitos) idem.",
+  "safeOrder": "Regras que so ACRESCENTAM permissoes/colecoes: publicar regras primeiro, codigo depois. Regras que APERTAM: codigo primeiro (compativel com as regras velhas), regras depois. Firestore 1496 mistura acrescentos (profileLinks, remoteCommands) com apertos (anti-spoof, grantedBy/issuedBy=admin, autobuild pendente): codigo compativel ja publicado primeiro, regras depois; ate colar, os 5 comandos antigos funcionam e os 7 novos dao erro no envio. RTDB 271 (correcao publicStats versao/mes explicitos) idem.",
   "repo": {
     "firestore": {
-      "lines": 1472,
-      "chars": 76248,
-      "sha256": "964279cc4cc3e95f4fd7217f7cc149777f161334e56c86454e866e72a15abc6c",
+      "lines": 1496,
+      "chars": 77708,
+      "sha256": "34245ccb5620c601bffcff184e10816f4c808652e51023d291daa22f04be37ed",
       "file": "site/firestore.rules",
-      "versionLabel": "Firestore 1472 linhas (29 dez 2026, +profileLinks)",
+      "versionLabel": "Firestore 1496 linhas (30 dez 2026, +profileLinks, controlo remoto 12 acoes, anti-spoof AutoBuild, ban revoga, canais admin)",
       "supersedes": "1435 linhas publicadas a 29 dez 2026",
       "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/firestore/rules"
     },
