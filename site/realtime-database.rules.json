@@ -352,6 +352,47 @@
           }
         }
       }
+    },
+    "ownerApprovals": {
+      ".read": "auth != null && auth.uid == 'MMfPDwIF21Y7ikGsvHZ43meDVOI2'",
+      ".indexOn": [
+        "status",
+        "createdAt"
+      ],
+      "$id": {
+        ".write": "auth != null && auth.uid == 'MMfPDwIF21Y7ikGsvHZ43meDVOI2' && ((!data.exists() && newData.exists() && newData.child('status').val() == 'pending') || (data.exists() && newData.exists() && data.child('status').val() == 'pending' && newData.child('status').val() == 'decided' && data.child('expiresAt').val() > now && newData.child('kind').val() == data.child('kind').val() && newData.child('title').val() == data.child('title').val() && newData.child('summaryPt').val() == data.child('summaryPt').val() && newData.child('contentHash').val() == data.child('contentHash').val() && newData.child('createdAt').val() == data.child('createdAt').val() && newData.child('expiresAt').val() == data.child('expiresAt').val()) || (data.exists() && !newData.exists() && (data.child('status').val() == 'decided' || data.child('expiresAt').val() <= now)))",
+        ".validate": "newData.hasChildren(['kind','title','summaryPt','contentHash','status','createdAt','expiresAt']) && (newData.child('kind').val()=='login'||newData.child('kind').val()=='painel_dono'||newData.child('kind').val()=='cao_elevated'||newData.child('kind').val()=='shield'||newData.child('kind').val()=='autobuild') && newData.child('title').isString() && newData.child('title').val().length>0 && newData.child('title').val().length<=80 && newData.child('summaryPt').isString() && newData.child('summaryPt').val().length<=240 && newData.child('contentHash').isString() && newData.child('contentHash').val().length>=8 && newData.child('contentHash').val().length<=128 && (newData.child('status').val()=='pending'||newData.child('status').val()=='decided') && newData.child('createdAt').isNumber() && newData.child('createdAt').val()>0 && newData.child('createdAt').val()<=now+60000 && newData.child('expiresAt').isNumber() && newData.child('expiresAt').val()>newData.child('createdAt').val() && newData.child('expiresAt').val()<=newData.child('createdAt').val()+600000 && (newData.child('status').val()=='pending' ? (!newData.hasChild('decision') && !newData.hasChild('decidedAt')) : ((newData.child('decision').val()=='approve'||newData.child('decision').val()=='reject') && newData.child('decidedAt').isNumber() && newData.child('decidedAt').val()>=newData.child('createdAt').val() && newData.child('decidedAt').val()<=now+60000))",
+        "kind": {
+          ".validate": "newData.isString()"
+        },
+        "title": {
+          ".validate": "newData.isString() && newData.val().length<=80"
+        },
+        "summaryPt": {
+          ".validate": "newData.isString() && newData.val().length<=240"
+        },
+        "contentHash": {
+          ".validate": "newData.isString() && newData.val().length>=8 && newData.val().length<=128"
+        },
+        "status": {
+          ".validate": "newData.val()=='pending'||newData.val()=='decided'"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "expiresAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "decision": {
+          ".validate": "newData.val()=='approve'||newData.val()=='reject'"
+        },
+        "decidedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
     }
   }
 }

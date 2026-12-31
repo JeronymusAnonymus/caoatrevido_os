@@ -1,0 +1,64 @@
+ATALHO 2FA RTDB DO MIGUEL — ONLINE, SEM SERVIDOR (31 dez 2026)
+Fila: ownerApprovals na Realtime Database. Tipos: login, painel_dono,
+cao_elevated, shield, autobuild. Só a conta admin lê/decide (regras).
+
+ANTES (uma vez)
+1. Colar regras: Firestore 1910 -> Publicar; RTDB 398 -> Publicar.
+2. Adulto: Definições -> Tempo de Ecrã -> Sempre Permitido -> Atalhos,
+   se estiver limitado. Não contornamos Screen Time.
+3. Precisas da apiKey pública do site (site/firebase-config.js, campo
+   apiKey). É identificador público, não é password. Nunca guardes
+   password, refresh token nem segredo legado da RTDB no atalho.
+
+MONTAR O ATALHO «2FA RTDB C_A» (clique a clique)
+Atalhos -> + -> nome: 2FA RTDB C_A. Ações por ordem:
+ 1. Pedir Entrada (Número): "PIN C_A" -> variável PIN
+    Se PIN != o teu PIN (escolhe 6+ dígitos, só na tua cabeça):
+    Mostrar Alerta "PIN errado"; Parar Atalho.
+    (PIN local é trava extra; a segurança real é login+regras.)
+ 2. Pedir Entrada (Texto): "Email C_A" -> Email
+ 3. Pedir Entrada (Texto): "Password C_A" -> Password
+    Nunca guardes a password no atalho: é pedida de cada vez.
+ 4. Obter Conteúdo de URL (POST):
+    https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=A_TUA_APIKEY_PUBLICA
+    Corpo JSON: email=Email, password=Password,
+                returnSecureToken=true
+    Obter Valor do Dicionário: idToken -> Token
+    (Token vive só nesta execução, expira em 1 hora.)
+ 5. Repetir 10 vezes:
+ 6.   Obter Conteúdo de URL (GET):
+      https://pixelcloudarchive-default-rtdb.europe-west1.firebasedatabase.app/ownerApprovals.json?auth=Token&orderBy=%22status%22&equalTo=%22pending%22
+      -> Pendentes
+ 7.   Se Pendentes vazio/nulo: Alerta "Sem pedidos ✅"; Parar Atalho
+ 8.   Obter Chaves do Dicionário (Pendentes) -> primeiro item -> ID
+      Obter Valor do Dicionário: chave ID em Pendentes -> Pedido
+      De Pedido: kind, title, summaryPt, contentHash -> variáveis
+ 9.   Escolher do Menu, pergunta: title + summaryPt
+        ✅ Permitir -> Decisao=approve
+        ❌ Recusar  -> Decisao=reject
+        🕐 Depois   -> Alerta "Fica para depois"; Parar Atalho
+10.   Se kind for login/painel_dono/cao_elevated E Decisao=approve:
+        Pedir Entrada: "⚠️ Alto risco. Escreve APROVAR"
+        Se resposta != APROVAR: Alerta "Não aprovado"; Parar Atalho
+11.   Obter Data Atual -> Formatar Data (segundos desde 1970)
+        -> multiplicar por 1000 -> AgoraMs
+12.   Obter Conteúdo de URL (PATCH):
+      .../ownerApprovals/ID.json?auth=Token
+      Corpo JSON: status=decided, decision=Decisao, decidedAt=AgoraMs
+      (As regras só aceitam pending->decided uma vez, antes de expirar,
+       sem mudar kind/title/summary/contentHash. Repetir = recusado.)
+13.   Mostrar Alerta "Decisão registada ✅" (ciclo volta ao passo 6)
+
+LIMITES HONESTOS vs CLOUDFLARE WORKER
+- RTDB: sem servidor; login de cada vez no atalho (mais chato, seguro).
+  PIN é local/decorativo contra quem tiver o atalho desbloqueado;
+  2 tentativas/dia não são impostas pelas regras RTDB (sem contador
+  fiável) — quem protege é password+regras só-admin+expiração 10 min.
+- Worker: PIN verificado no servidor, bloqueio por tentativas, sem
+  escrever password no atalho; exige conta Cloudflare de adulto.
+- Ambos: single-use e expiração; alto risco escreve APROVAR; iOS não
+  acorda o atalho sozinho (push avisa, atalho responde).
+
+TESTE: criar pedido shield de brincadeira com rtdb_2fa_client.py
+(CA_ID_TOKEN só no terminal), aprovar no atalho, repetir = recusado;
+pedido login sem APROVAR = nada; esperar expirar = recusado.

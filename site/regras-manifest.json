@@ -13,11 +13,11 @@
       "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/firestore/rules"
     },
     "rtdb": {
-      "lines": 357,
-      "chars": 24284,
-      "sha256": "91dc70bce47d7dce3af560c4237ac1e1a926224b81d119eb0f02e4ecd50f80ae",
+      "lines": 398,
+      "chars": 27717,
+      "sha256": "d0f541fd17113a340f8a735789c1c716c504fba7a5fbfe764b82fdd992faebdb",
       "file": "site/realtime-database.rules.json",
-      "versionLabel": "RTDB 357 linhas (31 dez 2026, Comunidade + indice reports)",
+      "versionLabel": "RTDB 398 linhas (31 dez 2026, Comunidade+indice reports+ownerApprovals Shortcut 2FA)",
       "supersedes": "271 linhas publicadas a 31 dez 2026",
       "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/database/pixelcloudarchive-default-rtdb/rules"
     }
