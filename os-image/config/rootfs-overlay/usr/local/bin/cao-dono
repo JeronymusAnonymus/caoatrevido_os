@@ -46,6 +46,21 @@ nem existe para os outros utilizadores.
                              locais e revoga este device no
                              Shield (confirmacao forte; sem
                              promessas anti-forenses).
+  Comandos exclusivos (sessao 2FA de 'cao-dono entrar' ativa,
+  auditoria local + ownerPanelAudit; Designer nunca):
+  cao-dono emergencia on|off  congela/descongela registos,
+                             mensagens e downloads (banner)
+  cao-dono anuncio <texto>   banner publico (vazio limpa)
+  cao-dono flags [chave on|off]
+                             registos/mensagens/downloads/
+                             comunidade/loja
+  cao-dono stats             contas, punicoes, reports, flags
+  cao-dono revogar @nick     revoga devices+browsers da conta
+  cao-dono profile investigate @nick
+                             anomalias (regras locais + IA
+                             Puter opcional anonimizada se
+                             PUTER_AUTH_TOKEN existir); sugere
+                             reportar, NUNCA pune sozinho
 
 Limites honestos (importante): a identidade local e um ficheiro
 na home - quem tiver sudo/root ou o disco sem encriptacao pode
@@ -508,6 +523,10 @@ def _wrap(fields):
     for k, v in fields.items():
         if isinstance(v, bool):
             out[k] = {"booleanValue": v}
+        elif isinstance(v, int):
+            out[k] = {"integerValue": str(v)}
+        elif isinstance(v, dict):
+            out[k] = {"mapValue": {"fields": _wrap(v)}}
         elif k.endswith("At"):
             out[k] = {"timestampValue": v}
         else:
@@ -584,6 +603,10 @@ class OwnerBackend:
     def create_doc(self, parts, fields):
         doc = self.call(self._url(*parts), {"fields": _wrap(fields)})
         return str(doc.get("name") or "").rsplit("/", 1)[-1]
+
+    def set_doc(self, parts, fields):
+        return self.call(self._url(*parts),
+                         {"fields": _wrap(fields)}, method="PATCH")
 
     def patch_doc(self, parts, fields):
         mask = "&".join("updateMask.fieldPaths=" + k for k in fields)
@@ -950,6 +973,284 @@ def remover_perfil(backend=None, input_fn=input, confirm=None):
                "remove-as na Loja se quiseres.")
 
 
+# ---------- Comandos exclusivos do Miguel (27.12.65) ----------
+FLAG_KEYS = ("registos", "mensagens", "downloads", "comunidade", "loja")
+RTDB_URL = ("https://pixelcloudarchive-default-rtdb."
+            "europe-west1.firebasedatabase.app")
+
+
+def _owner_backend(backend=None):
+    """(backend, erro): so Miguel ligado + sessao 2FA ativa."""
+    if not is_owner():
+        return None, "Recusado: comandos exclusivos so do Miguel (@cao_atrevido)."
+    if not session_active():
+        return None, ("Sessao 2FA do dono inexistente/expirada. "
+                      "Abre com: cao-dono entrar (password + "
+                      "device teu na rede + aprovacao 2FA).")
+    return backend or OwnerBackend(_load_json(CONTA_PATH)), None
+
+
+def _audit_remote(backend, acao, detalhe=""):
+    audit("comando", f"{acao} {detalhe}".strip())
+    try:
+        backend.create_doc(("ownerPanelAudit",),
+                           {"acao": {"tipo": acao, "detalhe": detalhe[:200]},
+                            "pedido": "cao-dono", "em": _rfc3339()})
+    except Exception:
+        pass  # auditoria local ja ficou; nao bloquear o comando
+
+
+def _flags_atual(backend):
+    doc = backend.get_doc("systemFlags", "current") or {}
+    flags = {k: doc.get(k) is not False for k in FLAG_KEYS}
+    flags["emergencia"] = doc.get("emergencia") is True
+    flags["aviso"] = str(doc.get("aviso") or "")[:280]
+    if flags["emergencia"]:
+        flags.update(registos=False, mensagens=False, downloads=False)
+    return flags
+
+
+def _flags_guardar(backend, flags):
+    backend.set_doc(("systemFlags", "current"),
+                    {**{k: bool(flags[k]) for k in FLAG_KEYS},
+                     "emergencia": bool(flags["emergencia"]),
+                     "aviso": str(flags.get("aviso") or "")[:280],
+                     "atualizadoEm": _rfc3339()})
+
+
+def cmd_emergencia(valor, backend=None):
+    backend, erro = _owner_backend(backend)
+    if erro:
+        return 1, erro
+    if valor not in ("on", "off"):
+        return 2, "Uso: cao-dono emergencia on|off"
+    try:
+        flags = _flags_atual(backend)
+        flags["emergencia"] = valor == "on"
+        flags["aviso"] = ("Modo de emergencia ativo: registos, "
+                          "mensagens e downloads congelados por "
+                          "seguranca." if valor == "on" else "")
+        if valor == "on":
+            flags.update(registos=False, mensagens=False,
+                         downloads=False)
+        _flags_guardar(backend, flags)
+    except DonoError as exc:
+        return 1, f"Erro: {exc}"
+    _audit_remote(backend, "emergencia", valor)
+    return 0, f"Emergencia {'ATIVA (congelado)' if valor == 'on' else 'desligada'}."
+
+
+def cmd_anuncio(texto, backend=None):
+    backend, erro = _owner_backend(backend)
+    if erro:
+        return 1, erro
+    texto = " ".join(texto or []).strip()[:280]
+    try:
+        flags = _flags_atual(backend)
+        flags["aviso"] = texto
+        _flags_guardar(backend, flags)
+    except DonoError as exc:
+        return 1, f"Erro: {exc}"
+    _audit_remote(backend, "anuncio", texto)
+    return 0, ("Anuncio publicado: " + texto) if texto else "Anuncio limpo."
+
+
+def cmd_flags(args, backend=None):
+    backend, erro = _owner_backend(backend)
+    if erro:
+        return 1, erro
+    try:
+        flags = _flags_atual(backend)
+        if args:
+            if len(args) != 2 or args[0] not in FLAG_KEYS \
+                    or args[1] not in ("on", "off"):
+                return 2, ("Uso: cao-dono flags [" +
+                           "|".join(FLAG_KEYS) + " on|off]")
+            flags[args[0]] = args[1] == "on"
+            _flags_guardar(backend, flags)
+            _audit_remote(backend, "flag", f"{args[0]}={args[1]}")
+    except DonoError as exc:
+        return 1, f"Erro: {exc}"
+    linhas = [f"{k}: {'ligado' if flags[k] else 'DESLIGADO'}"
+              for k in FLAG_KEYS]
+    linhas.append(f"emergencia: {'ATIVA' if flags['emergencia'] else 'off'}")
+    linhas.append(f"aviso: {flags['aviso'] or '(nenhum)'}")
+    return 0, "\n".join(linhas)
+
+
+def cmd_stats(backend=None, http=_http_json):
+    backend, erro = _owner_backend(backend)
+    if erro:
+        return 1, erro
+    try:
+        flags = _flags_atual(backend)
+        contas = len(backend.list_docs("nicks"))
+        punicoes = len(backend.list_docs("punishments"))
+        auditoria = len(backend.list_docs("ownerPanelAudit"))
+        reports = warnings = "?"
+        try:
+            token = backend.token()
+            for node in ("reports", "hackWarnings"):
+                data = http(f"{RTDB_URL}/{node}.json",
+                            headers={"Authorization": "Bearer " + token})
+                if node == "reports":
+                    reports = len(data) if isinstance(data, dict) else 0
+                else:
+                    warnings = len(data) if isinstance(data, dict) else 0
+        except Exception:
+            pass
+    except DonoError as exc:
+        return 1, f"Erro: {exc}"
+    _audit_remote(backend, "stats")
+    return 0, (f"Contas com @nick: {contas}\nPunicoes: {punicoes}\n"
+               f"Reports wiki: {reports} · Avisos hack: {warnings}\n"
+               f"Auditoria painel: {auditoria} entradas\n"
+               f"Emergencia: {'ATIVA' if flags['emergencia'] else 'off'} · "
+               + ", ".join(f"{k}={'on' if flags[k] else 'OFF'}"
+                           for k in FLAG_KEYS))
+
+
+def _resolve_nick(backend, arg):
+    nick = str(arg or "").strip().lstrip("@").lower()
+    if not nick or not all(c.isalnum() or c == "_" for c in nick) \
+            or not (3 <= len(nick) <= 20):
+        return None, None
+    doc = backend.get_doc("nicks", nick)
+    uid = str((doc or {}).get("uid") or "")
+    return (nick, uid) if uid else (nick, None)
+
+
+def cmd_revogar(arg, backend=None):
+    backend, erro = _owner_backend(backend)
+    if erro:
+        return 1, erro
+    try:
+        nick, uid = _resolve_nick(backend, arg)
+        if not uid:
+            return 1, f"Nao encontrei @{nick or '?'}."
+        if uid == ADMIN_UID:
+            return 1, "Recusado: nao revogas a tua propria conta aqui."
+        total = 0
+        for coll in ("devices", "webDevices"):
+            for dev in backend.list_docs("users", uid, coll):
+                if dev.get("revoked") is not True:
+                    backend.patch_doc(("users", uid, coll, dev["_id"]),
+                                      {"revoked": True})
+                    total += 1
+    except DonoError as exc:
+        return 1, f"Erro: {exc}"
+    _audit_remote(backend, "revogar", f"@{nick} devices={total}")
+    return 0, f"@{nick}: {total} device(s)/browser(s) revogados."
+
+
+def investigate_score(data):
+    """Anomalias por regras locais. Puro/testavel. Devolve
+    (pontos 0-100, evidencias). Nunca decide punicao."""
+    pontos, evid = 0, []
+    devices = data.get("devices") or []
+    revoked = sum(1 for d in devices if d.get("revoked") is True)
+    if revoked:
+        pontos += min(30, revoked * 15)
+        evid.append(f"{revoked} device(s) revogado(s)")
+    if len(devices) >= 6:
+        pontos += 15
+        evid.append(f"{len(devices)} devices registados (muitos)")
+    log = data.get("accessLog") or []
+    if len(log) >= 20:
+        pontos += 15
+        evid.append(f"{len(log)} acessos registados (atividade alta)")
+    methods = {str(e.get("method") or "") for e in log}
+    if len(methods) >= 3:
+        pontos += 10
+        evid.append("metodos de entrada variados: " +
+                    ", ".join(sorted(m for m in methods if m)))
+    if data.get("punishment"):
+        pontos += 35
+        evid.append("punicao existente: " +
+                    str(data["punishment"].get("type") or "?"))
+    if not data.get("profile"):
+        pontos += 10
+        evid.append("sem perfil publico preenchido")
+    if data.get("role"):
+        evid.append("cargo: " + str(data["role"].get("role") or "?") +
+                    " (sem poderes de dono)")
+    return min(100, pontos), evid
+
+
+def _puter_opinion(summary, http=_http_json):
+    """IA opcional: so resumo anonimizado de contagens, nunca
+    nick/uid/email/mensagens. Sem token, devolve None."""
+    token = os.environ.get("PUTER_AUTH_TOKEN")
+    if not token:
+        return None
+    try:
+        resp = http("https://api.puter.com/drivers/call", {
+            "interface": "puter-chat-completion",
+            "driver": "openai-completion",
+            "test_mode": False,
+            "method": "complete",
+            "args": {"messages": [
+                {"role": "system", "content":
+                 "Analisa anomalias de conta. Responde em PT, "
+                 "max 3 frases, sem inventar factos."},
+                {"role": "user", "content": summary}]}},
+            {"Authorization": "Bearer " + token})
+        text = str(resp.get("result") or resp.get("text") or "").strip()
+        return text[:600] or None
+    except Exception:
+        return None
+
+
+def cmd_investigate(arg, backend=None, http=_http_json):
+    backend, erro = _owner_backend(backend)
+    if erro:
+        return 1, erro
+    try:
+        nick, uid = _resolve_nick(backend, arg)
+        if not uid:
+            return 1, f"Nao encontrei @{nick or '?'}."
+        data = {
+            "profile": backend.get_doc("users", uid, "profile", "main"),
+            "devices": (backend.list_docs("users", uid, "devices") +
+                        backend.list_docs("users", uid, "webDevices")),
+            "accessLog": backend.list_docs("users", uid, "accessLog"),
+            "punishment": backend.get_doc("punishments", uid),
+            "premium": backend.get_doc("premium", uid),
+            "role": backend.get_doc("roles", uid),
+        }
+    except DonoError as exc:
+        return 1, f"Erro: {exc}"
+    pontos, evid = investigate_score(data)
+    nivel = ("ALTO" if pontos >= 60 else
+             "MEDIO" if pontos >= 30 else "baixo")
+    linhas = [f"Investigacao @{nick}: risco {nivel} ({pontos}/100)",
+              "Evidencia: " + ("; ".join(evid) if evid else
+                               "nenhuma anomalia nas regras locais"),
+              f"Devices: {len(data['devices'])} · acessos: "
+              f"{len(data['accessLog'])} · premium: "
+              f"{(data['premium'] or {}).get('level', 'free')}"]
+    summary = (f"pontos={pontos} devices={len(data['devices'])} "
+               f"revogados={sum(1 for d in data['devices'] if d.get('revoked'))} "
+               f"acessos={len(data['accessLog'])} "
+               f"punicao={'sim' if data['punishment'] else 'nao'} "
+               f"perfil={'sim' if data['profile'] else 'nao'}")
+    opiniao = _puter_opinion(summary, http=http)
+    linhas.append("IA Puter (resumo anonimizado): " + opiniao
+                  if opiniao else
+                  "IA Puter: nao usada (sem PUTER_AUTH_TOKEN); "
+                  "analise local acima.")
+    if pontos >= 30:
+        linhas.append("Sugestao: rever e, se confirmares abuso, "
+                      "reportar/punir manualmente no terminal "
+                      "admin. Nada foi feito automaticamente.")
+    else:
+        linhas.append("Sugestao: sem acao; monitorizar se houver "
+                      "reports novos.")
+    _audit_remote(backend, "profile-investigate",
+                  f"@{nick} pontos={pontos}")
+    return 0, "\n".join(linhas)
+
+
 def main(argv):
     cmd = argv[0] if argv else "estado"
     if cmd in ("ajuda", "--help", "-h"):
@@ -973,6 +1274,24 @@ def main(argv):
         print("Recusado: o Painel do Dono e so do Miguel "
               "(@cao_atrevido).")
         return 1
+    if cmd == "emergencia":
+        code, msg = cmd_emergencia(argv[1] if len(argv) > 1 else "")
+        print(msg); return code
+    if cmd == "anuncio":
+        code, msg = cmd_anuncio(argv[1:])
+        print(msg); return code
+    if cmd == "flags":
+        code, msg = cmd_flags(argv[1:])
+        print(msg); return code
+    if cmd == "stats":
+        code, msg = cmd_stats()
+        print(msg); return code
+    if cmd == "revogar":
+        code, msg = cmd_revogar(argv[1] if len(argv) > 1 else "")
+        print(msg); return code
+    if cmd == "profile" and len(argv) > 2 and argv[1] == "investigate":
+        code, msg = cmd_investigate(argv[2])
+        print(msg); return code
     if cmd == "estado":
         st = estado()
         print(json.dumps(st, ensure_ascii=False, indent=1)
