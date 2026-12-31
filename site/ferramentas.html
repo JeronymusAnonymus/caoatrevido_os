@@ -1,0 +1,66 @@
+<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"><script src="cao-lang.js"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ferramentas C_A</title><meta name="description" content="Ferramentas C_A: verificador SHA-256 local, estado do ecossistema e backup de perfil com acessibilidade."><link rel="icon" href="app/icons/icon.svg"><link rel="stylesheet" href="styles.css"><style>
+main{max-width:880px;margin:auto;padding:24px 16px 48px}section{background:rgba(127,127,127,.12);border:1px solid rgba(127,127,127,.25);border-radius:20px;padding:20px;margin:18px 0}
+button{background:#35d3ff;color:#04222e;border:0;border-radius:12px;padding:10px 16px;font-weight:700;cursor:pointer}
+input,select{box-sizing:border-box;margin:8px 0;padding:10px;border-radius:10px}
+#expected{width:100%}.drop{border:2px dashed rgba(127,127,127,.6);border-radius:16px;padding:28px;text-align:center}
+.out{white-space:pre-wrap;word-break:break-all;margin-top:10px}.ok{color:#1a9e54}.bad{color:#e5484d}label{display:block;margin:8px 0}
+body.grande{font-size:120%}body.contraste{filter:contrast(1.25)}body.sem-movimento *{transition:none!important;animation:none!important}
+</style><script type="module" src="flags.js"></script></head><body>
+<header class="site-header"><div class="header-inner"><a class="brand" href="index.html"><span class="brand-mark">C_A</span><span class="brand-text"><strong>C_A OS</strong><small>C_A Studios</small></span></a><nav class="site-nav"><a href="index.html" data-pt="Início" data-en="Home">Início</a><a href="ferramentas.html" aria-current="page" data-pt="Ferramentas" data-en="Tools">Ferramentas</a><a href="memorias.html" data-pt="Memórias" data-en="Memories">Memórias</a><a href="atualizacoes.html" data-pt="Atualizações" data-en="Updates">Atualizações</a><a href="app/">App</a></nav><button id="langBtn" type="button">PT | EN</button></div></header>
+<main><h1 data-pt="🛠️ Ferramentas C_A" data-en="🛠️ C_A Tools">🛠️ Ferramentas C_A</h1>
+<p data-pt="Três funções novas, tudo local no teu browser. Nada é enviado para servidores, exceto os pings de estado." data-en="Three new functions, all local in your browser. Nothing is sent to servers except the status pings.">Três funções novas, tudo local no teu browser. Nada é enviado para servidores, exceto os pings de estado.</p>
+<section><h2 data-pt="1 · Verificador de ficheiros SHA-256" data-en="1 · SHA-256 file checker">1 · Verificador de ficheiros SHA-256</h2>
+<p data-pt="Arrasta a ISO (ou outro ficheiro) e cola o SHA-256 esperado. O cálculo é local." data-en="Drag the ISO (or another file) and paste the expected SHA-256. The calculation is local.">Arrasta a ISO (ou outro ficheiro) e cola o SHA-256 esperado. O cálculo é local.</p>
+<div class="drop" id="drop"><span data-pt="Arrasta o ficheiro para aqui ou" data-en="Drag the file here or">Arrasta o ficheiro para aqui ou</span> <input type="file" id="file"></div>
+<input id="expected" placeholder="SHA-256 (64 hex)" autocomplete="off"><div class="out" id="shaOut" aria-live="polite"></div></section>
+<section><h2 data-pt="2 · Estado do ecossistema" data-en="2 · Ecosystem status">2 · Estado do ecossistema</h2>
+<p data-pt="Testa se cada site responde agora. Resposta opaca: prova que responde, não mostra o código HTTP nem distingue manutenção." data-en="Tests whether each site responds now. Opaque response: proves it responds, does not show the HTTP code or distinguish maintenance.">Testa se cada site responde agora. Resposta opaca: prova que responde, não mostra o código HTTP nem distingue manutenção.</p>
+<button id="pingBtn" data-pt="Verificar agora" data-en="Check now">Verificar agora</button><ul id="sites"></ul></section>
+<section><h2 data-pt="3 · Backup do perfil e acessibilidade" data-en="3 · Profile backup and accessibility">3 · Backup do perfil e acessibilidade</h2>
+<label><span data-pt="Nome do perfil" data-en="Profile name">Nome do perfil</span> <input id="nomePerfil" maxlength="40"></label>
+<label><span data-pt="Idioma" data-en="Language">Idioma</span> <select id="lang"><option value="pt">Português</option><option value="en">English</option></select></label>
+<label><input type="checkbox" id="textoGrande"> <span data-pt="Texto grande" data-en="Large text">Texto grande</span></label>
+<label><input type="checkbox" id="altoContraste"> <span data-pt="Alto contraste" data-en="High contrast">Alto contraste</span></label>
+<label><input type="checkbox" id="reduzirMovimento"> <span data-pt="Reduzir movimento" data-en="Reduce motion">Reduzir movimento</span></label>
+<button id="exportBtn" data-pt="Exportar backup (.json)" data-en="Export backup (.json)">Exportar backup (.json)</button>
+<label><span data-pt="Importar backup" data-en="Import backup">Importar backup</span> <input type="file" id="importFile" accept=".json,application/json"></label>
+<div class="out" id="backupOut" aria-live="polite"></div></section></main>
+<script type="module">
+import { SITES, sha256Hex, hashVerdict, pingSite, makeBackup, validateBackup, backupChecksum } from "./ferramentas.js";
+const $=(id)=>document.getElementById(id);
+let cur=localStorage.getItem("cao-app-language")||window.CAO_LANG||"pt";
+const T={pt:{calc:"A calcular…",paste:"Cola o esperado para comparar.",bad64:"O SHA-256 esperado tem de ter 64 caracteres hex.",ok:"✅ Íntegro — coincide.",no:"❌ Não coincide — não uses este ficheiro.",testing:"a testar…",exp:"Backup exportado. Sem passwords nem tokens — só preferências.",imp:"✅ Backup importado e aplicado.",rej:"❌ Backup recusado: "},
+en:{calc:"Calculating…",paste:"Paste the expected hash to compare.",bad64:"The expected SHA-256 must be 64 hex characters.",ok:"✅ Intact — it matches.",no:"❌ Does not match — do not use this file.",testing:"testing…",exp:"Backup exported. No passwords or tokens — preferences only.",imp:"✅ Backup imported and applied.",rej:"❌ Backup rejected: "}};
+function applyLang(l){cur=l==="en"?"en":"pt";document.documentElement.lang=cur==="en"?"en":"pt-PT";document.querySelectorAll("[data-pt]").forEach(el=>{el.textContent=cur==="en"?el.dataset.en:el.dataset.pt;});}
+applyLang(cur);
+$("langBtn").onclick=()=>{applyLang(cur==="en"?"pt":"en");localStorage.setItem("cao-app-language",cur);};
+let lastHash="";
+async function handleFile(file){if(!file)return;$("shaOut").textContent=T[cur].calc;lastHash=await sha256Hex(await file.arrayBuffer());showVerdict(file.name);}
+function showVerdict(name=""){const v=hashVerdict(lastHash,$("expected").value);
+const msgs={"sem-ficheiro":"","calculado":`SHA-256${name?" · "+name:""}:\n${v.hash}\n${T[cur].paste}`,"esperado-invalido":T[cur].bad64,"integro":`${T[cur].ok}\n${v.hash}`,"nao-coincide":`${T[cur].no}\n${v.hash}`};
+$("shaOut").textContent=msgs[v.estado];$("shaOut").className="out "+(v.estado==="integro"?"ok":v.estado==="nao-coincide"?"bad":"");}
+$("file").addEventListener("change",e=>handleFile(e.target.files[0]));
+$("expected").addEventListener("input",()=>showVerdict());
+for(const ev of["dragover","drop"])$("drop").addEventListener(ev,e=>e.preventDefault());
+$("drop").addEventListener("drop",e=>handleFile(e.dataTransfer.files[0]));
+$("pingBtn").addEventListener("click",async()=>{$("sites").innerHTML="";
+for(const s of SITES){const li=document.createElement("li");li.textContent=`${s.nome}: ${T[cur].testing}`;$("sites").append(li);
+const r=await pingSite(s);const icon=r.estado==="sem-resposta"?"🔴":r.estado==="lento"?"🟡":"🟢";
+li.textContent=`${icon} ${r.nome}: ${r.estado} (${r.ms} ms)`;}});
+function prefs(){return{lang:$("lang").value,nomePerfil:$("nomePerfil").value,textoGrande:$("textoGrande").checked,altoContraste:$("altoContraste").checked,reduzirMovimento:$("reduzirMovimento").checked};}
+function apply(p){if("lang"in p)$("lang").value=p.lang;if("nomePerfil"in p)$("nomePerfil").value=p.nomePerfil;
+for(const k of["textoGrande","altoContraste","reduzirMovimento"])if(k in p)$(k).checked=p[k];
+document.body.classList.toggle("grande",$("textoGrande").checked);
+document.body.classList.toggle("contraste",$("altoContraste").checked);
+document.body.classList.toggle("sem-movimento",$("reduzirMovimento").checked);
+localStorage.setItem("ca-ferramentas-prefs",JSON.stringify(prefs()));}
+for(const id of["lang","nomePerfil","textoGrande","altoContraste","reduzirMovimento"])$(id).addEventListener("change",()=>apply(prefs()));
+try{apply(JSON.parse(localStorage.getItem("ca-ferramentas-prefs")||"{}"));}catch{}
+$("exportBtn").addEventListener("click",async()=>{const backup=makeBackup(prefs());backup.checksum=await backupChecksum(backup);
+const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:"application/json"}));
+a.download="ca-backup-perfil.json";a.click();URL.revokeObjectURL(a.href);$("backupOut").textContent=T[cur].exp;});
+$("importFile").addEventListener("change",async e=>{try{const obj=JSON.parse(await e.target.files[0].text());
+const{checksum,...rest}=obj;if(checksum&&checksum!==await backupChecksum(rest))throw new Error("checksum");
+const v=validateBackup(obj);if(!v.ok)throw new Error(v.erro);apply(v.preferencias);$("backupOut").textContent=T[cur].imp;}
+catch(err){$("backupOut").textContent=T[cur].rej+err.message;}});
+</script></body></html>

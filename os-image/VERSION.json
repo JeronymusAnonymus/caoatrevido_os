@@ -1,9 +1,9 @@
 {
- "build": 138,
+ "build": 139,
  "channel": "stable",
- "description": "Correcao 2FA do Terminal USB na app: o terminal criava o pedido na fila RTDB ownerApprovals e esperava, mas a app nunca lia essa fila (so o Shortcut via; a app so mostrava loginApprovals do Firestore e pedidos do Painel). Zona ADMIN ganha seccao Pedidos 2FA em tempo real (terminal/login/Shortcut) com aprovar/recusar, expiracao visivel e auditoria; primeira decisao ganha. Pedidos criados pela propria app (manutencao) nao aparecem nela — aprovam-se no Shortcut, para nao ser auto-aprovacao na mesma sessao. Tambem corrigidas as deps RTDB da Zona ADMIN (faltava set/onValue, o pedido de manutencao falhava). Sem mudanca de regras (Firestore 2102/RTDB 398 ja coladas). ISO continua 27.12.63; app fecha/reabre uma vez (SW v54).",
+ "description": "Ferramentas C_A no site (ferramentas.html, PT/EN, gate de manutencao como as outras paginas publicas, ligacao na navegacao e acao rapida na app): 1) verificador SHA-256 local - arrasta a ISO/ficheiro, cola o hash esperado, veredito integro/nao coincide, nada sai do browser; 2) estado do ecossistema ao vivo - testa C_A OS, App, Pixlet, Pixpixelgram, PixelCloud, Launcher e C_A Studios com tempo de resposta (resposta opaca: prova que responde, nao mostra codigo HTTP nem distingue manutencao); 3) backup do perfil e acessibilidade - exportar/importar preferencias (idioma, nome, texto grande, alto contraste, reduzir movimento) em JSON com checksum SHA-256, sem passwords nem tokens, so neste browser. Testes 15/15 da logica + teste de integracao. ISO continua 27.12.63; app fecha/reabre uma vez (SW v55).",
  "min_version": "0.1",
- "version": "27.12.69",
+ "version": "27.12.70",
  "hardware_requirements": {
   "arch": [
    "x86_64",
@@ -17,5 +17,5 @@
   "recommended_free_disk_gb": 20
  },
  "tag": "stable",
- "description_en": "USB Terminal 2FA fix in the app: the terminal created the request in the RTDB ownerApprovals queue and waited, but the app never read that queue (only the Shortcut saw it; the app only showed Firestore loginApprovals and Panel requests). ADMIN Zone gains a real-time 2FA requests section (terminal/login/Shortcut) with approve/reject, visible expiry and audit; first decision wins. Requests created by the app itself (maintenance) do not show in it — those are approved in the Shortcut, so it is never self-approval in the same session. Also fixed ADMIN Zone RTDB deps (set/onValue were missing, maintenance requests failed). No rules change (Firestore 2102/RTDB 398 already pasted). ISO stays 27.12.63; reopen the app once (SW v54)."
+ "description_en": "C_A Tools on the site (ferramentas.html, PT/EN, maintenance gate like the other public pages, linked in navigation and as an app quick action): 1) local SHA-256 checker - drag the ISO/file, paste the expected hash, intact/does-not-match verdict, nothing leaves the browser; 2) live ecosystem status - tests C_A OS, App, Pixlet, Pixpixelgram, PixelCloud, Launcher and C_A Studios with response time (opaque response: proves it responds, does not show the HTTP code or distinguish maintenance); 3) profile backup and accessibility - export/import preferences (language, name, large text, high contrast, reduce motion) as JSON with SHA-256 checksum, no passwords or tokens, this browser only. Logic tests 15/15 plus integration test. ISO stays 27.12.63; reopen the app once (SW v55)."
 }

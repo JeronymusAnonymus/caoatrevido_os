@@ -1,0 +1,12 @@
+const fs=require("fs");const assert=require("assert");
+const h=fs.readFileSync("site/ferramentas.html","utf8");
+for(const x of["flags.js","cao-lang.js","data-en","ferramentas.js","SHA-256"])assert(h.includes(x),x);
+assert(fs.readFileSync("site/index.html","utf8").includes("ferramentas.html"));
+assert(fs.readFileSync("site/lang.js","utf8").includes("nav_tools"));
+assert(fs.readFileSync("site/app/index.html","utf8").includes("../ferramentas.html"));
+const sw=fs.readFileSync("site/app/sw.js","utf8");
+assert(sw.includes("cao-app-v55")&&sw.includes("../ferramentas.html"));
+const u=JSON.parse(fs.readFileSync("site/updates.json","utf8"));
+assert.equal(u.atual.versao,"27.12.70");assert.equal(u.atualizacoes[0].build,139);
+assert(fs.readFileSync("site/ferramentas.js","utf8").includes("PixelCloud"));
+console.log("test-ferramentas OK");
