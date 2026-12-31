@@ -1,0 +1,382 @@
+/* Comunidade (app C_A OS): Liquid Glass coerente com
+   app.css/designer.css — cartões de vidro sobre o fundo da
+   app, cantos redondos, blur e brilho superior. Todas as
+   classes têm prefixo com- para não colidirem com o resto
+   da app; .card/.button/.muted/.screen-title vêm do app.css.
+   Variáveis com fallback: se o app.css definir --surface/
+   --text/--accent, herda; senão usa valores próprios nos
+   dois temas (html[data-theme]). */
+
+.com-card {
+  margin-bottom: 14px;
+}
+
+.com-title {
+  margin: 0 0 6px;
+}
+
+.com-subtitle {
+  margin: 14px 0 8px;
+  font-size: 0.95rem;
+}
+
+.com-status {
+  min-height: 1em;
+  margin: 8px 0 0;
+}
+
+.com-form {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.com-field {
+  display: grid;
+  gap: 4px;
+}
+
+.com-field-label {
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
+.com-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font: inherit;
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+}
+
+html[data-theme="light"] .com-input {
+  border-color: rgba(20, 24, 40, 0.16);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.com-input:focus {
+  outline: 2px solid var(--accent, #3478f6);
+  outline-offset: 1px;
+}
+
+textarea.com-input {
+  resize: vertical;
+}
+
+.com-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.com-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.com-row-main {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* A jogar agora */
+.com-playing-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.com-playing-row {
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+}
+
+html[data-theme="light"] .com-playing-row {
+  border-color: rgba(20, 24, 40, 0.1);
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.com-dot {
+  color: #34c759;
+  font-size: 0.7rem;
+}
+
+/* Mural de desejos */
+.com-wishes-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.com-wish {
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(160deg,
+    rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+}
+
+html[data-theme="light"] .com-wish {
+  border-color: rgba(20, 24, 40, 0.1);
+  background: linear-gradient(160deg,
+    rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.4));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.com-wish-hidden {
+  opacity: 0.55;
+}
+
+.com-wish-head {
+  margin: 0 0 4px;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.com-wish-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.com-reaction-mine {
+  border-color: var(--accent, #3478f6);
+  color: var(--accent, #3478f6);
+  font-weight: 700;
+}
+
+/* Pomodoro */
+.com-pomo-code-input {
+  text-transform: uppercase;
+  letter-spacing: 0.25em;
+  font-weight: 700;
+}
+
+.com-pomo-panel {
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 20px;
+  text-align: center;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(160deg,
+    rgba(52, 120, 246, 0.22), rgba(139, 92, 246, 0.14));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+}
+
+html[data-theme="light"] .com-pomo-panel {
+  border-color: rgba(20, 24, 40, 0.1);
+  background: linear-gradient(160deg,
+    rgba(52, 120, 246, 0.16), rgba(139, 92, 246, 0.1));
+}
+
+.com-pomo-name {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.com-pomo-code {
+  margin: 2px 0 0;
+  letter-spacing: 0.3em;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.com-pomo-clock {
+  margin: 8px 0 0;
+  font-size: 3rem;
+  font-weight: 800;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.com-pomo-state {
+  margin: 2px 0 8px;
+}
+
+.com-pomo-panel .com-actions {
+  justify-content: center;
+}
+
+/* Votação Designer */
+.com-showcase-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.com-showcase-item {
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+}
+
+html[data-theme="light"] .com-showcase-item {
+  border-color: rgba(20, 24, 40, 0.1);
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.com-showcase-head {
+  margin: 0 0 4px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.com-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0;
+}
+
+.com-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.com-color {
+  width: 52px;
+  height: 38px;
+  padding: 2px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="light"] .com-color {
+  border-color: rgba(20, 24, 40, 0.16);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.com-admin-form {
+  margin-top: 14px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  display: grid;
+  gap: 10px;
+}
+
+html[data-theme="light"] .com-admin-form {
+  border-top-color: rgba(20, 24, 40, 0.1);
+}
+
+/* Enquete */
+.com-poll-question {
+  margin: 10px 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.com-poll-option {
+  display: block;
+  width: 100%;
+  margin: 0 0 8px;
+  text-align: left;
+}
+
+.com-poll-result {
+  margin: 0 0 10px;
+}
+
+.com-poll-result .com-row {
+  justify-content: space-between;
+}
+
+.com-poll-bar {
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+html[data-theme="light"] .com-poll-bar {
+  background: rgba(20, 24, 40, 0.1);
+}
+
+.com-poll-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg,
+    var(--accent, #3478f6), #8b5cf6);
+  transition: width 0.4s ease;
+}
+
+.com-poll-mine .com-row-main {
+  color: var(--accent, #3478f6);
+}
+
+/* Badges */
+.com-badge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.com-badge {
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+}
+
+html[data-theme="light"] .com-badge {
+  border-color: rgba(20, 24, 40, 0.1);
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.com-badge-locked {
+  opacity: 0.55;
+}
+
+.com-badge-earned {
+  border-color: rgba(255, 204, 0, 0.55);
+  background: linear-gradient(160deg,
+    rgba(255, 204, 0, 0.2), rgba(255, 107, 44, 0.1));
+}
+
+.com-badge-name {
+  margin: 0 0 4px;
+  font-weight: 700;
+}
+
+.com-badge p {
+  margin: 0 0 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .com-poll-fill {
+    transition: none;
+  }
+}

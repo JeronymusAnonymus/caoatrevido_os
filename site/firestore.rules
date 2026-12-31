@@ -1,3 +1,18 @@
+// NOVO (31 dez 2026, noite): desejos 2027, montra de design
+// com votos, sondagens, distintivos (badges). Esta versao
+// SUBSTITUI a de 1576 linhas publicada a 31 dez de manha:
+// contem TODAS as regras anteriores, sem remover nenhuma, e
+// acrescenta apenas wishes2027 (+reactions), designShowcase
+// (+votes), polls (+votes) e badges, no fim do ficheiro.
+// Colar TUDO de uma vez em Firebase Console -> Firestore
+// Database -> Regras -> Publicar (no PC, sem partir).
+// Ate colar, as colecoes novas sao recusadas pelo servidor
+// (permission-denied); tudo o resto continua igual.
+// Contratos exatos das colecoes novas: ver INSTRUCOES.txt
+// que acompanha este ficheiro. Sem dados privados novos:
+// so nick publico, texto curto do desejo e votos/distintivos
+// visiveis a quem tem sessao iniciada.
+//
 // NOVO (29 dez 2026, Batch C): Mensagens + Perfis unificados
 // C_A = PixPixelGram. Esta versao SUBSTITUI a de 1435 linhas
 // colada a 29 dez. A unica mudanca de regras e a colecao
@@ -954,6 +969,200 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+
+    // ---- Novas colecoes (31 dez 2026, noite) ----
+    // Desejos 2027, montra de design, sondagens, distintivos.
+    // Formas exatas (hasOnly+hasAll), limites de tamanho e
+    // dono/admin como nos comentarios de cada match abaixo.
+    function caNickOk(nick) {
+      return nick is string
+        && (nick == '' || nick.matches('^[a-z0-9_]{3,20}$'));
+    }
+
+    // wishes2027/{uid_YYYY-MM-DD}: um desejo por dia e por
+    // pessoa, porque o id e uid + '_' + data. Nasce 'visible'
+    // e com createdAt == hora do servidor; so o admin esconde
+    // (update so do status). Nota honesta: as regras nao
+    // conseguem formatar a data de hoje, por isso o id prova
+    // um desejo por data escrita no id, nao que a data e hoje
+    // (o cliente usa a data de hoje; o admin pode esconder).
+    function validWish(wishId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['fromUid', 'nick', 'text',
+            'status', 'createdAt'])
+        && data.keys().hasAll(['fromUid', 'nick', 'text',
+            'status', 'createdAt'])
+        && data.fromUid == request.auth.uid
+        && wishId.matches('^' + request.auth.uid
+            + '_[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && caNickOk(data.nick)
+        && data.text is string
+        && data.text.size() >= 3 && data.text.size() <= 280
+        && data.status == 'visible'
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function validWishReaction() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['kind', 'createdAt'])
+        && data.keys().hasAll(['kind', 'createdAt'])
+        && data.kind in ['heart', 'star']
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // Reagir so a desejo visivel (ou ao proprio, ou admin):
+    // sem isto criavam-se reacoes orfas sob desejos que nao
+    // existem ou escondidos de outras pessoas.
+    function wishReactable(wishId) {
+      let path = /databases/$(database)/documents/wishes2027/$(wishId);
+      return exists(path)
+        && (get(path).data.status == 'visible'
+          || get(path).data.fromUid == request.auth.uid
+          || isAdmin());
+    }
+
+    // designShowcase/{id}: montra publicada SO pelo admin.
+    // Criar: {title, category, colors, designerNick, status
+    // 'voting', outcome '', createdBy, createdAt} e nada mais
+    // (sem closedAt). colors e texto hex separados por
+    // virgulas ('' ou maximo 5 cores). Fechar e um update
+    // SO de status/outcome/closedAt (validShowcaseClose);
+    // closedAt pode faltar ou ser null enquanto vota.
+    function validShowcase() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['title', 'category', 'colors',
+            'designerNick', 'status', 'outcome', 'createdBy',
+            'createdAt'])
+        && data.keys().hasAll(['title', 'category', 'colors',
+            'designerNick', 'status', 'outcome', 'createdBy',
+            'createdAt'])
+        && data.title is string
+        && data.title.size() >= 3 && data.title.size() <= 80
+        && data.category is string
+        && data.category.size() >= 1 && data.category.size() <= 40
+        && data.colors is string && data.colors.size() <= 80
+        && (data.colors == ''
+          || data.colors.matches('^#[0-9a-fA-F]{6}(,#[0-9a-fA-F]{6}){0,4}$'))
+        && caNickOk(data.designerNick)
+        && data.status == 'voting'
+        && data.outcome == ''
+        && data.createdBy == adminUid()
+        && data.createdAt is timestamp;
+    }
+
+    function validShowcaseClose() {
+      let data = request.resource.data;
+      return data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'outcome', 'closedAt'])
+        && data.status in ['voting', 'closed']
+        && data.outcome is string && data.outcome.size() <= 280
+        && (!('closedAt' in data) || data.closedAt == null
+          || data.closedAt is timestamp);
+    }
+
+    function showcaseVoting(showcaseId) {
+      let path = /databases/$(database)/documents/designShowcase/$(showcaseId);
+      return exists(path) && get(path).data.status == 'voting';
+    }
+
+    function validShowcaseVote() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['value', 'createdAt'])
+        && data.keys().hasAll(['value', 'createdAt'])
+        && data.value is int && data.value == 1
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // polls/{id}: sondagem publicada SO pelo admin:
+    // {question, options, status 'active'|'closed',
+    // createdBy, createdAt} e nada mais (SEM campo active).
+    // 2 a 4 opcoes de texto curto; as regras nao tem ciclos,
+    // por isso cada opcao e verificada pelo seu indice.
+    function validPoll() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['question', 'options',
+            'status', 'createdBy', 'createdAt'])
+        && data.keys().hasAll(['question', 'options',
+            'status', 'createdBy', 'createdAt'])
+        && data.question is string
+        && data.question.size() >= 3 && data.question.size() <= 200
+        && data.options is list
+        && data.options.size() >= 2 && data.options.size() <= 4
+        && data.options[0] is string
+        && data.options[0].size() >= 1 && data.options[0].size() <= 80
+        && data.options[1] is string
+        && data.options[1].size() >= 1 && data.options[1].size() <= 80
+        && (data.options.size() < 3
+          || (data.options[2] is string
+            && data.options[2].size() >= 1
+            && data.options[2].size() <= 80))
+        && (data.options.size() < 4
+          || (data.options[3] is string
+            && data.options[3].size() >= 1
+            && data.options[3].size() <= 80))
+        && data.status in ['active', 'closed']
+        && data.createdBy == adminUid()
+        && data.createdAt is timestamp;
+    }
+
+    function pollActive(pollId) {
+      let path = /databases/$(database)/documents/polls/$(pollId);
+      return exists(path) && get(path).data.status == 'active';
+    }
+
+    function pollOptionCount(pollId) {
+      return get(/databases/$(database)/documents/polls/$(pollId)).data.options.size();
+    }
+
+    // Voto valido: indice inteiro dentro das opcoes que a
+    // sondagem realmente tem (nao so 0-3 no abstrato).
+    function validPollVote(pollId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['option', 'createdAt'])
+        && data.keys().hasAll(['option', 'createdAt'])
+        && data.option is int
+        && data.option >= 0 && data.option <= 3
+        && data.option < pollOptionCount(pollId)
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // badges/{uid}: distintivos ganhos, escritos SO pelo dono.
+    // nick e texto ate 40, '' incluido (nick ainda nao
+    // carregado). updatedAt e epoch em ms (numero, nao
+    // timestamp). Nota honesta: as regras verificam a forma,
+    // nao provam que o distintivo foi ganho a serio; e um
+    // registo de apresentacao, nunca uma permissao.
+    function badgeValueOk(earned, key) {
+      return !(key in earned)
+        || (earned[key] is number
+          && earned[key] >= 0
+          && earned[key] <= 4102444800000);
+    }
+
+    function validBadges() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['nick', 'earned', 'updatedAt'])
+        && data.keys().hasAll(['nick', 'earned', 'updatedAt'])
+        && data.nick is string && data.nick.size() <= 40
+        && data.earned is map
+        && data.earned.keys().size() <= 12
+        && data.earned.keys().hasOnly(['playing', 'wish',
+            'pomodoro', 'design-vote', 'poll-vote', 'first-visit'])
+        && badgeValueOk(data.earned, 'playing')
+        && badgeValueOk(data.earned, 'wish')
+        && badgeValueOk(data.earned, 'pomodoro')
+        && badgeValueOk(data.earned, 'design-vote')
+        && badgeValueOk(data.earned, 'poll-vote')
+        && badgeValueOk(data.earned, 'first-visit')
+        && data.updatedAt is number
+        && data.updatedAt > 0
+        && data.updatedAt <= 4102444800000;
+    }
+
     // Each user may only read/write their own data, including their
     // devices subcollection. Nobody can read or write another user's
     // devices, even if they know the other user's UID.
@@ -1571,6 +1780,96 @@ service cloud.firestore {
         && request.resource.data.reason.size() <= 300
         && request.resource.data.createdAt is timestamp;
       allow read, delete: if isAdmin();
+    }
+
+    // Desejos 2027 (31 dez 2026): wishes2027/{uid_YYYY-MM-DD}.
+    // Quem tem sessao le os visiveis (a lista tem de filtrar
+    // status == 'visible'; o dono e o admin tambem leem os
+    // escondidos, com filtro proprio). get de documento que
+    // nao existe e permitido a quem tem sessao, para o
+    // cliente saber se o desejo de hoje ja existe. Criar so
+    // o dono, com o id a comecar pelo seu uid + '_'; nao ha
+    // update do autor (apagar e criar de novo no mesmo dia
+    // continua a ser um so documento); o admin so muda o
+    // status (esconder/mostrar), mais nada; apagar dono/admin.
+    match /wishes2027/{wishId} {
+      allow get: if isSignedIn()
+        && (resource == null
+          || resource.data.status == 'visible'
+          || resource.data.fromUid == request.auth.uid
+          || isAdmin());
+      allow list: if isSignedIn()
+        && (resource.data.status == 'visible'
+          || resource.data.fromUid == request.auth.uid
+          || isAdmin());
+      allow create: if isSignedIn() && validWish(wishId);
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status'])
+        && request.resource.data.status in ['visible', 'hidden'];
+      allow delete: if isSignedIn()
+        && (resource.data.fromUid == request.auth.uid || isAdmin());
+
+      // Reacoes: uma por pessoa (o id e o uid), coracao ou
+      // estrela. Quem tem sessao le; cada um escreve/apaga
+      // so a sua, e so em desejo visivel (ou proprio/admin).
+      match /reactions/{reactionUid} {
+        allow get, list: if isSignedIn();
+        allow create, update: if isOwner(reactionUid)
+          && wishReactable(wishId) && validWishReaction();
+        allow delete: if isOwner(reactionUid);
+      }
+    }
+
+    // Montra de design (31 dez 2026): designShowcase/{id}
+    // escrito SO pelo admin (criar, fechar, resultado,
+    // apagar); quem tem sessao le. Votos: um por pessoa
+    // (id = uid, value sempre 1), escritos/apagados so pelo
+    // dono e so enquanto a montra esta 'voting' (verificado
+    // com get ao documento pai); quem tem sessao le os votos
+    // para contar. Fechada a votacao, ninguem mexe nos votos.
+    match /designShowcase/{showcaseId} {
+      allow get, list: if isSignedIn();
+      allow create: if isAdmin() && validShowcase();
+      allow update: if isAdmin() && validShowcaseClose();
+      allow delete: if isAdmin();
+
+      match /votes/{voteUid} {
+        allow get, list: if isSignedIn();
+        allow create, update: if isOwner(voteUid)
+          && showcaseVoting(showcaseId) && validShowcaseVote();
+        allow delete: if isOwner(voteUid)
+          && showcaseVoting(showcaseId);
+      }
+    }
+
+    // Sondagens (31 dez 2026): polls/{id} escrito SO pelo
+    // admin; quem tem sessao le. Votos: um por pessoa
+    // (id = uid, option = indice da opcao), escritos/apagados
+    // so pelo dono e so com a sondagem 'active'; quem tem sessao
+    // le os votos para contar. Fechada ('closed'), ninguem mexe nos votos.
+    match /polls/{pollId} {
+      allow get, list: if isSignedIn();
+      allow create: if isAdmin() && validPoll()
+        && request.resource.data.status == 'active';
+      allow update: if isAdmin() && validPoll();
+      allow delete: if isAdmin();
+
+      match /votes/{voteUid} {
+        allow get, list: if isSignedIn();
+        allow create, update: if isOwner(voteUid)
+          && pollActive(pollId) && validPollVote(pollId);
+        allow delete: if isOwner(voteUid) && pollActive(pollId);
+      }
+    }
+
+    // Distintivos (31 dez 2026): badges/{uid} escrito/apagado
+    // SO pelo dono, lido por quem tem sessao (mostrar no
+    // perfil). Forma exata em validBadges(); nao da poderes.
+    match /badges/{userId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isOwner(userId) && validBadges();
+      allow delete: if isOwner(userId);
     }
   }
 }

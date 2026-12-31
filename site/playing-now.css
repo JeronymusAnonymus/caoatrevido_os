@@ -1,0 +1,161 @@
+/* «A jogar agora» — widget do site C_A OS (prefixo pn-).
+   Liquid Glass coerente com o site: vidro translúcido, blur,
+   cantos arredondados e o laranja C_A (#f97316) como destaque.
+   Funciona em tema claro e escuro (data-theme no <html>). */
+
+.pn-widget {
+  --pn-accent: #f97316;
+  --pn-glass: rgba(255, 255, 255, 0.55);
+  --pn-glass-strong: rgba(255, 255, 255, 0.75);
+  --pn-border: rgba(255, 255, 255, 0.65);
+  --pn-text: inherit;
+  --pn-muted: rgba(60, 60, 67, 0.75);
+  --pn-error-bg: rgba(220, 38, 38, 0.1);
+  --pn-error-text: #b91c1c;
+
+  box-sizing: border-box;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--pn-border);
+  border-radius: 24px;
+  background: var(--pn-glass);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 12px 32px rgba(0, 0, 0, 0.12);
+  color: var(--pn-text);
+}
+
+html[data-theme="dark"] .pn-widget {
+  --pn-glass: rgba(28, 28, 32, 0.55);
+  --pn-glass-strong: rgba(44, 44, 50, 0.75);
+  --pn-border: rgba(255, 255, 255, 0.16);
+  --pn-muted: rgba(235, 235, 245, 0.65);
+  --pn-error-bg: rgba(220, 38, 38, 0.18);
+  --pn-error-text: #fca5a5;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 12px 32px rgba(0, 0, 0, 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .pn-widget {
+    --pn-glass: rgba(28, 28, 32, 0.55);
+    --pn-glass-strong: rgba(44, 44, 50, 0.75);
+    --pn-border: rgba(255, 255, 255, 0.16);
+    --pn-muted: rgba(235, 235, 245, 0.65);
+    --pn-error-bg: rgba(220, 38, 38, 0.18);
+    --pn-error-text: #fca5a5;
+  }
+}
+
+.pn-header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.pn-title {
+  margin: 0;
+  font-size: 1.4rem;
+  line-height: 1.2;
+}
+
+.pn-count {
+  min-width: 1.7rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--pn-accent);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.pn-lead {
+  margin: 0.4rem 0 1rem;
+  color: var(--pn-muted);
+}
+
+.pn-status,
+.pn-empty {
+  margin: 0;
+  color: var(--pn-muted);
+}
+
+.pn-signin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.pn-button {
+  display: inline-block;
+  padding: 0.5rem 1.1rem;
+  border-radius: 999px;
+  background: var(--pn-accent);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 4px 14px rgba(249, 115, 22, 0.4);
+}
+
+.pn-button:hover,
+.pn-button:focus-visible {
+  filter: brightness(1.08);
+}
+
+.pn-error {
+  margin: 0;
+  padding: 0.8rem 1rem;
+  border-radius: 14px;
+  background: var(--pn-error-bg);
+  color: var(--pn-error-text);
+}
+
+.pn-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pn-player {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--pn-border);
+  border-radius: 16px;
+  background: var(--pn-glass-strong);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+}
+
+.pn-dot {
+  flex: none;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.2);
+}
+
+.pn-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pn-nick {
+  overflow-wrap: anywhere;
+}
+
+.pn-details {
+  color: var(--pn-muted);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}

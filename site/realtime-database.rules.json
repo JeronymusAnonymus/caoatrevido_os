@@ -1,5 +1,89 @@
 {
   "rules": {
+    "playingNow": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid == $uid",
+        ".validate": "!newData.exists() || (newData.hasChildren(['nick', 'version', 'serverName', 'startedAt', 'updatedAt']) && newData.child('nick').isString() && newData.child('nick').val().length <= 40 && newData.child('version').isString() && newData.child('version').val().length <= 24 && newData.child('serverName').isString() && newData.child('serverName').val().length <= 60 && !newData.child('serverName').val().matches(/^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+.*/) && newData.child('startedAt').isNumber() && newData.child('startedAt').val() > 0 && newData.child('startedAt').val() <= now + 60000 && newData.child('updatedAt').isNumber() && newData.child('updatedAt').val() >= newData.child('startedAt').val() && newData.child('updatedAt').val() <= now + 60000)",
+        "nick": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "version": {
+          ".validate": "newData.isString() && newData.val().length <= 24"
+        },
+        "serverName": {
+          ".validate": "newData.isString() && newData.val().length <= 60 && !newData.val().matches(/^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+.*/)"
+        },
+        "startedAt": {
+          ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 60000"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 60000"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "pomodoroRooms": {
+      ".read": "auth != null",
+      "$code": {
+        ".write": "auth != null && $code.length >= 1 && $code.length <= 64 && ((!data.exists() && newData.exists() && newData.child('ownerUid').val() == auth.uid && newData.child('members').hasChild(auth.uid)) || (data.exists() && !newData.exists() && data.child('ownerUid').val() == auth.uid))",
+        ".validate": "newData.hasChildren(['name', 'ownerUid', 'ownerNick', 'state', 'endsAt', 'durationMin', 'createdAt']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 60 && newData.child('ownerUid').isString() && newData.child('ownerUid').val().length > 0 && newData.child('ownerUid').val().length <= 128 && newData.child('ownerNick').isString() && newData.child('ownerNick').val().length <= 40 && (newData.child('state').val() == 'focus' || newData.child('state').val() == 'break' || newData.child('state').val() == 'paused') && newData.child('endsAt').isNumber() && newData.child('endsAt').val() >= 0 && newData.child('endsAt').val() <= now + 86400000 && newData.child('durationMin').isNumber() && newData.child('durationMin').val() >= 1 && newData.child('durationMin').val() <= 120 && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && newData.child('createdAt').val() <= now + 60000 && (!newData.hasChild('phase') || newData.child('phase').val() == 'focus' || newData.child('phase').val() == 'break') && (!newData.hasChild('remainingMs') || (newData.child('remainingMs').isNumber() && newData.child('remainingMs').val() >= 0 && newData.child('remainingMs').val() <= 7200000))",
+        "name": {
+          ".write": "auth != null && newData.exists() && root.child('pomodoroRooms/' + $code + '/ownerUid').val() == auth.uid",
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60"
+        },
+        "ownerUid": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 128"
+        },
+        "ownerNick": {
+          ".write": "auth != null && newData.exists() && root.child('pomodoroRooms/' + $code + '/ownerUid').val() == auth.uid",
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "state": {
+          ".write": "auth != null && newData.exists() && root.child('pomodoroRooms/' + $code + '/ownerUid').val() == auth.uid",
+          ".validate": "newData.val() == 'focus' || newData.val() == 'break' || newData.val() == 'paused'"
+        },
+        "endsAt": {
+          ".write": "auth != null && newData.exists() && root.child('pomodoroRooms/' + $code + '/ownerUid').val() == auth.uid",
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now + 86400000"
+        },
+        "durationMin": {
+          ".write": "auth != null && newData.exists() && root.child('pomodoroRooms/' + $code + '/ownerUid').val() == auth.uid",
+          ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 120"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 60000"
+        },
+        "phase": {
+          ".write": "auth != null && newData.exists() && root.child('pomodoroRooms/' + $code + '/ownerUid').val() == auth.uid",
+          ".validate": "newData.val() == 'focus' || newData.val() == 'break'"
+        },
+        "remainingMs": {
+          ".write": "auth != null && newData.exists() && root.child('pomodoroRooms/' + $code + '/ownerUid').val() == auth.uid",
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7200000"
+        },
+        "members": {
+          "$memberUid": {
+            ".write": "auth != null && auth.uid == $memberUid && root.child('pomodoroRooms/' + $code).exists()",
+            ".validate": "newData.hasChildren(['nick', 'joinedAt']) && newData.child('nick').isString() && newData.child('nick').val().length <= 40 && newData.child('joinedAt').isNumber() && newData.child('joinedAt').val() > 0 && newData.child('joinedAt').val() <= now + 60000",
+            "nick": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "joinedAt": {
+              ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 60000"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "groups": {
       "$groupId": {
         ".read": "auth != null && data.child('members').hasChild(auth.uid)",

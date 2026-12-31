@@ -1,9 +1,9 @@
 {
- "build": 125,
+ "build": 126,
  "channel": "stable",
- "description": "Novidades do ecossistema na app C_A OS: a app passa a mostrar as novidades de todo o ecossistema Pixel/C_A (Pixlet, Launcher, Pixpixelgram, PixelCloud, Pixel Corporation e mais) no Inicio, com distintivo de nao lidas, ecra completo com filtros por produto, marcar tudo como lido e PT/EN a seguir a lingua da app; as atualizacoes do C_A OS entram automaticamente da lista oficial (updates.json), sem duplicar. Funciona offline com as ultimas novidades guardadas. Limites: nao e um feed automatico de todos os repos (as novidades do ecossistema entram editando ecosystem-news.json), sem push novo (o distintivo aparece ao abrir a app), ISO descarregavel continua 27.12.55 build 124; entra pelo C_A Update e na app fecha/reabre uma vez para a cache nova (SW v42).",
+ "description": "Comunidade C_A na app e no site (Firestore + Realtime Database): «A jogar agora» ao vivo com opt-in (online, versao e nome do servidor Minecraft, nunca o IP), Mural de desejos 2027 com reacoes e moderacao, Pomodoro partilhado sincronizado por codigo de sala, votacao da comunidade nas propostas Designer aceites (o Miguel decide o que entra na montra e o resultado; o Designer nao ganha poderes admin), enquete semanal da comunidade e conquistas/badges sincronizadas entre aparelhos. Tudo PT/EN a seguir a lingua da app. Limites honestos: as funcoes novas so ficam ativas depois de o Miguel colar as regras Firebase novas (ficheiros .txt completos entregues a 31 dez, substituem 1576/271); ate la a app mostra o erro em vez de fingir; badges sao cosmeticos (atribuidos pela app ao fazer as acoes); ISO descarregavel continua 27.12.55 build 124; na app fecha/reabre uma vez para a cache nova (SW v43).",
  "min_version": "0.1",
- "version": "27.12.56",
+ "version": "27.12.57",
  "hardware_requirements": {
   "arch": [
    "x86_64",
@@ -17,5 +17,5 @@
   "recommended_free_disk_gb": 20
  },
  "tag": "stable",
- "description_en": "Ecosystem news in the C_A OS app: the app now shows news from the whole Pixel/C_A ecosystem (Pixlet, Launcher, Pixpixelgram, PixelCloud, Pixel Corporation and more) on Home, with an unread badge, a full screen with product filters, mark-all-read and PT/EN following the app language; C_A OS updates come in automatically from the official list (updates.json), without duplication. Works offline with the last saved news. Limits: it is not an automatic feed of every repo (ecosystem news is added by editing ecosystem-news.json), no new push (the badge appears when the app opens), the downloadable ISO stays 27.12.55 build 124; arrives via C_A Update and in the app close/reopen once for the new cache (SW v42)."
+ "description_en": "C_A Community in the app and on the site (Firestore + Realtime Database): live opt-in 'Playing now' (online, Minecraft version and server name, never the IP), 2027 wishes wall with reactions and moderation, shared Pomodoro synced by room code, community voting on accepted Designer proposals (Miguel decides what reaches the showcase and the outcome; the Designer gains no admin powers), weekly community poll and badges synced across devices. All PT/EN following the app language. Honest limits: the new features only go live after Miguel pastes the new Firebase rules (complete .txt files delivered 31 Dec, replacing 1576/271); until then the app shows the error instead of pretending; badges are cosmetic (awarded by the app for doing the actions); the downloadable ISO stays 27.12.55 build 124; in the app close/reopen once for the new cache (SW v43)."
 }

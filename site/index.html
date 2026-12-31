@@ -23,6 +23,7 @@
     })();
   </script>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="playing-now.css" />
   <meta name="robots" content="index, follow, max-image-preview:large" />
   <meta name="author" content="C_A Studios" />
   <meta name="theme-color" content="#f97316" />
@@ -145,6 +146,11 @@
       </ul>
     </section>
 
+    <section class="section" aria-label="A jogar agora">
+      <h2>A jogar agora 🎮</h2>
+      <p>Quem da comunidade está a jogar Minecraft neste momento (só quem ligou o opt-in na app; nome do servidor, nunca o IP).</p>
+      <div id="playing-now"></div>
+    </section>
     <section id="trailer" class="section" aria-label="Trailer do C_A OS">
       <h2>Vê o C_A OS em ação</h2>
       <p class="section-lead">O trailer oficial do C_A OS Linux, do canal
@@ -707,6 +713,7 @@
   <script type="module" src="app.js"></script>
   <script type="module" src="perfil-pontos.js"></script>
   <script src="help-chat.js" defer></script>
+  <script type="module" src="playing-now.js"></script>
 
   <script>
   (function () {

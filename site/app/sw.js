@@ -31,7 +31,7 @@
 // the app at the right tab — there are deliberately no action
 // buttons, because this worker has no Firebase session and
 // must never write anything.
-const CACHE_NAME = "cao-app-v42";
+const CACHE_NAME = "cao-app-v43";
 
 const SHELL_FILES = [
   "./",
@@ -47,6 +47,8 @@ const SHELL_FILES = [
   "./jogos.css",
   "./ecosystem-news.js",
   "./ecosystem-news.css",
+  "./comunidade.js",
+  "./comunidade.css",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

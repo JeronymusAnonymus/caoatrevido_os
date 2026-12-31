@@ -1,44 +1,44 @@
 {
   "project": "pixelcloudarchive",
   "note": "Fonte de verdade no repo: site/firestore.rules + site/realtime-database.rules.json. repo = o que esta no GitHub (a Muse prepara e valida). published = versao confirmada na Firebase Console. DIFERENTE = repo a frente a espera de publicacao aprovada pelo Miguel (workflow com aprovacao ou colar na Console). Automatizacao AINDA NAO provada: workflow 'Publicar regras Firebase' run #4 falhou a 29 dez 2026 17:15; so conta como automatico depois de uma corrida verde publicar E verificar ao vivo (regras/verificar_publicado.py).",
-  "safeOrder": "Regras que so ACRESCENTAM permissoes/colecoes: publicar regras primeiro, codigo depois. Regras que APERTAM: codigo primeiro (compativel com as regras velhas), regras depois. Firestore 1576 mistura acrescentos (profileLinks, remoteCommands, roles/designFeedback) com apertos (anti-spoof, grantedBy/issuedBy=admin, autobuild pendente): codigo compativel ja publicado primeiro, regras depois; ate colar, perfil do desktop funciona, 5 comandos antigos funcionam, 7 novos dao erro no envio e o cargo/area de designer ainda nao ficam ativos. RTDB 271 idem.",
+  "safeOrder": "Comunidade 27.12.57: regras novas so ACRESCENTAM colecoes/nos (wishes2027, designShowcase, polls, badges, playingNow, pomodoroRooms) sobre 1576/271 publicadas a 31 dez. Codigo publicado compativel: ate colar 1875/355, as funcoes novas mostram erro honesto e o resto continua igual. Colar Firestore completo -> Publicar, depois RTDB completo -> Publicar.",
   "repo": {
     "firestore": {
-      "lines": 1576,
-      "chars": 81390,
-      "sha256": "f8f5c1fa5b1d32e85cd07678a94542ed1b33f640057abfb0405fffe40517e891",
+      "lines": 1875,
+      "chars": 94251,
+      "sha256": "8d95e42d8d1c80ca1237abfe0a54d320e98cd8c67da50e03a2762f63c960eb31",
       "file": "site/firestore.rules",
-      "versionLabel": "Firestore 1576 linhas (30 dez 2026, +roles/designFeedback Designer/Aconselhador sobre as 1496)",
-      "supersedes": "1435 linhas publicadas a 29 dez 2026 (repo anterior: 1496)",
+      "versionLabel": "Firestore 1875 linhas (31 dez 2026, +Comunidade: wishes2027/designShowcase/polls/badges sobre as 1576)",
+      "supersedes": "1576 linhas publicadas a 31 dez 2026",
       "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/firestore/rules"
     },
     "rtdb": {
-      "lines": 271,
-      "chars": 18058,
-      "sha256": "66cea0c8af758267d3d488c1cd6f59da73f412116c7226ebc5714039e811ae49",
+      "lines": 355,
+      "chars": 24222,
+      "sha256": "f0e937a8d715266cca6a62b6a580efcb02a359d410a0fb26a438857edf5a32b9",
       "file": "site/realtime-database.rules.json",
-      "versionLabel": "RTDB 271 linhas (30 dez 2026, correcao publicStats)",
-      "supersedes": "265 linhas publicadas a 23 dez 2026",
+      "versionLabel": "RTDB 355 linhas (31 dez 2026, +playingNow/pomodoroRooms sobre as 271)",
+      "supersedes": "271 linhas publicadas a 31 dez 2026",
       "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/database/pixelcloudarchive-default-rtdb/rules"
     }
   },
   "published": {
     "firestore": {
       "file": "site/firestore.rules",
-      "lines": 1435,
-      "sha256": "53a56c6b0e631e9119cb528e78dff74f9ed4a32a4aa42c111768b93d1ae0519c",
-      "publishedBy": "Miguel (colar no Firebase Console, 5 partes)",
-      "publishedAt": "2026-12-29",
-      "supersedes": "1178 linhas (23 dez 2026)",
+      "lines": 1576,
+      "sha256": "f8f5c1fa5b1d32e85cd07678a94542ed1b33f640057abfb0405fffe40517e891",
+      "publishedBy": "Miguel (colar no Firebase Console, ficheiro completo no PC)",
+      "publishedAt": "2026-12-31",
+      "supersedes": "1435 linhas (29 dez 2026)",
       "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/firestore/rules"
     },
     "rtdb": {
       "file": "site/realtime-database.rules.json",
-      "lines": 265,
-      "sha256": "70361e43424caa6adf121c9dce592b6c104450ba9b4255b602d993c8904bb852",
-      "publishedBy": "Miguel (colar no Firebase Console)",
-      "publishedAt": "2026-12-23",
-      "supersedes": "253 linhas (sem publicStats)",
+      "lines": 271,
+      "sha256": "66cea0c8af758267d3d488c1cd6f59da73f412116c7226ebc5714039e811ae49",
+      "publishedBy": "Miguel (colar no Firebase Console, ficheiro completo no PC)",
+      "publishedAt": "2026-12-31",
+      "supersedes": "265 linhas (23 dez 2026)",
       "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/database/pixelcloudarchive-default-rtdb/rules"
     }
   },

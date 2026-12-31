@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.56",
-  "build": 125
+  "versao": "27.12.57",
+  "build": 126
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.57",
+   "build": 126,
+   "titulo": "Versao 27.12.57 - Comunidade C_A: a jogar agora, desejos 2027, Pomodoro partilhado, votacoes e conquistas",
+   "descricao": "Comunidade C_A na app e no site (Firestore + Realtime Database): «A jogar agora» ao vivo com opt-in (online, versao e nome do servidor Minecraft, nunca o IP), Mural de desejos 2027 com reacoes e moderacao, Pomodoro partilhado sincronizado por codigo de sala, votacao da comunidade nas propostas Designer aceites (o Miguel decide o que entra na montra e o resultado; o Designer nao ganha poderes admin), enquete semanal da comunidade e conquistas/badges sincronizadas entre aparelhos. Tudo PT/EN a seguir a lingua da app. Limites honestos: as funcoes novas so ficam ativas depois de o Miguel colar as regras Firebase novas (ficheiros .txt completos entregues a 31 dez, substituem 1576/271); ate la a app mostra o erro em vez de fingir; badges sao cosmeticos (atribuidos pela app ao fazer as acoes); ISO descarregavel continua 27.12.55 build 124; na app fecha/reabre uma vez para a cache nova (SW v43).",
+   "titulo_en": "Version 27.12.57 - C_A Community: playing now, 2027 wishes, shared Pomodoro, voting and badges",
+   "descricao_en": "C_A Community in the app and on the site (Firestore + Realtime Database): live opt-in 'Playing now' (online, Minecraft version and server name, never the IP), 2027 wishes wall with reactions and moderation, shared Pomodoro synced by room code, community voting on accepted Designer proposals (Miguel decides what reaches the showcase and the outcome; the Designer gains no admin powers), weekly community poll and badges synced across devices. All PT/EN following the app language. Honest limits: the new features only go live after Miguel pastes the new Firebase rules (complete .txt files delivered 31 Dec, replacing 1576/271); until then the app shows the error instead of pretending; badges are cosmetic (awarded by the app for doing the actions); the downloadable ISO stays 27.12.55 build 124; in the app close/reopen once for the new cache (SW v43)."
+  },
   {
    "versao": "27.12.56",
    "build": 125,

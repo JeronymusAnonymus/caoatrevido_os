@@ -111,6 +111,7 @@ import { initFakeOs } from "./fake-os.js";
 // vivo, segurança + mudar palavra-passe, exportar/apagar conta).
 import { initContaGestao } from "../conta-gestao.js";
 import { initDesigner } from "./designer.js";
+import { initComunidade } from "./comunidade.js";
 
 // The admin account (Miguel) holds the highest elevation: Premium
 // Plus. ADMIN_UID is imported from ../admin-terminal.js (single
@@ -268,6 +269,17 @@ const designerArea = initDesigner($("designer-area"),
           query, where, orderBy, limit, serverTimestamp },
     adminUid: ADMIN_UID,
     palette: PALETTE,
+    getLanguage: () => currentLanguage,
+  });
+
+const comunidadeArea = initComunidade($("comunidade-area"), {
+    db, rtdb,
+    fs: { doc, collection, getDoc, getDocs, setDoc, addDoc, updateDoc,
+          deleteDoc, query, where, orderBy, limit, serverTimestamp,
+          onSnapshot },
+    rt: { ref: rtdbRef, set: rtdbSet, remove: rtdbRemove, onValue,
+          onDisconnect, serverTimestamp: rtdbServerTimestamp },
+    adminUid: ADMIN_UID,
     getLanguage: () => currentLanguage,
   });
 
@@ -4861,6 +4873,7 @@ async function saveProfile() {
   }
   renderProfile();
   void designerArea.setUser(user, userProfile?.nick || "");
+  void comunidadeArea.setUser(user, userProfile?.nick || "");
   applyAccent();
   if (!isValidNick(nick)) void ensureOwnNick();
 }
@@ -6614,6 +6627,7 @@ onAuthStateChanged(auth, async (user) => {
     applyAccent();
     contaGestao.setUser(null);
     void designerArea.setUser(null);
+    void comunidadeArea.setUser(null);
     return;
   }
   // Reveal the Terminal tab for the admin session (this call
@@ -6621,6 +6635,7 @@ onAuthStateChanged(auth, async (user) => {
   updateAdminTerminalVisibility(user);
   contaGestao.setUser(user);
   void designerArea.setUser(user, userProfile?.nick || "");
+  void comunidadeArea.setUser(user, userProfile?.nick || "");
   // A tapped notification lands on its tab (#shield for
   // approvals and alerts; #amigos for friend requests;
   // #mensagens for friend messages); anything else starts
