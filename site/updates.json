@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.63",
-  "build": 132
+  "versao": "27.12.64",
+  "build": 133
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.64",
+   "build": 133,
+   "titulo": "Versao 27.12.64 - PixelCloud 50 MB + hub de contas",
+   "descricao": "PixelCloud com o dobro do espaco para todos: 50 MB por conta e 10 MB por ficheiro (era 25/5), blocos de 700 KB em Bytes crus sem base64, gzip quando compensa e deduplicacao por SHA-256 dentro da conta (copia = 0 bytes novos; apagar so remove os blocos se ninguem mais os usa). Guarda global honesta de ~800 MB: o Firestore gratis da ~1 GiB para o projeto inteiro (partilhado com app/mensagens), por isso ao encher os uploads novos pausam com aviso claro e descarregar/apagar continua. Hub de contas: cao-conta hub no desktop e cartoes ao vivo no site/app mostram estado C_A, Pixlet (ligada/pontos), Pixpixelgram (mesma conta, perfil/associacao) e PixelCloud (espaco usado de 50 MB). Regras novas fundidas sobre Firestore 1910/RTDB 398 vao em .txt completo para o Miguel colar no PC: validam blocos/meta PixelCloud, contador global e sync de aparencia; ate colar, limites novos valem no cliente e a guarda global ainda nao e imposta pelo servidor. Designer continua sem poderes extra. ISO continua 27.12.55; app fecha/reabre uma vez (SW v48).",
+   "titulo_en": "Version 27.12.64 - PixelCloud 50 MB + accounts hub",
+   "descricao_en": "PixelCloud with double the space for everyone: 50 MB per account and 10 MB per file (was 25/5), 700 KB raw Bytes chunks with no base64, gzip when it pays off and SHA-256 deduplication inside the account (a copy = 0 new bytes; deleting only removes chunks nobody else uses). Honest ~800 MB global guard: free Firestore gives ~1 GiB for the whole project (shared with app/messages), so when it fills up new uploads pause with a clear warning while downloads and deletes keep working. Accounts hub: cao-conta hub on the desktop and live cards on site/app show C_A, Pixlet (linked/points), Pixpixelgram (same account, profile/link) and PixelCloud (used space of 50 MB) status. New rules merged on top of Firestore 1910/RTDB 398 ship as a complete .txt for Miguel to paste on his PC: they validate PixelCloud chunks/meta, the global counter and appearance sync; until pasted, the new limits apply in the client and the global guard is not yet server-enforced. Designer keeps no extra powers. ISO stays 27.12.55; reopen the app once (SW v48)."
+  },
   {
    "versao": "27.12.63",
    "build": 132,

@@ -1,9 +1,9 @@
 {
- "build": 132,
+ "build": 133,
  "channel": "stable",
- "description": "Domínios Firebase Hosting próprios: config multi-site no repo para caoatrevidoos.web.app e caossssss.web.app (targets caoatrevidoos e caossssss, public site/, rewrite /app, headers no-cache do SW/HTML/manifest, regras e manifestos fora do Hosting). O site pixelcloudarchive.web.app fica intacto, nada apagado. Limite honesto: config publicada não é deploy feito — falta deploy Firebase CLI/Actions com a conta do Miguel e adicionar os dois domínios aos Authorized domains; links atuais continuam oficiais até testar site/app/login nos novos domínios. ISO continua 27.12.55.",
+ "description": "PixelCloud com o dobro do espaco para todos: 50 MB por conta e 10 MB por ficheiro (era 25/5), blocos de 700 KB em Bytes crus sem base64, gzip quando compensa e deduplicacao por SHA-256 dentro da conta (copia = 0 bytes novos; apagar so remove os blocos se ninguem mais os usa). Guarda global honesta de ~800 MB: o Firestore gratis da ~1 GiB para o projeto inteiro (partilhado com app/mensagens), por isso ao encher os uploads novos pausam com aviso claro e descarregar/apagar continua. Hub de contas: cao-conta hub no desktop e cartoes ao vivo no site/app mostram estado C_A, Pixlet (ligada/pontos), Pixpixelgram (mesma conta, perfil/associacao) e PixelCloud (espaco usado de 50 MB). Regras novas fundidas sobre Firestore 1910/RTDB 398 vao em .txt completo para o Miguel colar no PC: validam blocos/meta PixelCloud, contador global e sync de aparencia; ate colar, limites novos valem no cliente e a guarda global ainda nao e imposta pelo servidor. Designer continua sem poderes extra. ISO continua 27.12.55; app fecha/reabre uma vez (SW v48).",
  "min_version": "0.1",
- "version": "27.12.63",
+ "version": "27.12.64",
  "hardware_requirements": {
   "arch": [
    "x86_64",
@@ -17,5 +17,5 @@
   "recommended_free_disk_gb": 20
  },
  "tag": "stable",
- "description_en": "Own Firebase Hosting domains: multi-site config in the repo for caoatrevidoos.web.app and caossssss.web.app (targets caoatrevidoos and caossssss, public site/, /app rewrite, no-cache headers for SW/HTML/manifest, rules and manifests excluded from Hosting). The pixelcloudarchive.web.app site stays untouched, nothing deleted. Honest limit: published config is not a finished deploy — Firebase CLI/Actions deploy with Miguel's account and adding both domains to Authorized domains are still needed; current links stay official until site/app/login are tested on the new domains. ISO stays 27.12.55."
+ "description_en": "PixelCloud with double the space for everyone: 50 MB per account and 10 MB per file (was 25/5), 700 KB raw Bytes chunks with no base64, gzip when it pays off and SHA-256 deduplication inside the account (a copy = 0 new bytes; deleting only removes chunks nobody else uses). Honest ~800 MB global guard: free Firestore gives ~1 GiB for the whole project (shared with app/messages), so when it fills up new uploads pause with a clear warning while downloads and deletes keep working. Accounts hub: cao-conta hub on the desktop and live cards on site/app show C_A, Pixlet (linked/points), Pixpixelgram (same account, profile/link) and PixelCloud (used space of 50 MB) status. New rules merged on top of Firestore 1910/RTDB 398 ship as a complete .txt for Miguel to paste on his PC: they validate PixelCloud chunks/meta, the global counter and appearance sync; until pasted, the new limits apply in the client and the global guard is not yet server-enforced. Designer keeps no extra powers. ISO stays 27.12.55; reopen the app once (SW v48)."
 }

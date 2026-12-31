@@ -196,7 +196,7 @@ const CG_STRINGS = {
     advantages_title: "Vantagens reais da mesma conta",
     adv_one_login: "Um só início de sessão no C_A OS, no site, na app, no Pixpixelgram e na PixelCloud.",
     adv_messages: "Conversas diretas unificadas: as mesmas DMs na app (Mensagens) e no Pixpixelgram. Associar os dois perfis é opcional — sem associar, ninguém vê que são da mesma pessoa.",
-    adv_cloud: "PixelCloud com esta conta: 5 MB por ficheiro, 25 MB no total, na dock e no Explorador do C_A OS; a pasta local funciona offline e a sincronização em segundo plano é opcional.",
+    adv_cloud: "PixelCloud com esta conta: 10 MB por ficheiro, 50 MB no total, na dock e no Explorador do C_A OS; a pasta local funciona offline e a sincronização em segundo plano é opcional.",
     adv_install: "Instalação remota: com sessão iniciada, pede aplicações na Loja do site e elas instalam no teu C_A OS quando ele arrancar ou sincronizar.",
     adv_premium: "Pontos Pixlet visíveis aqui e no chip do site. Ligar a Pixlet e/ou a USC dá Premium Starter (uma conta) ou Premium (as duas) — os pontos, sozinhos, não compram Premium.",
     adv_shield: "C_A Shield e aprovação de início de sessão (2FA no site/app) protegem a entrada no C_A OS, site e app; mudar a palavra-passe aqui muda-a para todos os serviços da mesma conta. Pixlet e USC mantêm as palavras-passe próprias.",
@@ -235,7 +235,10 @@ const CG_STRINGS = {
     usc_linked: "Conta USC ligada e verificada",
     usc_none: "Conta USC ainda não ligada",
     link_manage_site: "Ligar/desligar faz-se no site, em Conta → Contas ligadas.",
-    cloud_text: "Mesma conta C_A: 5 MB por ficheiro, 25 MB no total. O espaço usado vê-se na PixelCloud — aqui não mostramos um número que não podemos confirmar.",
+    cloud_text: "Mesma conta C_A: 10 MB por ficheiro, 50 MB no total.",
+    cloud_used: "Espaço usado",
+    cloud_used_unknown: "Espaço usado ainda não confirmado — abre a PixelCloud uma vez para atualizar.",
+    cloud_paused: "Uploads em pausa: guarda global de 800 MB cheia (descarregar e apagar continua).",
     open: "Abrir",
     security: "Segurança",
     auth_mode: "Modo de entrada",
@@ -309,7 +312,7 @@ const CG_STRINGS = {
     advantages_title: "Real advantages of the same account",
     adv_one_login: "One sign-in across C_A OS, the site, the app, Pixpixelgram and PixelCloud.",
     adv_messages: "Unified direct conversations: the same DMs in the app (Messages) and on Pixpixelgram. Linking the two profiles is optional — without it, nobody can see they are the same person.",
-    adv_cloud: "PixelCloud with this account: 5 MB per file, 25 MB in total, in the C_A OS dock and Explorer; the local folder works offline and background sync is optional.",
+    adv_cloud: "PixelCloud with this account: 10 MB per file, 50 MB in total, in the C_A OS dock and Explorer; the local folder works offline and background sync is optional.",
     adv_install: "Remote install: signed in, request apps in the site Store and they install on your C_A OS when it starts or syncs.",
     adv_premium: "Pixlet points shown here and in the site chip. Linking Pixlet and/or USC gives Premium Starter (one account) or Premium (both) — points alone do not buy Premium.",
     adv_shield: "C_A Shield and sign-in approval (2FA on site/app) protect entry to C_A OS, the site and the app; changing your password here changes it for every same-account service. Pixlet and USC keep their own passwords.",
@@ -348,7 +351,10 @@ const CG_STRINGS = {
     usc_linked: "USC account linked and verified",
     usc_none: "USC account not linked yet",
     link_manage_site: "Linking/unlinking is done on the site, under Account → Linked accounts.",
-    cloud_text: "Same C_A account: 5 MB per file, 25 MB in total. Used space is shown in PixelCloud — we do not show a number here that we cannot confirm.",
+    cloud_text: "Same C_A account: 10 MB per file, 50 MB in total.",
+    cloud_used: "Used space",
+    cloud_used_unknown: "Used space not confirmed yet — open PixelCloud once to refresh it.",
+    cloud_paused: "Uploads paused: the 800 MB global guard is full (downloads and deletes keep working).",
     open: "Open",
     security: "Security",
     auth_mode: "Sign-in mode",
@@ -503,7 +509,8 @@ export function initContaGestao(host, ctx) {
       catch (error) { loadErrors.push(key); return fallback; }
     };
     const [profile, linked, sync, pixProfile, devices, webDevices,
-           security, grant] = await Promise.all([
+           security, grant, cloudUsage, cloudGlobal] =
+      await Promise.all([
       grab("profile", readDoc(["users", uid, "profile", "main"]), null),
       grab("linked", readCol(["users", uid, "linkedAccounts"]), []),
       grab("sync",
@@ -513,6 +520,11 @@ export function initContaGestao(host, ctx) {
       grab("webDevices", readCol(["users", uid, "webDevices"]), []),
       grab("security", readDoc(["users", uid, "settings", "security"]), null),
       grab("grant", readDoc(["premium", uid]), null),
+      grab("cloudUsage",
+           readDoc(["users", uid, "sync", "pixelcloud-usage"]),
+           null),
+      grab("cloudGlobal",
+           readDoc(["systemConfig", "pixelcloud"]), null),
     ]);
     if (!user || user.uid !== uid) return; // sessão mudou a meio
     let role = null;
@@ -521,6 +533,7 @@ export function initContaGestao(host, ctx) {
     for (const entry of linked || []) byId[entry.id] = entry;
     data = {
       profile, sync, pixProfile, devices, webDevices, security, role,
+      cloudUsage, cloudGlobal,
       failed: Object.fromEntries(loadErrors.map((key) => [key, true])),
       usc: byId.usc || null, pixlet: byId.pixlet || null,
       tier: ctx.computeTier({
@@ -743,8 +756,25 @@ export function initContaGestao(host, ctx) {
 
     // PixelCloud: mesma conta e página web ativa; o botão Abrir
     // usa ctx.urls.cloud (data-cloud no HTML da superfície).
+    const usage = data.cloudUsage || {};
+    const glob = data.cloudGlobal || {};
+    const cloudLines = [s.cloud_text];
+    if (typeof usage.usedBytes === "number") {
+      cloudLines.push(s.cloud_used + ": " +
+        (usage.usedBytes / 1048576).toFixed(1) + " MB / 50 MB" +
+        (typeof usage.fileCount === "number"
+          ? " · " + usage.fileCount : ""));
+    } else {
+      cloudLines.push(s.cloud_used_unknown);
+    }
+    if (glob.uploadsPaused === true ||
+        (typeof glob.usedBytes === "number" &&
+         glob.usedBytes >= 800 * 1024 * 1024)) {
+      cloudLines.push(s.cloud_paused);
+    }
+    cloudLines.push(s.cloud_web);
     grid.append(ecoCard("PixelCloud", s.badge_same, "ok",
-      [s.cloud_text, s.cloud_web],
+      cloudLines,
       [{ label: s.open, href: ctx.urls.cloud }]));
 
     const pixletLines = eco.pixlet === "desconhecido" ? [s.unknown_line]

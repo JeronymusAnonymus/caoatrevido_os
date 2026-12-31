@@ -343,7 +343,7 @@
     "O sistema de 12 tokens de ativação foi removido por completo.": "The 12 activation-token system was removed completely.",
     "O sistema mudou-se para a pasta": "The system moved to the folder",
     "Onde está a wiki?": "Where is the wiki?",
-    "Os teus ficheiros na nuvem, com a mesma conta C_A (5 MB por ficheiro, 25 MB no total). No C_A OS, a pasta PixelCloud sincroniza em segundo plano se ligares a sincronização (opcional, desligada por defeito).": "Your files in the cloud, with the same C_A account (5 MB per file, 25 MB in total). In C_A OS, the PixelCloud folder syncs in the background if you turn sync on (optional, off by default).",
+    "Os teus ficheiros na nuvem, com a mesma conta C_A (10 MB por ficheiro, 50 MB no total). No C_A OS, a pasta PixelCloud sincroniza em segundo plano se ligares a sincronização (opcional, desligada por defeito).": "Your files in the cloud, with the same C_A account (10 MB per file, 50 MB in total). In C_A OS, the PixelCloud folder syncs in the background if you turn sync on (optional, off by default).",
     "PCs registados": "Registered PCs",
     "Pedidos de amizade e lista de amigos no terminal (": "Friend requests and friends list in the terminal (",
     "Perfil com nome e bio para o Premium Starter; cor de destaque (uma de 8 cores) e nome colorido com selo ★ Premium para o Premium e o Premium Plus.": "Profile with name and bio for Premium Starter; accent colour (one of 8 colours) and coloured name with ★ Premium badge for Premium and Premium Plus.",

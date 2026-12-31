@@ -4,9 +4,13 @@
 A PixelCloud e a cloud de ficheiros da C_A Studios (repo
 MCAI14/PixelCloud): mesma conta C_A OS (Firebase
 pixelcloudarchive), ficheiros privados em users/{uid}/sync
-(blocos de 450000 bytes em base64 no Firestore, documentos
-pc-meta-<id> / pc-data-<id>-<i>), 5 MB por ficheiro e
-25 MB por conta. Este comando usa EXATAMENTE esse formato,
+(blocos de 700000 bytes crus em Bytes no Firestore, gzip
+quando compensa, dedup por SHA-256 dentro da conta;
+documentos pc-meta-<id> / pc-data-<dataId>-<i>), 10 MB por
+ficheiro e 50 MB por conta para todos. Guarda global de
+~800 MB (systemConfig/pixelcloud): ao encher, uploads novos
+pausam; descarregar e apagar continua. Ficheiros antigos
+em base64 continuam a ler-se. Este comando usa EXATAMENTE esse formato,
 por isso o site e o OS veem os mesmos ficheiros.
 
 O que e REAL aqui, sem fingir:
@@ -28,8 +32,9 @@ O que e REAL aqui, sem fingir:
   enviada; a da cloud fica com o nome original. Nada se perde
   em silencio. Apagar na cloud move o local para
   ~/.local/share/cao/pixelcloud-lixo/ (nao apaga de vez).
-- Limites honestos: >5 MB nao sobe (fica local, estado avisa);
-  conta cheia (25 MB) pausa envios; sem internet a fila espera
+- Limites honestos: >10 MB nao sobe (fica local, estado avisa);
+  conta cheia (50 MB) ou guarda global cheia (800 MB) pausa
+  envios (leitura/apagar continua); sem internet a fila espera
   e tenta outra vez; a primeira sincronizacao com ficheiros
   dos dois lados com o mesmo nome e conteudo diferente gera
   copia de conflito (nunca sobrescreve).
@@ -45,6 +50,7 @@ servidor (so o dono le/escreve users/{uid}/sync).
 """
 import base64
 import getpass
+import gzip
 import hashlib
 import json
 import mimetypes
@@ -59,11 +65,12 @@ import urllib.request
 from pathlib import Path
 
 DEFAULT_URL = "https://pixcloud.netlify.app"
-MAX_FILE_MB = 5
-MAX_TOTAL_MB = 25
+MAX_FILE_MB = 10
+MAX_TOTAL_MB = 50
 MAX_FILE = MAX_FILE_MB * 1024 * 1024
 MAX_TOTAL = MAX_TOTAL_MB * 1024 * 1024
-CHUNK = 450000  # bytes por bloco, igual ao site
+CHUNK = 700000  # bytes crus por bloco, igual ao site
+GLOBAL_LIMIT = 800 * 1024 * 1024  # guarda global (Firestore gratis)
 FIREBASE = {"apiKey": "AIzaSyA6F4G0yVFWNEaynsfDBM9qVbPWqc0bzrM",
             "projectId": "pixelcloudarchive"}
 IGNORE_NAMES = {"LE-ME-PixelCloud.txt"}
@@ -154,7 +161,7 @@ def ensure_folder(folder=None):
     readme.write_text(
         "PixelCloud - a tua cloud do C_A OS\n\n"
         "Guarda aqui os ficheiros que queres ter na cloud.\n"
-        "Limites: 5 MB por ficheiro, 25 MB no total da conta.\n\n"
+        "Limites: 10 MB por ficheiro, 50 MB no total da conta.\n\n"
         "Sincronizacao em segundo plano (opcional):\n"
         "  cao-pixelcloud entrar   (conta C_A; a palavra-passe\n"
         "                           nao fica guardada)\n"
@@ -259,6 +266,10 @@ def sign_in(email, password, http=_http_json):
 # ---------- backend Firestore REST (formato do site) ----------
 
 def _fs_value(v):
+    if isinstance(v, (bytes, bytearray)):
+        # Firestore Bytes: no REST viaja base64, guardado cru
+        # (sem o +33% de guardar base64 como string).
+        return {"bytesValue": base64.b64encode(bytes(v)).decode()}
     if isinstance(v, bool):
         return {"booleanValue": v}
     if isinstance(v, int):
@@ -279,6 +290,8 @@ def _fs_unwrap(fields):
             out[key] = val["doubleValue"]
         elif "booleanValue" in val:
             out[key] = val["booleanValue"]
+        elif "bytesValue" in val:
+            out[key] = base64.b64decode(val["bytesValue"])
     return out
 
 
@@ -350,7 +363,10 @@ class FirestoreBackend:
                 raise SyncError("Falta um bloco do ficheiro "
                                 f"({index + 1}).")
             raise
-        return base64.b64decode(_fs_unwrap(doc.get("fields"))["data"])
+        data = _fs_unwrap(doc.get("fields"))["data"]
+        if isinstance(data, (bytes, bytearray)):
+            return bytes(data)
+        return base64.b64decode(data)  # blocos antigos (base64)
 
     def put_chunk(self, file_id, index, data):
         url = self._base() + "/pc-data-%s-%d" % (file_id, index)
@@ -358,7 +374,7 @@ class FirestoreBackend:
             "kind": _fs_value("pixelcloud-data"),
             "fileId": _fs_value(file_id),
             "index": _fs_value(index),
-            "data": _fs_value(base64.b64encode(data).decode())}},
+            "data": _fs_value(bytes(data))}},
             method="PATCH")
 
     def put_meta(self, meta):
@@ -374,10 +390,66 @@ class FirestoreBackend:
             if "404" not in str(exc):
                 raise
 
-    def delete_file(self, file_id, chunks):
-        for i in range(chunks):
-            self.delete_doc("pc-data-%s-%d" % (file_id, i))
+    def delete_file(self, file_id, chunks, data_id=None,
+                    still_used=False):
+        # Dedup: os blocos sao partilhados por hash; so apaga
+        # os blocos se nenhum outro meta os usa.
+        if not still_used:
+            for i in range(chunks):
+                self.delete_doc("pc-data-%s-%d"
+                                % (data_id or file_id, i))
         self.delete_doc("pc-meta-" + file_id)
+        return not still_used
+
+    def _global_url(self):
+        return ("https://firestore.googleapis.com/v1/projects/"
+                + FIREBASE["projectId"]
+                + "/databases/(default)/documents"
+                + "/systemConfig/pixelcloud")
+
+    def get_global(self):
+        """Contador global ou None (regras ainda nao coladas /
+        documento ainda nao existe: guarda ainda nao ativa)."""
+        try:
+            doc = self._call(self._global_url())
+        except Exception:
+            return None
+        return _fs_unwrap(doc.get("fields"))
+
+    def adjust_global(self, delta):
+        """Best-effort: soma/subtrai bytes guardados ao
+        contador global. Falhar aqui nunca trava o sync."""
+        if not delta:
+            return
+        try:
+            current = self.get_global() or {}
+            used = max(0, int(current.get("usedBytes") or 0)
+                       + int(delta))
+            fields = {
+                "usedBytes": _fs_value(used),
+                "limitBytes": _fs_value(GLOBAL_LIMIT),
+                "uploadsPaused": _fs_value(
+                    current.get("uploadsPaused") is True),
+                "updatedAt": _fs_value(int(time.time() * 1000))}
+            self._call(self._global_url(), {"fields": fields},
+                       method="PATCH")
+        except Exception:
+            pass
+
+    def put_usage(self, used_bytes, file_count):
+        """Resumo p/ o hub de contas (1 leitura, sem varrer
+        blocos). Best-effort."""
+        try:
+            self._call(self._base() + "/pixelcloud-usage",
+                       {"fields": {
+                           "kind": _fs_value("pixelcloud-usage"),
+                           "usedBytes": _fs_value(int(used_bytes)),
+                           "fileCount": _fs_value(int(file_count)),
+                           "updatedAt": _fs_value(
+                               int(time.time() * 1000))}},
+                       method="PATCH")
+        except Exception:
+            pass
 
 
 # ---------- motor de sincronizacao ----------
@@ -459,31 +531,69 @@ def save_state(state, home=None):
     return path
 
 
-def _upload(folder, rel, backend, known_id=None, old_chunks=0):
+def _pack(data):
+    """(payload, codec): gzip so quando compensa a serio."""
+    comp = gzip.compress(data, compresslevel=6)
+    if len(comp) < len(data) * 0.98:
+        return comp, "gzip"
+    return data, "raw"
+
+
+def _upload(folder, rel, backend, known_id=None, old_chunks=0,
+            all_metas=None):
     data = (Path(folder) / rel).read_bytes()
     file_id = known_id or new_file_id()
-    chunks = max(1, (len(data) + CHUNK - 1) // CHUNK)
-    for i in range(chunks):
-        backend.put_chunk(file_id, i, data[i * CHUNK:(i + 1) * CHUNK])
-    for i in range(chunks, old_chunks):
-        backend.delete_doc("pc-data-%s-%d" % (file_id, i))
+    digest = sha256_bytes(data)
+    existing = None
+    for meta in (all_metas or []):
+        if meta.get("id") != file_id and digest in (
+                meta.get("hash"), meta.get("sha256")):
+            existing = meta
+            break
+    if existing is not None:
+        # Dedup dentro da conta: so metadados, 0 bytes novos.
+        data_id = existing.get("dataId") or existing["id"]
+        chunks = int(existing.get("chunks") or 1)
+        codec = existing.get("codec") or "raw"
+        stored = int(existing.get("storedSize")
+                     or existing.get("size") or len(data))
+    else:
+        payload, codec = _pack(data)
+        data_id = digest
+        stored = len(payload)
+        chunks = max(1, (len(payload) + CHUNK - 1) // CHUNK)
+        for i in range(chunks):
+            backend.put_chunk(data_id, i,
+                              payload[i * CHUNK:(i + 1) * CHUNK])
+        adjust = getattr(backend, "adjust_global", None)
+        if adjust:
+            adjust(stored)
     parent = rel.rpartition("/")[0]
     meta = {"id": file_id, "kind": "pixelcloud-meta",
             "name": rel.rpartition("/")[2], "path": rel,
             "size": len(data),
             "type": mimetypes.guess_type(rel)[0] or "",
             "folder": parent or "Geral", "chunks": chunks,
-            "sha256": sha256_bytes(data),
+            "sha256": digest, "hash": digest, "dataId": data_id,
+            "codec": codec, "storedSize": stored,
             "uploadedAt": int(time.time() * 1000),
             "syncedBy": "cao-pixelcloud"}
     backend.put_meta(meta)
     return meta
 
 
-def _download(folder, rel, meta, backend):
-    parts = [backend.get_chunk(meta["id"], i)
+def _download_bytes(meta, backend):
+    data_id = meta.get("dataId") or meta["id"]
+    parts = [backend.get_chunk(data_id, i)
              for i in range(int(meta.get("chunks") or 1))]
     data = b"".join(parts)
+    if meta.get("codec") == "gzip":
+        data = gzip.decompress(data)
+    return data
+
+
+def _download(folder, rel, meta, backend):
+    data = _download_bytes(meta, backend)
     dest = Path(folder) / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".pixelcloud-parcial")
@@ -517,16 +627,32 @@ def sync_once(folder, backend, state, home=None, notify=None):
     remote = {}
     for meta in metas:
         remote.setdefault(meta_path(meta), meta)
-    remote_total = sum(int(m.get("size") or 0) for m in metas)
+    def unique_total(meta_list):
+        seen, total = set(), 0
+        for m in meta_list:
+            key = m.get("hash") or m.get("sha256") or m.get("id")
+            if key in seen:
+                continue
+            seen.add(key)
+            total += int(m.get("size") or 0)
+        return total
+    remote_total = unique_total(metas)
+    # Guarda global: uploads pausam, leitura/apagar continua.
+    uploads_paused = False
+    get_global = getattr(backend, "get_global", None)
+    if get_global:
+        glob = get_global() or {}
+        uploads_paused = bool(
+            glob.get("uploadsPaused") is True
+            or int(glob.get("usedBytes") or 0) >= GLOBAL_LIMIT)
     known = state.setdefault("files", {})
     paths = sorted(set(local) | set(remote) | set(known))
 
     for rel in paths:
         try:
             _sync_path(rel, folder, local, remote, known, backend,
-                       summary, home, remote_total)
-            remote_total = sum(int(m.get("size") or 0)
-                               for m in remote.values())
+                       summary, home, remote_total, uploads_paused)
+            remote_total = unique_total(list(remote.values()))
         except OfflineError:
             state["queue"] = sorted(set(state.get("queue") or [])
                                     | {rel})
@@ -534,6 +660,10 @@ def sync_once(folder, backend, state, home=None, notify=None):
             raise
         except Exception as exc:  # um ficheiro nao trava os outros
             summary["erros"].append(f"{rel}: {exc}")
+    put_usage = getattr(backend, "put_usage", None)
+    if put_usage:
+        put_usage(unique_total(list(remote.values())),
+                  len(remote))
     state["queue"] = []
     state["lastSync"] = int(time.time())
     state["lastError"] = summary["erros"][0] if summary["erros"] \
@@ -553,7 +683,7 @@ def sync_once(folder, backend, state, home=None, notify=None):
 
 
 def _sync_path(rel, folder, local, remote, known, backend,
-               summary, home, remote_total):
+               summary, home, remote_total, uploads_paused=False):
     loc, rem, base = local.get(rel), remote.get(rel), known.get(rel)
     local_hash = None
     if loc:
@@ -594,8 +724,7 @@ def _sync_path(rel, folder, local, remote, known, backend,
         # Primeira sincronizacao com ficheiro vindo do site (sem
         # hash no meta): compara o conteudo antes de declarar
         # conflito - igual nao gera copia nenhuma.
-        data = b"".join(backend.get_chunk(rem["id"], i) for i in
-                        range(int(rem.get("chunks") or 1)))
+        data = _download_bytes(rem, backend)
         if sha256_bytes(data) == local_hash:
             known[rel] = _state_entry(rem, local_hash)
             return
@@ -611,7 +740,8 @@ def _sync_path(rel, folder, local, remote, known, backend,
         data = _download(folder, rel, rem, backend)
         known[rel] = _state_entry(rem, sha256_bytes(data))
         summary["recebidos"].append(rel)
-        meta = _upload(folder, copia, backend)
+        meta = _upload(folder, copia, backend,
+                       all_metas=list(remote.values()))
         remote[copia] = meta
         known[copia] = _state_entry(meta)
         summary["enviados"].append(copia)
@@ -623,6 +753,11 @@ def _sync_path(rel, folder, local, remote, known, backend,
             known[rel] = _state_entry(rem)
             return
         # Enviar (novo ou alterado localmente).
+        if uploads_paused:
+            summary["ignorados"].append(
+                f"{rel} (uploads em pausa: guarda global "
+                "800 MB cheia; descarregar/apagar continua)")
+            return
         if remote_total - int((rem or {}).get("size") or 0) \
                 + loc["size"] > MAX_TOTAL:
             summary["ignorados"].append(
@@ -630,7 +765,24 @@ def _sync_path(rel, folder, local, remote, known, backend,
             return
         meta = _upload(folder, rel, backend,
                        known_id=(rem or {}).get("id"),
-                       old_chunks=int((rem or {}).get("chunks") or 0))
+                       old_chunks=int((rem or {}).get("chunks") or 0),
+                       all_metas=list(remote.values()))
+        # Dados antigos deste ficheiro que ja ninguem usa.
+        if rem:
+            old_data = rem.get("dataId") or rem.get("id")
+            if old_data and old_data != meta.get("dataId"):
+                still = any(
+                    (m.get("dataId") or m.get("id")) == old_data
+                    for pth, m in remote.items() if pth != rel)
+                if not still:
+                    for i in range(int(rem.get("chunks") or 0)):
+                        backend.delete_doc(
+                            "pc-data-%s-%d" % (old_data, i))
+                    adjust = getattr(backend, "adjust_global",
+                                     None)
+                    if adjust:
+                        adjust(-int(rem.get("storedSize")
+                                    or rem.get("size") or 0))
         remote[rel] = meta
         known[rel] = _state_entry(meta)
         summary["enviados"].append(rel)
@@ -639,8 +791,18 @@ def _sync_path(rel, folder, local, remote, known, backend,
     if rem and (not loc or remote_changed):
         if not loc and base and not remote_changed:
             # Apagado localmente de proposito: apaga na cloud.
-            backend.delete_file(rem["id"],
-                                int(rem.get("chunks") or 1))
+            data_id = rem.get("dataId") or rem["id"]
+            still = any(
+                (m.get("dataId") or m.get("id")) == data_id
+                for pth, m in remote.items() if pth != rel)
+            removed = backend.delete_file(
+                rem["id"], int(rem.get("chunks") or 1),
+                data_id=data_id, still_used=still)
+            if removed:
+                adjust = getattr(backend, "adjust_global", None)
+                if adjust:
+                    adjust(-int(rem.get("storedSize")
+                                or rem.get("size") or 0))
             del remote[rel]
             known.pop(rel, None)
             summary["apagados"].append(rel + " (cloud)")

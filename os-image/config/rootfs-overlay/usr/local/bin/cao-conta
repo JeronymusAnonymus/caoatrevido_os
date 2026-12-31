@@ -18,6 +18,14 @@ Este comando e a ligacao que faltava, por utilizador Linux:
   cao-conta estado [--json] o que o desktop mostra: ligado?,
                             @nick, Premium, cargo, e se o perfil
                             e fresco ou ultimo conhecido (offline)
+  cao-conta hub [--json]    hub de contas: estado C_A / Pixlet
+                            (ligada?, pontos) / Pixpixelgram
+                            (perfil, associado?) / PixelCloud
+                            (espaco usado de 50 MB). Mesma conta
+                            C_A no Pixpixelgram e na PixelCloud;
+                            Pixlet e conta propria ligada. Sem
+                            poderes novos p/ ninguem (Designer
+                            continua so conselhos).
   cao-conta sair            desliga: apaga token + cache do
                             perfil (trocar de conta sem residuos)
   cao-conta aconselhar <t>  so Designer/Aconselhador: envia um
@@ -334,7 +342,54 @@ def fetch_profile(state, backend=None, now=None):
         candidate = str(role_doc.get("role") or "")
         if candidate in ROLE_LABELS:
             role = candidate
+    # O provider e o ID do documento (usc|pixlet), nao um campo.
+    try:
+        pixlet = backend.get_doc("users", uid, "linkedAccounts",
+                                 "pixlet") or {}
+    except ContaError:
+        pixlet = {}
+    try:
+        usc_doc = backend.get_doc("users", uid, "linkedAccounts",
+                                  "usc")
+    except ContaError:
+        usc_doc = None
+    # Pixpixelgram/PixelCloud: mesma conta; estado lido dos
+    # documentos privados do dono. Falhar (regras antigas /
+    # ainda sem uso) = desconhecido, nunca inventado.
+    pix_doc = cloud_doc = None
+    try:
+        pix_doc = backend.get_doc("users", uid, "sync",
+                                  "pixpixelgram")
+    except ContaError:
+        pix_doc = None
+    try:
+        cloud_doc = backend.get_doc("users", uid, "sync",
+                                    "pixelcloud-usage")
+    except ContaError:
+        cloud_doc = None
+    ecosystem = {
+        "pixletLinked": bool(pixlet),
+        "pixletPoints": (pixlet.get("points")
+                         if isinstance(pixlet.get("points"),
+                                       (int, float)) else None),
+        "uscLinked": bool(usc_doc),
+        "pixpixelgramUser": str(
+            (pix_doc or {}).get("pixUsername") or "")[:30],
+        "pixpixelgramLinked": bool(
+            (pix_doc or {}).get("linked") is True),
+        "pixelcloudUsedBytes": (
+            int(cloud_doc["usedBytes"])
+            if cloud_doc and isinstance(
+                cloud_doc.get("usedBytes"), (int, float))
+            else None),
+        "pixelcloudFiles": (
+            int(cloud_doc["fileCount"])
+            if cloud_doc and isinstance(
+                cloud_doc.get("fileCount"), (int, float))
+            else None),
+    }
     profile = {
+        "ecosystem": ecosystem,
         "nick": str(raw.get("nick") or "")[:20],
         "displayName": str(raw.get("displayName") or "")[:40],
         "minecraftName": str(raw.get("minecraftName") or "")[:16],
@@ -413,6 +468,80 @@ def estado_text(state=None):
                      "conhecido. Sincronizar: cao-conta sincronizar")
     lines.append("Desligar: cao-conta sair · Atualizar: "
                  "cao-conta sincronizar")
+    return "\n".join(lines)
+
+
+def hub_dict(state=None):
+    """Hub de contas p/ desktop/site: estado por servico.
+    So leitura do que o servidor confirmou (cache marcada
+    stale offline); nao liga/desliga nada sozinho."""
+    info = estado_dict(state)
+    eco = {}
+    if info["ligado"]:
+        eco = profile_of(state or load_state()).get(
+            "ecosystem") or {}
+    return {
+        "ca": {"ligado": info["ligado"], "nick": info["nick"],
+               "tier": info["tier"], "cargo": info["cargo"],
+               "cargoLabel": info["cargoLabel"],
+               "admin": info["admin"], "stale": info["stale"]},
+        "pixlet": {"ligado": bool(eco.get("pixletLinked")),
+                   "pontos": eco.get("pixletPoints")},
+        "pixpixelgram": {
+            "mesmaConta": True,
+            "utilizador": eco.get("pixpixelgramUser", ""),
+            "associado": bool(eco.get("pixpixelgramLinked"))},
+        "pixelcloud": {
+            "mesmaConta": True,
+            "usadoBytes": eco.get("pixelcloudUsedBytes"),
+            "ficheiros": eco.get("pixelcloudFiles"),
+            "limiteBytes": 50 * 1024 * 1024,
+            "limiteFicheiroBytes": 10 * 1024 * 1024},
+    }
+
+
+def hub_text(state=None):
+    hub = hub_dict(state)
+    if not hub["ca"]["ligado"]:
+        return ("Hub de contas: conta C_A nao ligada a este "
+                "perfil do desktop.\nLigar: cao-conta entrar "
+                "(a palavra-passe nao fica guardada).")
+    lines = ["Hub de contas (Uma conta Pixel):"]
+    ca = hub["ca"]
+    lines.append("C_A OS/site/app: ligada"
+                 + (f" (@{ca['nick']})" if ca["nick"] else "")
+                 + (f", Premium {ca['tier']}" if ca["tier"]
+                    else "")
+                 + (f", cargo {ca['cargoLabel']}"
+                    if ca["cargoLabel"] else ""))
+    pix = hub["pixlet"]
+    lines.append("Pixlet: " + ("ligada e verificada"
+                 + (f", {pix['pontos']} pontos"
+                    if pix["pontos"] is not None else "")
+                 if pix["ligado"] else
+                 "ainda nao ligada (liga no site, Conta)"))
+    gram = hub["pixpixelgram"]
+    lines.append("Pixpixelgram: mesma conta C_A"
+                 + (f", perfil @{gram['utilizador']}"
+                    if gram["utilizador"] else
+                    ", sem perfil criado ainda")
+                 + (", associado ao @nick"
+                    if gram["associado"] else ""))
+    cloud = hub["pixelcloud"]
+    if cloud["usadoBytes"] is None:
+        lines.append("PixelCloud: mesma conta C_A, 10 MB por "
+                     "ficheiro, 50 MB no total (espaco usado "
+                     "ainda nao confirmado; abre a PixelCloud)")
+    else:
+        lines.append(
+            "PixelCloud: mesma conta C_A, "
+            f"{cloud['usadoBytes'] / 1048576:.1f} MB de 50 MB"
+            + (f", {cloud['ficheiros']} ficheiro(s)"
+               if cloud["ficheiros"] is not None else "")
+            + " (10 MB por ficheiro)")
+    if ca["stale"]:
+        lines.append("Sem ligacao: ultimo estado conhecido. "
+                     "Sincronizar: cao-conta sincronizar")
     return "\n".join(lines)
 
 
@@ -508,6 +637,12 @@ def main(argv=None):
             print(json.dumps(estado_dict(), ensure_ascii=False))
         else:
             print(estado_text())
+        return 0
+    if action == "hub":
+        if "--json" in argv:
+            print(json.dumps(hub_dict(), ensure_ascii=False))
+        else:
+            print(hub_text())
         return 0
     if action == "entrar":
         return cmd_entrar(argv)
