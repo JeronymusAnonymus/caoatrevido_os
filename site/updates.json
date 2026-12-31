@@ -1,9 +1,16 @@
 {
  "atual": {
-  "versao": "27.12.70",
-  "build": 139
+  "versao": "27.12.71",
+  "build": 140
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.71",
+   "build": 140,
+   "titulo": "Versao 27.12.71 - Botao Modo Normal visivel + cao-modo normal",
+   "descricao": "Botao Modo Normal visivel em Definicoes > Acessibilidade: os 3 botoes do Modo do ambiente (Normal/Como o Windows/Muito simples) estavam lado a lado espremidos e so um aparecia; agora ficam em linha propria por baixo do texto, todos visiveis, com o atual marcado. Comando cao-modo aceita normal (alias de ca), windows, facil e estado; desktop_mode normal tambem e aceite pela shell. ISO continua 27.12.63.",
+   "descricao_en": "Visible Normal Mode button in Settings > Accessibility: the 3 environment-mode buttons (Normal/Like Windows/Very simple) were squeezed side by side and only one showed; they now sit on their own row below the text, all visible, current one marked. cao-modo accepts normal (alias of ca), windows, facil and estado; desktop_mode normal is also accepted by the shell. ISO stays 27.12.63."
+  },
   {
    "versao": "27.12.70",
    "build": 139,

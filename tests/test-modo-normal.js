@@ -1,0 +1,21 @@
+// 27.12.71: botao Modo Normal visivel + cao-modo normal.
+const fs = require('fs'), assert = require('assert'), { execFileSync } = require('child_process'), os = require('os'), path = require('path');
+const BIN = 'os-image/config/rootfs-overlay/usr/local/bin/';
+const shell = fs.readFileSync(BIN + 'cao-shell', 'utf8');
+assert(shell.includes('💻 Modo Normal'), 'botao Modo Normal');
+assert(shell.includes('_row.pack(side="bottom"'), 'linha propria');
+assert(!shell.includes('card_button(_modo'), 'sem botoes espremidos');
+assert(shell.includes('if mode == "normal"'), 'alias shell');
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cao-modo-'));
+const run = a => execFileSync('python3', [BIN + 'cao-modo', a], { env: { ...process.env, HOME: home } }).toString();
+assert(run('normal').includes('C_A normal'));
+assert(run('estado').includes('(ca)'));
+assert(run('windows').includes('Como o Windows'));
+assert(run('facil').includes('Muito simples'));
+assert(run('normal').includes('C_A normal'));
+const v = JSON.parse(fs.readFileSync('os-image/VERSION.json'));
+assert.strictEqual(v.version, '27.12.71'); assert.strictEqual(v.build, 140);
+const u = JSON.parse(fs.readFileSync('site/updates.json'));
+assert.strictEqual(u.atual.versao, '27.12.71');
+assert(fs.readFileSync('site/atualizacoes.html', 'utf8').includes('id="versao-27.12.71"'));
+console.log('test-modo-normal OK');

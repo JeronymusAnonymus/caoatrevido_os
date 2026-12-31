@@ -1105,6 +1105,8 @@ def desktop_mode(cfg=None, simple=None):
     """Modo do ambiente: windows | ca | facil (puro/testavel).
     cfg desktop_mode manda; sem ele, modo simples antigo = facil."""
     mode = str((cfg or {}).get("desktop_mode") or "").lower()
+    if mode == "normal":
+        mode = "ca"
     if mode in DESKTOP_MODES:
         return mode
     if simple is None:
@@ -5578,13 +5580,24 @@ class Shell:
                             "definicoes")
                 self.root.after(600, self._restart_shell)
             _atual = desktop_mode(self.cfg)
-            for _mode, _label in (("windows", "🪟 Como o Windows"),
-                                  ("ca", "💻 C_A normal"),
+            # 27.12.71: os 3 botoes lado a lado a direita ficavam
+            # espremidos e so um aparecia (foto do Miguel). Agora
+            # linha propria por baixo do texto, todos visiveis,
+            # com "Modo Normal" bem visivel.
+            _row = tk.Frame(_modo, bg=GLASS_CARD)
+            _row.pack(side="bottom", fill="x", padx=14, pady=(0, 12))
+            for _mode, _label in (("ca", "💻 Modo Normal"),
+                                  ("windows", "🪟 Como o Windows"),
                                   ("facil", "🏠 Muito simples")):
-                card_button(_modo, _label + ("  ✓" if _atual == _mode
-                                             else ""),
-                            lambda m=_mode: _set_modo(m),
-                            accent=_atual == _mode)
+                tk.Button(
+                    _row,
+                    text=_label + ("  ✓" if _atual == _mode else ""),
+                    command=lambda m=_mode: _set_modo(m),
+                    bg=self.accent if _atual == _mode else "#3a3a41",
+                    fg="white" if _atual == _mode else TEXT,
+                    borderwidth=0, padx=14, pady=7,
+                    font=("DejaVu Sans", 11)).pack(side="left",
+                                                   padx=(0, 8))
             _simples = card("Modo Fácil (para quem está a começar)",
                 "Poucas apps essenciais, sem terminal nem confusão. "
                 "Letra e ícones grandes no Launchpad/dock.")

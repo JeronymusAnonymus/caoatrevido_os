@@ -1,9 +1,9 @@
 {
- "build": 139,
+ "build": 140,
  "channel": "stable",
- "description": "Ferramentas C_A no site (ferramentas.html, PT/EN, gate de manutencao como as outras paginas publicas, ligacao na navegacao e acao rapida na app): 1) verificador SHA-256 local - arrasta a ISO/ficheiro, cola o hash esperado, veredito integro/nao coincide, nada sai do browser; 2) estado do ecossistema ao vivo - testa C_A OS, App, Pixlet, Pixpixelgram, PixelCloud, Launcher e C_A Studios com tempo de resposta (resposta opaca: prova que responde, nao mostra codigo HTTP nem distingue manutencao); 3) backup do perfil e acessibilidade - exportar/importar preferencias (idioma, nome, texto grande, alto contraste, reduzir movimento) em JSON com checksum SHA-256, sem passwords nem tokens, so neste browser. Testes 15/15 da logica + teste de integracao. ISO continua 27.12.63; app fecha/reabre uma vez (SW v55).",
+ "description": "Botao Modo Normal visivel em Definicoes > Acessibilidade: os 3 botoes do Modo do ambiente (Normal/Como o Windows/Muito simples) estavam lado a lado espremidos e so um aparecia; agora ficam em linha propria por baixo do texto, todos visiveis, com o atual marcado. Comando cao-modo aceita normal (alias de ca), windows, facil e estado; desktop_mode normal tambem e aceite pela shell. ISO continua 27.12.63.",
  "min_version": "0.1",
- "version": "27.12.70",
+ "version": "27.12.71",
  "hardware_requirements": {
   "arch": [
    "x86_64",
@@ -17,5 +17,5 @@
   "recommended_free_disk_gb": 20
  },
  "tag": "stable",
- "description_en": "C_A Tools on the site (ferramentas.html, PT/EN, maintenance gate like the other public pages, linked in navigation and as an app quick action): 1) local SHA-256 checker - drag the ISO/file, paste the expected hash, intact/does-not-match verdict, nothing leaves the browser; 2) live ecosystem status - tests C_A OS, App, Pixlet, Pixpixelgram, PixelCloud, Launcher and C_A Studios with response time (opaque response: proves it responds, does not show the HTTP code or distinguish maintenance); 3) profile backup and accessibility - export/import preferences (language, name, large text, high contrast, reduce motion) as JSON with SHA-256 checksum, no passwords or tokens, this browser only. Logic tests 15/15 plus integration test. ISO stays 27.12.63; reopen the app once (SW v55)."
+ "description_en": "Visible Normal Mode button in Settings > Accessibility: the 3 environment-mode buttons (Normal/Like Windows/Very simple) were squeezed side by side and only one showed; they now sit on their own row below the text, all visible, current one marked. cao-modo accepts normal (alias of ca), windows, facil and estado; desktop_mode normal is also accepted by the shell. ISO stays 27.12.63."
 }
