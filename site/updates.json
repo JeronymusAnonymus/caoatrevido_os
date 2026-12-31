@@ -1,16 +1,24 @@
 {
  "atual": {
-  "versao": "27.12.66",
-  "build": 135
+  "versao": "27.12.67",
+  "build": 136
  },
  "atualizacoes": [
   {
+   "versao": "27.12.67",
+   "build": 136,
+   "titulo": "Versao 27.12.67 - Zona ADMIN na app (tudo do dono)",
+   "descricao": "Zona ADMIN na app, so para o Miguel (@cao_atrevido; separador escondido para todos os outros, Designer sem acesso, Kapês isolado, regras Firestore 1910/RTDB 398 sem mudanca): codigo rotativo do Painel do Dono e pedidos pendentes, flags/emergencia (confirmacao EMERGENCIA)/anuncio com auditoria ownerPanelAudit, estatisticas (contas, punicoes, auditoria, Designer, AutoBuild, reports, avisos), reports wiki e avisos hack recentes, revogar devices/browsers por @nick, profile investigate @nick com as mesmas regras locais do cao-dono (pontos 0-100 e evidencia, nunca pune automaticamente), caixa Designer com estado/resposta, AutoBuild aprovar/recusar, devices Shield e atalhos de comandos cao-dono para copiar. PT/EN. Limites: teste real na app do Miguel em falta, ISO continua 27.12.55, app fecha/reabre uma vez (SW v52).",
+   "titulo_en": "Version 27.12.67 - ADMIN Zone in the app (everything owner-only)",
+   "descricao_en": "ADMIN Zone in the app, Miguel only (@cao_atrevido; tab hidden from everyone else, Designer has no access, Kapes isolated, Firestore 1910/RTDB 398 rules unchanged): Owner Panel rotating code and pending requests, flags/emergency (EMERGENCIA confirmation)/announcement with ownerPanelAudit audit, statistics (accounts, punishments, audit, Designer, AutoBuild, reports, warnings), recent wiki reports and hack warnings, revoke devices/browsers by @nick, profile investigate @nick with the same local rules as cao-dono (0-100 points and evidence, never punishes automatically), Designer inbox with status/reply, AutoBuild approve/reject, Shield devices and cao-dono command shortcuts to copy. PT/EN. Limits: real test in Miguel's app still owed, ISO stays 27.12.55, reopen the app once (SW v52)."
+  },
+  {
    "versao": "27.12.66",
    "build": 135,
-   "titulo": "Versao 27.12.66 - Painel do Dono sem auto-decline",
-   "descricao": "Corrige auto-decline do Painel do Dono na app: prova do codigo rotativo aceita com/sem hifens e espacos (maiusculas/minusculas), app relê codigo atual e pedido fresco antes de decidir, listener de pedidos sem duplicados ao mudar sessao, botoes bloqueados durante a decisao, pedido expira em 10 minutos e pedido de codigo ja rodado nao conta como tentativa errada. Mantem codigo rotativo 3 dias + maximo 2 tentativas erradas/dia + aprovacao 2FA na app; sem enfraquecer, sem mudanca de regras. Limites: teste real no device do Miguel em falta, ISO continua 27.12.55, app fecha/reabre uma vez (SW v51).",
-   "titulo_en": "Version 27.12.66 - Owner Panel without auto-decline",
-   "descricao_en": "Fixes Owner Panel auto-decline in the app: rotating-code proof accepts with/without hyphens and spaces (upper/lowercase), app re-reads current code and fresh request before deciding, request listener no longer duplicates on session change, buttons lock during decision, requests expire in 10 minutes and a rotated-code request does not count as a wrong attempt. Keeps 3-day rotating code + max 2 wrong attempts/day + in-app 2FA approval; no weakening, no rules change. Limits: real test on Miguel's device still owed, ISO remains 27.12.55, close/reopen app once (SW v51)."
+   "titulo": "Versao 27.12.66 - Zona ADMIN na app (tudo do dono)",
+   "descricao": "Zona ADMIN na app, so para o Miguel (@cao_atrevido; separador escondido para todos os outros, Designer sem acesso, Kapês isolado, regras Firestore 1910/RTDB 398 sem mudanca): codigo rotativo do Painel do Dono e pedidos pendentes, flags/emergencia (confirmacao EMERGENCIA)/anuncio com auditoria ownerPanelAudit, estatisticas (contas, punicoes, auditoria, Designer, AutoBuild, reports, avisos), reports wiki e avisos hack recentes, revogar devices/browsers por @nick, profile investigate @nick com as mesmas regras locais do cao-dono (pontos 0-100 e evidencia, nunca pune automaticamente), caixa Designer com estado/resposta, AutoBuild aprovar/recusar, devices Shield e atalhos de comandos cao-dono para copiar. PT/EN. Limites: teste real na app do Miguel em falta, ISO continua 27.12.55, app fecha/reabre uma vez (SW v51).",
+   "titulo_en": "Version 27.12.66 - ADMIN Zone in the app (everything owner-only)",
+   "descricao_en": "ADMIN Zone in the app, Miguel only (@cao_atrevido; tab hidden from everyone else, Designer has no access, Kapes isolated, Firestore 1910/RTDB 398 rules unchanged): Owner Panel rotating code and pending requests, flags/emergency (EMERGENCIA confirmation)/announcement with ownerPanelAudit audit, statistics (accounts, punishments, audit, Designer, AutoBuild, reports, warnings), recent wiki reports and hack warnings, revoke devices/browsers by @nick, profile investigate @nick with the same local rules as cao-dono (0-100 points and evidence, never punishes automatically), Designer inbox with status/reply, AutoBuild approve/reject, Shield devices and cao-dono command shortcuts to copy. PT/EN. Limits: real test in Miguel's app still owed, ISO stays 27.12.55, reopen the app once (SW v51)."
   },
   {
    "versao": "27.12.65",
@@ -700,6 +708,6 @@
    "texto_en": "Backlog: Simon and Reflex offline in the app (cache v32) + accessibility in the OS (text, contrast, cursor, reduce motion)."
   }
  ],
- "versao": "27.12.66",
- "build": 135
+ "versao": "27.12.52",
+ "build": 121
 }

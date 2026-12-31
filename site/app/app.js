@@ -45,11 +45,13 @@ import {
   where,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import {
+  get as rtdbGet,
   getDatabase,
   limitToLast as rtdbLimitToLast,
   onChildAdded,
   onDisconnect,
   onValue,
+  orderByChild as rtdbOrderByChild,
   orderByKey,
   push as rtdbPush,
   query as rtdbQuery,
@@ -112,6 +114,7 @@ import { initFakeOs } from "./fake-os.js";
 import { initContaGestao } from "../conta-gestao.js";
 import { initDesigner } from "./designer.js";
 import { initComunidade } from "./comunidade.js";
+import { initAdminZone } from "./admin-zone.js";
 import {
   createLoginOwnerApproval,
   loginContentHash,
@@ -287,6 +290,19 @@ const comunidadeArea = initComunidade($("comunidade-area"), {
           onDisconnect, serverTimestamp: rtdbServerTimestamp },
     adminUid: ADMIN_UID,
     getLanguage: () => currentLanguage,
+  });
+
+// Zona ADMIN (27.12.66): so o Miguel; o separador fica escondido
+// para todos os outros e as regras recusam as colecoes admin.
+const adminZone = initAdminZone($("admin-zone-area"), {
+    db, rtdb,
+    fs: { doc, collection, getDoc, getDocs, setDoc, addDoc, updateDoc,
+          query, where, orderBy, limit, serverTimestamp },
+    rt: { ref: rtdbRef, get: rtdbGet, query: rtdbQuery,
+          orderByChild: rtdbOrderByChild, limitToLast: rtdbLimitToLast },
+    adminUid: ADMIN_UID,
+    getLanguage: () => currentLanguage,
+    onOpenTab: (name) => switchTab(name),
   });
 
 let currentUser = null;
@@ -683,6 +699,8 @@ function updateAdminTerminalVisibility(user) {
   const admin = isAdminUser(user);
   const button = $("tab-terminal-button");
   if (button) button.hidden = !admin;
+  const adminButton = $("tab-admin-button");
+  if (adminButton) adminButton.hidden = !admin;
   const osButton = $("tab-os-button");
   if (osButton) osButton.hidden = !admin;
   if (!admin) fakeOs.close();
@@ -709,6 +727,8 @@ function updateAdminTerminalVisibility(user) {
     if (threadLog) threadLog.textContent = "";
     const screen = $("screen-terminal");
     if (screen && !screen.hidden) switchTab("inicio");
+    const adminScreen = $("screen-admin");
+    if (adminScreen && !adminScreen.hidden) switchTab("inicio");
   }
 }
 
@@ -719,6 +739,7 @@ function switchTab(name) {
   }
   // The Terminal screen is admin-only even via #terminal.
   if (name === "terminal" && !isAdminUser(currentUser)) name = "inicio";
+  if (name === "admin" && !isAdminUser(currentUser)) name = "inicio";
   if (name === "designer" && $("tab-designer-button")?.hidden) name = "inicio";
   for (const tabButton of document.querySelectorAll(".tab-button")) {
     tabButton.classList.toggle("active", tabButton.dataset.tab === name);
@@ -4882,6 +4903,7 @@ async function saveProfile() {
   renderProfile();
   void designerArea.setUser(user, userProfile?.nick || "");
   void comunidadeArea.setUser(user, userProfile?.nick || "");
+  adminZone.setUser(user);
   applyAccent();
   if (!isValidNick(nick)) void ensureOwnNick();
 }
@@ -6681,6 +6703,7 @@ onAuthStateChanged(auth, async (user) => {
     contaGestao.setUser(null);
     void designerArea.setUser(null);
     void comunidadeArea.setUser(null);
+    adminZone.setUser(null);
     return;
   }
   // Reveal the Terminal tab for the admin session (this call
@@ -6689,6 +6712,7 @@ onAuthStateChanged(auth, async (user) => {
   contaGestao.setUser(user);
   void designerArea.setUser(user, userProfile?.nick || "");
   void comunidadeArea.setUser(user, userProfile?.nick || "");
+  adminZone.setUser(user);
   // A tapped notification lands on its tab (#shield for
   // approvals and alerts; #amigos for friend requests;
   // #mensagens for friend messages); anything else starts

@@ -1,0 +1,29 @@
+/* Zona ADMIN da app (so Miguel). */
+.admin-zone-card { margin: 12px 0; }
+.admin-zone-row {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  margin: 8px 0;
+}
+.admin-zone-row input[type="text"], .admin-zone-row input:not([type]) {
+  flex: 1 1 160px; box-sizing: border-box;
+}
+.admin-zone-stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+}
+.admin-zone-stat {
+  border: 1px solid rgba(128, 128, 128, .35); border-radius: 14px;
+  padding: 10px; display: flex; flex-direction: column; gap: 2px;
+}
+.admin-zone-stat strong { font-size: 20px; }
+.admin-zone-item {
+  border: 1px solid rgba(128, 128, 128, .35); border-radius: 16px;
+  padding: 12px 14px; margin: 10px 0;
+}
+.admin-zone-item select, .admin-zone-item input {
+  display: block; width: 100%; box-sizing: border-box; margin: 8px 0;
+}
+.admin-zone-cmd {
+  display: block; width: 100%; text-align: left; margin: 6px 0;
+  font-family: ui-monospace, monospace; font-size: 13px;
+}
