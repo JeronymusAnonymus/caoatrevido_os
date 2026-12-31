@@ -1,9 +1,9 @@
 {
- "build": 134,
+ "build": 135,
  "channel": "stable",
- "description": "Comandos exclusivos do Miguel no cao-dono (so @cao_atrevido com sessao 2FA de cao-dono entrar, auditoria local + ownerPanelAudit, Designer sem acesso, Kapês isolado): emergencia on/off congela registos/mensagens/downloads com banner, anuncio publica banner, flags liga/desliga registos/mensagens/downloads/comunidade/loja, stats mostra contas/punicoes/reports/avisos/auditoria, revogar @nick revoga devices e browsers da conta, e profile investigate @nick analisa anomalias por regras locais (devices revogados/muitos, acessos, punicao, perfil) com IA Puter opcional so sobre resumo anonimizado de contagens se PUTER_AUTH_TOKEN existir no ambiente - sugere reportar/rever, nunca pune automaticamente. Sem mudanca de regras (Firestore 1910/RTDB 398 ja coladas). Limites: teste real com conta/device do Miguel em falta, ISO continua 27.12.55, app fecha/reabre uma vez (SW v49).",
+ "description": "Corrige auto-decline do Painel do Dono na app: prova do codigo rotativo aceita com/sem hifens e espacos (maiusculas/minusculas), app relê codigo atual e pedido fresco antes de decidir, listener de pedidos sem duplicados ao mudar sessao, botoes bloqueados durante a decisao, pedido expira em 10 minutos e pedido de codigo ja rodado nao conta como tentativa errada. Mantem codigo rotativo 3 dias + maximo 2 tentativas erradas/dia + aprovacao 2FA na app; sem enfraquecer, sem mudanca de regras. Limites: teste real no device do Miguel em falta, ISO continua 27.12.55, app fecha/reabre uma vez (SW v51).",
  "min_version": "0.1",
- "version": "27.12.65",
+ "version": "27.12.66",
  "hardware_requirements": {
   "arch": [
    "x86_64",
@@ -17,5 +17,5 @@
   "recommended_free_disk_gb": 20
  },
  "tag": "stable",
- "description_en": "Miguel-only cao-dono commands (only @cao_atrevido with an active cao-dono entrar 2FA session, local + ownerPanelAudit audit, Designer has no access, Kapes isolated): emergencia on/off freezes sign-ups/messages/downloads with a banner, anuncio publishes a banner, flags toggles sign-ups/messages/downloads/community/store, stats shows accounts/punishments/reports/warnings/audit, revogar @nick revokes the account's devices and browsers, and profile investigate @nick analyses anomalies with local rules (revoked/many devices, access log, punishment, profile) plus optional Puter AI only over an anonymised counts summary if PUTER_AUTH_TOKEN exists in the environment - it suggests reporting/reviewing and never punishes automatically. No rules change (Firestore 1910/RTDB 398 already pasted). Limits: real test with Miguel's account/device still owed, ISO stays 27.12.55, reopen the app once (SW v49)."
+ "description_en": "Fixes Owner Panel auto-decline in the app: rotating-code proof accepts with/without hyphens and spaces (upper/lowercase), app re-reads current code and fresh request before deciding, request listener no longer duplicates on session change, buttons lock during decision, requests expire in 10 minutes and a rotated-code request does not count as a wrong attempt. Keeps 3-day rotating code + max 2 wrong attempts/day + in-app 2FA approval; no weakening, no rules change. Limits: real test on Miguel's device still owed, ISO remains 27.12.55, close/reopen app once (SW v51)."
 }

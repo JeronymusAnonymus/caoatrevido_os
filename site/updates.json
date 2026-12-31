@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.65",
-  "build": 134
+  "versao": "27.12.66",
+  "build": 135
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.66",
+   "build": 135,
+   "titulo": "Versao 27.12.66 - Painel do Dono sem auto-decline",
+   "descricao": "Corrige auto-decline do Painel do Dono na app: prova do codigo rotativo aceita com/sem hifens e espacos (maiusculas/minusculas), app relê codigo atual e pedido fresco antes de decidir, listener de pedidos sem duplicados ao mudar sessao, botoes bloqueados durante a decisao, pedido expira em 10 minutos e pedido de codigo ja rodado nao conta como tentativa errada. Mantem codigo rotativo 3 dias + maximo 2 tentativas erradas/dia + aprovacao 2FA na app; sem enfraquecer, sem mudanca de regras. Limites: teste real no device do Miguel em falta, ISO continua 27.12.55, app fecha/reabre uma vez (SW v51).",
+   "titulo_en": "Version 27.12.66 - Owner Panel without auto-decline",
+   "descricao_en": "Fixes Owner Panel auto-decline in the app: rotating-code proof accepts with/without hyphens and spaces (upper/lowercase), app re-reads current code and fresh request before deciding, request listener no longer duplicates on session change, buttons lock during decision, requests expire in 10 minutes and a rotated-code request does not count as a wrong attempt. Keeps 3-day rotating code + max 2 wrong attempts/day + in-app 2FA approval; no weakening, no rules change. Limits: real test on Miguel's device still owed, ISO remains 27.12.55, close/reopen app once (SW v51)."
+  },
   {
    "versao": "27.12.65",
    "build": 134,
@@ -692,6 +700,6 @@
    "texto_en": "Backlog: Simon and Reflex offline in the app (cache v32) + accessibility in the OS (text, contrast, cursor, reduce motion)."
   }
  ],
- "versao": "27.12.52",
- "build": 121
+ "versao": "27.12.66",
+ "build": 135
 }

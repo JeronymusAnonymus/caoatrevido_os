@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import { webcrypto } from "node:crypto";
 import { applyAction, attemptsLeft, codeExpired, evaluateRequest,
-  generateCode, normalizeFlags, proofFor } from "../site/painel-dono-core.js";
+  generateCode, normalizeCode, normalizeFlags, proofFor } from "../site/painel-dono-core.js";
 const subtle = webcrypto.subtle, now = Date.UTC(2026, 11, 31, 12);
 const code = generateCode((n) => new Uint8Array(n).fill(7));
 assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
@@ -24,3 +24,14 @@ const em = applyAction(null, { tipo: "emergencia", valor: true, confirmacao: "EM
 assert.equal(em.emergencia && !em.registos && !em.mensagens && !em.downloads, true);
 assert.equal(normalizeFlags({ emergencia: true }).downloads, false);
 console.log("test-painel-dono OK");
+
+// Auto-decline 31 dez: codigo sem hifens/espacos tem a mesma prova.
+assert.equal(normalizeCode(code.replaceAll("-", " ").toLowerCase()), normalizeCode(code));
+assert.equal(await proofFor(code.replaceAll("-", ""), "abc123", subtle), req.prova);
+ev = await evaluateRequest({ request: { ...req, criadoEmMs: now - 11 * 60e3 },
+  code, issuedAtMs: now - 864e5, state: {}, nowMs: now, subtle });
+assert.deepEqual([ev.ok, ev.motivo, !!ev.contaTentativa], [false, "pedido-expirado", false]);
+ev = await evaluateRequest({ request: { ...req, prova: await proofFor("ANTIGO", "abc123", subtle),
+  criadoEmMs: now - 60e3 }, code, issuedAtMs: now, state: {}, nowMs: now, subtle });
+assert.deepEqual([ev.ok, ev.motivo, !!ev.contaTentativa], [false, "codigo-rodado", false]);
+console.log("test-painel-dono auto-decline OK");

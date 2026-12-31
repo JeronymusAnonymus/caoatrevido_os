@@ -11,6 +11,7 @@
 // em push, repo, chat nem em claro para a base de dados.
 export const ROTATION_MS = 3 * 24 * 60 * 60 * 1000;
 export const MAX_ATTEMPTS_PER_DAY = 2;
+export const REQUEST_TTL_MS = 10 * 60 * 1000;
 export const FLAG_KEYS = ["registos", "mensagens", "downloads", "comunidade", "loja"];
 export const DEFAULT_FLAGS = Object.freeze({
   registos: true, mensagens: true, downloads: true,
@@ -42,8 +43,11 @@ export function validAction(a) {
     && typeof a.confirmacao === "string" && a.confirmacao === "EMERGENCIA";
   return false;
 }
+export function normalizeCode(code) {
+  return String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
 export async function proofFor(code, requestId, subtle) {
-  const enc = new TextEncoder().encode(String(code).trim().toUpperCase() + ":" + requestId);
+  const enc = new TextEncoder().encode(normalizeCode(code) + ":" + requestId);
   const buf = await subtle.digest("SHA-256", enc);
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -56,10 +60,19 @@ export function generateCode(randomBytes) {
 // Avaliacao feita na app do Miguel (fake-backend nos testes).
 export async function evaluateRequest({ request, code, issuedAtMs, state, nowMs, subtle }) {
   if (!validAction(request && request.acao)) return { ok: false, motivo: "acao-invalida" };
+  const createdMs = Number(request && request.criadoEmMs);
+  if (Number.isFinite(createdMs) && createdMs > 0 && nowMs - createdMs > REQUEST_TTL_MS)
+    return { ok: false, motivo: "pedido-expirado" };
   if (codeExpired(issuedAtMs, nowMs)) return { ok: false, motivo: "codigo-expirado" };
   if (attemptsLeft(state, nowMs) <= 0) return { ok: false, motivo: "bloqueado-hoje" };
   const expected = await proofFor(code, request.id, subtle);
-  if (expected !== request.prova) return { ok: false, motivo: "codigo-errado", contaTentativa: true };
+  if (expected !== request.prova) {
+    // Pedido criado antes da rotacao atual: nao e tentativa errada
+    // do Miguel, e codigo antigo. Nao conta para o limite diario.
+    if (Number.isFinite(createdMs) && createdMs > 0 && createdMs < issuedAtMs)
+      return { ok: false, motivo: "codigo-rodado" };
+    return { ok: false, motivo: "codigo-errado", contaTentativa: true };
+  }
   return { ok: true, motivo: "aguarda-2fa" };
 }
 export function applyAction(flags, acao) {

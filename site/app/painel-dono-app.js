@@ -17,7 +17,9 @@ async function init() {
   ]);
   const app = getApps().length ? getApps()[0] : initializeApp(cfg);
   const db = fs.getFirestore(app);
+  let unsubRequests = null;
   authMod.onAuthStateChanged(authMod.getAuth(app), (user) => {
+    if (unsubRequests) { unsubRequests(); unsubRequests = null; }
     document.getElementById("painel-dono-app")?.remove();
     if (!user || user.uid !== ADMIN_UID) return;
     let stored = null;
@@ -39,7 +41,7 @@ async function init() {
     const status = document.createElement("p"); status.setAttribute("role", "status");
     sec.append(h, p, list, status); document.body.append(sec);
     const stateRef = fs.doc(db, "users", user.uid, "settings", "ownerPanel");
-    fs.onSnapshot(fs.query(fs.collection(db, "ownerPanelRequests"),
+    unsubRequests = fs.onSnapshot(fs.query(fs.collection(db, "ownerPanelRequests"),
       fs.where("estado", "==", "pendente")), async (snap) => {
       list.textContent = "";
       for (const docSnap of snap.docs) {
@@ -49,9 +51,20 @@ async function init() {
         const ok = document.createElement("button"); ok.textContent = "Aprovar 2FA e executar";
         const no = document.createElement("button"); no.textContent = "Recusar";
         ok.onclick = async () => {
+          ok.disabled = true; no.disabled = true;
           try {
+            // Rele codigo atual e pedido fresco: nunca decidir com
+            // closure velha nem aprovar/recusar duas vezes.
+            try { stored = JSON.parse(localStorage.getItem(KEY) || "null") || stored; } catch {}
+            const fresh = await fs.getDoc(docSnap.ref);
+            if (!fresh.exists() || fresh.data().estado !== "pendente") {
+              status.textContent = "Pedido ja decidido."; return;
+            }
+            const reqNow = { id: fresh.id, ...fresh.data() };
+            reqNow.criadoEmMs = reqNow.criadoEm && reqNow.criadoEm.toMillis
+              ? reqNow.criadoEm.toMillis() : 0;
             const st = (await fs.getDoc(stateRef)).data() || {};
-            const ev = await evaluateRequest({ request: req, code: stored.codigo,
+            const ev = await evaluateRequest({ request: reqNow, code: stored.codigo,
               issuedAtMs: stored.emitidoEm, state: st, nowMs: Date.now(), subtle: crypto.subtle });
             if (!ev.ok) {
               if (ev.contaTentativa) await fs.setDoc(stateRef,
@@ -60,14 +73,14 @@ async function init() {
               status.textContent = "Recusado: " + ev.motivo; return;
             }
             const cur = await fs.getDoc(fs.doc(db, "systemFlags", "current"));
-            const next = applyAction(cur.exists() ? cur.data() : null, req.acao);
+            const next = applyAction(cur.exists() ? cur.data() : null, reqNow.acao);
             await fs.setDoc(fs.doc(db, "systemFlags", "current"),
               { ...next, atualizadoEm: fs.serverTimestamp() });
             await fs.addDoc(fs.collection(db, "ownerPanelAudit"),
-              { acao: req.acao, pedido: req.id, em: fs.serverTimestamp() });
+              { acao: reqNow.acao, pedido: reqNow.id, em: fs.serverTimestamp() });
             await fs.updateDoc(docSnap.ref, { estado: "executado" });
             status.textContent = "Executado e auditado.";
-          } catch (e) { status.textContent = "Erro: " + e.message; }
+          } catch (e) { status.textContent = "Erro: " + e.message; ok.disabled = false; no.disabled = false; }
         };
         no.onclick = () => fs.updateDoc(docSnap.ref, { estado: "recusado", motivo: "2fa-negado" });
         row.append(ok, no); list.append(row);
