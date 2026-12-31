@@ -10,8 +10,8 @@ memoria, refresh token so dentro do cofre cifrado e apenas se o
 Miguel optar por sincronizar perfil. Sem autorun. Kapês nao entra
 neste pacote.
 """
-import base64, getpass, hashlib, hmac, json, os, secrets, shlex, shutil
-import sys, time, urllib.parse, urllib.request, urllib.error
+import base64, getpass, hashlib, hmac, io, json, os, secrets, shlex, shutil
+import sys, time, urllib.parse, urllib.request, urllib.error, zipfile
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
@@ -22,7 +22,7 @@ FLAG_KEYS = ["registos", "mensagens", "downloads", "comunidade", "loja"]
 # porta com banner honesto. Nunca terceiros/DDoS.
 SITE_KEYS = ["caos", "pixlet", "pixpixelgram", "pixelcloud",
              "launcher", "ca-studios", "pixelcorp", "mirobots"]
-VERSAO = "1.2.0"
+VERSAO = "1.3.0"
 UPDATE_BASE = CFG.get("updateBaseUrl",
     "https://jeronymusanonymus.github.io/caoatrevido_os/downloads/terminal-usb/")
 UPDATE_FILES = ["cao_terminal.py", "config-publica.json", "C_A-Terminal.bat",
@@ -152,6 +152,149 @@ def aplicar_update(fetch=http_bytes, base=UPDATE_BASE, destino=BASE,
     return True
 
 
+# ---------- cao-flush (apagar dados da pen, com seguranca) ----------
+# NUNCA sem escrever FLUSH. Apaga SO o conteudo de dados/ dentro da
+# pasta do terminal — nunca a pen inteira nem outros ficheiros.
+# Opcao cloud: backup CIFRADO (PIN) para a PixelCloud da conta,
+# upload verificado (meta + chunks + SHA-256) ANTES de apagar.
+FLUSH_CHUNK = 700_000          # bytes/chunk (regras: string <= 1M b64)
+FLUSH_MAX = 10 * 1024 * 1024   # limite PixelCloud por ficheiro
+
+def _encrypt_bytes(pin, plain):
+    salt = secrets.token_bytes(16); nonce = secrets.token_bytes(12)
+    key = hashlib.pbkdf2_hmac("sha256", pin.encode(), salt, 310_000, 64)
+    cipher = _chacha20(key[:32], nonce, plain)
+    tag = hmac.new(key[32:], salt + nonce + cipher, hashlib.sha256).hexdigest()
+    return json.dumps({"v": 1, "tipo": "cao-flush-backup",
+        "salt": base64.b64encode(salt).decode(),
+        "nonce": base64.b64encode(nonce).decode(),
+        "cipher": base64.b64encode(cipher).decode(), "tag": tag}).encode()
+
+def _dados_dir(base):
+    base = Path(base).resolve()
+    dados = base / "dados"
+    if dados.is_symlink():
+        raise ValueError("dados/ e um atalho (symlink) — recusado")
+    if dados.resolve().parent != base:
+        raise ValueError("dados/ fora da pasta do terminal — recusado")
+    return dados
+
+def _bundle_dados(dados):
+    """ZIP em memoria com tudo dentro de dados/ (caminhos relativos)."""
+    buf = io.BytesIO(); n = 0
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in sorted(dados.rglob("*")):
+            if p.is_symlink() or not p.is_file(): continue
+            z.write(p, p.relative_to(dados).as_posix()); n += 1
+    return buf.getvalue(), n
+
+def _firestore_doc(uid, doc):
+    return (f"https://firestore.googleapis.com/v1/projects/{CFG['projectId']}"
+            f"/databases/(default)/documents/users/{uid}/sync/{doc}")
+
+def flush_backup_cloud(term, dados, pin):
+    """Cifra dados/ e envia para a PixelCloud; verifica e devolve
+    (fileId, sha256, n_ficheiros). Qualquer falha levanta excecao
+    e NADA e apagado."""
+    if not term.session:
+        raise ValueError("Backup cloud precisa de sessao (cao-conta entrar)")
+    if len(pin) < 6: raise ValueError("PIN curto (6+)")
+    bundle, n = _bundle_dados(dados)
+    if n == 0: return None, None, 0
+    blob = _encrypt_bytes(pin, bundle)
+    if len(blob) > FLUSH_MAX:
+        raise ValueError("Backup maior que 10 MB (limite PixelCloud) — "
+                         "nada apagado; usa sem-cloud se quiseres mesmo")
+    sha = hashlib.sha256(blob).hexdigest()
+    file_id = "flush-" + secrets.token_hex(8)
+    chunks = [blob[i:i+FLUSH_CHUNK] for i in range(0, len(blob), FLUSH_CHUNK)]
+    uid, tok = term.session["uid"], term.session["token"]
+    for i, ch in enumerate(chunks):
+        body = {"fields": {
+            "kind": {"stringValue": "pixelcloud-data"},
+            "fileId": {"stringValue": file_id},
+            "index": {"integerValue": str(i)},
+            "data": {"stringValue": base64.b64encode(ch).decode()}}}
+        st, _ = term.http("PATCH", _firestore_doc(uid, f"pc-data-{file_id}-{i}"),
+                          body, tok)
+        if st != 200: raise ValueError(f"Upload chunk {i} recusado ({st})")
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    meta = {"fields": {
+        "kind": {"stringValue": "pixelcloud-meta"},
+        "name": {"stringValue": f"cao-flush-backup-{stamp}.caenc"},
+        "size": {"integerValue": str(len(blob))},
+        "type": {"stringValue": "application/octet-stream"},
+        "folder": {"stringValue": "terminal-usb"},
+        "chunks": {"integerValue": str(len(chunks))},
+        "uploadedAt": {"integerValue": str(term.now())},
+        "sha256": {"stringValue": sha}, "hash": {"stringValue": sha},
+        "dataId": {"stringValue": file_id},
+        "codec": {"stringValue": "raw"},
+        "storedSize": {"integerValue": str(len(blob))},
+        "syncedBy": {"stringValue": "terminal-usb"}}}
+    st, _ = term.http("PATCH", _firestore_doc(uid, f"pc-meta-{file_id}"), meta, tok)
+    if st != 200: raise ValueError(f"Upload meta recusado ({st})")
+    # verificar: reler meta + todos os chunks e conferir SHA-256
+    st, got = term.http("GET", _firestore_doc(uid, f"pc-meta-{file_id}"), None, tok)
+    f = (got or {}).get("fields", {}) if st == 200 else {}
+    if f.get("sha256", {}).get("stringValue") != sha:
+        raise ValueError("Verificacao cloud falhou (meta) — nada apagado")
+    back = bytearray()
+    for i in range(len(chunks)):
+        st, got = term.http("GET", _firestore_doc(uid, f"pc-data-{file_id}-{i}"),
+                            None, tok)
+        f = (got or {}).get("fields", {}) if st == 200 else {}
+        try: back += base64.b64decode(f["data"]["stringValue"])
+        except Exception:
+            raise ValueError(f"Verificacao cloud falhou (chunk {i}) — nada apagado")
+    if hashlib.sha256(bytes(back)).hexdigest() != sha:
+        raise ValueError("Verificacao cloud falhou (SHA) — nada apagado")
+    return file_id, sha, n
+
+def cao_flush(term, base=BASE, confirmar=None, cloud=None, pin=None):
+    """confirmar: funcao()->texto escrito; cloud: True/False/None(perguntar);
+    pin: PIN backup (None = pedir). Devolve True se apagou."""
+    dados = _dados_dir(base)
+    files = [p for p in dados.rglob("*") if p.is_file() and not p.is_symlink()] \
+        if dados.exists() else []
+    total = sum(p.stat().st_size for p in files)
+    print(f"cao-flush: {len(files)} ficheiro(s) em dados/ ({total} bytes).")
+    print("Apaga SO dados/ do terminal. A pen e os outros ficheiros ficam.")
+    if cloud is None:
+        cloud = input("Backup cifrado para a PixelCloud antes? (s/n): ") \
+            .strip().lower() in ("s", "sim", "y")
+    escrita = confirmar() if confirmar else input("Escreve FLUSH para apagar: ")
+    if escrita != "FLUSH":
+        print("Cancelado — nada apagado, nada enviado."); return False
+    file_id = sha = None; n = 0
+    if cloud:
+        if pin is None:
+            pin = getpass.getpass("PIN do backup cifrado (6+, guarda-o): ")
+        file_id, sha, n = flush_backup_cloud(term, dados, pin)
+        if file_id:
+            print(f"Backup cloud verificado: {file_id} sha256={sha[:16]}…")
+        else:
+            print("dados/ vazio — sem backup necessario.")
+    # apagar conteudo de dados/ (pasta fica, vazia)
+    apagados = 0
+    if dados.exists():
+        for p in sorted(dados.iterdir()):
+            if p.is_symlink() or p.is_file():
+                p.unlink(); apagados += 1
+            elif p.is_dir():
+                shutil.rmtree(p); apagados += 1
+    dados.mkdir(exist_ok=True)
+    term.session = None; term.profile = {}
+    # auditoria local (fora de dados/, sem segredos)
+    try:
+        with open(Path(base) / ".cao-flush-audit.log", "a") as fh:
+            fh.write(json.dumps({"em": int(time.time()), "ficheiros": len(files),
+                "bytes": total, "cloud": bool(file_id), "fileId": file_id,
+                "sha256": sha}) + "\n")
+    except OSError: pass
+    print(f"Flush feito: dados/ limpo ({apagados} item(ns)), sessao terminada.")
+    return True
+
 class Terminal:
     def __init__(self, http=http_json, sleep=time.sleep, now=lambda: int(time.time()*1000)):
         self.http, self.sleep, self.now = http, sleep, now
@@ -255,7 +398,8 @@ class Terminal:
                       "emergencia on/off|manutencao <site|todos> on/off|"
                       "anuncio <texto>|stats · sites: " + ",".join(SITE_KEYS) + " · "
                       "cao-perfil sincronizar · cao-cofre criar|abrir · "
-                      "cao-update [verificar] · sair")
+                      "cao-update [verificar] · "
+                      "cao-flush [cloud|sem-cloud] · sair")
             elif cmd == "sair": return False
             elif cmd == "cao-conta" and args[:1] == ["entrar"]:
                 email = input("Email C_A: ").strip()
@@ -320,6 +464,10 @@ class Terminal:
                 else:
                     aplicar_update(confirmar=lambda v:
                         input(f"Atualizar para {v}? Escreve SIM: ") == "SIM")
+            elif cmd == "cao-flush":
+                cloud = True if args[:1] == ["cloud"] else \
+                    False if args[:1] == ["sem-cloud"] else None
+                cao_flush(self, cloud=cloud)
             elif cmd == "cao-perfil" and args[:1] == ["sincronizar"]:
                 if not self.session: raise ValueError("Entra primeiro")
                 pin = getpass.getpass("PIN do cofre (6+): ")

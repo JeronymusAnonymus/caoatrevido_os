@@ -92,4 +92,56 @@ with tempfile.TemporaryDirectory() as d:
         raise AssertionError("SHA errado passou")
     except ValueError: pass
     assert (dest/"cao_terminal.py").read_text() == "novo:cao_terminal.py"
+# cao-flush: sem FLUSH nada; cloud verificado antes; so dados/ apaga
+with tempfile.TemporaryDirectory() as d:
+    base = Path(d); (base/"dados"/"sub").mkdir(parents=True)
+    (base/"dados"/"cofre.json").write_text("COFRE")
+    (base/"dados"/"sub"/"x.txt").write_text("x")
+    (base/"NAO-APAGAR.txt").write_text("fica")
+    (base/"cao_terminal.py").write_text("fica")
+    store = {}
+    def fake_cloud(method, url, body=None, token=None):
+        assert token == "tok"
+        doc = url.rsplit("/", 1)[1]
+        if method == "PATCH":
+            store[doc] = body; return 200, {}
+        if method == "GET":
+            return (200, store[doc]) if doc in store else (404, {})
+        return 404, {}
+    tf = ct.Terminal(http=fake_cloud, sleep=lambda s: None, now=lambda: 2000)
+    tf.session = {"token": "tok", "uid": "uid1", "refresh": "", "email": "a@b.c"}
+    # confirmacao errada: nada enviado, nada apagado
+    assert ct.cao_flush(tf, base=base, confirmar=lambda: "flush",
+                        cloud=True, pin="274915") is False
+    assert not store and (base/"dados"/"cofre.json").exists()
+    # cloud + FLUSH: upload pc-meta/pc-data, verifica, apaga so dados/
+    assert ct.cao_flush(tf, base=base, confirmar=lambda: "FLUSH",
+                        cloud=True, pin="274915") is True
+    assert any(k.startswith("pc-meta-flush-") for k in store)
+    assert any(k.startswith("pc-data-flush-") for k in store)
+    meta = [v for k, v in store.items() if k.startswith("pc-meta-")][0]["fields"]
+    assert meta["folder"]["stringValue"] == "terminal-usb"
+    assert meta["name"]["stringValue"].endswith(".caenc")
+    import base64 as _b64
+    blob = b"".join(_b64.b64decode(v["fields"]["data"]["stringValue"])
+                    for k, v in sorted(store.items()) if k.startswith("pc-data-"))
+    assert b"COFRE" not in blob  # backup cifrado, nada em claro
+    assert list((base/"dados").iterdir()) == []
+    assert (base/"NAO-APAGAR.txt").read_text() == "fica"
+    assert (base/"cao_terminal.py").read_text() == "fica"
+    assert tf.session is None
+    audit = (base/".cao-flush-audit.log").read_text()
+    assert '"cloud": true' in audit and "COFRE" not in audit
+    # sem-cloud + FLUSH apaga; sem sessao cloud recusa e nao apaga
+    (base/"dados"/"y.txt").write_text("y")
+    try:
+        ct.cao_flush(tf, base=base, confirmar=lambda: "FLUSH",
+                     cloud=True, pin="274915")
+        raise AssertionError("cloud sem sessao passou")
+    except ValueError: pass
+    assert (base/"dados"/"y.txt").exists()
+    assert ct.cao_flush(tf, base=base, confirmar=lambda: "FLUSH",
+                        cloud=False) is True
+    assert list((base/"dados").iterdir()) == []
+    assert (base/"NAO-APAGAR.txt").exists()
 print("test_terminal OK")

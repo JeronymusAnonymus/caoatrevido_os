@@ -49,3 +49,21 @@ ATUALIZAR PELA PEN (cao-update, v1.2.0)
    apaga dados/cofre.json — e reinicia sozinho.
 4. SHA errado = para tudo, nada alterado. Sem internet: erro
    visivel e ficas na versao atual.
+
+APAGAR DADOS DA PEN (cao-flush, v1.3.0)
+cao-flush            -> pergunta backup cloud, depois FLUSH
+cao-flush cloud      -> backup cifrado PixelCloud, depois FLUSH
+cao-flush sem-cloud  -> so apagar, depois FLUSH
+- Sem escrever FLUSH (maiusculas) NADA acontece: nada enviado,
+  nada apagado. Sem confirmacao nunca.
+- Apaga SO o conteudo de dados/ do terminal (cofre, backups).
+  A pen inteira e os outros ficheiros NUNCA sao tocados.
+- Cloud: entra primeiro (cao-conta entrar). Os dados vao
+  CIFRADOS com um PIN teu (6+, guarda-o!) para a PixelCloud,
+  pasta terminal-usb, ficheiro cao-flush-backup-<data>.caenc.
+  O terminal relê e verifica o SHA-256 antes de apagar;
+  se a verificacao falhar, nao apaga nada.
+- Limite PixelCloud 10 MB/ficheiro: backup maior = para tudo.
+- Fica registo em .cao-flush-audit.log (sem segredos) e a
+  sessao termina. Recuperar backup: descarrega o .caenc da
+  PixelCloud e pede ajuda — precisa do PIN que escolheste.
