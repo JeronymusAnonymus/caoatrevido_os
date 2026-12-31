@@ -21,9 +21,13 @@ def fake(method, url, body=None, token=None):
     calls.append((method, url))
     if "signInWithPassword" in url:
         return 200, {"idToken": "tok", "localId": ct.CFG["adminUid"], "refreshToken": "r"}
-    if method == "POST" and "ownerApprovals" in url:
-        return 200, {"name": "pedido1"}
-    if method == "GET" and "ownerApprovals/pedido1" in url:
+    if "ownerApprovals" in url:
+        # RTDB: ID token em ?auth=, nunca Bearer (401 Unauthorized)
+        assert "auth=tok" in url and token is None, url
+    if method == "PUT" and "ownerApprovals/usb-" in url:
+        assert body["status"] == "pending" and body["kind"] in ("login","painel_dono")
+        return 200, body
+    if method == "GET" and "ownerApprovals/usb-" in url:
         return 200, {"status": "decided", "decision": "approve"}
     if "systemFlags" in url and method == "GET":
         return 200, {"fields": {}}

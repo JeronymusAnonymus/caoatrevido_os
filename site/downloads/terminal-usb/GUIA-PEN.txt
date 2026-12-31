@@ -1,0 +1,35 @@
+C_A TERMINAL PORTATIL USB — GUIA DO MIGUEL (31 dez 2026)
+
+CRIAR A PEN (passo a passo)
+1. Pen de 1 GB ou mais, formatada exFAT (funciona Windows/Mac/Linux).
+2. Copia a pasta C_A-Terminal-USB inteira para a pen.
+3. Windows sem Python: descarrega o "Windows embeddable package"
+   oficial de python.org, extrai para C_A-Terminal-USB\python\ e
+   abre C_A-Terminal.bat (ele encontra py/python; se nao houver,
+   diz-te). Linux/macOS ja trazem python3.
+4. Sem autorun de proposito: abres tu o ficheiro, nada corre sozinho.
+
+ATUALIZAR A PEN (correcao 401 2FA, 31 dez 2026)
+1. Descarrega o ZIP novo (site/app Downloads ou link direto).
+2. Substitui cao_terminal.py e test_terminal.py na pasta da pen
+   (mantem dados/cofre.json — nao apagues o cofre).
+3. Abre outra vez e faz cao-conta entrar: o pedido 2FA ja nao
+   deve dar 401. Se der, foto do erro completo.
+
+USAR
+Windows: duplo clique C_A-Terminal.bat
+macOS: duplo clique C_A-Terminal.command (1a vez: botao direito > Abrir)
+Linux: ./C_A-Terminal.command
+Depois: cao-conta entrar -> email+password -> aprova no Shortcut/app.
+Comandos: ajuda · cao-dono estado|flags|emergencia on/off|
+anuncio <texto>|stats · cao-perfil sincronizar · cao-cofre abrir
+
+SEGURANCA HONESTA
+- Password nunca guardada. Token de sessao so em memoria.
+- Perfil/refresh so dentro de dados/cofre.json CIFRADO com o teu
+  PIN (PBKDF2+ChaCha20+HMAC). Sem PIN, a pen nao revela segredos.
+- Comandos de dono: so conta admin + aprovacao 2FA de cada vez.
+- Perder a pen: muda a password C_A e revoga devices no Shield.
+- Nao e inviolavel: quem tiver pen+PIN+password+telemovel e tu.
+  Guarda a pen contigo. Kapês nao vai neste pacote.
+- Nao provado ainda em pen real Windows/Mac: testa e manda foto.

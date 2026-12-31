@@ -9,6 +9,13 @@ CRIAR A PEN (passo a passo)
    diz-te). Linux/macOS ja trazem python3.
 4. Sem autorun de proposito: abres tu o ficheiro, nada corre sozinho.
 
+ATUALIZAR A PEN (correcao 401 2FA, 31 dez 2026)
+1. Descarrega o ZIP novo (site/app Downloads ou link direto).
+2. Substitui cao_terminal.py e test_terminal.py na pasta da pen
+   (mantem dados/cofre.json — nao apagues o cofre).
+3. Abre outra vez e faz cao-conta entrar: o pedido 2FA ja nao
+   deve dar 401. Se der, foto do erro completo.
+
 USAR
 Windows: duplo clique C_A-Terminal.bat
 macOS: duplo clique C_A-Terminal.command (1a vez: botao direito > Abrir)

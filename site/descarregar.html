@@ -97,6 +97,44 @@
       Baseado em Debian, desenhado para Secure Boot: shim assinado pela Microsoft + GRUB assinado pela Debian. Honesto (beta): o arranque da pen num PC real ainda está em teste — procuram-se testadores; se a pen não arrancar, diz-nos o modelo do PC e o que apareceu.</small></p>
     </section>
 
+        <section class="dl-steps" id="terminal-usb">
+      <h3>🔌 C_A Terminal Portátil USB / Portable USB Terminal</h3>
+      <p>Terminal <code>cao-*</code> numa pen, sem instalar (Windows/Linux/macOS, Python 3):
+      login com aprovação 2FA no Shortcut/app, comandos de dono só para o Miguel,
+      cofre cifrado na pen. / Portable <code>cao-*</code> terminal on a USB stick,
+      no install: 2FA-approved sign-in, owner commands for Miguel only, encrypted vault.</p>
+      <p><button class="button button-primary" id="dl-terminal-usb" type="button">⬇ C_A-Terminal-USB.zip</button>
+      <a class="button" href="downloads/terminal-usb/GUIA-PEN.txt">Guia da pen / USB guide</a></p>
+      <p><small>ZIP gerado no teu navegador a partir dos ficheiros oficiais desta página.
+      Correção 31 dez 2026: erro 401 no 2FA resolvido (token RTDB em <code>?auth=</code>).</small></p>
+    </section>
+    <script>
+    (function(){
+      var files=["cao_terminal.py","test_terminal.py","GUIA-PEN.txt","C_A-Terminal.bat","C_A-Terminal.command","config-publica.json"];
+      var crcTable=null;
+      function crc32(bytes){ if(!crcTable){crcTable=[];for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;crcTable[n]=c>>>0;}}
+        var crc=0xFFFFFFFF; for(var i=0;i<bytes.length;i++)crc=crcTable[(crc^bytes[i])&255]^(crc>>>8); return (crc^0xFFFFFFFF)>>>0; }
+      function u16(v){return [v&255,(v>>>8)&255];} function u32(v){return [v&255,(v>>>8)&255,(v>>>16)&255,(v>>>24)&255];}
+      document.getElementById("dl-terminal-usb").addEventListener("click",function(){
+        Promise.all(files.map(function(f){return fetch("downloads/terminal-usb/"+f).then(function(r){if(!r.ok)throw new Error(f);return r.arrayBuffer();});}))
+        .then(function(buffers){
+          var enc=new TextEncoder(), parts=[], central=[], offset=0;
+          files.forEach(function(f,i){
+            var name=enc.encode("C_A-Terminal-USB/"+f), data=new Uint8Array(buffers[i]), crc=crc32(data);
+            var local=new Uint8Array([].concat(u32(0x04034b50),u16(20),u16(0x800),u16(0),u16(0),u16(0x21),u32(crc),u32(data.length),u32(data.length),u16(name.length),u16(0)));
+            parts.push(local,name,data);
+            central.push(new Uint8Array([].concat(u32(0x02014b50),u16(20),u16(20),u16(0x800),u16(0),u16(0),u16(0x21),u32(crc),u32(data.length),u32(data.length),u16(name.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(offset))),name);
+            offset+=local.length+name.length+data.length;
+          });
+          var centralSize=central.reduce(function(a,c){return a+c.length;},0);
+          var end=new Uint8Array([].concat(u32(0x06054b50),u16(0),u16(0),u16(files.length),u16(files.length),u32(centralSize),u32(offset),u16(0)));
+          var blob=new Blob(parts.concat(central,[end]),{type:"application/zip"});
+          var a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="C_A-Terminal-USB.zip"; a.click();
+          setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
+        }).catch(function(e){alert("Download falhou / failed: "+e.message);});
+      });
+    })();
+    </script>
     <section class="dl-steps"><h3>Instalar por APT (Debian/Ubuntu/C_A OS)</h3>
 <pre>echo "deb [trusted=yes] https://jeronymusanonymus.github.io/caoatrevido_os/apt ./" | sudo tee /etc/apt/sources.list.d/ca-os.list
 sudo apt update

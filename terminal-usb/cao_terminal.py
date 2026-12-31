@@ -11,7 +11,7 @@ Miguel optar por sincronizar perfil. Sem autorun. Kapês nao entra
 neste pacote.
 """
 import base64, getpass, hashlib, hmac, json, os, secrets, shlex
-import sys, time, urllib.request, urllib.error
+import sys, time, urllib.parse, urllib.request, urllib.error
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
@@ -83,6 +83,10 @@ def http_json(method, url, body=None, token=None):
         try: return e.code, json.loads(txt)
         except Exception: return e.code, {"error": txt[:200]}
 
+def rtdb_url(path, token):
+    """RTDB REST: ID token vai em ?auth= (Bearer da 401 Unauthorized)."""
+    return f"{CFG['databaseURL']}{path}.json?auth={urllib.parse.quote(token, safe='')}"
+
 class Terminal:
     def __init__(self, http=http_json, sleep=time.sleep, now=lambda: int(time.time()*1000)):
         self.http, self.sleep, self.now = http, sleep, now
@@ -112,14 +116,15 @@ class Terminal:
                        f"{kind}:{title}:{now}:{secrets.token_hex(8)}".encode()).hexdigest(),
                    "status": "pending", "createdAt": now,
                    "expiresAt": now + 600_000}
-        st, data = self.http("POST", f"{CFG['databaseURL']}/ownerApprovals.json",
-                             payload, self.session["token"])
-        if st != 200 or not data or "name" not in data:
-            raise ValueError(f"Fila 2FA recusou ({st})")
-        rid = data["name"]; waited = 0
+        rid = "usb-" + secrets.token_hex(10)
+        st, data = self.http("PUT", rtdb_url(f"/ownerApprovals/{rid}", self.session["token"]),
+                             payload)
+        if st != 200:
+            detalhe = (data or {}).get("error", "") if isinstance(data, dict) else ""
+            raise ValueError(f"Fila 2FA recusou ({st} {detalhe})".strip())
+        waited = 0
         while waited < timeout_s:
-            st, cur = self.http("GET", f"{CFG['databaseURL']}/ownerApprovals/{rid}.json",
-                                None, self.session["token"])
+            st, cur = self.http("GET", rtdb_url(f"/ownerApprovals/{rid}", self.session["token"]))
             if st == 200 and cur and cur.get("status") == "decided":
                 return cur.get("decision") == "approve"
             self.sleep(3); waited += 3
@@ -197,8 +202,7 @@ class Terminal:
                 self.require_owner("anuncio"); print(self.set_flags({"aviso": texto}))
             elif cmd == "cao-dono" and args[:1] == ["stats"]:
                 self.require_owner("stats")
-                st, data = self.http("GET", f"{CFG['databaseURL']}/ownerApprovals.json",
-                                     None, self.session["token"])
+                st, data = self.http("GET", rtdb_url("/ownerApprovals", self.session["token"]))
                 n = len(data) if st == 200 and isinstance(data, dict) else 0
                 print({"flags": self.flags(), "pedidos2FA": n})
             elif cmd == "cao-perfil" and args[:1] == ["sincronizar"]:

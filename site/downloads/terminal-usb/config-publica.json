@@ -1,0 +1,7 @@
+{
+  "apiKey": "AIzaSyA6F4G0yVFWNEaynsfDBM9qVbPWqc0bzrM",
+  "databaseURL": "https://pixelcloudarchive-default-rtdb.europe-west1.firebasedatabase.app",
+  "projectId": "pixelcloudarchive",
+  "adminUid": "MMfPDwIF21Y7ikGsvHZ43meDVOI2",
+  "nota": "apiKey publica Firebase, nao e segredo"
+}
