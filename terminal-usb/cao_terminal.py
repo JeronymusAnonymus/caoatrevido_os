@@ -11,7 +11,9 @@ Miguel optar por sincronizar perfil. Sessao cloud (v1.4): todas
 as pens auto-sync cifrado; ao fechar, sync final verificado e
 so depois apaga dados locais; ao abrir restaura da cloud.
 Sem autorun. Kapês nao entra
-neste pacote.
+neste pacote. cao-remover (v1.5): backup cloud opcional
+verificado + escrever REMOVER apaga so os ficheiros
+conhecidos do terminal; outros ficheiros da pen ficam.
 """
 import base64, getpass, hashlib, hmac, io, json, os, secrets, shlex, shutil
 import sys, time, urllib.parse, urllib.request, urllib.error, zipfile
@@ -25,7 +27,7 @@ FLAG_KEYS = ["registos", "mensagens", "downloads", "comunidade", "loja"]
 # porta com banner honesto. Nunca terceiros/DDoS.
 SITE_KEYS = ["caos", "pixlet", "pixpixelgram", "pixelcloud",
              "launcher", "ca-studios", "pixelcorp", "mirobots"]
-VERSAO = "1.4.0"
+VERSAO = "1.5.0"
 UPDATE_BASE = CFG.get("updateBaseUrl",
     "https://jeronymusanonymus.github.io/caoatrevido_os/downloads/terminal-usb/")
 UPDATE_FILES = ["cao_terminal.py", "config-publica.json", "C_A-Terminal.bat",
@@ -296,6 +298,82 @@ def cao_flush(term, base=BASE, confirmar=None, cloud=None, pin=None):
                 "sha256": sha}) + "\n")
     except OSError: pass
     print(f"Flush feito: dados/ limpo ({apagados} item(ns)), sessao terminada.")
+    return True
+
+
+# ---------- cao-remover (tirar o terminal da pen) ----------
+# Miguel 31 dez 2026: depois do flush, eliminar tambem o script.
+# So com escrever REMOVER. Backup cloud opcional VERIFICADO antes.
+# Apaga SO nomes conhecidos do Terminal USB dentro da sua pasta —
+# nunca outros ficheiros da pen, nunca a pen inteira.
+TERMINAL_FILES = ["cao_terminal.py", "config-publica.json",
+    "C_A-Terminal.bat", "C_A-Terminal.command", "GUIA-PEN.txt",
+    "test_terminal.py", "versao.json", "atualizacao.json",
+    ".cao-flush-audit.log", ".cao-device-id", ".cao-sync-pendente.json"]
+TERMINAL_DIRS = ["dados", "dados-restaurar-tmp", "__pycache__", "python"]
+
+def cao_remover(term, base=BASE, confirmar=None, cloud=None, pin=None):
+    """confirmar: funcao()->texto; cloud: True/False/None(perguntar).
+    Devolve True se removeu. Falha de backup = nada apagado."""
+    base = Path(base).resolve()
+    if base.parent == base:
+        raise ValueError("Pasta do terminal invalida (raiz) — recusado")
+    if not (base / "cao_terminal.py").is_file() or \
+            not (base / "config-publica.json").is_file():
+        raise ValueError("Isto nao parece a pasta do Terminal USB — recusado")
+    dados = _dados_dir(base)
+    presentes = [n for n in TERMINAL_FILES + TERMINAL_DIRS
+                 if (base / n).exists() or (base / n).is_symlink()]
+    outros = [p.name for p in sorted(base.iterdir())
+              if p.name not in TERMINAL_FILES + TERMINAL_DIRS]
+    print("cao-remover: apaga so o Terminal USB desta pasta:")
+    print("  " + ", ".join(presentes))
+    if outros:
+        print(f"  FICAM intactos ({len(outros)}): " + ", ".join(outros[:12])
+              + ("…" if len(outros) > 12 else ""))
+    if cloud is None:
+        cloud = input("Backup cifrado dos dados para a PixelCloud antes? (s/n): ") \
+            .strip().lower() in ("s", "sim", "y")
+    escrita = confirmar() if confirmar else \
+        input("Escreve REMOVER para tirar o terminal da pen: ")
+    if escrita != "REMOVER":
+        print("Cancelado — nada apagado, nada enviado."); return False
+    if cloud:
+        if pin is None:
+            pin = getpass.getpass("PIN do backup cifrado (6+, guarda-o): ")
+        file_id, sha, n = flush_backup_cloud(term, dados, pin)
+        if file_id:
+            print(f"Backup cloud verificado: {file_id} sha256={sha[:16]}…")
+        else:
+            print("dados/ vazio — sem backup necessario.")
+    if term.session:
+        try: term.audit("terminal-usb removido da pen (cao-remover)")
+        except Exception: pass
+    term.session = None; term.profile = {}; term.cloud = None
+    apagados = []
+    # diretorios primeiro, script por ultimo
+    for nome in TERMINAL_DIRS:
+        alvo = base / nome
+        if alvo.is_symlink():
+            alvo.unlink(); apagados.append(nome)
+        elif alvo.is_dir():
+            shutil.rmtree(alvo); apagados.append(nome + "/")
+    for nome in TERMINAL_FILES:
+        if nome == "cao_terminal.py": continue
+        alvo = base / nome
+        if alvo.is_symlink() or alvo.is_file():
+            alvo.unlink(); apagados.append(nome)
+    script = base / "cao_terminal.py"
+    if script.is_symlink() or script.is_file():
+        script.unlink(); apagados.append("cao_terminal.py")
+    restantes = [p.name for p in base.iterdir()] if base.exists() else []
+    if not restantes:
+        try: base.rmdir()
+        except OSError: pass
+    print(f"Terminal removido ({len(apagados)} item(ns)). " +
+          (f"Ficaram na pasta: {', '.join(restantes)}." if restantes
+           else "Pasta vazia removida."))
+    print("Para voltar a usar: descarrega outra vez do site (Downloads).")
     return True
 
 # ---------- sessao cloud auto-sync (v1.4.0) ----------
@@ -672,7 +750,7 @@ class Terminal:
                       "anuncio <texto>|stats · sites: " + ",".join(SITE_KEYS) + " · "
                       "cao-perfil sincronizar · cao-cofre criar|abrir · "
                       "cao-update [verificar] · "
-                      "cao-flush [cloud|sem-cloud] · cao-sync estado|agora|forcar · sair")
+                      "cao-flush [cloud|sem-cloud|remover] · cao-remover [cloud|sem-cloud] · cao-sync estado|agora|forcar · sair")
             elif cmd == "sair":
                 self.cloud_close(); self.session = None; return False
             elif cmd == "cao-sync":
@@ -762,6 +840,14 @@ class Terminal:
                 else:
                     aplicar_update(confirmar=lambda v:
                         input(f"Atualizar para {v}? Escreve SIM: ") == "SIM")
+            elif cmd == "cao-flush" and args[:1] == ["remover"]:
+                cloud = True if args[1:2] == ["cloud"] else \
+                    False if args[1:2] == ["sem-cloud"] else None
+                if cao_remover(self, cloud=cloud): return False
+            elif cmd == "cao-remover":
+                cloud = True if args[:1] == ["cloud"] else \
+                    False if args[:1] == ["sem-cloud"] else None
+                if cao_remover(self, cloud=cloud): return False
             elif cmd == "cao-flush":
                 cloud = True if args[:1] == ["cloud"] else \
                     False if args[:1] == ["sem-cloud"] else None

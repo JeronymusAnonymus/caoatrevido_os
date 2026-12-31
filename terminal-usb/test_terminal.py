@@ -215,3 +215,47 @@ with tempfile.TemporaryDirectory() as d:
     except ValueError: pass
     assert (penA/"dados"/"nota.txt").read_text() == "versao A"
 print("test cloud-session OK")
+
+# cao-remover: REMOVER obrigatorio, so ficheiros conhecidos,
+# outros ficheiros da pen ficam, backup cloud verificado antes
+with tempfile.TemporaryDirectory() as d:
+    pen = Path(d) / "C_A-Terminal-USB"
+    (pen / "dados").mkdir(parents=True)
+    (pen / "dados" / "cofre.json").write_text("COFRE")
+    for nome in ct.TERMINAL_FILES:
+        if nome.startswith("."): continue
+        (pen / nome).write_text("terminal:" + nome)
+    (pen / ".cao-device-id").write_text("pen-x")
+    (pen / "foto-familia.jpg").write_text("FICA")
+    (pen / "trabalho").mkdir(); (pen / "trabalho" / "doc.txt").write_text("FICA")
+    store3 = {}
+    def fake3(method, url, body=None, token=None):
+        doc = url.rsplit("/", 1)[1]
+        if method == "PATCH": store3[doc] = body; return 200, {}
+        if method == "GET":
+            return (200, store3[doc]) if doc in store3 else (404, {})
+        return 404, {}
+    tr = ct.Terminal(http=fake3, sleep=lambda s: None, now=lambda: 9000)
+    tr.session = {"token": "tok", "uid": "uid1", "refresh": "", "email": "a@b.c"}
+    # sem REMOVER exato: nada enviado, nada apagado
+    assert ct.cao_remover(tr, base=pen, confirmar=lambda: "remover",
+                          cloud=True, pin="274915") is False
+    assert not store3 and (pen / "cao_terminal.py").exists()
+    # cloud + REMOVER: backup verificado, terminal fora, resto fica
+    assert ct.cao_remover(tr, base=pen, confirmar=lambda: "REMOVER",
+                          cloud=True, pin="274915") is True
+    assert any(k.startswith("pc-meta-flush-") for k in store3)
+    for nome in ct.TERMINAL_FILES + ct.TERMINAL_DIRS:
+        assert not (pen / nome).exists(), nome
+    assert (pen / "foto-familia.jpg").read_text() == "FICA"
+    assert (pen / "trabalho" / "doc.txt").read_text() == "FICA"
+    assert tr.session is None
+    # pasta sem marcadores do terminal: recusado, nada apagado
+    outra = Path(d) / "outra"; outra.mkdir()
+    (outra / "importante.txt").write_text("FICA")
+    try:
+        ct.cao_remover(tr, base=outra, confirmar=lambda: "REMOVER", cloud=False)
+        raise AssertionError("pasta estranha passou")
+    except ValueError: pass
+    assert (outra / "importante.txt").exists()
+print("test cao-remover OK")

@@ -87,3 +87,19 @@ SESSAO CLOUD AUTO-SYNC (v1.4.0) — TODAS AS PENS
 7. PIN cloud errado: nao restaura nem sobrescreve nada.
    Limite 10 MB de dados (PixelCloud). Dados vao cifrados com o
    PIN (PBKDF2+ChaCha20+HMAC) — a cloud nao le o conteudo.
+
+REMOVER O TERMINAL DA PEN (cao-remover, v1.5.0)
+cao-remover            -> pergunta backup cloud, depois REMOVER
+cao-remover cloud      -> backup cifrado PixelCloud, depois REMOVER
+cao-remover sem-cloud  -> so remover, depois REMOVER
+cao-flush remover      -> o mesmo (alias)
+- Sem escrever REMOVER (maiusculas) NADA acontece.
+- Apaga SO os ficheiros conhecidos do Terminal USB (script,
+  lancadores, guia, dados/, cofre, marcadores) da pasta dele.
+  Outros ficheiros teus na pen FICAM intactos — nunca apaga
+  a pen inteira.
+- Cloud: backup cifrado dos dados verificado (SHA-256) antes
+  de apagar; se falhar, nao apaga nada. Precisa de sessao
+  (cao-conta entrar) e PIN 6+ que guardas.
+- Depois o terminal fecha-se (o script ja nao existe).
+  Para voltar: descarrega outra vez em Downloads no site/app.
