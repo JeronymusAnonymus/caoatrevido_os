@@ -1,0 +1,13 @@
+{
+  "versao": "1.2.0",
+  "data": "2026-12-31",
+  "sha256": {
+    "cao_terminal.py": "646caa419fe542f2c26be081b1240148de7f06671708043f46991fbcb4fc8e5a",
+    "config-publica.json": "aee39eda2b47de14e391a0bb698f1047e4300507e5526d98d70e5ddf53a3daa8",
+    "C_A-Terminal.bat": "1cc7e1070c0050d0fe787c02de87094b887480dea848cab4475defb564c6aa15",
+    "C_A-Terminal.command": "48362d4d06b3de176182b1fff07d026f2a7577c75fb173924c61aebb3e1a436a",
+    "GUIA-PEN.txt": "6dde7f4507db7a3d17bd1ebc381bbb094c84c12203748503e9dc3c755266efdf",
+    "test_terminal.py": "31fe44731b57dbaf11e309825ef48d596321b04940707829033f3614aff355a8",
+    "versao.json": "9ac4540f4d32fdf5bda38fe506afffd3377828c3210499cb646d1876e1b4e98a"
+  }
+}

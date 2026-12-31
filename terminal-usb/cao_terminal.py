@@ -10,7 +10,7 @@ memoria, refresh token so dentro do cofre cifrado e apenas se o
 Miguel optar por sincronizar perfil. Sem autorun. Kapês nao entra
 neste pacote.
 """
-import base64, getpass, hashlib, hmac, json, os, secrets, shlex
+import base64, getpass, hashlib, hmac, json, os, secrets, shlex, shutil
 import sys, time, urllib.parse, urllib.request, urllib.error
 from pathlib import Path
 
@@ -22,6 +22,12 @@ FLAG_KEYS = ["registos", "mensagens", "downloads", "comunidade", "loja"]
 # porta com banner honesto. Nunca terceiros/DDoS.
 SITE_KEYS = ["caos", "pixlet", "pixpixelgram", "pixelcloud",
              "launcher", "ca-studios", "pixelcorp", "mirobots"]
+VERSAO = "1.2.0"
+UPDATE_BASE = CFG.get("updateBaseUrl",
+    "https://jeronymusanonymus.github.io/caoatrevido_os/downloads/terminal-usb/")
+UPDATE_FILES = ["cao_terminal.py", "config-publica.json", "C_A-Terminal.bat",
+                "C_A-Terminal.command", "GUIA-PEN.txt", "test_terminal.py",
+                "versao.json"]
 
 # ---------- cofre cifrado (stdlib) ----------
 def _chacha20(key, nonce, data):
@@ -90,6 +96,61 @@ def http_json(method, url, body=None, token=None):
 def rtdb_url(path, token):
     """RTDB REST: ID token vai em ?auth= (Bearer da 401 Unauthorized)."""
     return f"{CFG['databaseURL']}{path}.json?auth={urllib.parse.quote(token, safe='')}"
+
+# ---------- atualizacao (cao-update) ----------
+def _ver_tuple(v):
+    try: return tuple(int(x) for x in str(v).split("."))
+    except Exception: return (0,)
+
+def http_bytes(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "C_A-Terminal-USB/" + VERSAO})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        data = r.read(2_000_001)
+    if len(data) > 2_000_000: raise ValueError("Ficheiro demasiado grande")
+    return data
+
+def verificar_update(fetch=http_bytes, base=UPDATE_BASE):
+    """Le manifesto oficial; devolve (versao_nova_ou_None, manifesto)."""
+    man = json.loads(fetch(base + "atualizacao.json").decode())
+    nova = man.get("versao", "")
+    return (nova if _ver_tuple(nova) > _ver_tuple(VERSAO) else None), man
+
+def aplicar_update(fetch=http_bytes, base=UPDATE_BASE, destino=BASE,
+                   reiniciar=None, confirmar=None):
+    """Descarrega, verifica SHA-256, backup dados/cofre+antigos,
+    substitui so ficheiros permitidos (nunca dados/), reinicia."""
+    nova, man = verificar_update(fetch, base)
+    if not nova:
+        print(f"Ja tens a versao mais recente ({VERSAO})."); return False
+    print(f"Nova versao {nova} (atual {VERSAO}).")
+    if confirmar is not None and not confirmar(nova):
+        print("Cancelado."); return False
+    hashes = man.get("sha256", {})
+    baixados = {}
+    for nome in UPDATE_FILES:
+        if nome not in hashes: raise ValueError("Manifesto sem SHA de " + nome)
+        data = fetch(base + nome)
+        if hashlib.sha256(data).hexdigest() != hashes[nome]:
+            raise ValueError("SHA-256 nao coincide: " + nome + " (nada alterado)")
+        baixados[nome] = data
+    destino = Path(destino)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup = destino / "dados" / ("backup-" + stamp)
+    backup.mkdir(parents=True, exist_ok=True)
+    cofre = destino / "dados" / "cofre.json"
+    if cofre.exists(): shutil.copy2(cofre, backup / "cofre.json")
+    for nome in UPDATE_FILES:
+        antigo = destino / nome
+        if antigo.exists(): shutil.copy2(antigo, backup / nome)
+    for nome, data in baixados.items():
+        tmp = destino / (nome + ".novo")
+        tmp.write_bytes(data); os.replace(tmp, destino / nome)
+    print(f"Atualizado para {nova}. Backup em dados/backup-{stamp}/ "
+          "(cofre intacto). A reiniciar…")
+    if reiniciar: reiniciar()
+    else: os.execv(sys.executable, [sys.executable, str(destino / "cao_terminal.py")])
+    return True
+
 
 class Terminal:
     def __init__(self, http=http_json, sleep=time.sleep, now=lambda: int(time.time()*1000)):
@@ -193,7 +254,8 @@ class Terminal:
                 print("cao-conta entrar|estado|sair · cao-dono estado|flags|"
                       "emergencia on/off|manutencao <site|todos> on/off|"
                       "anuncio <texto>|stats · sites: " + ",".join(SITE_KEYS) + " · "
-                      "cao-perfil sincronizar · cao-cofre criar|abrir · sair")
+                      "cao-perfil sincronizar · cao-cofre criar|abrir · "
+                      "cao-update [verificar] · sair")
             elif cmd == "sair": return False
             elif cmd == "cao-conta" and args[:1] == ["entrar"]:
                 email = input("Email C_A: ").strip()
@@ -250,6 +312,14 @@ class Terminal:
                 st, data = self.http("GET", rtdb_url("/ownerApprovals", self.session["token"]))
                 n = len(data) if st == 200 and isinstance(data, dict) else 0
                 print({"flags": self.flags(), "pedidos2FA": n})
+            elif cmd in ("cao-update", "update"):
+                if args[:1] == ["verificar"]:
+                    nova, _ = verificar_update()
+                    print("Nova versao:", nova) if nova else print(
+                        f"Ja tens a versao mais recente ({VERSAO}).")
+                else:
+                    aplicar_update(confirmar=lambda v:
+                        input(f"Atualizar para {v}? Escreve SIM: ") == "SIM")
             elif cmd == "cao-perfil" and args[:1] == ["sincronizar"]:
                 if not self.session: raise ValueError("Entra primeiro")
                 pin = getpass.getpass("PIN do cofre (6+): ")

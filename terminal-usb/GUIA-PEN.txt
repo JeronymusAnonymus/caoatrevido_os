@@ -21,7 +21,7 @@ Windows: duplo clique C_A-Terminal.bat
 macOS: duplo clique C_A-Terminal.command (1a vez: botao direito > Abrir)
 Linux: ./C_A-Terminal.command
 Depois: cao-conta entrar -> email+password -> aprova no Shortcut/app.
-Comandos: ajuda · cao-dono estado|flags|emergencia on/off|
+Comandos: ajuda · cao-update · cao-dono estado|flags|emergencia on/off|
 anuncio <texto>|stats · cao-perfil sincronizar · cao-cofre abrir
 
 SEGURANCA HONESTA
@@ -39,3 +39,13 @@ cao-dono manutencao <site|todos> on|off
 sites: caos pixlet pixpixelgram pixelcloud launcher ca-studios pixelcorp mirobots
 Pede escrever EMERGENCIA + aprovar 2FA no Shortcut. Reversivel, auditado.
 So sites teus; nunca terceiros.
+
+ATUALIZAR PELA PEN (cao-update, v1.2.0)
+1. Com internet, escreve: cao-update verificar
+2. Se houver nova: cao-update -> escreve SIM.
+3. Ele descarrega do site oficial, verifica SHA-256 de cada
+   ficheiro, faz backup em dados/backup-<data>/ (inclui copia
+   do cofre), substitui so os ficheiros do terminal — nunca
+   apaga dados/cofre.json — e reinicia sozinho.
+4. SHA errado = para tudo, nada alterado. Sem internet: erro
+   visivel e ficas na versao atual.

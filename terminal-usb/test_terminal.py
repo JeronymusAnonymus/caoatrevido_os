@@ -66,4 +66,30 @@ assert t.run("cao-dono manutencao todos on")
 patch = [c for c in calls if c[0] == "PATCH-FIELDS"][-1][1]
 assert patch["manutencao"]["booleanValue"] is True
 assert all(v["booleanValue"] for v in patch["sites"]["mapValue"]["fields"].values())
+
+# cao-update fake: manifesto, SHA, backup cofre, nao apaga dados, reinicia
+import hashlib, json as _json
+with tempfile.TemporaryDirectory() as d:
+    dest = Path(d); (dest/"dados").mkdir()
+    (dest/"dados"/"cofre.json").write_text("COFRE-ORIGINAL")
+    (dest/"cao_terminal.py").write_text("velho")
+    novos = {n: ("novo:"+n).encode() for n in ct.UPDATE_FILES}
+    man = {"versao": "9.9.9", "sha256": {n: hashlib.sha256(v).hexdigest() for n,v in novos.items()}}
+    def fake_fetch(url):
+        if url.endswith("atualizacao.json"): return _json.dumps(man).encode()
+        return novos[url.rsplit("/",1)[1]]
+    reiniciou = []
+    assert ct.aplicar_update(fetch=fake_fetch, destino=dest,
+        reiniciar=lambda: reiniciou.append(True), confirmar=lambda v: True)
+    assert reiniciou and (dest/"cao_terminal.py").read_text() == "novo:cao_terminal.py"
+    assert (dest/"dados"/"cofre.json").read_text() == "COFRE-ORIGINAL"
+    backups = list((dest/"dados").glob("backup-*/cofre.json")); assert backups
+    # SHA errado: nada alterado
+    man["sha256"]["cao_terminal.py"] = "0"*64
+    try:
+        ct.aplicar_update(fetch=fake_fetch, destino=dest,
+            reiniciar=lambda: None, confirmar=lambda v: True)
+        raise AssertionError("SHA errado passou")
+    except ValueError: pass
+    assert (dest/"cao_terminal.py").read_text() == "novo:cao_terminal.py"
 print("test_terminal OK")

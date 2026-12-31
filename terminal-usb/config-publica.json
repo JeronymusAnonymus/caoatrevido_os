@@ -3,5 +3,6 @@
   "databaseURL": "https://pixelcloudarchive-default-rtdb.europe-west1.firebasedatabase.app",
   "projectId": "pixelcloudarchive",
   "adminUid": "MMfPDwIF21Y7ikGsvHZ43meDVOI2",
-  "nota": "apiKey publica Firebase, nao e segredo"
+  "nota": "apiKey publica Firebase, nao e segredo",
+  "updateBaseUrl": "https://jeronymusanonymus.github.io/caoatrevido_os/downloads/terminal-usb/"
 }
