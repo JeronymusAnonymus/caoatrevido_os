@@ -31,7 +31,7 @@
 // the app at the right tab — there are deliberately no action
 // buttons, because this worker has no Firebase session and
 // must never write anything.
-const CACHE_NAME = "cao-app-v41";
+const CACHE_NAME = "cao-app-v42";
 
 const SHELL_FILES = [
   "./",
@@ -45,6 +45,8 @@ const SHELL_FILES = [
   "./designer.css",
   "./jogos.js",
   "./jogos.css",
+  "./ecosystem-news.js",
+  "./ecosystem-news.css",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -58,6 +60,8 @@ const SHELL_FILES = [
   "../webpush.js",
   "../conta-gestao.js",
   "../cao-lang.js",
+  "../ecosystem-news.json",
+  "../updates.json",
 ];
 
 self.addEventListener("install", (event) => {

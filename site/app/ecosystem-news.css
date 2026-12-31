@@ -1,0 +1,65 @@
+/* Novidades do ecossistema (ecosystem-news.js) — usa as
+   variáveis Liquid Glass da app (app.css), sem cores próprias. */
+.eco-news-home { margin-top: 1.25rem; }
+.eco-news-home-head {
+  display: flex; align-items: center; gap: 0.5rem;
+}
+.eco-news-home-head .section-title { margin: 0; flex: 1; }
+.eco-news-badge {
+  position: static; min-width: 1.35rem; height: 1.35rem;
+  padding: 0 0.35rem; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent); color: var(--accent-ink);
+  font-size: 0.75rem; font-weight: 700;
+}
+.eco-news-badge[hidden] { display: none; }
+.eco-news-list { display: grid; gap: 0.75rem; margin-top: 0.75rem; }
+.eco-news-card { text-align: left; }
+.eco-news-unread { border-color: var(--accent); }
+.eco-news-head { display: flex; align-items: center; gap: 0.65rem; }
+.eco-news-icon {
+  font-size: 1.45rem; line-height: 1;
+  width: 2.6rem; height: 2.6rem; flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 14px; background: var(--veil-soft);
+  border: 1px solid var(--glass-border);
+}
+.eco-news-meta { flex: 1; min-width: 0; }
+.eco-news-meta p { margin: 0; }
+.eco-news-product { font-weight: 700; color: var(--text); }
+.eco-news-new {
+  flex: 0 0 auto; padding: 0.15rem 0.55rem; border-radius: 999px;
+  background: var(--accent); color: var(--accent-ink);
+  font-size: 0.72rem; font-weight: 800; text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.eco-news-title { margin: 0.65rem 0 0.35rem; color: var(--text); }
+.eco-news-body {
+  margin: 0; color: var(--muted); line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical; overflow: hidden;
+}
+#screen-novidades .eco-news-body {
+  -webkit-line-clamp: unset; overflow: visible;
+}
+.eco-news-link { margin-top: 0.7rem; display: inline-flex; }
+.eco-news-filters {
+  display: flex; gap: 0.45rem; overflow-x: auto;
+  padding: 0.75rem 0 0.25rem; scrollbar-width: none;
+}
+.eco-news-filters::-webkit-scrollbar { display: none; }
+.eco-news-chip {
+  flex: 0 0 auto; border: 1px solid var(--glass-border);
+  background: var(--button-bg); color: var(--text);
+  border-radius: 999px; padding: 0.45rem 0.85rem;
+  font: inherit; font-size: 0.88rem; cursor: pointer;
+}
+.eco-news-chip.active {
+  background: var(--accent); color: var(--accent-ink);
+  border-color: transparent; font-weight: 700;
+}
+.eco-news-quick { position: relative; }
+.eco-news-quick .eco-news-badge {
+  position: absolute; top: 0.65rem; right: 0.65rem;
+}
+#eco-news-mark-read { margin-top: 0.5rem; }

@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.55",
-  "build": 124
+  "versao": "27.12.56",
+  "build": 125
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.56",
+   "build": 125,
+   "titulo": "Versao 27.12.56 - Novidades do ecossistema na app C_A OS",
+   "descricao": "Novidades do ecossistema na app C_A OS: a app passa a mostrar as novidades de todo o ecossistema Pixel/C_A (Pixlet, Launcher, Pixpixelgram, PixelCloud, Pixel Corporation e mais) no Inicio, com distintivo de nao lidas, ecra completo com filtros por produto, marcar tudo como lido e PT/EN a seguir a lingua da app; as atualizacoes do C_A OS entram automaticamente da lista oficial (updates.json), sem duplicar. Funciona offline com as ultimas novidades guardadas. Limites: nao e um feed automatico de todos os repos (as novidades do ecossistema entram editando ecosystem-news.json), sem push novo (o distintivo aparece ao abrir a app), ISO descarregavel continua 27.12.55 build 124; entra pelo C_A Update e na app fecha/reabre uma vez para a cache nova (SW v42).",
+   "titulo_en": "Version 27.12.56 - Ecosystem news in the C_A OS app",
+   "descricao_en": "Ecosystem news in the C_A OS app: the app now shows news from the whole Pixel/C_A ecosystem (Pixlet, Launcher, Pixpixelgram, PixelCloud, Pixel Corporation and more) on Home, with an unread badge, a full screen with product filters, mark-all-read and PT/EN following the app language; C_A OS updates come in automatically from the official list (updates.json), without duplication. Works offline with the last saved news. Limits: it is not an automatic feed of every repo (ecosystem news is added by editing ecosystem-news.json), no new push (the badge appears when the app opens), the downloadable ISO stays 27.12.55 build 124; arrives via C_A Update and in the app close/reopen once for the new cache (SW v42)."
+  },
   {
    "versao": "27.12.55",
    "build": 124,
