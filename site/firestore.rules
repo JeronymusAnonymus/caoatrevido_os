@@ -1,3 +1,32 @@
+// NOVO (31 dez 2026, PixelCloud 50 MB + hub de contas):
+// esta versao SUBSTITUI a de 1910 linhas (Firestore) e mantem
+// a RTDB de 398 linhas INALTERADA. Contem TODAS as regras
+// anteriores, sem remover nenhuma, e acrescenta apenas:
+// - PixelCloud: blocos pc-data-* validados (Bytes crus
+//   <=750000 ou string base64 antiga <=1000000, indice <32),
+//   metas pc-meta-* validadas (size <=10 MB, hash/dataId/
+//   codec/storedSize opcionais), resumo pixelcloud-usage
+//   validado. Outros documentos sync/ continuam owner-only
+//   exatamente como antes.
+// - Guarda global systemConfig/pixelcloud (~800 MB): leitura
+//   p/ quem tem sessao; contador so mexe em deltas limitados
+//   (<=+10 MB / >=-50 MB por escrita, limite/pausa imutaveis
+//   exceto admin); com uploadsPaused ou usedBytes>=800 MB as
+//   regras recusam criar/atualizar blocos e metas PixelCloud
+//   (renomear continua), mas ler e apagar continua sempre.
+//   Limite honesto: o contador e mantido pelos clientes, um
+//   utilizador abusivo pode inflaciona-lo e pausar uploads de
+//   todos (nunca le/apaga dados de ninguem); o admin corrige.
+// - settings/desktopSync (hub Contas): aparencia consentida
+//   entre PCs do dono, forma/tamanho validados, owner-only,
+//   sem segredos nem ficheiro de wallpaper (so id).
+// Colar TUDO de uma vez em Firebase Console -> Firestore
+// Database -> Regras -> Publicar (no PC, sem partir), e a
+// RTDB completa em Realtime Database -> Regras. Ate colar,
+// os limites novos valem no cliente e a guarda global ainda
+// nao e imposta pelo servidor; tudo o resto continua igual.
+// Designer/Aconselhador: sem poderes novos nestas regras.
+//
 // NOVO (31 dez 2026, noite): desejos 2027, montra de design
 // com votos, sondagens, distintivos (badges). Esta versao
 // SUBSTITUI a de 1576 linhas publicada a 31 dez de manha:
@@ -486,6 +515,113 @@ service cloud.firestore {
         && data.updatedAt is timestamp
         && (!('theme' in data)
           || data.theme in ['dark', 'light', 'auto']);
+    }
+
+    // PixelCloud (50 MB/conta, 10 MB/ficheiro): chunk and
+    // meta shape validation inside users/{uid}/sync. Legacy
+    // base64 string chunks stay readable/writable; new
+    // clients write raw Bytes (700000/chunk) + optional gzip
+    // and dedup by hash (dataId). Other sync documents keep
+    // the old owner-only behaviour untouched.
+    function validPixelcloudChunk(documentId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['kind', 'fileId', 'index', 'data'])
+        && data.kind == 'pixelcloud-data'
+        && data.fileId is string
+        && data.fileId.size() >= 1 && data.fileId.size() <= 128
+        && data.index is int
+        && data.index >= 0 && data.index < 32
+        && ((data.data is bytes && data.data.size() <= 750000)
+            || (data.data is string
+                && data.data.size() <= 1000000));
+    }
+
+    function validPixelcloudMeta() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['kind', 'name', 'size', 'type',
+            'folder', 'chunks', 'uploadedAt', 'path', 'sha256',
+            'hash', 'dataId', 'codec', 'storedSize', 'syncedBy'])
+        && data.kind == 'pixelcloud-meta'
+        && data.name is string
+        && data.name.size() >= 1 && data.name.size() <= 255
+        && data.size is int
+        && data.size >= 0 && data.size <= 10485760
+        && data.chunks is int
+        && data.chunks >= 1 && data.chunks < 32
+        && (!('type' in data) || (data.type is string
+            && data.type.size() <= 128))
+        && (!('folder' in data) || (data.folder is string
+            && data.folder.size() <= 64))
+        && (!('path' in data) || (data.path is string
+            && data.path.size() <= 512))
+        && (!('hash' in data) || (data.hash is string
+            && data.hash.matches('^[0-9a-f]{64}$')))
+        && (!('sha256' in data) || (data.sha256 is string
+            && data.sha256.matches('^[0-9a-f]{64}$')))
+        && (!('dataId' in data) || (data.dataId is string
+            && data.dataId.size() >= 1
+            && data.dataId.size() <= 128))
+        && (!('codec' in data)
+            || data.codec in ['raw', 'gzip'])
+        && (!('storedSize' in data) || (data.storedSize is int
+            && data.storedSize >= 0
+            && data.storedSize <= 10485760))
+        && (!('syncedBy' in data) || (data.syncedBy is string
+            && data.syncedBy.size() <= 32));
+    }
+
+    function validPixelcloudUsage() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['kind', 'usedBytes',
+            'fileCount', 'updatedAt'])
+        && data.kind == 'pixelcloud-usage'
+        && data.usedBytes is int
+        && data.usedBytes >= 0
+        && data.usedBytes <= 52428800
+        && data.fileCount is int
+        && data.fileCount >= 0 && data.fileCount <= 100000;
+    }
+
+    // Global PixelCloud guard (~800 MB of the ~1 GiB free
+    // Firestore project, shared with app/messages). Open
+    // when the counter document does not exist yet (before
+    // the first new client creates it) or when it says
+    // uploads are not paused and usage is under the limit.
+    // Reads/deletes never consult this: they always continue.
+    function pixelcloudUploadsOpen() {
+      let path = /databases/$(database)/documents/systemConfig/pixelcloud;
+      return !exists(path)
+        || (get(path).data.uploadsPaused == false
+            && get(path).data.usedBytes < 838860800);
+    }
+
+    function validPixelcloudGlobal() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['usedBytes', 'limitBytes',
+            'uploadsPaused', 'updatedAt'])
+        && data.usedBytes is int
+        && data.usedBytes >= 0
+        && data.limitBytes == 838860800
+        && data.uploadsPaused is bool;
+    }
+
+    // Desktop appearance sync (accounts hub): consent-gated
+    // keys only, owner-only, no secrets, wallpaper id only.
+    function validDesktopSync() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['theme', 'accent',
+            'wallpaperId', 'language', 'dock', 'glass',
+            'consent', 'updatedAt'])
+        && data.consent is map
+        && (!('theme' in data)
+            || data.theme in ['dark', 'light', 'auto'])
+        && (!('language' in data)
+            || data.language in ['pt', 'en'])
+        && (!('wallpaperId' in data) || (data.wallpaperId is string
+            && data.wallpaperId.size() <= 64))
+        && (!('accent' in data) || (data.accent is string
+            && data.accent.size() <= 32))
+        && (!('glass' in data) || data.glass is bool);
     }
 
     // The owner's Web Push settings: only the validated fields.
@@ -1244,7 +1380,30 @@ service cloud.firestore {
       }
 
       match /sync/{documentId} {
-        allow read, write: if isOwner(userId);
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && (
+          (documentId.matches('pc-data-.*')
+            && validPixelcloudChunk(documentId)
+            && pixelcloudUploadsOpen())
+          || (documentId.matches('pc-meta-.*')
+            && validPixelcloudMeta()
+            && (pixelcloudUploadsOpen()
+                || (resource != null
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys().hasOnly(['name']))))
+          || (documentId == 'pixelcloud-usage'
+            && validPixelcloudUsage())
+          || (!documentId.matches('pc-data-.*')
+              && !documentId.matches('pc-meta-.*')
+              && documentId != 'pixelcloud-usage'));
+      }
+
+      // Desktop appearance sync between the owner's PCs
+      // (accounts hub; consent per key in the client).
+      match /settings/desktopSync {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && validDesktopSync();
       }
 
       // Verified USC / Pixlet links. The owner writes them; the
@@ -1872,16 +2031,49 @@ service cloud.firestore {
     // apos codigo rotativo + aprovacao 2FA). Pedidos podem ser
     // criados sem conta mas nao executam nada: so o admin lista,
     // atualiza estado e escreve auditoria. Codigo nunca aqui.
+    // PixelCloud global counter/guard (~800 MB). Signed-in
+    // read; clients only move usedBytes in bounded deltas
+    // (limit/pause immutable for them); admin can correct
+    // anything. Honest limit in the header of this file.
+    match /systemConfig/pixelcloud {
+      allow get: if isSignedIn();
+      allow create: if isSignedIn() && validPixelcloudGlobal()
+        && request.resource.data.usedBytes <= 10485760
+        && request.resource.data.uploadsPaused == false;
+      allow update: if validPixelcloudGlobal() && (
+        isAdmin()
+        || (isSignedIn()
+            && request.resource.data.limitBytes
+                 == resource.data.limitBytes
+            && request.resource.data.uploadsPaused
+                 == resource.data.uploadsPaused
+            && request.resource.data.usedBytes
+                 - resource.data.usedBytes <= 10485760
+            && request.resource.data.usedBytes
+                 - resource.data.usedBytes >= -52428800));
+      allow delete: if isAdmin();
+    }
     match /systemFlags/current {
       allow get: if true;
       allow create, update: if isAdmin()
-        && request.resource.data.keys().hasOnly(['registos','mensagens','downloads','comunidade','loja','emergencia','aviso','atualizadoEm'])
+        && request.resource.data.keys().hasOnly(['registos','mensagens','downloads','comunidade','loja','emergencia','manutencao','sites','aviso','atualizadoEm'])
         && request.resource.data.registos is bool
         && request.resource.data.mensagens is bool
         && request.resource.data.downloads is bool
         && request.resource.data.comunidade is bool
         && request.resource.data.loja is bool
         && request.resource.data.emergencia is bool
+        && request.resource.data.manutencao is bool
+        && request.resource.data.sites is map
+        && request.resource.data.sites.keys().hasOnly(['caos','pixlet','pixpixelgram','pixelcloud','launcher','ca-studios','pixelcorp','mirobots'])
+        && request.resource.data.sites.caos is bool
+        && request.resource.data.sites.pixlet is bool
+        && request.resource.data.sites.pixpixelgram is bool
+        && request.resource.data.sites.pixelcloud is bool
+        && request.resource.data.sites.launcher is bool
+        && request.resource.data.sites['ca-studios'] is bool
+        && request.resource.data.sites.pixelcorp is bool
+        && request.resource.data.sites.mirobots is bool
         && request.resource.data.aviso is string
         && request.resource.data.aviso.size() <= 280;
     }

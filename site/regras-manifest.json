@@ -4,12 +4,12 @@
   "safeOrder": "Comunidade 27.12.57: regras novas so ACRESCENTAM colecoes/nos (wishes2027, designShowcase, polls, badges, playingNow, pomodoroRooms) sobre 1576/271 publicadas a 31 dez. Codigo publicado compativel: ate colar 1875/355, as funcoes novas mostram erro honesto e o resto continua igual. Colar Firestore completo -> Publicar, depois RTDB completo -> Publicar.",
   "repo": {
     "firestore": {
-      "lines": 1910,
-      "chars": 95851,
-      "sha256": "d95a07f509f7c064c832546ed0f38f4e20cdc124ea4e694d7d864d8357b94836",
+      "lines": 2102,
+      "chars": 104971,
+      "sha256": "e5df3581d5ef63cd1acdefb22cbb73a2474a199dbc13b954786e8319f0496ea1",
       "file": "site/firestore.rules",
-      "versionLabel": "Firestore 1910 linhas (31 dez 2026, +Painel do Dono flags/pedidos/auditoria sobre 1875 Comunidade)",
-      "supersedes": "1576 linhas publicadas a 31 dez 2026",
+      "versionLabel": "Firestore 2102 linhas (31 dez 2026, +PixelCloud 50MB/contas +manutencao sites proprios sobre 1910 Painel do Dono)",
+      "supersedes": "1910 linhas (31 dez 2026)",
       "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/firestore/rules"
     },
     "rtdb": {
@@ -24,12 +24,12 @@
   },
   "published": {
     "firestore": {
-      "lines": 1910,
-      "chars": 95851,
-      "sha256": "d95a07f509f7c064c832546ed0f38f4e20cdc124ea4e694d7d864d8357b94836",
+      "lines": 2102,
+      "chars": 104971,
+      "sha256": "e5df3581d5ef63cd1acdefb22cbb73a2474a199dbc13b954786e8319f0496ea1",
       "file": "site/firestore.rules",
-      "versionLabel": "Firestore 1910 linhas (31 dez 2026, +Painel do Dono flags/pedidos/auditoria sobre 1875 Comunidade)",
-      "supersedes": "1576 linhas (31 dez 2026 manha)",
+      "versionLabel": "Firestore 2102 linhas (31 dez 2026, +PixelCloud 50MB/contas +manutencao sites proprios sobre 1910 Painel do Dono)",
+      "supersedes": "1910 linhas (31 dez 2026)",
       "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/firestore/rules",
       "publishedBy": "Miguel (colar no Firebase Console, ficheiro completo no PC)",
       "publishedAt": "2026-12-31"

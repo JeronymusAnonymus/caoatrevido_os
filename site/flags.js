@@ -3,6 +3,20 @@
 // o Miguel congela funcoes. Falha de leitura = tudo ligado (nunca
 // bloquear o site por erro nosso), com aviso na consola.
 import { normalizeFlags } from "./painel-dono-core.js";
+// Manutencao (fix 31 dez): script no <head> de todas as paginas
+// publicas; esconde o corpo ate confirmar (max 2,5s, falha = mostra,
+// nunca bloquear por erro nosso). App/painel/admin isentos p/ o Miguel.
+const __path = location.pathname;
+const __exempt = __path.includes("/app/") || __path.includes("painel-dono")
+  || __path.includes("admin");
+let __gate = null;
+if (!__exempt && typeof document !== "undefined") {
+  __gate = document.createElement("style");
+  __gate.textContent = "body{visibility:hidden!important}";
+  document.head.append(__gate);
+  setTimeout(() => { __gate?.remove(); __gate = null; }, 2500);
+}
+function __reveal() { __gate?.remove(); __gate = null; }
 async function init() {
   try {
     const [{ initializeApp, getApps }, fs, { default: cfg }] = await Promise.all([
@@ -11,16 +25,13 @@ async function init() {
       import("./firebase-config.js"),
     ]);
     const app = getApps().length ? getApps()[0] : initializeApp(cfg);
-    const snap = await fs.getDoc(fs.doc(fs.getFirestore(app), "systemFlags", "current"));
+    const snap = await fs.getDocFromServer(fs.doc(fs.getFirestore(app), "systemFlags", "current"));
     const flags = normalizeFlags(snap.exists() ? snap.data() : null);
     window.__caoFlags = flags;
     // Modo manutencao (27.12.68): site proprio fechado pelo Miguel
     // com pagina honesta e reversivel. App (/app/), painel e admin
     // ficam acessiveis para ele desligar. Nunca terceiros.
-    const path = location.pathname;
-    const exempt = path.includes("/app/") || path.includes("painel-dono")
-      || path.includes("admin");
-    if ((flags.sites?.caos || flags.manutencao) && !exempt) {
+    if ((flags.sites?.caos || flags.manutencao) && !__exempt) {
       const o = document.createElement("div");
       o.setAttribute("role", "alert");
       o.style.cssText = "position:fixed;inset:0;z-index:99999;background:#0b1020;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:24px;font-family:system-ui";
@@ -30,7 +41,10 @@ async function init() {
       const a = document.createElement("a");
       a.href = "app/"; a.textContent = "Sou o Miguel — abrir a app (ADMIN)";
       a.style.color = "#7dd3fc";
-      o.append(h, p, a); document.body.append(o);
+      o.append(h, p, a);
+      document.body.replaceChildren(o); // substitui o conteudo, nao tapa
+      document.title = "C_A OS em manutencao";
+      __reveal();
       return;
     }
     if (flags.emergencia || flags.aviso) {
@@ -49,6 +63,7 @@ async function init() {
         el.addEventListener("click", (e) => e.preventDefault());
       });
     }
-  } catch (e) { console.warn("flags indisponiveis", e); }
+    __reveal();
+  } catch (e) { __reveal(); console.warn("flags indisponiveis", e); }
 }
 if (typeof document !== "undefined") init();
