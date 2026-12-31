@@ -36,6 +36,7 @@
   var ALLOWED_HOSTS = [
     "jeronymusanonymus.github.io", "mcai14.github.io",
     "pixlet.netlify.app", "pixpixelgram.netlify.app",
+    "pixcloud.netlify.app",
     "github.com", "www.youtube.com",
   ];
   var STRINGS = {

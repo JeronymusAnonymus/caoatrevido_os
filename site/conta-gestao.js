@@ -150,10 +150,10 @@ export function cgEcosystemState(input) {
       : data.pixlet ? "ligado" : "nao-ligado",
     usc: !data.linkedKnown ? "desconhecido"
       : data.usc ? "ligado" : "nao-ligado",
-    // A página web da PixelCloud ainda não está ativa (404
-    // confirmado a 30 dez 2026; ativação do Pages por fazer).
-    // No C_A OS a PixelCloud usa esta mesma conta.
-    cloud: "mesma-conta-web-inativa",
+    // A página web da PixelCloud está ativa (pixcloud.netlify.app,
+    // confirmado ao vivo a 31 dez 2026) e usa esta mesma conta,
+    // tal como no C_A OS. O endereço chega por ctx.urls.cloud.
+    cloud: "mesma-conta",
     nextSteps: [],
   };
   if (data.profileKnown && !data.nick) state.nextSteps.push("criar-nick");
@@ -207,7 +207,7 @@ const CG_STRINGS = {
     badge_unknown: "Estado desconhecido",
     session_other_unknown: "Sessão nesse site: não dá para confirmar a partir daqui (é outro site). Entra lá com o mesmo email e a mesma palavra-passe.",
     unknown_line: "Não foi possível confirmar este estado agora — não quer dizer que esteja desligado. Carrega em Atualizar para tentar outra vez.",
-    cloud_web_inactive: "A página web da PixelCloud ainda não está ativa, por isso não pomos aqui um botão para uma página que não abre. No C_A OS, abre a PixelCloud na dock ou no Explorador com esta conta.",
+    cloud_web: "A página web da PixelCloud está ativa: abre-a com o botão Abrir e entra com esta mesma conta. No C_A OS, também está na dock e no Explorador.",
     next_title: "Próximos passos",
     next_none: "Está tudo ligado. Nada a fazer aqui.",
     next_nick: "Cria o teu @nick no perfil — é assim que as pessoas te encontram.",
@@ -320,7 +320,7 @@ const CG_STRINGS = {
     badge_unknown: "Status unknown",
     session_other_unknown: "Session on that site: cannot be confirmed from here (it is another site). Sign in there with the same email and password.",
     unknown_line: "This status could not be confirmed right now — that does not mean it is unlinked. Press Refresh to try again.",
-    cloud_web_inactive: "The PixelCloud web page is not active yet, so we do not put a button here to a page that does not open. In C_A OS, open PixelCloud from the dock or Explorer with this account.",
+    cloud_web: "The PixelCloud web page is live: open it with the Open button and sign in with this same account. In C_A OS it also sits in the dock and Explorer.",
     next_title: "Next steps",
     next_none: "Everything is linked. Nothing to do here.",
     next_nick: "Create your @nick in your profile — that is how people find you.",
@@ -741,11 +741,11 @@ export function initContaGestao(host, ctx) {
         : []),
     ]));
 
-    // PixelCloud: mesma conta, mas a página web ainda não está
-    // ativa (404 a 30 dez 2026). Sem botão morto: quando o Pages
-    // for ativado, basta voltar a pôr a ação com ctx.urls.cloud.
+    // PixelCloud: mesma conta e página web ativa; o botão Abrir
+    // usa ctx.urls.cloud (data-cloud no HTML da superfície).
     grid.append(ecoCard("PixelCloud", s.badge_same, "ok",
-      [s.cloud_text, s.cloud_web_inactive], []));
+      [s.cloud_text, s.cloud_web],
+      [{ label: s.open, href: ctx.urls.cloud }]));
 
     const pixletLines = eco.pixlet === "desconhecido" ? [s.unknown_line]
       : data.pixlet ? [

@@ -280,7 +280,7 @@ class TestVersaoESite(unittest.TestCase):
     def test_site_ecossistema_pixelcloud(self):
         for rel in ("site/index.html", "site/conta.html"):
             html = (ROOT / rel).read_text()
-            self.assertIn("https://mcai14.github.io/PixelCloud/",
+            self.assertIn("https://pixcloud.netlify.app",
                           html, rel)
             self.assertIn("PixelCloud", html, rel)
         index = (ROOT / "site/index.html").read_text()

@@ -152,7 +152,7 @@
              data-pixpixelgram="https://pixpixelgram.netlify.app/"
              data-pixlet="https://pixlet.netlify.app"
              data-usc="https://uscofficial.netlify.app"
-             data-cloud="https://mcai14.github.io/PixelCloud/"></div>
+             data-cloud="https://pixcloud.netlify.app"></div>
 
         <section id="profile-section" class="card" aria-label="Perfil">
           <h3 data-i18n="profile_title">Perfil</h3>
@@ -296,7 +296,7 @@
             <article class="card">
               <h4 data-i18n="eco_cloud_title">PixelCloud</h4>
               <p data-i18n="eco_cloud_text">Os teus ficheiros na nuvem, com a mesma conta C_A: 5 MB por ficheiro, 25 MB no total. No C_A OS está na dock e no Explorador; a pasta local PixelCloud funciona offline e sincroniza em segundo plano se ligares a sincronização (opcional).</p>
-              <p class="honest-note" data-i18n="eco_cloud_inactive">A página web da PixelCloud ainda não está ativa — sem botão para uma página que não abre. No C_A OS, abre a PixelCloud na dock ou no Explorador com esta conta.</p>
+              <a class="button" href="https://pixcloud.netlify.app" data-i18n="eco_cloud_button">Abrir a PixelCloud</a>
             </article>
             <article class="card">
               <h4 data-i18n="eco_usc_title">USC — Uma Simples Casa</h4>
@@ -506,10 +506,13 @@
       sessão iniciada, a partir das páginas da wiki.</p>
       <p id="admin-reports-status" role="status">A carregar…</p>
       <ul id="admin-reports-list"></ul>
-      <p class="honest-note">Os reports vivem na Realtime Database
-      (<code>reports/{pushId}</code>); só o admin os lê, pelas regras
-      RTDB. Reports antigos (antes da migração) ficam no Firestore e
-      não aparecem aqui.</p>
+      <p class="honest-note">Os reports vivem em
+      <code>users/{uid}/reports</code> de cada utilizador. Para esta
+      lista funcionar, o índice de grupo de coleções «reports» tem de
+      existir no Firestore (o Console do Firebase oferece criá-lo
+      quando a consulta corre pela primeira vez). As regras Firestore
+      ainda são um rascunho e precisam de ser publicadas para isto ser
+      imposto.</p>
     </section>
 
     <section id="admin-warnings" class="admin-panel" aria-label="Avisos de hack" hidden>
@@ -518,10 +521,13 @@
       sessão iniciada, a partir do separador C_A Shield.</p>
       <p id="admin-warnings-status" role="status">A carregar…</p>
       <ul id="admin-warnings-list"></ul>
-      <p class="honest-note">Os avisos vivem na Realtime Database
-      (<code>hackWarnings/{pushId}</code>); só o admin os lê, pelas
-      regras RTDB. Avisos antigos (antes da migração) ficam no
-      Firestore e não aparecem aqui.</p>
+      <p class="honest-note">Os avisos vivem em
+      <code>users/{uid}/hackWarnings</code> de cada utilizador. Para
+      esta lista funcionar, o índice de grupo de coleções
+      «hackWarnings» tem de existir no Firestore (o Console do
+      Firebase oferece criá-lo quando a consulta corre pela primeira
+      vez). As regras Firestore ainda são um rascunho e precisam de
+      ser publicadas para isto ser imposto.</p>
     </section>
 
     <p id="app-status" role="status"></p>

@@ -68,7 +68,7 @@ class Test271250(unittest.TestCase):
     def test_pixelcloud_comando_e_pasta(self):
         pc = load("cao-pixelcloud")
         self.assertEqual(pc.pixelcloud_url(env={}, home="/nada"),
-                         "https://mcai14.github.io/PixelCloud/")
+                         "https://pixcloud.netlify.app")
         self.assertEqual(
             pc.pixelcloud_url(
                 env={"CAO_PIXELCLOUD_URL": "https://exemplo.pt/"},

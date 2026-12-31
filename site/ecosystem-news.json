@@ -105,17 +105,17 @@
    "url": "https://pixpixelgram.netlify.app/"
   },
   {
-   "body_en": "Your private files (5 MB per file, 25 MB per account) with the same C_A account, plus optional background sync in C_A OS — conflicts keep both sides. Activating the site on GitHub Pages is still pending.",
-   "body_pt": "Os teus ficheiros privados (5 MB por ficheiro, 25 MB por conta) com a mesma conta C_A, e sincronização em segundo plano opcional no C_A OS — em conflitos guarda os dois lados. A ativação do site no GitHub Pages ainda está pendente.",
+   "body_en": "Your private files (5 MB per file, 25 MB per account) with the same C_A account, plus optional background sync in C_A OS — conflicts keep both sides. The web page is live at pixcloud.netlify.app — open it and sign in with the same account.",
+   "body_pt": "Os teus ficheiros privados (5 MB por ficheiro, 25 MB por conta) com a mesma conta C_A, e sincronização em segundo plano opcional no C_A OS — em conflitos guarda os dois lados. A página web está ativa em pixcloud.netlify.app — abre-a e entra com a mesma conta.",
    "date": "2026-12-29",
    "icon": "☁️",
    "id": "pixelcloud-sync-2026-12-29",
-   "label_en": "See it on Pixel Corporation",
-   "label_pt": "Ver na Pixel Corporation",
+   "label_en": "Open PixelCloud",
+   "label_pt": "Abrir a PixelCloud",
    "product": "pixelcloud",
    "title_en": "PixelCloud with sync in C_A OS",
    "title_pt": "PixelCloud com sincronização no C_A OS",
-   "url": "https://pixlet.netlify.app/pixelcorp.html"
+   "url": "https://pixcloud.netlify.app"
   }
  ],
  "note": "Novidades do ecossistema Pixel Corporation / C_A Studios mostradas na app C_A OS. As atualizações do C_A OS vêm de updates.json e são fundidas na app; não as dupliques aqui.",

@@ -7,4 +7,4 @@ Exec=cao-pixelcloud abrir
 Icon=folder-remote
 Terminal=false
 Categories=Network;FileTransfer;
-StartupWMClass=mcai14.github.io
+StartupWMClass=pixcloud.netlify.app

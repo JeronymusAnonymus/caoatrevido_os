@@ -103,7 +103,7 @@ class Test271251(unittest.TestCase):
             "aplicacoes.html",
             "https://pixlet.netlify.app",
             "https://pixpixelgram.netlify.app/",
-            "https://mcai14.github.io/PixelCloud/",
+            "https://pixcloud.netlify.app",
             "https://mcai14.github.io/PixletWEBAPP/pixelcorp.html",
         )
         for name in ("conta.html", "index.html"):

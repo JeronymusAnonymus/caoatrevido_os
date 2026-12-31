@@ -36,8 +36,8 @@ O que e REAL aqui, sem fingir:
 
 Endereco da app: CAO_PIXELCLOUD_URL ou
 ~/.config/cao/pixelcloud.json {"url": "..."} mandam; por
-defeito o GitHub Pages do repo (o Miguel tem de ativar
-Settings > Pages uma vez; ate la da 404 - ver README do repo).
+defeito https://pixcloud.netlify.app (a pagina web da
+PixelCloud, ativa e confirmada ao vivo a 31 dez 2026).
 A apiKey/projectId abaixo sao os identificadores PUBLICOS da
 app web (os mesmos do site e de firebase_config.json), nao
 sao segredos: quem protege os ficheiros sao as regras do
@@ -58,7 +58,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-DEFAULT_URL = "https://mcai14.github.io/PixelCloud/"
+DEFAULT_URL = "https://pixcloud.netlify.app"
 MAX_FILE_MB = 5
 MAX_TOTAL_MB = 25
 MAX_FILE = MAX_FILE_MB * 1024 * 1024

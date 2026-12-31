@@ -4066,10 +4066,10 @@ console.log(JSON.stringify({ results, calls: calls.map((c) => ({
             "desconhecido",
             "Estado desconhecido",
             "Status unknown",
-            # PixelCloud web page is not active yet: no dead button.
-            "mesma-conta-web-inativa",
-            "ainda não está ativa",
-            "not active yet",
+            # PixelCloud web page is live: same account + Open button.
+            "mesma-conta",
+            "está ativa",
+            "is live",
             # Points alone do not buy Premium (honest limit).
             "não compram Premium",
             "do not buy Premium",
@@ -4086,9 +4086,15 @@ console.log(JSON.stringify({ results, calls: calls.map((c) => ({
             'href="#link-usc"',
         ):
             self.assertIn(marker, conta, marker)
-        # No dead PixelCloud web button while Pages is inactive.
-        self.assertNotIn(
-            'href="https://mcai14.github.io/PixelCloud/"', conta)
+        # PixelCloud web is live at pixcloud.netlify.app: real
+        # button on the account page, correct data-cloud on both
+        # surfaces, and no trace of the old dead Pages address.
+        self.assertIn(
+            'href="https://pixcloud.netlify.app"', conta)
+        self.assertIn(
+            'data-cloud="https://pixcloud.netlify.app"', conta)
+        self.assertNotIn("mcai14.github.io/PixelCloud", conta)
+        self.assertNotIn("ainda não está ativa", conta)
         # App deep-links into the verified link forms on the site.
         self.assertIn("../conta.html#link-", module)
         app_html = (SITE_ROOT / "app" / "index.html").read_text(
@@ -4097,6 +4103,9 @@ console.log(JSON.stringify({ results, calls: calls.map((c) => ({
             'data-pixpixelgram="https://pixpixelgram.netlify.app/"',
             app_html)
         self.assertNotIn("mcai14.github.io/PixGram", app_html)
+        self.assertIn(
+            'data-cloud="https://pixcloud.netlify.app"', app_html)
+        self.assertNotIn("mcai14.github.io/PixelCloud", app_html)
         sw = (SITE_ROOT / "app" / "sw.js").read_text(encoding="utf-8")
         version = int(
             re.search(r'CACHE_NAME = "cao-app-v(\d+)"', sw).group(1))
