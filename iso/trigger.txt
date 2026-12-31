@@ -1,2 +1,2 @@
-pedido: 2026-12-30 21:18 Europe/Lisbon
-motivo: atualizar ISO para 27.12.55 build 124 a pedido do Miguel (traz 27.12.53 EN completo, 27.12.54 Painel do Dono/cao-controlo, 27.12.55 cao-conta no perfil do desktop + cargo Designer/Aconselhador, autorun automatico removido; ISO anterior era 27.12.52)
+pedido: 2026-12-31 14:07 Europe/Lisbon
+motivo: atualizar ISO para 27.12.63 build 132 a pedido do Miguel (traz tudo de hoje desde a ISO 27.12.55: 27.12.56 novidades do ecossistema na app, 27.12.57 Comunidade C_A, 27.12.58 correcoes PixelCloud/Reports/Avisos, 27.12.59 modo dono cao-elevated, 27.12.60 Painel do Dono sem conta, 27.12.61 login site/app com Shortcut 2FA, 27.12.62 Hall de Memorias, 27.12.63 config Firebase Hosting multi-site; ISO anterior era 27.12.55 build 124)
