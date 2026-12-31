@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.68",
-  "build": 137
+  "versao": "27.12.69",
+  "build": 138
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.69",
+   "build": 138,
+   "titulo": "Versao 27.12.69 - Pedidos 2FA do terminal na app (ADMIN)",
+   "descricao": "Correcao 2FA do Terminal USB na app: o terminal criava o pedido na fila RTDB ownerApprovals e esperava, mas a app nunca lia essa fila (so o Shortcut via; a app so mostrava loginApprovals do Firestore e pedidos do Painel). Zona ADMIN ganha seccao Pedidos 2FA em tempo real (terminal/login/Shortcut) com aprovar/recusar, expiracao visivel e auditoria; primeira decisao ganha. Pedidos criados pela propria app (manutencao) nao aparecem nela — aprovam-se no Shortcut, para nao ser auto-aprovacao na mesma sessao. Tambem corrigidas as deps RTDB da Zona ADMIN (faltava set/onValue, o pedido de manutencao falhava). Sem mudanca de regras (Firestore 2102/RTDB 398 ja coladas). ISO continua 27.12.63; app fecha/reabre uma vez (SW v54).",
+   "titulo_en": "Version 27.12.69 - Terminal 2FA requests in the app (ADMIN)",
+   "descricao_en": "USB Terminal 2FA fix in the app: the terminal created the request in the RTDB ownerApprovals queue and waited, but the app never read that queue (only the Shortcut saw it; the app only showed Firestore loginApprovals and Panel requests). ADMIN Zone gains a real-time 2FA requests section (terminal/login/Shortcut) with approve/reject, visible expiry and audit; first decision wins. Requests created by the app itself (maintenance) do not show in it — those are approved in the Shortcut, so it is never self-approval in the same session. Also fixed ADMIN Zone RTDB deps (set/onValue were missing, maintenance requests failed). No rules change (Firestore 2102/RTDB 398 already pasted). ISO stays 27.12.63; reopen the app once (SW v54)."
+  },
   {
    "versao": "27.12.68",
    "build": 137,
@@ -716,6 +724,6 @@
    "texto_en": "Backlog: Simon and Reflex offline in the app (cache v32) + accessibility in the OS (text, contrast, cursor, reduce motion)."
   }
  ],
- "versao": "27.12.52",
- "build": 121
+ "versao": "27.12.69",
+ "build": 138
 }

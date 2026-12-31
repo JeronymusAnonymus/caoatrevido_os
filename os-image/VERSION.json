@@ -1,9 +1,9 @@
 {
- "build": 137,
+ "build": 138,
  "channel": "stable",
- "description": "Modo Manutencao dos sites proprios C_A (so Miguel): Zona ADMIN na app ganha seccao Manutencao por site (caos, pixlet, pixpixelgram, pixelcloud, launcher, ca-studios, pixelcorp, mirobots) e todos de uma vez; cada mudanca pede escrever EMERGENCIA + aprovacao 2FA no Shortcut, auditada em ownerPanelAudit, reversivel. Site C_A mostra pagina honesta de manutencao (app/painel/admin isentos para desligar). Terminal USB ganha cao-dono manutencao <site|todos> on|off com EMERGENCIA+2FA e auditoria. Nunca sites de terceiros nem DDoS: e fechar a propria porta. Outros sites do ecossistema mostram o mesmo quando lerem systemFlags/current (docs/manutencao-sites.txt). Regras Firestore novas em .txt completo (fundidas sobre PixelCloud 50MB) para colar: ate colar, a escrita e recusada e nada fecha. ISO descarregavel continua 27.12.63; app fecha/reabre uma vez (SW v53).",
+ "description": "Correcao 2FA do Terminal USB na app: o terminal criava o pedido na fila RTDB ownerApprovals e esperava, mas a app nunca lia essa fila (so o Shortcut via; a app so mostrava loginApprovals do Firestore e pedidos do Painel). Zona ADMIN ganha seccao Pedidos 2FA em tempo real (terminal/login/Shortcut) com aprovar/recusar, expiracao visivel e auditoria; primeira decisao ganha. Pedidos criados pela propria app (manutencao) nao aparecem nela — aprovam-se no Shortcut, para nao ser auto-aprovacao na mesma sessao. Tambem corrigidas as deps RTDB da Zona ADMIN (faltava set/onValue, o pedido de manutencao falhava). Sem mudanca de regras (Firestore 2102/RTDB 398 ja coladas). ISO continua 27.12.63; app fecha/reabre uma vez (SW v54).",
  "min_version": "0.1",
- "version": "27.12.68",
+ "version": "27.12.69",
  "hardware_requirements": {
   "arch": [
    "x86_64",
@@ -17,5 +17,5 @@
   "recommended_free_disk_gb": 20
  },
  "tag": "stable",
- "description_en": "Maintenance mode for own C_A sites (Miguel only): ADMIN Zone in the app gains a per-site Maintenance section (caos, pixlet, pixpixelgram, pixelcloud, launcher, ca-studios, pixelcorp, mirobots) plus all-at-once; every change needs typing EMERGENCIA + 2FA Shortcut approval, audited in ownerPanelAudit, reversible. The C_A site shows an honest maintenance page (app/panel/admin exempt so he can turn it off). USB Terminal gains cao-dono manutencao <site|todos> on|off with EMERGENCIA+2FA and audit. Never third-party sites or DDoS: closing his own door. Other ecosystem sites show the same once they read systemFlags/current (docs/manutencao-sites.txt). New Firestore rules as complete .txt (merged over PixelCloud 50MB) to paste: until pasted, writes are refused and nothing closes. Downloadable ISO stays 27.12.63; reopen the app once (SW v53)."
+ "description_en": "USB Terminal 2FA fix in the app: the terminal created the request in the RTDB ownerApprovals queue and waited, but the app never read that queue (only the Shortcut saw it; the app only showed Firestore loginApprovals and Panel requests). ADMIN Zone gains a real-time 2FA requests section (terminal/login/Shortcut) with approve/reject, visible expiry and audit; first decision wins. Requests created by the app itself (maintenance) do not show in it — those are approved in the Shortcut, so it is never self-approval in the same session. Also fixed ADMIN Zone RTDB deps (set/onValue were missing, maintenance requests failed). No rules change (Firestore 2102/RTDB 398 already pasted). ISO stays 27.12.63; reopen the app once (SW v54)."
 }

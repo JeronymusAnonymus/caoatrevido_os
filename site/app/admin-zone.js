@@ -40,6 +40,35 @@ export function riskLevel(points) {
   return points >= 60 ? "alto" : points >= 30 ? "medio" : "baixo";
 }
 
+// Fila 2FA RTDB ownerApprovals: o Terminal USB (login e
+// cao-dono), o login do site e o Shortcut escrevem aqui, mas a
+// app nunca lia a fila — so o Shortcut via os pedidos (bug
+// 31 dez 2026: terminal a espera de 2FA invisivel na app).
+// Puro/testavel: pendentes nao expirados, mais recentes primeiro.
+export function pendingApprovals(val, now, excludeIds) {
+  const skip = excludeIds instanceof Set ? excludeIds : new Set();
+  return Object.entries(val || {})
+    .map(([id, v]) => ({ id, ...(v || {}) }))
+    .filter((e) => e.status === "pending" && !skip.has(e.id)
+      && Number(e.expiresAt) > now)
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+}
+
+// Decisao completa preservando os campos congelados que as
+// regras RTDB exigem (kind/title/summaryPt/contentHash/
+// createdAt/expiresAt iguais); so status/decision/decidedAt mudam.
+export function decideApproval(entry, decision, now) {
+  if (!entry || entry.status !== "pending") return null;
+  if (decision !== "approve" && decision !== "reject") return null;
+  if (!(Number(entry.expiresAt) > now)) return null;
+  return {
+    kind: entry.kind, title: entry.title, summaryPt: entry.summaryPt,
+    contentHash: entry.contentHash, status: "decided",
+    createdAt: entry.createdAt, expiresAt: entry.expiresAt,
+    decision, decidedAt: now,
+  };
+}
+
 // Mesmas regras locais do cao-dono profile investigate (OS):
 // puro/testavel, devolve pontos 0-100 + evidencias. Nunca decide
 // punicao; quem decide e o Miguel.
@@ -100,6 +129,7 @@ const STRINGS = {
     codeExpired: "Código expirado — fecha e reabre a app para rodar.",
     codeNote: "Roda a cada 3 dias · máx. 2 tentativas/dia · aprovar pedidos continua na secção do Painel do Dono nesta app (2FA).",
     pendingPanel: "Pedidos do painel pendentes: ", openPanel: "Abrir painel sem conta",
+    approvals: "Pedidos 2FA (terminal / login / Shortcut)", approvalsNote: "Pedidos pendentes da fila ownerApprovals em tempo real. Aprova ou recusa aqui ou no Shortcut — a primeira decisão ganha. Pedidos criados por esta app (manutenção) não aparecem aqui: esses aprovam-se no Shortcut.", approvalsEmpty: "Sem pedidos 2FA pendentes.", approvalsExpires: "expira em ",
     flags: "Flags / emergência / anúncio", emergency: "Modo emergência",
     emergencyOn: "ATIVAR emergência", emergencyOff: "Desativar emergência",
     emergencyConfirm: "Escreve EMERGENCIA para confirmar",
@@ -140,6 +170,7 @@ const STRINGS = {
     codeExpired: "Code expired — close and reopen the app to rotate it.",
     codeNote: "Rotates every 3 days · max 2 attempts/day · approving requests stays in the Owner Panel section of this app (2FA).",
     pendingPanel: "Pending panel requests: ", openPanel: "Open no-account panel",
+    approvals: "2FA requests (terminal / login / Shortcut)", approvalsNote: "Pending ownerApprovals queue requests in real time. Approve or reject here or in the Shortcut — first decision wins. Requests created by this app (maintenance) do not show here: those are approved in the Shortcut.", approvalsEmpty: "No pending 2FA requests.", approvalsExpires: "expires in ",
     flags: "Flags / emergency / announcement", emergency: "Emergency mode",
     emergencyOn: "ENABLE emergency", emergencyOff: "Disable emergency",
     emergencyConfirm: "Type EMERGENCIA to confirm",
@@ -184,6 +215,8 @@ function el(tag, className, text) {
 export function initAdminZone(root, deps) {
   const { db, rtdb, fs, rt, adminUid, getLanguage, onOpenTab } = deps;
   let user = null;
+  const ownApprovalIds = new Set();
+  let unsubApprovals = null;
   const S = () => STRINGS[getLanguage?.() === "en" ? "en" : "pt"];
   const lang = () => (getLanguage?.() === "en" ? "en" : "pt");
 
@@ -218,6 +251,57 @@ export function initAdminZone(root, deps) {
     status.setAttribute("role", "status");
     card.append(body, status);
     return { card, body, status };
+  }
+
+  function loadApprovals(sec) {
+    const s = S();
+    sec.body.textContent = "";
+    sec.body.append(el("p", "muted small", s.approvalsNote));
+    const list = el("div");
+    sec.body.append(list);
+    if (typeof rt.onValue !== "function" || typeof rt.set !== "function") {
+      sec.status.textContent = s.error + "RTDB onValue/set em falta";
+      return;
+    }
+    if (unsubApprovals) { unsubApprovals(); unsubApprovals = null; }
+    unsubApprovals = rt.onValue(rt.ref(rtdb, "ownerApprovals"), (snap) => {
+      const pending = pendingApprovals(snap.val(), Date.now(), ownApprovalIds);
+      list.textContent = "";
+      if (!pending.length) {
+        list.append(el("p", "muted", s.approvalsEmpty));
+        return;
+      }
+      for (const entry of pending) {
+        const row = el("div", "admin-zone-item");
+        const mins = Math.max(1, Math.round(
+          (Number(entry.expiresAt) - Date.now()) / 60000));
+        row.append(el("p", "", String(entry.title || entry.kind || "?")));
+        row.append(el("p", "muted small",
+          String(entry.summaryPt || "") + " · " + s.approvalsExpires
+          + mins + " min"));
+        for (const [label, decision] of [[s.approve, "approve"],
+                                         [s.reject, "reject"]]) {
+          const btn = el("button", "button", label);
+          btn.type = "button";
+          btn.addEventListener("click", async () => {
+            const decided = decideApproval(entry, decision, Date.now());
+            if (!decided) { sec.status.textContent = s.approvalsEmpty; return; }
+            row.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+            try {
+              await rt.set(rt.ref(rtdb, "ownerApprovals/" + entry.id), decided);
+              await audit({ tipo: "owner-approval", id: entry.id,
+                            kind: entry.kind, decision });
+              sec.status.textContent = s.decided;
+            } catch (e) {
+              row.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+              sec.status.textContent = s.error + e.message;
+            }
+          });
+          row.append(btn);
+        }
+        list.append(row);
+      }
+    }, (e) => { sec.status.textContent = s.error + e.message; });
   }
 
   async function loadPanel(sec) {
@@ -324,6 +408,7 @@ export function initAdminZone(root, deps) {
       new TextEncoder().encode(title + ":" + now + ":" + id));
     const contentHash = [...new Uint8Array(hashBuf)]
       .map((b) => b.toString(16).padStart(2, "0")).join("");
+    ownApprovalIds.add(id);
     await rt.set(rt.ref(rtdb, "ownerApprovals/" + id), {
       kind: "painel_dono", title: title.slice(0, 80),
       summaryPt: summary.slice(0, 240), contentHash,
@@ -642,6 +727,7 @@ export function initAdminZone(root, deps) {
   async function render() {
     if (!root) return;
     root.textContent = "";
+    if (unsubApprovals) { unsubApprovals(); unsubApprovals = null; }
     if (!adminAccess(user, adminUid)) return;
     const s = S();
     root.append(el("h2", "screen-title", s.title),
@@ -651,7 +737,8 @@ export function initAdminZone(root, deps) {
     refresh.addEventListener("click", () => void render());
     root.append(refresh);
     const sections = [
-      [s.panel, loadPanel], [s.flags, loadFlags],
+      [s.approvals, loadApprovals], [s.panel, loadPanel],
+      [s.flags, loadFlags],
       [s.maintenance, loadMaintenance], [s.stats, loadStats],
       [s.reportsTitle, loadReports],
       [`${s.revoke} · ${s.investigate}`, loadTools],
