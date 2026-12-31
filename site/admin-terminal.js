@@ -208,12 +208,24 @@ async function showPremium(uid) {
   }
 }
 
+
+// Ordered RTDB query needs ".indexOn": "createdAt" in the rules;
+// published rules lacked it and Firebase refused ("Index not
+// defined"). Fall back to a plain admin-only read + client sort.
+async function getAdminNode(node) {
+  try {
+    return await get(
+      rtdbQuery(ref(rtdb, node), orderByChild("createdAt"), limitToLast(MAX_REPORTS))
+    );
+  } catch (error) {
+    return get(ref(rtdb, node));
+  }
+}
+
 async function listReports() {
   printLine("A carregar os reports…");
   try {
-    const snapshot = await get(
-      rtdbQuery(ref(rtdb, "reports"), orderByChild("createdAt"), limitToLast(MAX_REPORTS))
-    );
+    const snapshot = await getAdminNode("reports");
     const data = snapshot.val();
     if (!data) {
       printLine("Ainda não há reports.");
@@ -223,7 +235,8 @@ async function listReports() {
       .filter((report) => report && typeof report.message === "string")
       .sort((a, b) =>
         String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
-      );
+      )
+      .slice(0, MAX_REPORTS);
     if (reports.length === 0) {
       printLine("Ainda não há reports.");
       return;
@@ -282,9 +295,7 @@ const PUNISHMENT_LABELS = {
 async function listWarnings() {
   printLine("A carregar os avisos de hack…");
   try {
-    const snapshot = await get(
-      rtdbQuery(ref(rtdb, "hackWarnings"), orderByChild("createdAt"), limitToLast(MAX_REPORTS))
-    );
+    const snapshot = await getAdminNode("hackWarnings");
     const data = snapshot.val();
     if (!data) {
       printLine("Ainda não há avisos de hack.");
@@ -294,7 +305,8 @@ async function listWarnings() {
       .filter((warning) => warning && typeof warning.message === "string")
       .sort((a, b) =>
         String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
-      );
+      )
+      .slice(0, MAX_REPORTS);
     if (warnings.length === 0) {
       printLine("Ainda não há avisos de hack.");
       return;

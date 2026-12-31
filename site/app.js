@@ -2863,6 +2863,23 @@ async function submitWikiReport(event) {
 // databaseURL in firebase-config.js and the RTDB rules published.
 // Reports written before the migration still live in Firestore
 // (users/{uid}/reports/{reportId}) and are NOT shown here.
+
+// Admin RTDB reads (reports/hackWarnings): ordered query needs
+// ".indexOn": "createdAt" in the RTDB rules; published rules lacked
+// it, so Firebase refused the query ("Index not defined") and both
+// admin lists errored. Try ordered first, fall back to a plain read
+// (admin-only in rules) and sort/limit in the client, so the lists
+// work before and after the indexed rules are pasted.
+async function getAdminNode(node) {
+  try {
+    return await get(
+      rtdbQuery(ref(rtdb, node), orderByChild("createdAt"), limitToLast(50))
+    );
+  } catch (error) {
+    return get(ref(rtdb, node));
+  }
+}
+
 async function loadAdminReports() {
   const section = $("admin-reports");
   if (!section || !currentUser || currentUser.uid !== ADMIN_UID) return;
@@ -2872,9 +2889,7 @@ async function loadAdminReports() {
   if (!listEl || !statusEl) return;
   statusEl.textContent = "A carregar…";
   try {
-    const snapshot = await get(
-      rtdbQuery(ref(rtdb, "reports"), orderByChild("createdAt"), limitToLast(50))
-    );
+    const snapshot = await getAdminNode("reports");
     const data = snapshot.val();
     listEl.innerHTML = "";
     if (!data) {
@@ -2885,7 +2900,8 @@ async function loadAdminReports() {
       .filter((report) => report && typeof report.message === "string")
       .sort((a, b) =>
         String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
-      );
+      )
+      .slice(0, 50);
     if (reports.length === 0) {
       statusEl.textContent = "Ainda não há reports.";
       return;
@@ -3440,9 +3456,7 @@ async function loadAdminWarnings() {
   if (!listEl || !statusEl) return;
   statusEl.textContent = "A carregar…";
   try {
-    const snapshot = await get(
-      rtdbQuery(ref(rtdb, "hackWarnings"), orderByChild("createdAt"), limitToLast(50))
-    );
+    const snapshot = await getAdminNode("hackWarnings");
     const data = snapshot.val();
     listEl.innerHTML = "";
     if (!data) {
@@ -3453,7 +3467,8 @@ async function loadAdminWarnings() {
       .filter((warning) => warning && typeof warning.message === "string")
       .sort((a, b) =>
         String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
-      );
+      )
+      .slice(0, 50);
     if (warnings.length === 0) {
       statusEl.textContent = "Ainda não há avisos de hack.";
       return;

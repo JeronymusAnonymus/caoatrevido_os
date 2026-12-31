@@ -506,13 +506,10 @@
       sessão iniciada, a partir das páginas da wiki.</p>
       <p id="admin-reports-status" role="status">A carregar…</p>
       <ul id="admin-reports-list"></ul>
-      <p class="honest-note">Os reports vivem em
-      <code>users/{uid}/reports</code> de cada utilizador. Para esta
-      lista funcionar, o índice de grupo de coleções «reports» tem de
-      existir no Firestore (o Console do Firebase oferece criá-lo
-      quando a consulta corre pela primeira vez). As regras Firestore
-      ainda são um rascunho e precisam de ser publicadas para isto ser
-      imposto.</p>
+      <p class="honest-note">Os reports vivem na Realtime Database
+      (<code>reports/{pushId}</code>); só o admin os lê, pelas regras
+      RTDB. Reports antigos (antes da migração) ficam no Firestore e
+      não aparecem aqui.</p>
     </section>
 
     <section id="admin-warnings" class="admin-panel" aria-label="Avisos de hack" hidden>
@@ -521,13 +518,10 @@
       sessão iniciada, a partir do separador C_A Shield.</p>
       <p id="admin-warnings-status" role="status">A carregar…</p>
       <ul id="admin-warnings-list"></ul>
-      <p class="honest-note">Os avisos vivem em
-      <code>users/{uid}/hackWarnings</code> de cada utilizador. Para
-      esta lista funcionar, o índice de grupo de coleções
-      «hackWarnings» tem de existir no Firestore (o Console do
-      Firebase oferece criá-lo quando a consulta corre pela primeira
-      vez). As regras Firestore ainda são um rascunho e precisam de
-      ser publicadas para isto ser imposto.</p>
+      <p class="honest-note">Os avisos vivem na Realtime Database
+      (<code>hackWarnings/{pushId}</code>); só o admin os lê, pelas
+      regras RTDB. Avisos antigos (antes da migração) ficam no
+      Firestore e não aparecem aqui.</p>
     </section>
 
     <p id="app-status" role="status"></p>

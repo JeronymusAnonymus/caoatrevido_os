@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.57",
-  "build": 126
+  "versao": "27.12.58",
+  "build": 127
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.58",
+   "build": 127,
+   "titulo": "Versao 27.12.58 - Reports da wiki e Avisos de hack corrigidos (indice RTDB em falta)",
+   "descricao": "Correcao dos Reports da wiki e Avisos de hack no painel admin (site, terminal admin e app): as listas liam a Realtime Database ordenadas por createdAt, mas as regras RTDB publicadas nao tinham o indice .indexOn createdAt nos nos reports/hackWarnings, por isso o Firebase recusava a consulta e as duas listas davam erro. Agora o cliente tenta a leitura ordenada e, se o indice ainda nao estiver publicado, le o no diretamente (so o admin pode, pelas regras) e ordena/limita aos 50 mais recentes no cliente - funciona ja, sem esperar pelas regras. As regras RTDB do repo passam a 357 linhas com .indexOn nos dois nos (fundidas com as da Comunidade 1875/355; cola os .txt completos atualizados: Firestore 1875, depois RTDB 357). Nota antiga da conta corrigida (reports/avisos vivem na RTDB, nao no Firestore). Limites: ISO descarregavel continua 27.12.55 build 124; na app fecha/reabre uma vez para a cache nova (SW v44); teste com a conta admin real ainda e do Miguel.",
+   "titulo_en": "Version 27.12.58 - Wiki reports and Hack warnings fixed (missing RTDB index)",
+   "descricao_en": "Fix for Wiki reports and Hack warnings in the admin panel (site, admin terminal and app): the lists read the Realtime Database ordered by createdAt, but the published RTDB rules had no .indexOn createdAt index on the reports/hackWarnings nodes, so Firebase refused the query and both lists errored. The client now tries the ordered read and, if the index is not published yet, reads the node directly (admin-only in the rules) and sorts/limits to the newest 50 client-side - it works now, without waiting for the rules. Repo RTDB rules are now 357 lines with .indexOn on both nodes (merged with the Community 1875/355 rules; paste the updated complete .txt files: Firestore 1875, then RTDB 357). Stale account-page note corrected (reports/warnings live in RTDB, not Firestore). Limits: downloadable ISO stays 27.12.55 build 124; in the app close/reopen once for the new cache (SW v44); real admin-account test is still Miguel's."
+  },
   {
    "versao": "27.12.57",
    "build": 126,
