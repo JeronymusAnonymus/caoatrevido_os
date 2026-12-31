@@ -4,20 +4,20 @@
   "safeOrder": "Comunidade 27.12.57: regras novas so ACRESCENTAM colecoes/nos (wishes2027, designShowcase, polls, badges, playingNow, pomodoroRooms) sobre 1576/271 publicadas a 31 dez. Codigo publicado compativel: ate colar 1875/355, as funcoes novas mostram erro honesto e o resto continua igual. Colar Firestore completo -> Publicar, depois RTDB completo -> Publicar.",
   "repo": {
     "firestore": {
-      "lines": 1875,
-      "chars": 94251,
-      "sha256": "8d95e42d8d1c80ca1237abfe0a54d320e98cd8c67da50e03a2762f63c960eb31",
+      "lines": 1910,
+      "chars": 95851,
+      "sha256": "d95a07f509f7c064c832546ed0f38f4e20cdc124ea4e694d7d864d8357b94836",
       "file": "site/firestore.rules",
-      "versionLabel": "Firestore 1875 linhas (31 dez 2026, +Comunidade: wishes2027/designShowcase/polls/badges sobre as 1576)",
+      "versionLabel": "Firestore 1910 linhas (31 dez 2026, +Painel do Dono flags/pedidos/auditoria sobre 1875 Comunidade)",
       "supersedes": "1576 linhas publicadas a 31 dez 2026",
       "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/firestore/rules"
     },
     "rtdb": {
-      "lines": 355,
-      "chars": 24222,
-      "sha256": "f0e937a8d715266cca6a62b6a580efcb02a359d410a0fb26a438857edf5a32b9",
+      "lines": 357,
+      "chars": 24284,
+      "sha256": "91dc70bce47d7dce3af560c4237ac1e1a926224b81d119eb0f02e4ecd50f80ae",
       "file": "site/realtime-database.rules.json",
-      "versionLabel": "RTDB 355 linhas (31 dez 2026, +playingNow/pomodoroRooms sobre as 271)",
+      "versionLabel": "RTDB 357 linhas (31 dez 2026, Comunidade + indice reports)",
       "supersedes": "271 linhas publicadas a 31 dez 2026",
       "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/database/pixelcloudarchive-default-rtdb/rules"
     }

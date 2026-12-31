@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.59",
-  "build": 128
+  "versao": "27.12.60",
+  "build": 129
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.60",
+   "build": 129,
+   "titulo": "Versao 27.12.60 - Painel do Dono sem conta: codigo rotativo + 2FA, flags, stats e emergencia",
+   "descricao": "Painel do Dono documentado em painel-dono.html, sem login de conta: codigo rotativo a cada 3 dias (so visivel na app desbloqueada no device do Miguel; push avisa sem mostrar o codigo), maximo 2 tentativas por dia com bloqueio e registo, e aprovacao 2FA no device emparelhado dele antes de executar. Liga/desliga funcoes para todos no site e no OS (registos, mensagens, downloads, Comunidade, Loja), mostra stats/estado e ativa modo emergencia reversivel com confirmacao EMERGENCIA (congela registos/mensagens/downloads com aviso publico honesto), tudo com auditoria. Seguranca honesta: sem servidor nosso nao ha segredo no cliente publico - o painel so cria pedidos com prova SHA-256 do codigo; quem verifica, conta tentativas e escreve e a app do Miguel como admin. Sem aprovacao dele nada muda; Designer sem acesso; Kapês isolado. Precisa das regras Firestore novas coladas (1910 linhas, substituem 1875; RTDB 357 inalterada); ate la mostra erro visivel. ISO continua 27.12.55; app fecha/reabre uma vez (SW v45); teste real com device dele em falta.",
+   "titulo_en": "Version 27.12.60 - No-account Owner Panel: rotating code + 2FA, flags, stats and emergency",
+   "descricao_en": "Documented Owner Panel at painel-dono.html, with no account login: rotating code every 3 days (only visible in the unlocked app on Miguel's device; push warns without showing the code), max 2 attempts per day with lockout and logging, and 2FA approval on his paired device before executing. Toggles features for everyone on site and OS (sign-ups, messages, downloads, Community, Store), shows stats/state and enables reversible emergency mode with EMERGENCIA confirmation (freezes sign-ups/messages/downloads with an honest public notice), all audited. Honest security: with no server of ours there is no secret in the public client - the panel only creates requests with a SHA-256 code proof; Miguel's app verifies, counts attempts and writes as admin. Without his approval nothing changes; Designer has no access; Kapes isolated. Needs the new Firestore rules pasted (1910 lines, replacing 1875; RTDB 357 unchanged); until then it shows a visible error. ISO stays 27.12.55; reopen the app once (SW v45); real-device test still owed."
+  },
   {
    "versao": "27.12.59",
    "build": 128,

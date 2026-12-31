@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Feature flags/emergencia do Painel do Dono (27.12.60).
+Le systemFlags/current (leitura publica) via Firestore REST,
+guarda cache e mostra estado. Sem rede: usa cache/defaults e
+diz isso. Nunca bloqueia o OS por erro de leitura."""
+import json, os, sys, urllib.request
+URL = ("https://firestore.googleapis.com/v1/projects/pixelcloudarchive/"
+       "databases/(default)/documents/systemFlags/current")
+CACHE = os.path.expanduser("~/.config/cao/flags.json")
+DEFAULTS = {"registos": True, "mensagens": True, "downloads": True,
+            "comunidade": True, "loja": True, "emergencia": False, "aviso": ""}
+def parse(doc):
+    out = dict(DEFAULTS)
+    for k, v in (doc.get("fields") or {}).items():
+        if "booleanValue" in v: out[k] = v["booleanValue"]
+        elif "stringValue" in v: out[k] = v["stringValue"]
+    if out.get("emergencia"):
+        out.update(registos=False, mensagens=False, downloads=False)
+    return out
+def main():
+    flags, origem = None, "servidor"
+    try:
+        with urllib.request.urlopen(URL, timeout=5) as r:
+            flags = parse(json.load(r))
+        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+        json.dump(flags, open(CACHE, "w"))
+    except Exception as e:
+        origem = f"cache/defaults (erro: {e})"
+        try: flags = json.load(open(CACHE))
+        except Exception: flags = dict(DEFAULTS)
+    print(json.dumps(flags, ensure_ascii=False, indent=1))
+    print("origem:", origem, file=sys.stderr)
+    if flags.get("emergencia"):
+        print("MODO EMERGENCIA:", flags.get("aviso") or "funcoes congeladas")
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>C_A OS — Painel do Dono</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="app/icons/icon.svg" type="image/svg+xml"></head>
+<body><main><section class="section">
+<h2>Painel do Dono</h2>
+<p class="section-lead">Sem conta: código rotativo (muda a cada 3 dias, só visível na app do Miguel desbloqueada) + aprovação 2FA no device dele. Máximo 2 tentativas por dia.</p>
+<p class="honest-note">Este painel não escreve diretamente: cria um pedido assinado pela prova do código. Quem executa é a app no device emparelhado do Miguel, depois de ele aprovar. Sem essa aprovação, nada muda — não é uma backdoor.</p>
+<div class="admin-panel">
+<label>Código rotativo <input id="pd-codigo" type="password" autocomplete="off" placeholder="XXXX-XXXX-XXXX"></label>
+<label>Ação <select id="pd-acao">
+<option value="flag:registos">Registos ligar/desligar</option>
+<option value="flag:mensagens">Mensagens ligar/desligar</option>
+<option value="flag:downloads">Downloads ligar/desligar</option>
+<option value="flag:comunidade">Comunidade ligar/desligar</option>
+<option value="flag:loja">Loja ligar/desligar</option>
+<option value="emergencia">Modo emergência</option>
+</select></label>
+<label>Valor <select id="pd-valor"><option value="false">Desligar / ativar emergência</option><option value="true">Ligar / terminar emergência</option></select></label>
+<label id="pd-conf-wrap" hidden>Confirmação emergência (escreve EMERGENCIA) <input id="pd-conf" autocomplete="off"></label>
+<button class="button button-primary" id="pd-enviar">Enviar pedido para aprovação 2FA</button>
+<p id="pd-estado" role="status"></p>
+<h3>Estado atual / stats</h3><pre id="pd-stats">A ler…</pre>
+</div></section></main>
+<script type="module" src="painel-dono.js"></script>
+</body></html>

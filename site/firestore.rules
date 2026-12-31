@@ -1305,6 +1305,10 @@ service cloud.firestore {
       // writes it; the OS reads it at sign-in and sync, the site
       // reads it when the session starts. Not even the admin may
       // read or change another user's language.
+      match /settings/ownerPanel {
+        allow read, create, update, delete: if isOwner(userId);
+      }
+
       match /settings/preferences {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && validPreferences();
@@ -1861,6 +1865,37 @@ service cloud.firestore {
           && pollActive(pollId) && validPollVote(pollId);
         allow delete: if isOwner(voteUid) && pollActive(pollId);
       }
+    }
+
+    // Painel do Dono sem conta (27.12.60): flags publicas de
+    // leitura, escritas SO pelo admin (a app no device dele,
+    // apos codigo rotativo + aprovacao 2FA). Pedidos podem ser
+    // criados sem conta mas nao executam nada: so o admin lista,
+    // atualiza estado e escreve auditoria. Codigo nunca aqui.
+    match /systemFlags/current {
+      allow get: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['registos','mensagens','downloads','comunidade','loja','emergencia','aviso','atualizadoEm'])
+        && request.resource.data.registos is bool
+        && request.resource.data.mensagens is bool
+        && request.resource.data.downloads is bool
+        && request.resource.data.comunidade is bool
+        && request.resource.data.loja is bool
+        && request.resource.data.emergencia is bool
+        && request.resource.data.aviso is string
+        && request.resource.data.aviso.size() <= 280;
+    }
+    match /ownerPanelRequests/{requestId} {
+      allow get: if true;
+      allow list, update, delete: if isAdmin();
+      allow create: if request.resource.data.keys().hasOnly(['prova','acao','estado','criadoEm'])
+        && request.resource.data.prova is string
+        && request.resource.data.prova.matches('^[0-9a-f]{64}$')
+        && request.resource.data.acao is map
+        && request.resource.data.estado == 'pendente';
+    }
+    match /ownerPanelAudit/{entryId} {
+      allow read, create: if isAdmin();
     }
 
     // Distintivos (31 dez 2026): badges/{uid} escrito/apagado
