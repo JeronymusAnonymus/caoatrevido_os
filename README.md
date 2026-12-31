@@ -3,7 +3,7 @@
 A free, bootable Linux operating system by **C_A Studios**
 (Cao_Atrevido), honestly based on **Debian 13**.
 
-- **Current version: 27.12.55 build 124** (downloadable ISO: 27.12.55 build 124) —
+- **Downloadable ISO: 27.12.63 build 132** (the update channel may be newer; after installing, C_A Update brings you current) —
   ISO designed to boot with **Secure Boot on** (Microsoft-signed shim +
   Debian-signed GRUB). **Beta: real-PC USB boot still being tested —
   testers wanted.**
