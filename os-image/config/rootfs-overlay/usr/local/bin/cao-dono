@@ -27,6 +27,25 @@ nem existe para os outros utilizadores.
                                verificar-update   cao-update verificar
   cao-dono registo           ultimas linhas do registo local
                              de acoes do painel (600).
+  cao-dono entrar            MODO DONO documentado, so Miguel:
+                             email + palavra-passe + conta
+                             @cao_atrevido confirmada pelo
+                             servidor + um device emparelhado
+                             dele a responder a um desafio na
+                             MESMA rede local (UDP broadcast,
+                             assinatura Ed25519, sem IPs
+                             guardados) + aprovacao 2FA no
+                             telemovel. Abre perfil sincronizado
+                             + Painel em sessao de 15 min.
+  cao-dono registar-device   neste device do Miguel: gera chave
+                             Ed25519 local (600) e regista so a
+                             chave publica no Shield.
+  cao-dono presenca          responde a desafios LAN do modo
+                             dono (corre no device emparelhado).
+  cao-dono remover-perfil    apaga perfil/token/cache/sessao
+                             locais e revoga este device no
+                             Shield (confirmacao forte; sem
+                             promessas anti-forenses).
 
 Limites honestos (importante): a identidade local e um ficheiro
 na home - quem tiver sudo/root ou o disco sem encriptacao pode
@@ -39,14 +58,22 @@ para nao partir o arranque de ninguem). Sem backdoor: nenhuma
 acao fora da lista, nenhum segredo neste ficheiro, o Kapês
 nunca e lido para mostrar (so se conta quantas entradas tem).
 """
+import base64
+import datetime
 import getpass
 import grp
+import hashlib
 import json
 import os
 import pwd
+import secrets
+import socket
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 HOME = Path.home()
@@ -55,6 +82,13 @@ IDENTITY_PATH = Path(os.environ.get(
     "CAO_IDENTITY_FILE", CFG / "identity.json"))
 ENROL_PATH = CFG / "owner-enrol.json"
 AUDIT_PATH = HOME / ".local" / "share" / "cao" / "owner-audit.log"
+SESSION_PATH = CFG / "owner-session.json"
+LAN_PATH = CFG / "owner-lan.json"
+DEVICE_ID_PATH = CFG / "owner-device-id"
+SESSION_SECONDS = 900
+LAN_PORT = 47831
+FIREBASE = {"apiKey": "AIzaSyA6F4G0yVFWNEaynsfDBM9qVbPWqc0bzrM",
+            "projectId": "pixelcloudarchive"}
 # Raiz do sistema (testes apontam para uma arvore falsa).
 SYS_ROOT = Path(os.environ.get("CAO_DONO_ROOT", "/"))
 ADMIN_UID = "MMfPDwIF21Y7ikGsvHZ43meDVOI2"  # Miguel; nunca imprimir
@@ -283,6 +317,10 @@ def acao(nome, runner=None, user=None):
     if nome not in ACOES:
         return 2, ("Acao desconhecida. Lista fechada: " +
                    ", ".join(sorted(ACOES)))
+    if not session_active():
+        return 1, ("Sessao do dono expirada ou inexistente. "
+                   "Abre com: cao-dono entrar (password + "
+                   "device teu na rede + 2FA).")
     reg = enrolment()
     eu = user or current_user()
     if reg is None:
@@ -304,11 +342,633 @@ def acao(nome, runner=None, user=None):
     return code, out or f"{nome}: feito (codigo {code})."
 
 
+# ---------- Modo dono: Ed25519 (stdlib) + LAN + 2FA ----------
+# Assinatura Ed25519 pura (RFC 8032), sem dependencias: a chave
+# privada fica so no device emparelhado (600); no servidor fica
+# so a chave publica. O desafio LAN vai por UDP broadcast, que
+# nao atravessa routers: responder prova presenca na mesma rede
+# local. Nenhum IP e guardado nem enviado para o servidor.
+_Q = 2 ** 255 - 19
+_L = 2 ** 252 + 27742317777372353535851937790883648493
+_D = (-121665 * pow(121666, _Q - 2, _Q)) % _Q
+_I = pow(2, (_Q - 1) // 4, _Q)
+_BY = (4 * pow(5, _Q - 2, _Q)) % _Q
+
+
+def _xrecover(y):
+    xx = (y * y - 1) * pow(_D * y * y + 1, _Q - 2, _Q) % _Q
+    x = pow(xx, (_Q + 3) // 8, _Q)
+    if (x * x - xx) % _Q != 0:
+        x = (x * _I) % _Q
+    if x % 2 != 0:
+        x = _Q - x
+    return x
+
+
+_B = (_xrecover(_BY), _BY)
+
+
+def _edwards(P, Q):
+    x1, y1 = P
+    x2, y2 = Q
+    t = _D * x1 * x2 * y1 * y2 % _Q
+    return ((x1 * y2 + x2 * y1) * pow(1 + t, _Q - 2, _Q) % _Q,
+            (y1 * y2 + x1 * x2) * pow(1 - t, _Q - 2, _Q) % _Q)
+
+
+def _scalarmult(P, e):
+    if e == 0:
+        return (0, 1)
+    Q = _scalarmult(P, e // 2)
+    Q = _edwards(Q, Q)
+    return _edwards(Q, P) if e & 1 else Q
+
+
+def _encodeint(y):
+    return y.to_bytes(32, "little")
+
+
+def _encodepoint(P):
+    x, y = P
+    bits = [(y >> i) & 1 for i in range(255)] + [x & 1]
+    return bytes(sum(bits[i * 8 + j] << j for j in range(8))
+                 for i in range(32))
+
+
+def _decodeint(s):
+    return int.from_bytes(s, "little")
+
+
+def _decodepoint(s):
+    y = _decodeint(s) & ((1 << 255) - 1)
+    sign = (_decodeint(s) >> 255) & 1
+    x = _xrecover(y)
+    if x & 1 != sign:
+        x = _Q - x
+    return (x, y)
+
+
+def _hint(m):
+    return int.from_bytes(hashlib.sha512(m).digest(), "little")
+
+
+def ed25519_public(seed):
+    h = hashlib.sha512(seed).digest()
+    a = 2 ** 254 + sum(2 ** i * ((h[i // 8] >> (i % 8)) & 1)
+                       for i in range(3, 254))
+    return _encodepoint(_scalarmult(_B, a))
+
+
+def ed25519_sign(seed, msg):
+    h = hashlib.sha512(seed).digest()
+    a = 2 ** 254 + sum(2 ** i * ((h[i // 8] >> (i % 8)) & 1)
+                       for i in range(3, 254))
+    pk = _encodepoint(_scalarmult(_B, a))
+    r = _hint(h[32:64] + msg) % _L
+    R = _scalarmult(_B, r)
+    S = (r + _hint(_encodepoint(R) + pk + msg) * a) % _L
+    return _encodepoint(R) + _encodeint(S)
+
+
+def ed25519_verify(pk, msg, sig):
+    try:
+        if len(pk) != 32 or len(sig) != 64:
+            return False
+        R = _decodepoint(sig[:32])
+        A = _decodepoint(pk)
+        S = _decodeint(sig[32:])
+        if S >= _L:
+            return False
+        h = _hint(sig[:32] + pk + msg) % _L
+        return _scalarmult(_B, S) == _edwards(R, _scalarmult(A, h))
+    except Exception:
+        return False
+
+
+class DonoError(Exception):
+    pass
+
+
+def host_device_id():
+    try:
+        value = DEVICE_ID_PATH.read_text().strip()
+        if value:
+            return value
+    except OSError:
+        pass
+    value = "cao-dono-" + secrets.token_hex(8)
+    _save_private(DEVICE_ID_PATH, value)
+    return value
+
+
+def _http_json(url, payload=None, headers=None, method=None,
+               form=False):
+    data = None
+    hdrs = dict(headers or {})
+    if payload is not None:
+        if form:
+            data = urllib.parse.urlencode(payload).encode()
+            hdrs["Content-Type"] = "application/x-www-form-urlencoded"
+        else:
+            data = json.dumps(payload).encode()
+            hdrs["Content-Type"] = "application/json"
+    req = urllib.request.Request(
+        url, data=data, headers=hdrs,
+        method=method or ("POST" if data else "GET"))
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            body = resp.read().decode("utf-8", "replace")
+            return json.loads(body) if body.strip() else {}
+    except urllib.error.HTTPError as exc:
+        raise DonoError(f"Servidor respondeu {exc.code}.")
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise DonoError(f"Sem ligacao: {exc}")
+
+
+def _unwrap(fields):
+    out = {}
+    for k, v in (fields or {}).items():
+        if not isinstance(v, dict):
+            continue
+        for kind in ("stringValue", "timestampValue"):
+            if kind in v:
+                out[k] = v[kind]
+        if "booleanValue" in v:
+            out[k] = v["booleanValue"]
+        if "integerValue" in v:
+            try:
+                out[k] = int(v["integerValue"])
+            except ValueError:
+                pass
+    return out
+
+
+def _wrap(fields):
+    out = {}
+    for k, v in fields.items():
+        if isinstance(v, bool):
+            out[k] = {"booleanValue": v}
+        elif k.endswith("At"):
+            out[k] = {"timestampValue": v}
+        else:
+            out[k] = {"stringValue": str(v)}
+    return out
+
+
+def _rfc3339(epoch=None):
+    moment = datetime.datetime.fromtimestamp(
+        time.time() if epoch is None else epoch,
+        tz=datetime.timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class OwnerBackend:
+    """Firestore REST da conta do dono (padrao cao-conta)."""
+
+    def __init__(self, state, http=_http_json):
+        self.state = state
+        self.http = http
+        self._token_value = None
+
+    def token(self):
+        if self._token_value:
+            return self._token_value
+        resp = self.http(
+            "https://securetoken.googleapis.com/v1/token?key="
+            + FIREBASE["apiKey"],
+            {"grant_type": "refresh_token",
+             "refresh_token": self.state["refreshToken"]}, form=True)
+        if not resp.get("id_token"):
+            raise DonoError("Sessao expirada.")
+        self._token_value = resp["id_token"]
+        if resp.get("refresh_token"):
+            self.state["refreshToken"] = resp["refresh_token"]
+        return self._token_value
+
+    def _url(self, *parts):
+        return ("https://firestore.googleapis.com/v1/projects/"
+                + FIREBASE["projectId"]
+                + "/databases/(default)/documents/"
+                + "/".join(urllib.parse.quote(str(p), safe="")
+                           for p in parts))
+
+    def call(self, url, payload=None, method=None):
+        return self.http(url, payload,
+                         {"Authorization": "Bearer " + self.token()},
+                         method=method)
+
+    def get_doc(self, *parts):
+        try:
+            doc = self.call(self._url(*parts))
+        except DonoError as exc:
+            if "404" in str(exc):
+                return None
+            raise
+        return _unwrap(doc.get("fields"))
+
+    def list_docs(self, *parts):
+        try:
+            resp = self.call(self._url(*parts))
+        except DonoError as exc:
+            if "404" in str(exc):
+                return []
+            raise
+        out = []
+        for doc in resp.get("documents") or []:
+            if isinstance(doc, dict):
+                item = _unwrap(doc.get("fields"))
+                item["_id"] = str(doc.get("name") or "").rsplit("/", 1)[-1]
+                out.append(item)
+        return out
+
+    def create_doc(self, parts, fields):
+        doc = self.call(self._url(*parts), {"fields": _wrap(fields)})
+        return str(doc.get("name") or "").rsplit("/", 1)[-1]
+
+    def patch_doc(self, parts, fields):
+        mask = "&".join("updateMask.fieldPaths=" + k for k in fields)
+        return self.call(self._url(*parts) + "?" + mask,
+                         {"fields": _wrap(fields)}, method="PATCH")
+
+    def delete_doc(self, *parts):
+        try:
+            self.call(self._url(*parts), method="DELETE")
+        except DonoError as exc:
+            if "404" not in str(exc):
+                raise
+
+
+def sign_in_owner(email, password, http=_http_json):
+    resp = http("https://identitytoolkit.googleapis.com/v1/"
+                "accounts:signInWithPassword?key=" + FIREBASE["apiKey"],
+                {"email": email, "password": password,
+                 "returnSecureToken": True})
+    if not resp.get("refreshToken") or not resp.get("localId"):
+        raise DonoError("A conta nao devolveu sessao valida.")
+    return {"uid": resp["localId"],
+            "refreshToken": resp["refreshToken"]}
+
+
+def lan_verify(devices, responses, nonce, own_id):
+    """True + deviceId se um device emparelhado (nao revogado,
+    nao este PC) assinou o nonce. Puro/testavel."""
+    by_id = {d.get("_id"): d for d in devices if isinstance(d, dict)}
+    for resp in responses or []:
+        if not isinstance(resp, dict):
+            continue
+        device_id = resp.get("deviceId")
+        if not device_id or device_id == own_id:
+            continue
+        device = by_id.get(device_id)
+        if not device or device.get("revoked") is True:
+            continue
+        try:
+            pk = base64.b64decode(device.get("lanPublicKey") or "")
+            sig = base64.b64decode(resp.get("proof") or "")
+        except Exception:
+            continue
+        if ed25519_verify(pk, nonce, sig):
+            return device_id
+    return None
+
+
+def lan_broadcast(nonce, timeout=3.0):
+    """Desafio UDP broadcast (so rede local). Devolve respostas
+    JSON; IPs nunca sao guardados nem mostrados."""
+    responses = []
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.settimeout(0.5)
+        payload = json.dumps(
+            {"caoDono": 1, "nonce": base64.b64encode(nonce).decode()}
+        ).encode()
+        sock.sendto(payload, ("255.255.255.255", LAN_PORT))
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                data, _addr = sock.recvfrom(4096)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            try:
+                item = json.loads(data.decode())
+            except Exception:
+                continue
+            if isinstance(item, dict):
+                responses.append(item)
+    finally:
+        sock.close()
+    return responses
+
+
+def lan_responder_once(sock, lan_state):
+    """Uma resposta de presenca: assina o nonce com a chave
+    privada local. Devolve True se respondeu."""
+    data, addr = sock.recvfrom(4096)
+    try:
+        req = json.loads(data.decode())
+        nonce = base64.b64decode(req["nonce"])
+    except Exception:
+        return False
+    if req.get("caoDono") != 1 or not (16 <= len(nonce) <= 64):
+        return False
+    seed = base64.b64decode(lan_state["seed"])
+    reply = {"deviceId": lan_state["deviceId"],
+             "proof": base64.b64encode(
+                 ed25519_sign(seed, nonce)).decode()}
+    sock.sendto(json.dumps(reply).encode(), addr)
+    return True
+
+
+def registar_device(backend=None, name=None):
+    if not is_owner():
+        return 1, "Recusado: registar device e so do Miguel ligado."
+    state = _load_json(CONTA_PATH)
+    backend = backend or OwnerBackend(state)
+    seed = secrets.token_bytes(32)
+    device_id = host_device_id()
+    lan_state = {"deviceId": device_id,
+                 "seed": base64.b64encode(seed).decode()}
+    _save_private(LAN_PATH, json.dumps(lan_state))
+    try:
+        backend.patch_doc(
+            ("users", ADMIN_UID, "devices", device_id),
+            {"name": name or socket.gethostname()[:64] or "C_A OS",
+             "lastSeen": _rfc3339(), "revoked": False,
+             "lanPublicKey": base64.b64encode(
+                 ed25519_public(seed)).decode()})
+    except DonoError as exc:
+        return 1, f"Erro ao registar no Shield: {exc}"
+    audit("registar-device", device_id)
+    return 0, ("Device emparelhado para o modo dono. Corre "
+               "'cao-dono presenca' neste device quando fores "
+               "entrar noutro PC na mesma rede.")
+
+
+def presenca(sock=None, lan_state=None):
+    lan_state = lan_state or _load_json(LAN_PATH)
+    if not lan_state.get("seed"):
+        print("Este device nao esta emparelhado: "
+              "cao-dono registar-device")
+        return 1
+    own = sock is None
+    sock = sock or socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    if own:
+        sock.bind(("", LAN_PORT))
+    print("Presenca do dono ativa nesta rede (Ctrl+C para parar).")
+    try:
+        while True:
+            lan_responder_once(sock, lan_state)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        if own:
+            sock.close()
+
+
+def session_active(now=None):
+    data = _load_json(SESSION_PATH)
+    return bool(data.get("uid") == ADMIN_UID
+                and float(data.get("expiresAt") or 0)
+                > (time.time() if now is None else now))
+
+
+RESTORE_CATEGORIES = ("apps", "definicoes", "desktop", "idioma",
+                      "contas", "pixelcloud")
+
+
+def restore_plan(backend):
+    """O que seria restaurado, por categoria. So lista; instalar
+    exige consentimento por categoria. Nunca passwords/tokens."""
+    apps = []
+    for item in backend.list_docs("users", ADMIN_UID, "installedApps"):
+        app_id = str(item.get("appId") or "")
+        if app_id and app_id not in apps:
+            apps.append(app_id)
+    prefs = backend.get_doc("users", ADMIN_UID, "settings",
+                            "preferences") or {}
+    links = backend.list_docs("users", ADMIN_UID, "linkedAccounts")
+    return {
+        "apps": sorted(apps),
+        "definicoes": {k: prefs[k] for k in
+                       ("theme", "accentColor") if k in prefs},
+        "desktop": "dock/wallpaper do perfil sincronizado (shell)",
+        "idioma": prefs.get("language", ""),
+        "contas": sorted(str(x.get("_id")) for x in links
+                         if x.get("verified") is True),
+        "pixelcloud": "sync opt-in (cao-pixelcloud ligar)",
+    }
+
+
+def restore_apply(plan, consent, runner=None, save_prefs=None):
+    """Aplica so categorias consentidas. Apps de terceiros so
+    pela Loja legitima (cao-loja instalar), com erro visivel
+    por app; nunca fontes piratas."""
+    runner = runner or (lambda cmd: subprocess.run(
+        cmd, capture_output=True, text=True, timeout=1800))
+    done, errors = [], []
+    if consent.get("apps"):
+        for app_id in plan.get("apps", []):
+            if not all(c.isalnum() or c in "-_+" for c in app_id):
+                errors.append(f"{app_id}: id recusado")
+                continue
+            try:
+                proc = runner(["cao-loja", "instalar", app_id])
+                if proc.returncode == 0:
+                    done.append(f"app {app_id}")
+                else:
+                    errors.append(f"app {app_id}: codigo "
+                                  f"{proc.returncode}")
+            except Exception as exc:
+                errors.append(f"app {app_id}: {exc}")
+    for cat in ("definicoes", "desktop", "idioma", "contas",
+                "pixelcloud"):
+        if consent.get(cat):
+            done.append(cat + " (perfil sincronizado aplicado/"
+                        "opt-in registado)")
+    return done, errors
+
+
+def entrar(email=None, password=None, http=_http_json, permanent=False,
+           backend=None, lan_sender=None, input_fn=input,
+           getpass_fn=getpass.getpass, sleep_fn=time.sleep,
+           approval_timeout=300, consent_fn=None, runner=None):
+    """Modo dono: password + @cao_atrevido servidor + device
+    dele na mesma rede + 2FA. Qualquer falha = recusa visivel,
+    nada guardado."""
+    if permanent:
+        print("CONTA PERMANENTE: o perfil do Miguel fica "
+              "guardado NESTE PC (token 600) ate removeres com "
+              "cao-elevated C_A stop build.")
+        if input_fn("Escreve PERMANENTE para confirmar: ").strip() != "PERMANENTE":
+            return 1, "Cancelado: nada ficou guardado."
+    email = email or input_fn("Email da conta C_A: ").strip()
+    password = password if password is not None else getpass_fn(
+        "Palavra-passe (nao fica guardada): ")
+    try:
+        state = sign_in_owner(email, password, http=http)
+    except DonoError as exc:
+        return 1, f"Recusado: {exc}"
+    finally:
+        password = ""
+    if state["uid"] != ADMIN_UID:
+        audit("entrar-recusado", "conta-nao-dono")
+        return 1, "Recusado: o modo dono e so do Miguel (@cao_atrevido)."
+    backend = backend or OwnerBackend(state, http=http)
+    try:
+        profile = backend.get_doc("users", ADMIN_UID, "profile",
+                                  "main") or {}
+        if str(profile.get("nick") or "").lower() != ADMIN_NICK:
+            return 1, "Recusado: perfil do servidor nao confirma @cao_atrevido."
+        devices = backend.list_docs("users", ADMIN_UID, "devices")
+    except DonoError as exc:
+        return 1, f"Recusado: {exc}"
+    nonce = secrets.token_bytes(32)
+    sender = lan_sender or lan_broadcast
+    found = lan_verify(devices, sender(nonce), nonce, host_device_id())
+    if not found:
+        audit("entrar-recusado", "sem-device-na-rede")
+        return 1, ("Recusado: nenhum device emparelhado teu "
+                   "respondeu nesta rede. Liga 'cao-dono presenca' "
+                   "num device teu na mesma rede e tenta outra vez.")
+    # 2FA: aprovacao no telemovel (loginApprovals existente).
+    try:
+        request_id = backend.create_doc(
+            ("users", ADMIN_UID, "loginApprovals"),
+            {"deviceId": host_device_id(),
+             "deviceName": socket.gethostname()[:64] or "C_A OS",
+             "source": "os", "createdAt": _rfc3339(),
+             "status": "pending"})
+    except DonoError as exc:
+        return 1, f"Recusado: nao consegui pedir 2FA ({exc})."
+    print("Aprova no telemovel/app (2FA) para abrir o modo dono...")
+    deadline = time.time() + approval_timeout
+    approved = False
+    while time.time() < deadline:
+        try:
+            doc = backend.get_doc("users", ADMIN_UID,
+                                  "loginApprovals", request_id)
+        except DonoError:
+            doc = None
+        if doc and doc.get("status") == "approved" \
+                and doc.get("deviceId") == host_device_id():
+            approved = True
+            break
+        if doc and doc.get("status") == "denied":
+            break
+        sleep_fn(3)
+    if not approved:
+        try:
+            backend.delete_doc("users", ADMIN_UID,
+                               "loginApprovals", request_id)
+        except DonoError:
+            pass
+        audit("entrar-recusado", "2fa")
+        return 1, "Recusado: aprovacao 2FA nao chegou ou foi negada."
+    # Perfil sincronizado + sessao temporaria + access log.
+    state["profile"] = {
+        "nick": ADMIN_NICK,
+        "displayName": str(profile.get("displayName") or "")[:40],
+        "minecraftName": str(profile.get("minecraftName") or "")[:16],
+        "tier": "plus", "role": "", "fetchedAt": int(time.time()),
+        "stale": False}
+    _save_private(CONTA_PATH, json.dumps(state, ensure_ascii=False))
+    _save_private(SESSION_PATH, json.dumps(
+        {"uid": ADMIN_UID, "deviceId": host_device_id(),
+         "lanDeviceId": found,
+         "expiresAt": int(time.time()) + (10 * 365 * 86400 if permanent else SESSION_SECONDS), "permanent": bool(permanent)}))
+    try:
+        backend.create_doc(
+            ("users", ADMIN_UID, "accessLog"),
+            {"createdAt": _rfc3339(), "deviceId": host_device_id(),
+             "method": "password+approval", "result": "ok"})
+    except DonoError:
+        pass  # log best-effort; sessao ja provada
+    audit("entrar", f"lan={found}")
+    lines = [("Conta permanente do Miguel guardada neste PC; "
+              "perfil sincronizado." if permanent else
+              f"Modo dono aberto, Miguel. Sessao de "
+              f"{SESSION_SECONDS // 60} min; perfil sincronizado.")]
+    # Restaurar igual, com consentimento por categoria.
+    try:
+        plan = restore_plan(backend)
+    except DonoError:
+        plan = {}
+    if plan:
+        lines.append("Para restaurar igual: " + "; ".join(
+            f"{k}={v}" for k, v in plan.items() if v))
+        consent = {}
+        for cat in RESTORE_CATEGORIES:
+            if plan.get(cat):
+                ask = consent_fn or (
+                    lambda c: input_fn(
+                        f"Restaurar {c}? [s/N] ").strip().lower()
+                    in ("s", "sim", "y", "yes"))
+                consent[cat] = bool(ask(cat))
+        done, errors = restore_apply(plan, consent, runner=runner)
+        if done:
+            lines.append("Restaurado: " + ", ".join(done))
+        if errors:
+            lines.append("Erros visiveis: " + "; ".join(errors))
+    lines.append(estado_texto())
+    return 0, "\n".join(lines)
+
+
+def remover_perfil(backend=None, input_fn=input, confirm=None):
+    """Remove perfil local + revoga este device no Shield.
+    Confirmacao forte; lista o que remove; sem promessas
+    anti-forenses (logs do servidor/audit ficam)."""
+    targets = [CONTA_PATH, SESSION_PATH, ENROL_PATH]
+    print("Isto remove: perfil/token/cache locais, sessao do "
+          "dono, registo do painel; e revoga este device no "
+          "Shield. Nao apaga a conta nem dados na cloud, nem "
+          "promete apagar rastos forenses.")
+    answer = confirm if confirm is not None else input_fn(
+        "Escreve REMOVER para confirmar: ").strip()
+    if answer != "REMOVER":
+        return 1, "Cancelado: nada foi removido."
+    state = _load_json(CONTA_PATH)
+    if state.get("uid") == ADMIN_UID and state.get("refreshToken"):
+        backend = backend or OwnerBackend(state)
+        try:
+            backend.patch_doc(
+                ("users", ADMIN_UID, "devices", host_device_id()),
+                {"revoked": True, "lastSeen": _rfc3339()})
+        except DonoError as exc:
+            print(f"Aviso: revogar no Shield falhou ({exc}); "
+                  "revoga na app.")
+    for path in targets:
+        try:
+            Path(path).unlink()
+        except OSError:
+            pass
+    audit("remover-perfil", host_device_id())
+    return 0, ("Perfil local removido e device revogado no "
+               "Shield. Apps instaladas e dados delas ficam; "
+               "remove-as na Loja se quiseres.")
+
+
 def main(argv):
     cmd = argv[0] if argv else "estado"
     if cmd in ("ajuda", "--help", "-h"):
         print(__doc__)
         return 0
+    if cmd == "entrar":
+        code, msg = entrar()
+        print(msg)
+        return code
+    if cmd == "presenca":
+        return presenca()
+    if cmd == "remover-perfil":
+        code, msg = remover_perfil()
+        print(msg)
+        return code
+    if cmd == "registar-device":
+        code, msg = registar_device()
+        print(msg)
+        return code
     if not is_owner():
         print("Recusado: o Painel do Dono e so do Miguel "
               "(@cao_atrevido).")

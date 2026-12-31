@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""cao-elevated - sessao elevada temporaria do C_A (so Miguel).
+
+Sintaxe documentada (definida pelo Miguel, 31 dez 2026):
+  cao-elevated temporary C_A start build
+      Abre o modo dono: temporary = sessao de 15 min;
+      C_A = perfil C_A sincronizado igual (apps incl.
+      terceiros via Loja legitima, definicoes/desktop/
+      idioma, consentimento por categoria); start = comecar;
+      build = construir/restaurar o perfil neste PC.
+      Fechaduras, todas obrigatorias: conta @cao_atrevido
+      confirmada pelo servidor + palavra-passe + um device
+      emparelhado do Miguel a responder na MESMA rede local
+      + aprovacao 2FA no telemovel. Sem uma delas: recusa.
+  cao-elevated C_A start build
+      SEM temporary = conta PERMANENTE do Miguel nesse PC
+      (confirmacao extra PERMANENTE; mesmas fechaduras).
+  cao-elevated temporary C_A stop build
+  cao-elevated C_A stop build
+      Fecha e remove o perfil local (token/cache/sessao),
+      revoga este device no Shield, confirmacao forte.
+  cao-elevated ajuda | help
+      Esta ajuda PT/EN.
+
+EN: temporary = 15-minute session; C_A = synced C_A profile
+restored the same; start/stop = open/remove; build = build/
+restore the profile on this PC. Owner only (@cao_atrevido +
+password + his paired device on the same LAN + phone 2FA).
+No secret command, no backdoor: listed in the update notes.
+"""
+import importlib.util
+import sys
+from pathlib import Path
+
+
+def _load_dono():
+    here = Path(__file__).resolve().parent
+    spec = importlib.util.spec_from_loader("cao_dono", loader=None)
+    mod = importlib.util.module_from_spec(spec)
+    exec(compile((here / "cao-dono").read_text(), "cao-dono",
+                 "exec"), mod.__dict__)
+    return mod
+
+
+def main(argv):
+    if argv in (["ajuda"], ["help"], ["--help"], ["-h"], []):
+        print(__doc__)
+        return 0
+    dono = _load_dono()
+    if argv == ["temporary", "C_A", "start", "build"]:
+        code, msg = dono.entrar()
+        print(msg)
+        return code
+    if argv == ["C_A", "start", "build"]:
+        code, msg = dono.entrar(permanent=True)
+        print(msg)
+        return code
+    if argv in (["temporary", "C_A", "stop", "build"],
+                ["C_A", "stop", "build"]):
+        code, msg = dono.remover_perfil()
+        print(msg)
+        return code
+    print("Uso: cao-elevated temporary C_A start build\n"
+          "     cao-elevated C_A start build (permanente)\n"
+          "     cao-elevated temporary C_A stop build\n"
+          "     cao-elevated ajuda")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

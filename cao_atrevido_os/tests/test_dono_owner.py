@@ -33,6 +33,9 @@ class DonoTest(unittest.TestCase):
         self.d.CONTA_PATH = cfg / "conta.json"
         self.d.ENROL_PATH = cfg / "owner-enrol.json"
         self.d.AUDIT_PATH = home / ".local/share/cao/owner-audit.log"
+        self.d.SESSION_PATH = cfg / "owner-session.json"
+        self.d.LAN_PATH = cfg / "owner-lan.json"
+        self.d.DEVICE_ID_PATH = cfg / "owner-device-id"
         sysroot = home / "sysroot"
         (sysroot / "etc/sudoers.d").mkdir(parents=True)
         (sysroot / "etc/sudoers.d/cao").write_text(
@@ -116,6 +119,10 @@ class DonoTest(unittest.TestCase):
         self.assertEqual(chamadas, [])
         code, _ = self.d.registar(user="cao")
         self.assertEqual(code, 0)
+        import time as _t
+        self.d.SESSION_PATH.write_text(json.dumps(
+            {"uid": self.d.ADMIN_UID,
+             "expiresAt": int(_t.time()) + 600}))
         modo = stat.S_IMODE(os.stat(self.d.ENROL_PATH).st_mode)
         self.assertEqual(modo, 0o600)
         # Outra conta Linux com a identidade copiada: recusado.

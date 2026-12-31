@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.58",
-  "build": 127
+  "versao": "27.12.59",
+  "build": 128
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.59",
+   "build": 128,
+   "titulo": "Versao 27.12.59 - Modo dono cao-elevated: password + device na rede + 2FA, perfil igual",
+   "descricao": "Modo dono documentado, so do Miguel: cao-elevated temporary C_A start build abre sessao elevada temporaria de 15 min; sem temporary (cao-elevated C_A start build) fica conta permanente nesse PC, com confirmacao extra PERMANENTE e as mesmas fechaduras em qualquer C_A OS com todas as fechaduras - conta @cao_atrevido confirmada pelo servidor, palavra-passe (nunca guardada), um device emparelhado dele a responder a desafio assinado Ed25519 na mesma rede local (UDP broadcast, sem IPs guardados; cao-dono registar-device + cao-dono presenca no device dele) e aprovacao 2FA no telemovel. Sem uma fechadura, recusa visivel e nada fica guardado; Designer e outras contas recusam. Ao entrar, perfil sincronizado igual com consentimento por categoria: apps dele incluindo terceiros instaladas so pela Loja legitima (cao-loja, erros visiveis, nunca fontes piratas), definicoes/desktop/dock/wallpaper/idioma, estado das contas ligadas e PixelCloud sync opt-in; passwords/tokens nunca sincronizam. cao-elevated temporary C_A stop build (ou cao-dono remover-perfil) remove perfil/token/cache/sessao locais com confirmacao forte e revoga este device no Shield; apps e dados delas ficam ate remover na Loja, sem promessas anti-forenses. Access log registado. Limites honestos: presenca LAN exige device dele com C_A OS a correr cao-dono presenca na mesma rede (app do telemovel ainda nao responde); teste com conta/device reais em falta; ISO continua 27.12.55 build 124; entra pelo C_A Update (guarda e fecha antes: reinicia no fim).",
+   "titulo_en": "Version 27.12.59 - cao-elevated owner mode: password + device on the network + 2FA, same profile",
+   "descricao_en": "Documented owner mode, Miguel only: cao-elevated temporary C_A start build opens a 15-minute elevated session; without temporary (cao-elevated C_A start build) it stays as a permanent account on that PC, with extra PERMANENTE confirmation and the same locks on any C_A OS with every lock - server-confirmed @cao_atrevido account, password (never stored), one of his paired devices answering an Ed25519-signed challenge on the same local network (UDP broadcast, no IPs stored; cao-dono registar-device + cao-dono presenca on his device) and phone 2FA approval. Missing any lock means a visible refusal and nothing stored; Designer and other accounts are refused. On entry, the same synced profile with per-category consent: his apps including third-party ones installed only via the legitimate Store (cao-loja, visible errors, never pirate sources), settings/desktop/dock/wallpaper/language, linked-account state and opt-in PixelCloud sync; passwords/tokens never sync. cao-elevated temporary C_A stop build (or cao-dono remover-perfil) removes the local profile/token/cache/session with strong confirmation and revokes this device in Shield; apps and their data stay until removed in the Store, no anti-forensic promises. Access log recorded. Honest limits: LAN presence needs his device running C_A OS with cao-dono presenca on the same network (the phone app does not answer yet); real account/device test still owed; ISO stays 27.12.55 build 124; arrives via C_A Update (save and close first: it restarts at the end)."
+  },
   {
    "versao": "27.12.58",
    "build": 127,
