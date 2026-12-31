@@ -30,6 +30,10 @@
   <link rel="canonical" href="https://jeronymusanonymus.github.io/caoatrevido_os/" />
   <link rel="icon" href="app/icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="app/icons/icon-192.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="C_A OS Site" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="C_A OS" />
   <meta property="og:locale" content="pt_PT" />
@@ -139,7 +143,9 @@
         <a class="button button-primary" href="conta.html">Entrar na minha conta</a>
         <a class="button button-ghost" href="https://github.com/JeronymusAnonymus/caoatrevido_os">Ver no GitHub</a>
         <a class="button button-ghost" href="descarregar.html">Descarregar</a>
+        <button class="button button-ghost" id="pwa-install" type="button" hidden>📲 Instalar o site como app</button>
       </div>
+      <p class="muted small" id="pwa-install-hint" hidden>No Safari: toca em Partilhar e depois em «Adicionar ao ecrã principal».</p>
       <ul class="hero-stats" aria-label="Em números">
         <li><strong>89</strong> aplicações na Loja</li>
         <li><strong>24.085</strong> funcionalidades</li>
@@ -740,5 +746,6 @@
     });
   })();
   </script>
+  <script src="pwa.js" defer></script>
 </body>
 </html>

@@ -31,7 +31,7 @@
 // the app at the right tab — there are deliberately no action
 // buttons, because this worker has no Firebase session and
 // must never write anything.
-const CACHE_NAME = "cao-app-v55";
+const CACHE_NAME = "cao-app-v56";
 
 const SHELL_FILES = [
   "./",
@@ -101,7 +101,9 @@ self.addEventListener("activate", (event) => {
       .then((names) =>
         Promise.all(
           names
-            .filter((name) => name !== CACHE_NAME)
+            // Only our own prefix: the site worker (cao-site-*) has
+            // its own cache on this origin and must survive updates.
+            .filter((name) => name.startsWith("cao-app-") && name !== CACHE_NAME)
             .map((name) => caches.delete(name))
         )
       )

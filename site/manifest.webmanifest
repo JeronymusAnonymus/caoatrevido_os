@@ -1,0 +1,81 @@
+{
+  "id": "./index.html",
+  "name": "C_A OS — Site",
+  "short_name": "C_A OS Site",
+  "description": "Site do C_A OS da C_A Studios: descarregar, aplicações, wiki e atualizações. A conta, o Shield e as aprovações 2FA precisam de internet.",
+  "lang": "pt",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1020",
+  "theme_color": "#f97316",
+  "categories": [
+    "utilities",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "app/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "app/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "app/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "app/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "App C_A OS",
+      "short_name": "App",
+      "url": "./app/",
+      "icons": [
+        {
+          "src": "app/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Descarregar",
+      "short_name": "Descarregar",
+      "url": "./descarregar.html",
+      "icons": [
+        {
+          "src": "app/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Wiki",
+      "short_name": "Wiki",
+      "url": "./wiki.html",
+      "icons": [
+        {
+          "src": "app/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

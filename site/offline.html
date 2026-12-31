@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f97316">
+<title>C_A OS — sem internet / offline</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="app/icons/icon-192.png" type="image/png">
+<style>body{font-family:system-ui,sans-serif;background:#0b1020;color:#fff;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}main{max-width:560px;text-align:center}img{width:96px;height:96px;border-radius:24px}a,button{display:inline-block;margin:8px;padding:12px 20px;border-radius:999px;border:0;background:#f97316;color:#fff;font-weight:700;text-decoration:none;cursor:pointer;font-size:1rem}.muted{color:#cbd5e1}</style>
+</head>
+<body><main>
+<img src="app/icons/icon-192.png" alt="">
+<h1>Sem internet / You are offline</h1>
+<p>Estás offline. A página inicial guardada pode abrir, mas a conta, as mensagens, o C_A Shield, as aprovações 2FA e o estado de manutenção precisam de internet — nunca são decididos a partir da cache.</p>
+<p class="muted">You are offline. The saved home page may open, but your account, messages, C_A Shield, 2FA approvals and maintenance status need internet — they are never decided from cache.</p>
+<button type="button" onclick="location.reload()">Tentar outra vez / Try again</button>
+<a href="./index.html">Página inicial / Home</a>
+</main>
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(function(){});</script>
+</body></html>
