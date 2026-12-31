@@ -145,3 +145,73 @@ with tempfile.TemporaryDirectory() as d:
     assert list((base/"dados").iterdir()) == []
     assert (base/"NAO-APAGAR.txt").exists()
 print("test_terminal OK")
+
+# sessao cloud auto-sync: 2 pens, fechar apaga, abrir restaura,
+# lock so-leitura, offline nao apaga, conflito recusado
+with tempfile.TemporaryDirectory() as d:
+    penA, penB = Path(d)/"penA", Path(d)/"penB"
+    for pen in (penA, penB): (pen/"dados").mkdir(parents=True)
+    (penA/"dados"/"cofre.json").write_text("COFRE-A")
+    (penA/"dados"/"nota.txt").write_text("ola cloud")
+    store2 = {}; offline = {"on": False}
+    def fake2(method, url, body=None, token=None):
+        if offline["on"]: raise OSError("sem rede")
+        assert token == "tok"
+        doc = url.rsplit("/", 1)[1]
+        if method == "PATCH": store2[doc] = body; return 200, {}
+        if method == "GET":
+            return (200, store2[doc]) if doc in store2 else (404, {})
+        return 404, {}
+    def mkterm():
+        x = ct.Terminal(http=fake2, sleep=lambda s: None, now=lambda: 5000)
+        x.session = {"token": "tok", "uid": "uid1", "refresh": "", "email": "a@b.c"}
+        return x
+    ta = mkterm(); assert ta.cloud_open("274915", base=penA)
+    assert any(k == "pc-meta-terminal-session" for k in store2)
+    blob = b"".join(_b64.b64decode(v["fields"]["data"]["stringValue"])
+                    for k, v in sorted(store2.items())
+                    if k.startswith("pc-data-terminal-session-"))
+    assert b"COFRE-A" not in blob and b"ola cloud" not in blob  # cifrado
+    # outra pen com sessao aberta: so-leitura, nao apaga nem sincroniza
+    tb = mkterm(); assert tb.cloud_open("274915", base=penB) is False
+    assert tb.cloud["read_only"] and tb.cloud_close(base=penB)
+    # fechar A: sync verificado -> dados locais apagados, unlock
+    (penA/"dados"/"nota.txt").write_text("editado")
+    assert ta.cloud_close(base=penA)
+    assert list((penA/"dados").iterdir()) == []
+    # abrir B: restaura o editado
+    tb2 = mkterm(); assert tb2.cloud_open("274915", base=penB)
+    assert (penB/"dados"/"nota.txt").read_text() == "editado"
+    assert (penB/"dados"/"cofre.json").read_text() == "COFRE-A"
+    # offline ao fechar: NAO apaga, marcador pendente
+    (penB/"dados"/"nota.txt").write_text("offline-edit")
+    offline["on"] = True
+    assert tb2.cloud_close(base=penB) is False
+    assert (penB/"dados"/"nota.txt").read_text() == "offline-edit"
+    assert (penB/".cao-sync-pendente.json").exists()
+    # volta rede: pendente envia primeiro, depois fechar apaga
+    offline["on"] = False
+    tb3 = mkterm(); assert tb3.cloud_open("274915", base=penB)
+    assert not (penB/".cao-sync-pendente.json").exists()
+    assert tb3.cloud_close(base=penB)
+    assert list((penB/"dados").iterdir()) == []
+    # conflito: A restaura, B forca e sincroniza, A tenta fechar
+    ta2 = mkterm(); assert ta2.cloud_open("274915", base=penA)
+    tb4 = mkterm(); assert tb4.cloud_open("274915", base=penB, force=True)
+    (penB/"dados"/"nota.txt").write_text("versao B")
+    assert tb4.cloud_close(base=penB)
+    (penA/"dados"/"nota.txt").write_text("versao A")
+    assert ta2.cloud_close(base=penA) is False  # conflito: nao apaga
+    assert (penA/"dados"/"nota.txt").read_text() == "versao A"
+    # PIN errado nao restaura nem toca local
+    # conflito pendente nao sobrescreve a versao B
+    ta3 = mkterm(); assert ta3.cloud_open("274915", base=penA) is False
+    assert (penA/"dados"/"nota.txt").read_text() == "versao A"
+    (penA/".cao-sync-pendente.json").unlink()
+    tc = mkterm()
+    try:
+        tc.cloud_open("000000", base=penA, force=True)
+        raise AssertionError("PIN cloud errado passou")
+    except ValueError: pass
+    assert (penA/"dados"/"nota.txt").read_text() == "versao A"
+print("test cloud-session OK")

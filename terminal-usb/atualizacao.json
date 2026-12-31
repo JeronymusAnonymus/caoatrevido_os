@@ -1,13 +1,13 @@
 {
-  "versao": "1.3.0",
+  "versao": "1.4.0",
   "data": "2026-12-31",
   "sha256": {
-    "cao_terminal.py": "0b7ba9ebb7e6f4fe521b76118fd30cd28e0037dab961bef3943fa4300b2e942f",
+    "cao_terminal.py": "0e63e32516797f762d1f5312c48fe046cec577d7a9fa96b44ddcc6fddfc27a2e",
     "config-publica.json": "aee39eda2b47de14e391a0bb698f1047e4300507e5526d98d70e5ddf53a3daa8",
     "C_A-Terminal.bat": "1cc7e1070c0050d0fe787c02de87094b887480dea848cab4475defb564c6aa15",
     "C_A-Terminal.command": "48362d4d06b3de176182b1fff07d026f2a7577c75fb173924c61aebb3e1a436a",
-    "GUIA-PEN.txt": "3567d55d65c070ba02b00689795f209413bd19cde9408c6a46176c248db3b851",
-    "test_terminal.py": "1b1f0a1603e26967575bdc1d452194e6ce0da26c820885212a37f89028397140",
-    "versao.json": "f69a5e522bdb5b864adcfc91468cfeff3d0ca752df400bd8c23a6154588a6673"
+    "GUIA-PEN.txt": "6ed66abd23f4b9858aeed31225aa4a8382e8358da1641d776a7cc9578b009073",
+    "test_terminal.py": "854ee2db97f33c9bb4bafae143ac0bfe7c759b150763e5981dc01abdbcc4440e",
+    "versao.json": "b99a4de50b7a2cd3280e29304c6b72659bceb160717677399341bf90cd232851"
   }
 }

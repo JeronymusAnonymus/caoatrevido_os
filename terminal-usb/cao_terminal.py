@@ -7,7 +7,10 @@ iPhone/app). Comandos de dono so para a conta admin e so depois
 de aprovacao. Dados na pen apenas cifrados (cofre PBKDF2 +
 ChaCha20 + HMAC); password nunca guardada; token de sessao so em
 memoria, refresh token so dentro do cofre cifrado e apenas se o
-Miguel optar por sincronizar perfil. Sem autorun. Kapês nao entra
+Miguel optar por sincronizar perfil. Sessao cloud (v1.4): todas
+as pens auto-sync cifrado; ao fechar, sync final verificado e
+so depois apaga dados locais; ao abrir restaura da cloud.
+Sem autorun. Kapês nao entra
 neste pacote.
 """
 import base64, getpass, hashlib, hmac, io, json, os, secrets, shlex, shutil
@@ -22,7 +25,7 @@ FLAG_KEYS = ["registos", "mensagens", "downloads", "comunidade", "loja"]
 # porta com banner honesto. Nunca terceiros/DDoS.
 SITE_KEYS = ["caos", "pixlet", "pixpixelgram", "pixelcloud",
              "launcher", "ca-studios", "pixelcorp", "mirobots"]
-VERSAO = "1.3.0"
+VERSAO = "1.4.0"
 UPDATE_BASE = CFG.get("updateBaseUrl",
     "https://jeronymusanonymus.github.io/caoatrevido_os/downloads/terminal-usb/")
 UPDATE_FILES = ["cao_terminal.py", "config-publica.json", "C_A-Terminal.bat",
@@ -284,7 +287,7 @@ def cao_flush(term, base=BASE, confirmar=None, cloud=None, pin=None):
             elif p.is_dir():
                 shutil.rmtree(p); apagados += 1
     dados.mkdir(exist_ok=True)
-    term.session = None; term.profile = {}
+    term.session = None; term.profile = {}; term.cloud = None
     # auditoria local (fora de dados/, sem segredos)
     try:
         with open(Path(base) / ".cao-flush-audit.log", "a") as fh:
@@ -295,10 +298,280 @@ def cao_flush(term, base=BASE, confirmar=None, cloud=None, pin=None):
     print(f"Flush feito: dados/ limpo ({apagados} item(ns)), sessao terminada.")
     return True
 
+# ---------- sessao cloud auto-sync (v1.4.0) ----------
+# Todas as pens: login 2FA + PIN cloud -> restaura dados/ cifrados
+# da PixelCloud (pc-meta/pc-data-terminal-session), auto-sync apos
+# cada comando, lock entre pens, conflito por SHA. Ao fechar: sync
+# final VERIFICADO e so depois apaga dados/ local. Offline/falha:
+# aviso + marcador pendente, NUNCA apaga antes de sync confirmado.
+CLOUD_ID = "terminal-session"
+CLOUD_LOCK_TTL = 15 * 60 * 1000
+
+def _decrypt_bytes(pin, blob):
+    raw = json.loads(blob)
+    salt = base64.b64decode(raw["salt"]); nonce = base64.b64decode(raw["nonce"])
+    cipher = base64.b64decode(raw["cipher"])
+    key = hashlib.pbkdf2_hmac("sha256", pin.encode(), salt, 310_000, 64)
+    tag = hmac.new(key[32:], salt + nonce + cipher, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(tag, raw["tag"]):
+        raise ValueError("PIN cloud errado ou dados alterados")
+    return _chacha20(key[:32], nonce, cipher)
+
+def _device_id(base):
+    f = Path(base) / ".cao-device-id"
+    try:
+        v = f.read_text().strip()
+        if v: return v
+    except OSError: pass
+    v = "pen-" + secrets.token_hex(6)
+    try: f.write_text(v + "\n")
+    except OSError: pass
+    return v
+
+def _pending_marker(base):
+    return Path(base) / ".cao-sync-pendente.json"
+
+def _bundle_hash(dados):
+    bundle, _ = _bundle_dados(dados)
+    return hashlib.sha256(bundle).hexdigest(), bundle
+
+def _cloud_meta(term):
+    uid, tok = term.session["uid"], term.session["token"]
+    st, got = term.http("GET", _firestore_doc(uid, f"pc-meta-{CLOUD_ID}"), None, tok)
+    if st == 404: return None
+    if st != 200: raise ValueError(f"Cloud recusou leitura ({st})")
+    return (got or {}).get("fields", {})
+
+def _cloud_lock(term, device, force=False):
+    """True se lock e nosso; False se outra pen ativa (nao forcado)."""
+    uid, tok = term.session["uid"], term.session["token"]
+    url = _firestore_doc(uid, "terminal-session-lock")
+    st, got = term.http("GET", url, None, tok)
+    f = (got or {}).get("fields", {}) if st == 200 else {}
+    dono = f.get("device", {}).get("stringValue", "")
+    expira = int(f.get("expiresAt", {}).get("integerValue", "0") or 0)
+    if dono and dono != device and expira > term.now() and not force:
+        return False
+    body = {"fields": {
+        "device": {"stringValue": device},
+        "heartbeat": {"integerValue": str(term.now())},
+        "expiresAt": {"integerValue": str(term.now() + CLOUD_LOCK_TTL)}}}
+    st, _ = term.http("PATCH", url, body, tok)
+    if st != 200: raise ValueError(f"Lock cloud recusado ({st})")
+    return True
+
+def _cloud_unlock(term, device):
+    uid, tok = term.session["uid"], term.session["token"]
+    url = _firestore_doc(uid, "terminal-session-lock")
+    body = {"fields": {"device": {"stringValue": device},
+        "heartbeat": {"integerValue": str(term.now())},
+        "expiresAt": {"integerValue": "0"}}}
+    try: term.http("PATCH", url, body, tok)
+    except Exception: pass
+
+def cloud_upload(term, base=BASE):
+    """Upload cifrado de dados/ + verificacao SHA. Conflito se outra
+    pen sincronizou desde a nossa base. Levanta em falha (nada apaga)."""
+    if not term.session or not term.cloud:
+        raise ValueError("Sessao cloud nao ligada")
+    if term.cloud.get("read_only"):
+        raise ValueError("Outra pen tem a sessao (so leitura) — nao sincronizo")
+    dados = _dados_dir(base); dados.mkdir(exist_ok=True)
+    _, bundle = _bundle_hash(dados)
+    blob = _encrypt_bytes(term.cloud["pin"], bundle)
+    if len(blob) > FLUSH_MAX:
+        raise ValueError("Dados >10 MB (limite PixelCloud) — sync recusado")
+    sha = hashlib.sha256(blob).hexdigest()
+    meta = _cloud_meta(term)
+    atual = meta.get("sha256", {}).get("stringValue") if meta else None
+    if atual and term.cloud.get("base_sha") and atual != term.cloud["base_sha"]:
+        raise ValueError("Conflito: outra pen sincronizou entretanto — "
+                         "fecha sem apagar e reabre para restaurar")
+    if atual == sha:
+        term.cloud["base_sha"] = sha; return sha
+    uid, tok = term.session["uid"], term.session["token"]
+    chunks = [blob[i:i+FLUSH_CHUNK] for i in range(0, len(blob), FLUSH_CHUNK)] or [b""]
+    for i, ch in enumerate(chunks):
+        body = {"fields": {"kind": {"stringValue": "pixelcloud-data"},
+            "fileId": {"stringValue": CLOUD_ID},
+            "index": {"integerValue": str(i)},
+            "data": {"stringValue": base64.b64encode(ch).decode()}}}
+        st, _ = term.http("PATCH", _firestore_doc(uid, f"pc-data-{CLOUD_ID}-{i}"), body, tok)
+        if st != 200: raise ValueError(f"Sync chunk {i} recusado ({st})")
+    meta_body = {"fields": {"kind": {"stringValue": "pixelcloud-meta"},
+        "name": {"stringValue": "cao-terminal-sessao.caenc"},
+        "size": {"integerValue": str(len(blob))},
+        "type": {"stringValue": "application/octet-stream"},
+        "folder": {"stringValue": "terminal-usb"},
+        "chunks": {"integerValue": str(len(chunks))},
+        "uploadedAt": {"integerValue": str(term.now())},
+        "sha256": {"stringValue": sha}, "hash": {"stringValue": sha},
+        "dataId": {"stringValue": CLOUD_ID}, "codec": {"stringValue": "raw"},
+        "storedSize": {"integerValue": str(len(blob))},
+        "syncedBy": {"stringValue": "terminal-usb"}}}
+    st, _ = term.http("PATCH", _firestore_doc(uid, f"pc-meta-{CLOUD_ID}"), meta_body, tok)
+    if st != 200: raise ValueError(f"Sync meta recusado ({st})")
+    # verificar relendo meta + chunks
+    got = _cloud_meta(term)
+    if not got or got.get("sha256", {}).get("stringValue") != sha:
+        raise ValueError("Verificacao sync falhou (meta)")
+    back = bytearray()
+    for i in range(len(chunks)):
+        st, doc = term.http("GET", _firestore_doc(uid, f"pc-data-{CLOUD_ID}-{i}"), None, tok)
+        f = (doc or {}).get("fields", {}) if st == 200 else {}
+        try: back += base64.b64decode(f["data"]["stringValue"])
+        except Exception: raise ValueError(f"Verificacao sync falhou (chunk {i})")
+    if hashlib.sha256(bytes(back)).hexdigest() != sha:
+        raise ValueError("Verificacao sync falhou (SHA)")
+    term.cloud["base_sha"] = sha
+    term.cloud["dirty_hash"] = _bundle_hash(dados)[0]
+    try: _pending_marker(base).unlink()
+    except OSError: pass
+    return sha
+
+
+def _cloud_verify_pin(term):
+    """Confirma PIN decifrando a sessao cloud atual (sem tocar local)."""
+    meta = _cloud_meta(term)
+    if not meta: return
+    n = int(meta.get("chunks", {}).get("integerValue", "0") or 0)
+    uid, tok = term.session["uid"], term.session["token"]
+    back = bytearray()
+    for i in range(n):
+        st, doc = term.http("GET", _firestore_doc(uid, f"pc-data-{CLOUD_ID}-{i}"), None, tok)
+        f = (doc or {}).get("fields", {}) if st == 200 else {}
+        try: back += base64.b64decode(f["data"]["stringValue"])
+        except Exception: raise ValueError(f"Download sessao falhou (chunk {i})")
+    _decrypt_bytes(term.cloud["pin"], bytes(back))  # levanta se PIN errado
+
+def cloud_restore(term, base=BASE):
+    """Descarrega+decifra para dados/. False se ainda nao ha sessao
+    cloud. So substitui local depois de decifrar com sucesso."""
+    meta = _cloud_meta(term)
+    if not meta: return False
+    sha = meta.get("sha256", {}).get("stringValue", "")
+    n = int(meta.get("chunks", {}).get("integerValue", "0") or 0)
+    uid, tok = term.session["uid"], term.session["token"]
+    back = bytearray()
+    for i in range(n):
+        st, doc = term.http("GET", _firestore_doc(uid, f"pc-data-{CLOUD_ID}-{i}"), None, tok)
+        f = (doc or {}).get("fields", {}) if st == 200 else {}
+        try: back += base64.b64decode(f["data"]["stringValue"])
+        except Exception: raise ValueError(f"Download sessao falhou (chunk {i})")
+    if hashlib.sha256(bytes(back)).hexdigest() != sha:
+        raise ValueError("Sessao cloud corrompida (SHA) — local intacto")
+    bundle = _decrypt_bytes(term.cloud["pin"], bytes(back))
+    dados = _dados_dir(base)
+    tmp = Path(base) / "dados-restaurar-tmp"
+    if tmp.exists(): shutil.rmtree(tmp)
+    tmp.mkdir()
+    total = 0
+    with zipfile.ZipFile(io.BytesIO(bundle)) as z:
+        for info in z.infolist():
+            nome = info.filename
+            if nome.startswith("/") or ".." in Path(nome).parts:
+                shutil.rmtree(tmp); raise ValueError("Sessao cloud com caminho invalido")
+            total += info.file_size
+            if total > FLUSH_MAX:
+                shutil.rmtree(tmp); raise ValueError("Sessao cloud demasiado grande")
+            z.extract(info, tmp)
+    # swap so agora
+    if dados.exists(): shutil.rmtree(dados)
+    tmp.rename(dados)
+    term.cloud["base_sha"] = sha
+    term.cloud["dirty_hash"] = _bundle_hash(dados)[0]
+    return True
+
+def _apagar_dados_local(base):
+    dados = _dados_dir(base)
+    if dados.exists():
+        for p in sorted(dados.iterdir()):
+            if p.is_symlink() or p.is_file(): p.unlink()
+            elif p.is_dir(): shutil.rmtree(p)
+    dados.mkdir(exist_ok=True)
+
+
 class Terminal:
     def __init__(self, http=http_json, sleep=time.sleep, now=lambda: int(time.time()*1000)):
         self.http, self.sleep, self.now = http, sleep, now
-        self.session = None; self.profile = {}
+        self.session = None; self.profile = {}; self.cloud = None
+
+
+    def cloud_open(self, pin, base=BASE, force=False):
+        """Liga sessao cloud: lock, pendente primeiro, restaura."""
+        if len(pin) < 6: raise ValueError("PIN cloud curto (6+)")
+        device = _device_id(base)
+        self.cloud = {"pin": pin, "device": device, "base_sha": None,
+                      "dirty_hash": None, "read_only": False}
+        if not _cloud_lock(self, device, force=force):
+            self.cloud["read_only"] = True
+            print("AVISO: outra pen tem a sessao cloud aberta. "
+                  "Esta fica SO LEITURA (nao sincroniza nem apaga). "
+                  "Fecha a outra ou usa: cao-sync forcar")
+            return False
+        marker = _pending_marker(base)
+        if marker.exists():
+            try: motivo = json.loads(marker.read_text()).get("motivo", "")
+            except Exception: motivo = ""
+            if motivo.startswith("Conflito"):
+                self.cloud["read_only"] = True
+                print("AVISO: conflito pendente — outra pen sincronizou. "
+                      "Local intacto, nada enviado. Guarda copia "
+                      "(cao-flush cloud) e depois cao-sync forcar.")
+                return False
+            print("Sync pendente desta pen — a enviar antes de restaurar…")
+            _cloud_verify_pin(self)  # PIN errado nunca sobrescreve
+            meta = _cloud_meta(self)
+            self.cloud["base_sha"] = meta.get("sha256", {}).get("stringValue") if meta else None
+            cloud_upload(self, base)
+            print("Pendente sincronizado e verificado.")
+            return True
+        if cloud_restore(self, base):
+            print("Sessao cloud restaurada para esta pen.")
+        else:
+            print("Primeira sessao cloud: a enviar dados atuais…")
+            cloud_upload(self, base)
+        return True
+
+    def cloud_sync_now(self, base=BASE, quiet=False):
+        if not self.cloud or self.cloud.get("read_only"): return False
+        dados = _dados_dir(base); dados.mkdir(exist_ok=True)
+        h, _ = _bundle_hash(dados)
+        if h == self.cloud.get("dirty_hash"):
+            _cloud_lock(self, self.cloud["device"])  # heartbeat
+            return True
+        try:
+            cloud_upload(self, base)
+            if not quiet: print("Auto-sync cloud verificado.")
+            return True
+        except Exception as e:
+            try: _pending_marker(base).write_text(json.dumps(
+                {"em": int(time.time()), "motivo": str(e)[:160]}))
+            except OSError: pass
+            print(f"AVISO sync: {e} — dados FICAM na pen (pendente).")
+            return False
+
+    def cloud_close(self, base=BASE):
+        """Fecha: sync final verificado -> apaga local -> unlock.
+        Falha/offline: aviso, mantem local, devolve False."""
+        if not self.cloud: return True
+        if self.cloud.get("read_only"):
+            print("Sessao so-leitura: nada sincronizado nem apagado.")
+            self.cloud = None; return True
+        try:
+            cloud_upload(self, base)
+        except Exception as e:
+            try: _pending_marker(base).write_text(json.dumps(
+                {"em": int(time.time()), "motivo": str(e)[:160]}))
+            except OSError: pass
+            print(f"AVISO: sync final falhou ({e}). Dados NAO apagados — "
+                  "ficam na pen e sincronizam na proxima abertura.")
+            return False
+        _apagar_dados_local(base)
+        _cloud_unlock(self, self.cloud["device"])
+        self.cloud = None
+        print("Sessao cloud guardada e verificada; dados locais apagados.")
+        return True
 
     def login(self, email, password):
         url = ("https://identitytoolkit.googleapis.com/v1/accounts:"
@@ -399,8 +672,22 @@ class Terminal:
                       "anuncio <texto>|stats · sites: " + ",".join(SITE_KEYS) + " · "
                       "cao-perfil sincronizar · cao-cofre criar|abrir · "
                       "cao-update [verificar] · "
-                      "cao-flush [cloud|sem-cloud] · sair")
-            elif cmd == "sair": return False
+                      "cao-flush [cloud|sem-cloud] · cao-sync estado|agora|forcar · sair")
+            elif cmd == "sair":
+                self.cloud_close(); self.session = None; return False
+            elif cmd == "cao-sync":
+                if args[:1] == ["estado"]:
+                    print("Cloud:", "ligada" if self.cloud else "desligada",
+                          "| so-leitura:", bool(self.cloud and self.cloud.get("read_only")),
+                          "| pendente:", _pending_marker(BASE).exists())
+                elif args[:1] == ["agora"]:
+                    if not self.cloud: raise ValueError("Entra primeiro (cao-conta entrar)")
+                    self.cloud_sync_now()
+                elif args[:1] == ["forcar"]:
+                    if not self.session: raise ValueError("Entra primeiro")
+                    pin = getpass.getpass("PIN cloud: ")
+                    self.cloud_open(pin, force=True)
+                else: print("cao-sync estado|agora|forcar")
             elif cmd == "cao-conta" and args[:1] == ["entrar"]:
                 email = input("Email C_A: ").strip()
                 pw = getpass.getpass("Password (nunca guardada): ")
@@ -410,11 +697,22 @@ class Terminal:
                                              "Terminal portatil quer entrar."):
                     self.session = None; print("Login recusado no 2FA."); return True
                 print("Entrou" + (" (dono)" if self.is_admin else "") + ".")
+                pin = getpass.getpass(
+                    "PIN cloud auto-sync (6+, vazio = sem cloud): ")
+                if pin:
+                    try: self.cloud_open(pin)
+                    except Exception as e:
+                        self.cloud = None
+                        print(f"AVISO cloud: {e} — sessao sem auto-sync, "
+                              "dados locais nao serao apagados ao fechar.")
+                else:
+                    print("Sem cloud: dados ficam na pen ao fechar.")
             elif cmd == "cao-conta" and args[:1] == ["estado"]:
                 print("Sessao:", self.session["email"] if self.session else "nenhuma",
                       "| dono:", self.is_admin)
             elif cmd == "cao-conta" and args[:1] == ["sair"]:
-                self.session = None; print("Sessao terminada (token so em memoria).")
+                self.cloud_close(); self.session = None
+                print("Sessao terminada (token so em memoria).")
             elif cmd == "cao-dono" and args[:1] == ["estado"]:
                 self.require_owner("estado"); print(self.flags())
             elif cmd == "cao-dono" and args[:1] == ["flags"]:
@@ -497,8 +795,10 @@ def main():
         term.run(" ".join(sys.argv[1:])); return
     while True:
         try: line = input("cao> ")
-        except (EOFError, KeyboardInterrupt): print(); break
+        except (EOFError, KeyboardInterrupt):
+            print(); term.cloud_close(); break
         if not term.run(line): break
+        term.cloud_sync_now(quiet=True)
 
 if __name__ == "__main__":
     main()

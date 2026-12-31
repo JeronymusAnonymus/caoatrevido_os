@@ -67,3 +67,23 @@ cao-flush sem-cloud  -> so apagar, depois FLUSH
 - Fica registo em .cao-flush-audit.log (sem segredos) e a
   sessao termina. Recuperar backup: descarrega o .caenc da
   PixelCloud e pede ajuda — precisa do PIN que escolheste.
+
+SESSAO CLOUD AUTO-SYNC (v1.4.0) — TODAS AS PENS
+1. cao-conta entrar -> email+password -> aprova 2FA -> PIN cloud
+   (6+, o MESMO em todas as pens; vazio = sem cloud).
+2. Ao abrir: restaura os dados cifrados da cloud para esta pen.
+   Durante: auto-sync apos cada comando (cao-sync agora forca,
+   cao-sync estado mostra).
+3. Ao fechar (sair, cao-conta sair, Ctrl-C): sync final, verifica
+   SHA-256 na cloud e SO DEPOIS apaga dados/ local. A pen fica
+   sem os teus dados; na proxima pen/abertura voltam da cloud.
+4. Sem rede/falha ao fechar: AVISO e dados NAO sao apagados —
+   ficam na pen com marcador pendente e sincronizam na proxima
+   abertura (antes de restaurar). Nunca apaga sem sync confirmado.
+5. Duas pens abertas: a segunda fica SO LEITURA (lock 15 min).
+   cao-sync forcar toma a sessao (usa so se a outra pen fechou mal).
+6. Conflito (outra pen sincronizou): nada e sobrescrito nem
+   apagado; guarda copia com cao-flush cloud e resolve a mao.
+7. PIN cloud errado: nao restaura nem sobrescreve nada.
+   Limite 10 MB de dados (PixelCloud). Dados vao cifrados com o
+   PIN (PBKDF2+ChaCha20+HMAC) — a cloud nao le o conteudo.
