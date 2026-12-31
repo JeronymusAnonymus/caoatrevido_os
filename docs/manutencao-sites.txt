@@ -1,0 +1,24 @@
+MODO MANUTENCAO — SITES PROPRIOS C_A (27.12.68)
+================================================
+So para os sites do Miguel/ecossistema: caos, pixlet,
+pixpixelgram, pixelcloud, launcher, ca-studios, pixelcorp,
+mirobots. Nunca sites de terceiros, nunca DDoS/ataque: e o
+dono a fechar a propria porta com pagina honesta, reversivel.
+
+Onde se liga/desliga:
+- App C_A -> Zona ADMIN -> Manutencao (escreve EMERGENCIA +
+  aprova 2FA no Shortcut; auditado em ownerPanelAudit)
+- Terminal USB: cao-dono manutencao <site|todos> on|off
+  (EMERGENCIA + 2FA; auditado)
+
+Estado: Firestore systemFlags/current { manutencao: bool,
+sites: { <site>: bool } } leitura publica. Site C_A ja mostra
+overlay de manutencao (app/painel/admin isentos para desligar).
+Outros sites do ecossistema mostram o mesmo quando lerem este
+documento e a sua chave sites.<site> (snippet: getDoc
+systemFlags/current; se sites.<site> ou manutencao, overlay
+honesto "em manutencao, voltamos ja" sem bloquear o ADMIN).
+
+Regras: precisa das regras Firestore novas (systemFlags aceita
+manutencao/sites) coladas pelo Miguel; ate la a escrita e
+recusada pelas regras antigas e nada fecha.

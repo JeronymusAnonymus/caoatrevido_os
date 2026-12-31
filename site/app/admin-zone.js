@@ -11,12 +11,13 @@
 // Kapês nao entra aqui. Acoes de escrita ficam auditadas em
 // ownerPanelAudit. Investigate nunca pune automaticamente.
 import {
-  FLAG_KEYS, applyAction, codeExpired, normalizeFlags,
+  FLAG_KEYS, SITE_KEYS, SITE_NAMES, applyAction, codeExpired, normalizeFlags,
 } from "../painel-dono-core.js";
 
 export const OWNER_CODE_KEY = "cao-owner-panel-code";
 export const ADMIN_COMMANDS = [
   "cao-dono emergencia on|off",
+  "cao-dono manutencao <site|todos> on|off",
   "cao-dono anuncio <texto>",
   "cao-dono flags [registos|mensagens|downloads|comunidade|loja on|off]",
   "cao-dono stats",
@@ -103,6 +104,11 @@ const STRINGS = {
     emergencyOn: "ATIVAR emergência", emergencyOff: "Desativar emergência",
     emergencyConfirm: "Escreve EMERGENCIA para confirmar",
     announcement: "Anúncio (banner, máx. 280; vazio limpa)", save: "Guardar",
+    maintenance: "Manutenção — sites próprios C_A",
+    maintenanceNote: "Fecha só os teus sites com página honesta de manutenção. Reversível. Cada mudança pede EMERGENCIA + aprovação 2FA no Shortcut. Nunca sites de terceiros.",
+    maintenanceAllOn: "Manutenção em TODOS os meus sites", maintenanceAllOff: "Levantar manutenção de todos",
+    maintenanceOn: "Fechar (manutenção)", maintenanceOff: "Reabrir",
+    maintenanceWait: "Aprova no Shortcut (2FA)…", maintenanceDenied: "Não aprovado no 2FA — nada mudou.",
     saved: "Guardado e auditado.", flagNames: { registos: "Registos", mensagens: "Mensagens", downloads: "Downloads", comunidade: "Comunidade", loja: "Loja" },
     stats: "Estatísticas", accounts: "Contas com @nick", punishments: "Punições",
     audit: "Auditoria painel", reports: "Reports wiki", warnings: "Avisos hack",
@@ -138,6 +144,11 @@ const STRINGS = {
     emergencyOn: "ENABLE emergency", emergencyOff: "Disable emergency",
     emergencyConfirm: "Type EMERGENCIA to confirm",
     announcement: "Announcement (banner, max 280; empty clears)", save: "Save",
+    maintenance: "Maintenance — own C_A sites",
+    maintenanceNote: "Closes only your own sites with an honest maintenance page. Reversible. Every change needs EMERGENCIA + 2FA approval in the Shortcut. Never third-party sites.",
+    maintenanceAllOn: "Maintenance on ALL my sites", maintenanceAllOff: "Lift maintenance everywhere",
+    maintenanceOn: "Close (maintenance)", maintenanceOff: "Reopen",
+    maintenanceWait: "Approve in the Shortcut (2FA)…", maintenanceDenied: "Not approved in 2FA — nothing changed.",
     saved: "Saved and audited.", flagNames: { registos: "Sign-ups", mensagens: "Messages", downloads: "Downloads", comunidade: "Community", loja: "Store" },
     stats: "Statistics", accounts: "Accounts with @nick", punishments: "Punishments",
     audit: "Panel audit", reports: "Wiki reports", warnings: "Hack warnings",
@@ -237,6 +248,7 @@ export function initAdminZone(root, deps) {
       registos: clean.registos, mensagens: clean.mensagens,
       downloads: clean.downloads, comunidade: clean.comunidade,
       loja: clean.loja, emergencia: clean.emergencia,
+      manutencao: clean.manutencao, sites: clean.sites,
       aviso: clean.aviso, atualizadoEm: fs.serverTimestamp(),
     });
     await audit(acao);
@@ -302,6 +314,73 @@ export function initAdminZone(root, deps) {
     const avisoRow = el("div", "admin-zone-row");
     avisoRow.append(aviso, saveBtn);
     sec.body.append(avisoRow);
+  }
+
+  async function request2FA(title, summary) {
+    const now = Date.now();
+    const id = "admin-" + Math.random().toString(36).slice(2, 12)
+      + now.toString(36);
+    const hashBuf = await crypto.subtle.digest("SHA-256",
+      new TextEncoder().encode(title + ":" + now + ":" + id));
+    const contentHash = [...new Uint8Array(hashBuf)]
+      .map((b) => b.toString(16).padStart(2, "0")).join("");
+    await rt.set(rt.ref(rtdb, "ownerApprovals/" + id), {
+      kind: "painel_dono", title: title.slice(0, 80),
+      summaryPt: summary.slice(0, 240), contentHash,
+      status: "pending", createdAt: now, expiresAt: now + 600000,
+    });
+    for (let waited = 0; waited < 300; waited += 3) {
+      const snap = await rt.get(rt.ref(rtdb, "ownerApprovals/" + id));
+      const cur = snap.val();
+      if (cur && cur.status === "decided") return cur.decision === "approve";
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    return false;
+  }
+
+  async function loadMaintenance(sec) {
+    const s = S();
+    sec.body.textContent = "";
+    sec.body.append(el("p", "muted small", s.maintenanceNote));
+    const snap = await fs.getDoc(fs.doc(db, "systemFlags", "current"));
+    const flags = normalizeFlags(snap.exists() ? snap.data() : null);
+    const confirm = el("input");
+    confirm.placeholder = s.emergencyConfirm; confirm.autocomplete = "off";
+    sec.body.append(confirm);
+    async function change(acao, label) {
+      if (confirm.value.trim() !== "EMERGENCIA") {
+        sec.status.textContent = s.emergencyConfirm; return;
+      }
+      sec.status.textContent = s.maintenanceWait;
+      if (!await request2FA("Manutencao — " + label, label)) {
+        sec.status.textContent = s.maintenanceDenied; return;
+      }
+      const cur = await fs.getDoc(fs.doc(db, "systemFlags", "current"));
+      await writeFlags(applyAction(cur.exists() ? cur.data() : null, acao),
+        acao, sec);
+      await loadMaintenance(sec);
+    }
+    for (const key of SITE_KEYS) {
+      const on = flags.sites[key] === true;
+      const row = el("div", "admin-zone-row");
+      row.append(el("span", "", `${SITE_NAMES[key]}: ${on ? "MANUTENCAO" : "aberto"}`));
+      const btn = el("button", "button", on ? s.maintenanceOff : s.maintenanceOn);
+      btn.type = "button";
+      btn.addEventListener("click", () => change(
+        { tipo: "manutencao", site: key, valor: !on, confirmacao: "EMERGENCIA" },
+        `${SITE_NAMES[key]} manutencao ${!on ? "on" : "off"}`)
+        .catch((e) => { sec.status.textContent = s.error + e.message; }));
+      row.append(btn); sec.body.append(row);
+    }
+    const allRow = el("div", "admin-zone-row");
+    const allBtn = el("button", "button",
+      flags.manutencao ? s.maintenanceAllOff : s.maintenanceAllOn);
+    allBtn.type = "button";
+    allBtn.addEventListener("click", () => change(
+      { tipo: "manutencao-todos", valor: !flags.manutencao, confirmacao: "EMERGENCIA" },
+      `todos os sites proprios manutencao ${!flags.manutencao ? "on" : "off"}`)
+      .catch((e) => { sec.status.textContent = s.error + e.message; }));
+    allRow.append(allBtn); sec.body.append(allRow);
   }
 
   async function loadStats(sec) {
@@ -572,7 +651,8 @@ export function initAdminZone(root, deps) {
     refresh.addEventListener("click", () => void render());
     root.append(refresh);
     const sections = [
-      [s.panel, loadPanel], [s.flags, loadFlags], [s.stats, loadStats],
+      [s.panel, loadPanel], [s.flags, loadFlags],
+      [s.maintenance, loadMaintenance], [s.stats, loadStats],
       [s.reportsTitle, loadReports],
       [`${s.revoke} · ${s.investigate}`, loadTools],
       [s.designer, loadDesigner], [s.autobuild, loadAutobuild],

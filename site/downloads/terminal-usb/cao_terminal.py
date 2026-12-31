@@ -18,6 +18,10 @@ BASE = Path(__file__).resolve().parent
 CFG = json.loads((BASE / "config-publica.json").read_text())
 VAULT = BASE / "dados" / "cofre.json"
 FLAG_KEYS = ["registos", "mensagens", "downloads", "comunidade", "loja"]
+# Sites PROPRIOS apenas (27.12.68): manutencao fecha a propria
+# porta com banner honesto. Nunca terceiros/DDoS.
+SITE_KEYS = ["caos", "pixlet", "pixpixelgram", "pixelcloud",
+             "launcher", "ca-studios", "pixelcorp", "mirobots"]
 
 # ---------- cofre cifrado (stdlib) ----------
 def _chacha20(key, nonce, data):
@@ -145,12 +149,22 @@ class Terminal:
         fields = (data or {}).get("fields", {}) if st == 200 else {}
         out = {k: fields.get(k, {}).get("booleanValue", True) for k in FLAG_KEYS}
         out["emergencia"] = fields.get("emergencia", {}).get("booleanValue", False)
+        out["manutencao"] = fields.get("manutencao", {}).get("booleanValue", False)
+        sites = fields.get("sites", {}).get("mapValue", {}).get("fields", {})
+        out["sites"] = {k: sites.get(k, {}).get("booleanValue", False)
+                        for k in SITE_KEYS}
+        if out["manutencao"]:
+            out["sites"] = {k: True for k in SITE_KEYS}
         out["aviso"] = fields.get("aviso", {}).get("stringValue", "")
         return out
 
     def set_flags(self, changes):
         cur = self.flags(); cur.update(changes)
-        fields = {k: {"booleanValue": bool(cur[k])} for k in FLAG_KEYS + ["emergencia"]}
+        fields = {k: {"booleanValue": bool(cur[k])}
+                  for k in FLAG_KEYS + ["emergencia", "manutencao"]}
+        fields["sites"] = {"mapValue": {"fields": {
+            k: {"booleanValue": bool(cur.get("sites", {}).get(k, False))}
+            for k in SITE_KEYS}}}
         fields["aviso"] = {"stringValue": str(cur.get("aviso", ""))[:280]}
         fields["atualizadoEm"] = {"integerValue": str(self.now())}
         url = (f"https://firestore.googleapis.com/v1/projects/{CFG['projectId']}"
@@ -158,6 +172,16 @@ class Terminal:
         st, _ = self.http("PATCH", url, {"fields": fields}, self.session["token"])
         if st != 200: raise ValueError(f"Flags recusadas ({st})")
         return cur
+
+    def audit(self, acao):
+        url = (f"https://firestore.googleapis.com/v1/projects/{CFG['projectId']}"
+               "/databases/(default)/documents/ownerPanelAudit")
+        body = {"fields": {
+            "acao": {"stringValue": acao[:200]},
+            "origem": {"stringValue": "terminal-usb"},
+            "em": {"integerValue": str(self.now())}}}
+        try: self.http("POST", url, body, self.session["token"])
+        except Exception: pass  # auditoria best-effort
 
     def run(self, line):
         parts = shlex.split(line)
@@ -167,7 +191,8 @@ class Terminal:
             if cmd in ("ajuda", "help", "?"):
                 print(__doc__.split("Kapês")[0])
                 print("cao-conta entrar|estado|sair · cao-dono estado|flags|"
-                      "emergencia on/off|anuncio <texto>|stats · "
+                      "emergencia on/off|manutencao <site|todos> on/off|"
+                      "anuncio <texto>|stats · sites: " + ",".join(SITE_KEYS) + " · "
                       "cao-perfil sincronizar · cao-cofre criar|abrir · sair")
             elif cmd == "sair": return False
             elif cmd == "cao-conta" and args[:1] == ["entrar"]:
@@ -197,6 +222,26 @@ class Terminal:
                       "aviso": "Modo de emergencia ativo." if on else ""}
                 if on: ch.update({k: False for k in ("registos","mensagens","downloads")})
                 print(self.set_flags(ch))
+            elif cmd == "cao-dono" and args[:1] == ["manutencao"]:
+                site = args[1] if len(args) > 1 else ""
+                on = args[2:3] == ["on"]
+                if site != "todos" and site not in SITE_KEYS:
+                    print("Site proprio invalido. Opcoes: todos," + ",".join(SITE_KEYS))
+                    return True
+                if input("Escreve EMERGENCIA: ") != "EMERGENCIA":
+                    print("Cancelado."); return True
+                self.require_owner(f"manutencao {site} " + ("on" if on else "off"))
+                cur = self.flags()
+                if site == "todos":
+                    cur["manutencao"] = on
+                    cur["sites"] = {k: on for k in SITE_KEYS}
+                    cur["aviso"] = ("Modo de manutencao ativo nos sites C_A. Voltamos ja."
+                                    if on else "")
+                else:
+                    cur["sites"][site] = on
+                    if not on: cur["manutencao"] = False
+                print(self.set_flags(cur))
+                self.audit(f"manutencao {site} " + ("on" if on else "off"))
             elif cmd == "cao-dono" and args[:1] == ["anuncio"]:
                 texto = " ".join(args[1:])[:280]
                 self.require_owner("anuncio"); print(self.set_flags({"aviso": texto}))

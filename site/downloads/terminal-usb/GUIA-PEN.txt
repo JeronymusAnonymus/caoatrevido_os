@@ -33,3 +33,9 @@ SEGURANCA HONESTA
 - Nao e inviolavel: quem tiver pen+PIN+password+telemovel e tu.
   Guarda a pen contigo. Kapês nao vai neste pacote.
 - Nao provado ainda em pen real Windows/Mac: testa e manda foto.
+
+MANUTENCAO SITES PROPRIOS (27.12.68):
+cao-dono manutencao <site|todos> on|off
+sites: caos pixlet pixpixelgram pixelcloud launcher ca-studios pixelcorp mirobots
+Pede escrever EMERGENCIA + aprovar 2FA no Shortcut. Reversivel, auditado.
+So sites teus; nunca terceiros.

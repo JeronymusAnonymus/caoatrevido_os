@@ -13,9 +13,22 @@ export const ROTATION_MS = 3 * 24 * 60 * 60 * 1000;
 export const MAX_ATTEMPTS_PER_DAY = 2;
 export const REQUEST_TTL_MS = 10 * 60 * 1000;
 export const FLAG_KEYS = ["registos", "mensagens", "downloads", "comunidade", "loja"];
+// Sites PROPRIOS do ecossistema C_A/Pixel (27.12.68): modo
+// manutencao por site, so nestes. Nunca sites de terceiros:
+// isto nao e ataque/DDoS, e o Miguel a fechar a propria porta
+// com banner honesto e reversivel.
+export const SITE_KEYS = ["caos", "pixlet", "pixpixelgram", "pixelcloud",
+  "launcher", "ca-studios", "pixelcorp", "mirobots"];
+export const SITE_NAMES = Object.freeze({
+  caos: "C_A OS (site+app)", pixlet: "Pixlet", pixpixelgram: "Pixpixelgram",
+  pixelcloud: "PixelCloud", launcher: "C_A Launcher (site)",
+  "ca-studios": "C_A Studios", pixelcorp: "Pixel Corporation",
+  mirobots: "MIROBOTS",
+});
 export const DEFAULT_FLAGS = Object.freeze({
   registos: true, mensagens: true, downloads: true,
-  comunidade: true, loja: true, emergencia: false,
+  comunidade: true, loja: true, emergencia: false, manutencao: false,
+  sites: Object.freeze(Object.fromEntries(SITE_KEYS.map((k) => [k, false]))),
   aviso: "", atualizadoEm: null,
 });
 export function normalizeFlags(data) {
@@ -23,6 +36,11 @@ export function normalizeFlags(data) {
   if (!data || typeof data !== "object") return out;
   for (const k of FLAG_KEYS) if (typeof data[k] === "boolean") out[k] = data[k];
   out.emergencia = data.emergencia === true;
+  out.manutencao = data.manutencao === true;
+  out.sites = { ...DEFAULT_FLAGS.sites };
+  if (data.sites && typeof data.sites === "object")
+    for (const k of SITE_KEYS) if (typeof data.sites[k] === "boolean") out.sites[k] = data.sites[k];
+  if (out.manutencao) for (const k of SITE_KEYS) out.sites[k] = true;
   out.aviso = typeof data.aviso === "string" ? data.aviso.slice(0, 280) : "";
   out.atualizadoEm = data.atualizadoEm || null;
   if (out.emergencia) { out.registos = false; out.mensagens = false; out.downloads = false; }
@@ -41,6 +59,10 @@ export function validAction(a) {
   if (a.tipo === "flag") return FLAG_KEYS.includes(a.chave) && typeof a.valor === "boolean";
   if (a.tipo === "emergencia") return typeof a.valor === "boolean"
     && typeof a.confirmacao === "string" && a.confirmacao === "EMERGENCIA";
+  if (a.tipo === "manutencao") return SITE_KEYS.includes(a.site)
+    && typeof a.valor === "boolean" && a.confirmacao === "EMERGENCIA";
+  if (a.tipo === "manutencao-todos") return typeof a.valor === "boolean"
+    && a.confirmacao === "EMERGENCIA";
   return false;
 }
 export function normalizeCode(code) {
@@ -84,6 +106,17 @@ export function applyAction(flags, acao) {
       ? "Modo de emergencia ativo: registos, mensagens e downloads congelados por seguranca."
       : "";
     if (acao.valor) { next.registos = false; next.mensagens = false; next.downloads = false; }
+  }
+  if (acao.tipo === "manutencao" && SITE_KEYS.includes(acao.site)) {
+    next.sites = { ...next.sites, [acao.site]: acao.valor === true };
+    if (!acao.valor) next.manutencao = false;
+  }
+  if (acao.tipo === "manutencao-todos") {
+    next.manutencao = acao.valor === true;
+    next.sites = Object.fromEntries(SITE_KEYS.map((k) => [k, acao.valor === true]));
+    next.aviso = acao.valor
+      ? "Modo de manutencao ativo nos sites C_A. Voltamos ja."
+      : (next.emergencia ? next.aviso : "");
   }
   return next;
 }

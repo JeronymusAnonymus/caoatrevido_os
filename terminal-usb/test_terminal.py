@@ -32,7 +32,8 @@ def fake(method, url, body=None, token=None):
     if "systemFlags" in url and method == "GET":
         return 200, {"fields": {}}
     if "systemFlags" in url and method == "PATCH":
-        assert body["fields"]["emergencia"]["booleanValue"] is True
+        assert "sites" in body["fields"] and "manutencao" in body["fields"]
+        calls.append(("PATCH-FIELDS", body["fields"]))
         return 200, {}
     return 404, {}
 t = ct.Terminal(http=fake, sleep=lambda s: None, now=lambda: 1000)
@@ -46,4 +47,23 @@ t.session["uid"] = "outro"
 try:
     t.require_owner("x"); raise AssertionError("nao-admin passou")
 except ValueError: pass
+# manutencao sites proprios: EMERGENCIA + 2FA, site invalido recusado
+import builtins
+t.session["uid"] = ct.CFG["adminUid"]
+builtins.input = lambda prompt="": "EMERGENCIA"
+assert t.run("cao-dono manutencao pixlet on")
+patch = [c for c in calls if c[0] == "PATCH-FIELDS"][-1][1]
+assert patch["sites"]["mapValue"]["fields"]["pixlet"]["booleanValue"] is True
+assert patch["sites"]["mapValue"]["fields"]["caos"]["booleanValue"] is False
+n_patch = len([c for c in calls if c[0] == "PATCH-FIELDS"])
+assert t.run("cao-dono manutencao google.com on")  # terceiro: recusado
+assert len([c for c in calls if c[0] == "PATCH-FIELDS"]) == n_patch
+builtins.input = lambda prompt="": "errado"
+assert t.run("cao-dono manutencao todos on")  # sem EMERGENCIA cancela
+assert len([c for c in calls if c[0] == "PATCH-FIELDS"]) == n_patch
+builtins.input = lambda prompt="": "EMERGENCIA"
+assert t.run("cao-dono manutencao todos on")
+patch = [c for c in calls if c[0] == "PATCH-FIELDS"][-1][1]
+assert patch["manutencao"]["booleanValue"] is True
+assert all(v["booleanValue"] for v in patch["sites"]["mapValue"]["fields"].values())
 print("test_terminal OK")

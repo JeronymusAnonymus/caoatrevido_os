@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.67",
-  "build": 136
+  "versao": "27.12.68",
+  "build": 137
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.68",
+   "build": 137,
+   "titulo": "Versao 27.12.68 - Modo Manutencao sites proprios (ADMIN + pen)",
+   "descricao": "Modo Manutencao dos sites proprios C_A (so Miguel): Zona ADMIN na app ganha seccao Manutencao por site (caos, pixlet, pixpixelgram, pixelcloud, launcher, ca-studios, pixelcorp, mirobots) e todos de uma vez; cada mudanca pede escrever EMERGENCIA + aprovacao 2FA no Shortcut, auditada em ownerPanelAudit, reversivel. Site C_A mostra pagina honesta de manutencao (app/painel/admin isentos para desligar). Terminal USB ganha cao-dono manutencao <site|todos> on|off com EMERGENCIA+2FA e auditoria. Nunca sites de terceiros nem DDoS: e fechar a propria porta. Outros sites do ecossistema mostram o mesmo quando lerem systemFlags/current (docs/manutencao-sites.txt). Regras Firestore novas em .txt completo (fundidas sobre PixelCloud 50MB) para colar: ate colar, a escrita e recusada e nada fecha. ISO descarregavel continua 27.12.63; app fecha/reabre uma vez (SW v53).",
+   "titulo_en": "Version 27.12.68 - Own-sites Maintenance mode (ADMIN + USB)",
+   "descricao_en": "Maintenance mode for own C_A sites (Miguel only): ADMIN Zone in the app gains a per-site Maintenance section (caos, pixlet, pixpixelgram, pixelcloud, launcher, ca-studios, pixelcorp, mirobots) plus all-at-once; every change needs typing EMERGENCIA + 2FA Shortcut approval, audited in ownerPanelAudit, reversible. The C_A site shows an honest maintenance page (app/panel/admin exempt so he can turn it off). USB Terminal gains cao-dono manutencao <site|todos> on|off with EMERGENCIA+2FA and audit. Never third-party sites or DDoS: closing his own door. Other ecosystem sites show the same once they read systemFlags/current (docs/manutencao-sites.txt). New Firestore rules as complete .txt (merged over PixelCloud 50MB) to paste: until pasted, writes are refused and nothing closes. Downloadable ISO stays 27.12.63; reopen the app once (SW v53)."
+  },
   {
    "versao": "27.12.67",
    "build": 136,
