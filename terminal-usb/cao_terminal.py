@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""C_A Terminal Portatil USB (31 dez 2026) — so para o Miguel.
+
+Corre de uma pen em Windows/Linux/macOS sem instalar (Python 3).
+Login Firebase com aprovacao 2FA na fila ownerApprovals (Shortcut
+iPhone/app). Comandos de dono so para a conta admin e so depois
+de aprovacao. Dados na pen apenas cifrados (cofre PBKDF2 +
+ChaCha20 + HMAC); password nunca guardada; token de sessao so em
+memoria, refresh token so dentro do cofre cifrado e apenas se o
+Miguel optar por sincronizar perfil. Sem autorun. Kapês nao entra
+neste pacote.
+"""
+import base64, getpass, hashlib, hmac, json, os, secrets, shlex
+import sys, time, urllib.request, urllib.error
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+CFG = json.loads((BASE / "config-publica.json").read_text())
+VAULT = BASE / "dados" / "cofre.json"
+FLAG_KEYS = ["registos", "mensagens", "downloads", "comunidade", "loja"]
+
+# ---------- cofre cifrado (stdlib) ----------
+def _chacha20(key, nonce, data):
+    def rot(v, c): return ((v << c) | (v >> (32 - c))) & 0xFFFFFFFF
+    def qr(x, a, b, c, d):
+        x[a] = (x[a] + x[b]) & 0xFFFFFFFF; x[d] = rot(x[d] ^ x[a], 16)
+        x[c] = (x[c] + x[d]) & 0xFFFFFFFF; x[b] = rot(x[b] ^ x[c], 12)
+        x[a] = (x[a] + x[b]) & 0xFFFFFFFF; x[d] = rot(x[d] ^ x[a], 8)
+        x[c] = (x[c] + x[d]) & 0xFFFFFFFF; x[b] = rot(x[b] ^ x[c], 7)
+    const = [0x61707865, 0x3320646E, 0x79622D32, 0x6B206574]
+    kw = [int.from_bytes(key[i:i+4], "little") for i in range(0, 32, 4)]
+    nw = [int.from_bytes(nonce[i:i+4], "little") for i in range(0, 12, 4)]
+    out = bytearray()
+    for counter in range((len(data) + 63) // 64):
+        st = const + kw + [counter] + nw
+        work = st[:]
+        for _ in range(10):
+            qr(work,0,4,8,12); qr(work,1,5,9,13); qr(work,2,6,10,14); qr(work,3,7,11,15)
+            qr(work,0,5,10,15); qr(work,1,6,11,12); qr(work,2,7,8,13); qr(work,3,4,9,14)
+        block = b"".join(((work[i]+st[i]) & 0xFFFFFFFF).to_bytes(4, "little") for i in range(16))
+        chunk = data[counter*64:(counter+1)*64]
+        out += bytes(a ^ b for a, b in zip(chunk, block))
+    return bytes(out)
+
+def vault_save(pin, data):
+    salt = secrets.token_bytes(16); nonce = secrets.token_bytes(12)
+    key = hashlib.pbkdf2_hmac("sha256", pin.encode(), salt, 310_000, 64)
+    plain = json.dumps(data).encode()
+    cipher = _chacha20(key[:32], nonce, plain)
+    tag = hmac.new(key[32:], salt + nonce + cipher, hashlib.sha256).hexdigest()
+    VAULT.parent.mkdir(exist_ok=True)
+    VAULT.write_text(json.dumps({
+        "v": 1, "salt": base64.b64encode(salt).decode(),
+        "nonce": base64.b64encode(nonce).decode(),
+        "cipher": base64.b64encode(cipher).decode(), "tag": tag}))
+    try: os.chmod(VAULT, 0o600)
+    except OSError: pass
+
+def vault_load(pin):
+    raw = json.loads(VAULT.read_text())
+    salt = base64.b64decode(raw["salt"]); nonce = base64.b64decode(raw["nonce"])
+    cipher = base64.b64decode(raw["cipher"])
+    key = hashlib.pbkdf2_hmac("sha256", pin.encode(), salt, 310_000, 64)
+    tag = hmac.new(key[32:], salt + nonce + cipher, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(tag, raw["tag"]):
+        raise ValueError("PIN errado ou cofre alterado")
+    return json.loads(_chacha20(key[:32], nonce, cipher))
+
+# ---------- rede (injetavel nos testes) ----------
+def http_json(method, url, body=None, token=None):
+    req = urllib.request.Request(url, method=method)
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        req.add_header("Content-Type", "application/json")
+    if token: req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, data=data, timeout=20) as r:
+            txt = r.read().decode()
+            return r.status, json.loads(txt) if txt else None
+    except urllib.error.HTTPError as e:
+        txt = e.read().decode()
+        try: return e.code, json.loads(txt)
+        except Exception: return e.code, {"error": txt[:200]}
+
+class Terminal:
+    def __init__(self, http=http_json, sleep=time.sleep, now=lambda: int(time.time()*1000)):
+        self.http, self.sleep, self.now = http, sleep, now
+        self.session = None; self.profile = {}
+
+    def login(self, email, password):
+        url = ("https://identitytoolkit.googleapis.com/v1/accounts:"
+               f"signInWithPassword?key={CFG['apiKey']}")
+        st, data = self.http("POST", url, {"email": email, "password": password,
+                                           "returnSecureToken": True})
+        if st != 200 or not data or "idToken" not in data:
+            raise ValueError("Login recusado")
+        self.session = {"token": data["idToken"], "uid": data["localId"],
+                        "refresh": data.get("refreshToken", ""), "email": email}
+        return self.session
+
+    @property
+    def is_admin(self):
+        return bool(self.session) and self.session["uid"] == CFG["adminUid"]
+
+    def request_approval(self, kind, title, summary, timeout_s=300):
+        """Cria pedido ownerApprovals e espera decisao Shortcut/app."""
+        if not self.session: raise ValueError("Sem sessao")
+        now = self.now()
+        payload = {"kind": kind, "title": title[:80], "summaryPt": summary[:240],
+                   "contentHash": hashlib.sha256(
+                       f"{kind}:{title}:{now}:{secrets.token_hex(8)}".encode()).hexdigest(),
+                   "status": "pending", "createdAt": now,
+                   "expiresAt": now + 600_000}
+        st, data = self.http("POST", f"{CFG['databaseURL']}/ownerApprovals.json",
+                             payload, self.session["token"])
+        if st != 200 or not data or "name" not in data:
+            raise ValueError(f"Fila 2FA recusou ({st})")
+        rid = data["name"]; waited = 0
+        while waited < timeout_s:
+            st, cur = self.http("GET", f"{CFG['databaseURL']}/ownerApprovals/{rid}.json",
+                                None, self.session["token"])
+            if st == 200 and cur and cur.get("status") == "decided":
+                return cur.get("decision") == "approve"
+            self.sleep(3); waited += 3
+        return False
+
+    def require_owner(self, action):
+        if not self.is_admin:
+            raise ValueError("Comando so do Miguel (@cao_atrevido)")
+        print("Aprova no Shortcut/app (2FA)…")
+        if not self.request_approval("painel_dono", "Terminal USB — " + action,
+                                     "O terminal portatil pede: " + action):
+            raise ValueError("Nao aprovado no 2FA")
+
+    def flags(self):
+        url = (f"https://firestore.googleapis.com/v1/projects/{CFG['projectId']}"
+               "/databases/(default)/documents/systemFlags/current")
+        st, data = self.http("GET", url, None, self.session["token"] if self.session else None)
+        fields = (data or {}).get("fields", {}) if st == 200 else {}
+        out = {k: fields.get(k, {}).get("booleanValue", True) for k in FLAG_KEYS}
+        out["emergencia"] = fields.get("emergencia", {}).get("booleanValue", False)
+        out["aviso"] = fields.get("aviso", {}).get("stringValue", "")
+        return out
+
+    def set_flags(self, changes):
+        cur = self.flags(); cur.update(changes)
+        fields = {k: {"booleanValue": bool(cur[k])} for k in FLAG_KEYS + ["emergencia"]}
+        fields["aviso"] = {"stringValue": str(cur.get("aviso", ""))[:280]}
+        fields["atualizadoEm"] = {"integerValue": str(self.now())}
+        url = (f"https://firestore.googleapis.com/v1/projects/{CFG['projectId']}"
+               "/databases/(default)/documents/systemFlags/current")
+        st, _ = self.http("PATCH", url, {"fields": fields}, self.session["token"])
+        if st != 200: raise ValueError(f"Flags recusadas ({st})")
+        return cur
+
+    def run(self, line):
+        parts = shlex.split(line)
+        if not parts: return True
+        cmd, args = parts[0], parts[1:]
+        try:
+            if cmd in ("ajuda", "help", "?"):
+                print(__doc__.split("Kapês")[0])
+                print("cao-conta entrar|estado|sair · cao-dono estado|flags|"
+                      "emergencia on/off|anuncio <texto>|stats · "
+                      "cao-perfil sincronizar · cao-cofre criar|abrir · sair")
+            elif cmd == "sair": return False
+            elif cmd == "cao-conta" and args[:1] == ["entrar"]:
+                email = input("Email C_A: ").strip()
+                pw = getpass.getpass("Password (nunca guardada): ")
+                self.login(email, pw)
+                print("Aprova o login no Shortcut/app (2FA)…")
+                if not self.request_approval("login", "Login — Terminal USB",
+                                             "Terminal portatil quer entrar."):
+                    self.session = None; print("Login recusado no 2FA."); return True
+                print("Entrou" + (" (dono)" if self.is_admin else "") + ".")
+            elif cmd == "cao-conta" and args[:1] == ["estado"]:
+                print("Sessao:", self.session["email"] if self.session else "nenhuma",
+                      "| dono:", self.is_admin)
+            elif cmd == "cao-conta" and args[:1] == ["sair"]:
+                self.session = None; print("Sessao terminada (token so em memoria).")
+            elif cmd == "cao-dono" and args[:1] == ["estado"]:
+                self.require_owner("estado"); print(self.flags())
+            elif cmd == "cao-dono" and args[:1] == ["flags"]:
+                self.require_owner("flags"); print(self.flags())
+            elif cmd == "cao-dono" and args[:1] == ["emergencia"]:
+                on = args[1:2] == ["on"]
+                if on and input("Escreve EMERGENCIA: ") != "EMERGENCIA":
+                    print("Cancelado."); return True
+                self.require_owner("emergencia " + ("on" if on else "off"))
+                ch = {"emergencia": on,
+                      "aviso": "Modo de emergencia ativo." if on else ""}
+                if on: ch.update({k: False for k in ("registos","mensagens","downloads")})
+                print(self.set_flags(ch))
+            elif cmd == "cao-dono" and args[:1] == ["anuncio"]:
+                texto = " ".join(args[1:])[:280]
+                self.require_owner("anuncio"); print(self.set_flags({"aviso": texto}))
+            elif cmd == "cao-dono" and args[:1] == ["stats"]:
+                self.require_owner("stats")
+                st, data = self.http("GET", f"{CFG['databaseURL']}/ownerApprovals.json",
+                                     None, self.session["token"])
+                n = len(data) if st == 200 and isinstance(data, dict) else 0
+                print({"flags": self.flags(), "pedidos2FA": n})
+            elif cmd == "cao-perfil" and args[:1] == ["sincronizar"]:
+                if not self.session: raise ValueError("Entra primeiro")
+                pin = getpass.getpass("PIN do cofre (6+): ")
+                if len(pin) < 6: raise ValueError("PIN curto")
+                vault_save(pin, {"email": self.session["email"],
+                                 "uid": self.session["uid"],
+                                 "refresh": self.session["refresh"],
+                                 "perfil": self.profile})
+                print("Perfil guardado CIFRADO na pen.")
+            elif cmd == "cao-cofre" and args[:1] in (["criar"], ["abrir"]):
+                pin = getpass.getpass("PIN do cofre: ")
+                if args[0] == "criar":
+                    vault_save(pin, {"perfil": {}}); print("Cofre criado cifrado.")
+                else:
+                    data = vault_load(pin); self.profile = data.get("perfil", {})
+                    print("Cofre aberto. Perfil:", self.profile or "(vazio)")
+            else:
+                print("Comando desconhecido. Escreve: ajuda")
+        except Exception as e:
+            print("Erro:", e)
+        return True
+
+def main():
+    print("C_A Terminal Portatil USB — escreve ajuda")
+    term = Terminal()
+    if len(sys.argv) > 1:
+        term.run(" ".join(sys.argv[1:])); return
+    while True:
+        try: line = input("cao> ")
+        except (EOFError, KeyboardInterrupt): print(); break
+        if not term.run(line): break
+
+if __name__ == "__main__":
+    main()
