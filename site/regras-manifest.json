@@ -24,22 +24,26 @@
   },
   "published": {
     "firestore": {
+      "lines": 1910,
+      "chars": 95851,
+      "sha256": "d95a07f509f7c064c832546ed0f38f4e20cdc124ea4e694d7d864d8357b94836",
       "file": "site/firestore.rules",
-      "lines": 1576,
-      "sha256": "f8f5c1fa5b1d32e85cd07678a94542ed1b33f640057abfb0405fffe40517e891",
+      "versionLabel": "Firestore 1910 linhas (31 dez 2026, +Painel do Dono flags/pedidos/auditoria sobre 1875 Comunidade)",
+      "supersedes": "1576 linhas (31 dez 2026 manha)",
+      "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/firestore/rules",
       "publishedBy": "Miguel (colar no Firebase Console, ficheiro completo no PC)",
-      "publishedAt": "2026-12-31",
-      "supersedes": "1435 linhas (29 dez 2026)",
-      "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/firestore/rules"
+      "publishedAt": "2026-12-31"
     },
     "rtdb": {
+      "lines": 398,
+      "chars": 27717,
+      "sha256": "d0f541fd17113a340f8a735789c1c716c504fba7a5fbfe764b82fdd992faebdb",
       "file": "site/realtime-database.rules.json",
-      "lines": 271,
-      "sha256": "66cea0c8af758267d3d488c1cd6f59da73f412116c7226ebc5714039e811ae49",
+      "versionLabel": "RTDB 398 linhas (31 dez 2026, Comunidade+indice reports+ownerApprovals Shortcut 2FA)",
+      "supersedes": "271 linhas (31 dez 2026 manha)",
+      "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/database/pixelcloudarchive-default-rtdb/rules",
       "publishedBy": "Miguel (colar no Firebase Console, ficheiro completo no PC)",
-      "publishedAt": "2026-12-31",
-      "supersedes": "265 linhas (23 dez 2026)",
-      "consoleUrl": "https://console.firebase.google.com/project/pixelcloudarchive/database/pixelcloudarchive-default-rtdb/rules"
+      "publishedAt": "2026-12-31"
     }
   },
   "validator": "python3 regras/validar_regras.py --manifest",

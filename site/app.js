@@ -93,6 +93,12 @@ import { sendPushViaRelay, sendWebPush } from "./webpush.js";
 // Gestão de conta partilhada com a app (resumo, ecossistema ao
 // vivo, segurança, privacidade, exportar/apagar conta).
 import { initContaGestao } from "./conta-gestao.js";
+import {
+  createLoginOwnerApproval,
+  loginContentHash,
+  removeLoginOwnerApproval,
+  watchLoginOwnerApproval,
+} from "./owner-approvals.js";
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -1982,12 +1988,32 @@ async function writeEntryAlert(user, type, deviceId, deviceName, title) {
 }
 
 function cleanupGate() {
+  if (gateOwnerUnsubscribe) gateOwnerUnsubscribe();
+  gateOwnerUnsubscribe = null;
   if (gateUnsubscribe) gateUnsubscribe();
   gateUnsubscribe = null;
   if (gateTimer) window.clearTimeout(gateTimer);
   gateTimer = null;
   const gate = $("approval-gate");
   if (gate) gate.hidden = true;
+}
+
+let gateOwnerUnsubscribe = null;
+let gateOwnerApprovalId = null;
+
+function ownerApprovalDeps() {
+  return {
+    pushEntry: async (payload) => {
+      const entryRef = push(ref(rtdb, "ownerApprovals"), payload);
+      await entryRef;
+      return entryRef.key;
+    },
+    watchEntry: (id, callback) =>
+      onValue(ref(rtdb, `ownerApprovals/${id}`), (snapshot) =>
+        callback(snapshot.exists() ? snapshot.val() : null)
+      ),
+    removeEntry: (id) => rtdbRemove(ref(rtdb, `ownerApprovals/${id}`)),
+  };
 }
 
 function ensureGateElement() {
@@ -2120,6 +2146,44 @@ async function runSiteGate(user, openAccount) {
         url: "./#shield",
       });
     }
+    // Shortcut RTDB (so Miguel): mirror this login request
+    // into ownerApprovals kind "login" and apply the Shortcut
+    // decision here, once. App approval still works; whichever
+    // decision lands first in Firestore wins.
+    if (user.uid === ADMIN_UID) {
+      const ownerKey = `cao-gate-owner-${user.uid}`;
+      let ownerId = null;
+      try { ownerId = window.sessionStorage.getItem(ownerKey); } catch (error) {}
+      const expectedHash = await loginContentHash(requestRef.id, deviceId);
+      if (!ownerId) {
+        ownerId = await createLoginOwnerApproval(ownerApprovalDeps(), {
+          loginApprovalId: requestRef.id,
+          deviceId,
+          deviceName: device.name || webDeviceName(),
+          source: "site",
+        });
+        if (ownerId) {
+          try { window.sessionStorage.setItem(ownerKey, ownerId); } catch (error) {}
+        }
+      }
+      gateOwnerApprovalId = ownerId;
+      if (ownerId) {
+        gateOwnerUnsubscribe = watchLoginOwnerApproval(
+          ownerApprovalDeps(), ownerId, expectedHash, async (decision) => {
+            try {
+              const current = await getDoc(requestRef);
+              if (!current.exists() || current.data().status !== "pending") return;
+              await updateDoc(requestRef, {
+                status: decision === "approve" ? "approved" : "denied",
+                decidedAt: serverTimestamp(),
+              });
+            } catch (error) {}
+            void removeLoginOwnerApproval(ownerApprovalDeps(), ownerId);
+            try { window.sessionStorage.removeItem(ownerKey); } catch (error) {}
+          }
+        );
+      }
+    }
     gateTimer = window.setTimeout(async () => {
       cleanupGate();
       showAuthMessage("gate_timeout");
@@ -2129,6 +2193,7 @@ async function runSiteGate(user, openAccount) {
       if (!decision.exists()) return;
       const status = decision.data().status;
       if (status === "approved") {
+        if (gateOwnerApprovalId) void removeLoginOwnerApproval(ownerApprovalDeps(), gateOwnerApprovalId);
         cleanupGate();
         try {
           window.sessionStorage.removeItem(sessionKey);
@@ -2140,6 +2205,7 @@ async function runSiteGate(user, openAccount) {
         gatePassedUid = user.uid;
         openAccount(user);
       } else if (status === "denied") {
+        if (gateOwnerApprovalId) void removeLoginOwnerApproval(ownerApprovalDeps(), gateOwnerApprovalId);
         cleanupGate();
         try {
           window.sessionStorage.removeItem(sessionKey);

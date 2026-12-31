@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.60",
-  "build": 129
+  "versao": "27.12.61",
+  "build": 130
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.61",
+   "build": 130,
+   "titulo": "Versao 27.12.61 - Login site/app aprova no Shortcut 2FA RTDB",
+   "descricao": "Login do site/app ligado ao Shortcut 2FA RTDB: quando o Miguel (@cao_atrevido, password+aprovacao) entra num navegador nao confiavel, o pedido loginApprovals do gate e espelhado na fila RTDB ownerApprovals como kind login (titulo/resumo, expira em 5 min como o gate, contentHash SHA-256 a ligar ao pedido e device exactos); aprovar no Shortcut iPhone entra e marca o navegador confiavel, recusar termina a sessao, uso unico pelas regras RTDB (pending->decided uma vez, antes de expirar, campos congelados) e a primeira decisao no Firestore ganha (app continua a aprovar como antes). Desbloqueio de sessao da app tambem cria pedido kind login. So a conta admin cria/le/decide ownerApprovals (regras 1910/398 ja coladas pelo Miguel a 31 dez, sem mudanca de regras); Designer e outras contas sem acesso; sem bypass (password provada antes, aprovacao da sessao autenticada dele). Limites honestos: Shortcut nao acorda sozinho (push avisa, ele abre o atalho), teste real login+Shortcut no iPhone dele em falta, ISO continua 27.12.55, app fecha/reabre uma vez (SW v46).",
+   "titulo_en": "Version 27.12.61 - Site/app login approves in the RTDB 2FA Shortcut",
+   "descricao_en": "Site/app login wired to the RTDB 2FA Shortcut: when Miguel (@cao_atrevido, password+approval) signs in on an untrusted browser, the gate loginApprovals request is mirrored into the RTDB ownerApprovals queue as kind login (title/summary, expires in 5 min like the gate, SHA-256 contentHash binding the exact request and device); approving in the iPhone Shortcut signs in and trusts the browser, rejecting ends the session, single-use via RTDB rules (pending->decided once, before expiry, frozen fields) and the first Firestore decision wins (app approval keeps working). App session unlock also creates a kind login request. Only the admin account creates/reads/decides ownerApprovals (rules 1910/398 already pasted by Miguel on 31 Dec, no rules change); Designer and other accounts have no access; no bypass (password proven first, approval from his authenticated session). Honest limits: the Shortcut does not wake by itself (push warns, he opens it), real login+Shortcut test on his iPhone still owed, ISO stays 27.12.55, reopen the app once (SW v46)."
+  },
   {
    "versao": "27.12.60",
    "build": 129,

@@ -112,6 +112,12 @@ import { initFakeOs } from "./fake-os.js";
 import { initContaGestao } from "../conta-gestao.js";
 import { initDesigner } from "./designer.js";
 import { initComunidade } from "./comunidade.js";
+import {
+  createLoginOwnerApproval,
+  loginContentHash,
+  removeLoginOwnerApproval,
+  watchLoginOwnerApproval,
+} from "../owner-approvals.js";
 
 // The admin account (Miguel) holds the highest elevation: Premium
 // Plus. ADMIN_UID is imported from ../admin-terminal.js (single
@@ -325,6 +331,8 @@ let freshPasswordSignIn = false;
 let sessionLockUnsubscribe = null;
 let sessionLockTimer = null;
 let sessionLockRequestId = "";
+let sessionLockOwnerUnsubscribe = null;
+let sessionLockOwnerApprovalId = null;
 const SESSION_LOCK_IDLE_MS = 15 * 60 * 1000;
 let alertBannerTimer = null;
 // Mensagens state: one entry per conversation (the general
@@ -5257,7 +5265,24 @@ function appDeviceId() {
   }
 }
 
+function ownerApprovalDeps() {
+  return {
+    pushEntry: async (payload) => {
+      const entryRef = rtdbPush(rtdbRef(rtdb, "ownerApprovals"), payload);
+      await entryRef;
+      return entryRef.key;
+    },
+    watchEntry: (id, callback) =>
+      onValue(rtdbRef(rtdb, `ownerApprovals/${id}`), (snapshot) =>
+        callback(snapshot.exists() ? snapshot.val() : null)
+      ),
+    removeEntry: (id) => rtdbRemove(rtdbRef(rtdb, `ownerApprovals/${id}`)),
+  };
+}
+
 function cleanupSessionLockRequest() {
+  if (sessionLockOwnerUnsubscribe) sessionLockOwnerUnsubscribe();
+  sessionLockOwnerUnsubscribe = null;
   if (sessionLockUnsubscribe) sessionLockUnsubscribe();
   sessionLockUnsubscribe = null;
   if (sessionLockTimer) window.clearTimeout(sessionLockTimer);
@@ -5281,6 +5306,34 @@ async function requestSessionUnlock() {
       }
     );
     sessionLockRequestId = requestRef.id;
+    // Shortcut RTDB (so Miguel): mirror the unlock request
+    // into ownerApprovals kind "login"; Shortcut decision is
+    // applied here once, app approval keeps working.
+    if (currentUser.uid === ADMIN_UID) {
+      const expectedHash = await loginContentHash(requestRef.id, appDeviceId());
+      const ownerId = await createLoginOwnerApproval(ownerApprovalDeps(), {
+        loginApprovalId: requestRef.id,
+        deviceId: appDeviceId(),
+        deviceName: "App C_A OS",
+        source: "unlock",
+      });
+      sessionLockOwnerApprovalId = ownerId;
+      if (ownerId) {
+        sessionLockOwnerUnsubscribe = watchLoginOwnerApproval(
+          ownerApprovalDeps(), ownerId, expectedHash, async (decision) => {
+            try {
+              const current = await getDoc(requestRef);
+              if (!current.exists() || current.data().status !== "pending") return;
+              await updateDoc(requestRef, {
+                status: decision === "approve" ? "approved" : "denied",
+                decidedAt: serverTimestamp(),
+              });
+            } catch (error) {}
+            void removeLoginOwnerApproval(ownerApprovalDeps(), ownerId);
+          }
+        );
+      }
+    }
     statusEl.textContent =
       "À espera de aprovação noutra sessão autenticada. O pedido expira ao fim de 5 minutos.";
     sessionLockTimer = window.setTimeout(() => {
