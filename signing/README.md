@@ -12,7 +12,7 @@ verificável, explicação honesta onde o utilizador a vê.
 - `gerar-sha256sums.py` — gera `SHA256SUMS.txt` + `PROVENANCE.txt`
   (commit, workflow, ferramentas, tamanhos) para uma release.
   Uso: `python3 signing/gerar-sha256sums.py build/ --saida build/
-  --versao 27.12.52 --ferramenta "mingw-w64"`.
+  --versao 27.12.55 --ferramenta "mingw-w64"`.
 - `verificar-download.ps1` — o utilizador confere o SHA-256 de um
   download oficial antes de abrir. Não descarrega nem executa
   nada; se o Windows bloquear o .ps1 (Mark-of-the-Web), a página

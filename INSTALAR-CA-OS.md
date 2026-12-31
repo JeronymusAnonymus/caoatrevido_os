@@ -3,7 +3,7 @@
 Em vez de andares à procura da ISO numa Release, descarrega **um ficheiro
 pequeno** da árvore principal (`main`) do repositório e corre-o. Ele:
 
-1. descarrega a ISO oficial `iso-latest` (cerca de 1,5 GB) para
+1. descarrega a ISO oficial `iso-latest` (27.12.55 build 124, cerca de 1,8 GB) para
    `Downloads/C_A-OS`;
 2. descarrega o `SHA256SUMS.txt` oficial e **verifica o SHA-256** — uma ISO
    incompleta ou alterada é recusada e nunca é promovida para uso;
