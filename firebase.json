@@ -1,4 +1,122 @@
 {
+  "hosting": [
+    {
+      "headers": [
+        {
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
+            },
+            {
+              "key": "Service-Worker-Allowed",
+              "value": "/app/"
+            }
+          ],
+          "source": "/app/sw.js"
+        },
+        {
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            }
+          ],
+          "source": "**/*.html"
+        },
+        {
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            },
+            {
+              "key": "Content-Type",
+              "value": "application/manifest+json"
+            }
+          ],
+          "source": "/app/manifest.webmanifest"
+        }
+      ],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**",
+        "firestore.rules",
+        "realtime-database.rules.json",
+        "regras-manifest.json",
+        "firebase-rules-workflow.txt",
+        "firebase-config.example.js",
+        "cao-lang.test.mjs"
+      ],
+      "public": "site",
+      "rewrites": [
+        {
+          "destination": "/app/index.html",
+          "source": "/app"
+        }
+      ],
+      "target": "caoatrevidoos"
+    },
+    {
+      "headers": [
+        {
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
+            },
+            {
+              "key": "Service-Worker-Allowed",
+              "value": "/app/"
+            }
+          ],
+          "source": "/app/sw.js"
+        },
+        {
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            }
+          ],
+          "source": "**/*.html"
+        },
+        {
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            },
+            {
+              "key": "Content-Type",
+              "value": "application/manifest+json"
+            }
+          ],
+          "source": "/app/manifest.webmanifest"
+        }
+      ],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**",
+        "firestore.rules",
+        "realtime-database.rules.json",
+        "regras-manifest.json",
+        "firebase-rules-workflow.txt",
+        "firebase-config.example.js",
+        "cao-lang.test.mjs"
+      ],
+      "public": "site",
+      "rewrites": [
+        {
+          "destination": "/app/index.html",
+          "source": "/app"
+        }
+      ],
+      "target": "caossssss"
+    }
+  ],
   "functions": {
     "source": "functions"
   }

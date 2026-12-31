@@ -1,0 +1,66 @@
+C_A OS — FIREBASE HOSTING caoatrevidoos.web.app + caossssss.web.app
+(31 dez 2026, 27.12.63 build 132)
+
+Sites criados pelo Miguel no projeto pixelcloudarchive:
+- caoatrevidoos.web.app  (target: caoatrevidoos)
+- caossssss.web.app      (target: caossssss)
+- pixelcloudarchive.web.app fica INTACTO. Não apagar nenhum site:
+  Site ID apagado nunca volta.
+
+Config no repo: firebase.json (hosting multi-site, public site/,
+rewrite /app -> /app/index.html, headers no-cache SW/HTML/manifest,
+regras/manifestos fora do Hosting) + .firebaserc (targets).
+Config publicada NÃO é deploy feito.
+
+PASSO 1 — Authorized domains (Miguel, consola, 2 min)
+1. console.firebase.google.com -> projeto pixelcloudarchive.
+2. Authentication -> Settings -> Authorized domains -> Add domain:
+   caoatrevidoos.web.app
+   caossssss.web.app
+   (e caoatrevidoos.firebaseapp.com / caossssss.firebaseapp.com se faltarem)
+3. NÃO remover nenhum domínio existente.
+
+PASSO 2 — Deploy, via A: Firebase CLI no PC do Miguel (recomendado)
+Pré: Node.js instalado. Nunca enviar password/token/chave ao Muse.
+  npm install -g firebase-tools
+  firebase login
+  cd pasta-do-repo-caoatrevido_os
+  firebase use pixelcloudarchive
+  firebase target:apply hosting caoatrevidoos caoatrevidoos
+  firebase target:apply hosting caossssss caossssss
+  firebase deploy --only hosting:caoatrevidoos,hosting:caossssss
+Sucesso = "Deploy complete!" + Hosting URL dos dois sites.
+NUNCA correr "firebase deploy" sem --only hosting:... (evita functions/regras).
+
+PASSO 2 — Deploy, via B: GitHub Actions (workflow manual)
+Miguel cola este YAML em .github/workflows/hosting-firebase.yml
+(Muse não tem permissão workflows). Segredo: service account JSON
+só como GitHub secret FIREBASE_SERVICE_ACCOUNT, nunca no chat/repo.
+Roles mínimas: Firebase Hosting Admin. Nunca Owner.
+
+name: Hosting Firebase (manual)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install -g firebase-tools
+      - name: Deploy hosting caoatrevidoos + caossssss
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+        run: |
+          printf '%s' '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}' > "$GOOGLE_APPLICATION_CREDENTIALS"
+          firebase deploy --only hosting:caoatrevidoos,hosting:caossssss --project pixelcloudarchive --non-interactive
+          rm -f "$GOOGLE_APPLICATION_CREDENTIALS"
+
+PASSO 3 — Testar (só depois divulgar)
+- https://caoatrevidoos.web.app e https://caossssss.web.app abrem o site
+- /app/ abre a app, login funciona, descarregar funciona
+- Até lá, links oficiais continuam github.io / netlify.app.

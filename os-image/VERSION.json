@@ -1,9 +1,9 @@
 {
- "build": 131,
+ "build": 132,
  "channel": "stable",
- "description": "Hall de Memórias C_A no site e na app: galeria PT/EN com cartões públicos recriados em HTML/CSS (300 views do canal, Wrapped 2026, Recap 2026, Launcher 3.1.8, ISO 27.12.55, Designer/Aconselhador, Pixlet API e Short com 110 views), datas e legendas honestas, cartões ilustrados e não screenshots. Limite honesto: as imagens binárias originais não vão no snapshot de texto, por isso os cartões são recriações HTML/CSS até haver via de upload; sem fotos pessoais nem segredos. ISO continua 27.12.55; app fecha/reabre uma vez (SW v47).",
+ "description": "Domínios Firebase Hosting próprios: config multi-site no repo para caoatrevidoos.web.app e caossssss.web.app (targets caoatrevidoos e caossssss, public site/, rewrite /app, headers no-cache do SW/HTML/manifest, regras e manifestos fora do Hosting). O site pixelcloudarchive.web.app fica intacto, nada apagado. Limite honesto: config publicada não é deploy feito — falta deploy Firebase CLI/Actions com a conta do Miguel e adicionar os dois domínios aos Authorized domains; links atuais continuam oficiais até testar site/app/login nos novos domínios. ISO continua 27.12.55.",
  "min_version": "0.1",
- "version": "27.12.62",
+ "version": "27.12.63",
  "hardware_requirements": {
   "arch": [
    "x86_64",
@@ -17,5 +17,5 @@
   "recommended_free_disk_gb": 20
  },
  "tag": "stable",
- "description_en": "C_A Hall of Memories on the site and in the app: PT/EN gallery with public cards recreated in HTML/CSS (300 channel views, Wrapped 2026, 2026 Recap, Launcher 3.1.8, ISO 27.12.55, Designer/Advisor, Pixlet API and the 110-view Short), honest dates and captions, illustrated cards and not screenshots. Honest limit: the original binary images cannot ride the text snapshot, so cards are HTML/CSS recreations until there is an upload route; no personal photos or secrets. ISO stays 27.12.55; reopen the app once (SW v47)."
+ "description_en": "Own Firebase Hosting domains: multi-site config in the repo for caoatrevidoos.web.app and caossssss.web.app (targets caoatrevidoos and caossssss, public site/, /app rewrite, no-cache headers for SW/HTML/manifest, rules and manifests excluded from Hosting). The pixelcloudarchive.web.app site stays untouched, nothing deleted. Honest limit: published config is not a finished deploy — Firebase CLI/Actions deploy with Miguel's account and adding both domains to Authorized domains are still needed; current links stay official until site/app/login are tested on the new domains. ISO stays 27.12.55."
 }

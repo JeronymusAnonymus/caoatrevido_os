@@ -1,0 +1,17 @@
+{
+  "projects": {
+    "default": "pixelcloudarchive"
+  },
+  "targets": {
+    "pixelcloudarchive": {
+      "hosting": {
+        "caoatrevidoos": [
+          "caoatrevidoos"
+        ],
+        "caossssss": [
+          "caossssss"
+        ]
+      }
+    }
+  }
+}

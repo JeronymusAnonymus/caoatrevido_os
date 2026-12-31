@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.62",
-  "build": 131
+  "versao": "27.12.63",
+  "build": 132
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.63",
+   "build": 132,
+   "titulo": "Versao 27.12.63 - Dominios Firebase Hosting caoatrevidoos + caossssss",
+   "descricao": "Domínios Firebase Hosting próprios: config multi-site no repo para caoatrevidoos.web.app e caossssss.web.app (targets caoatrevidoos e caossssss, public site/, rewrite /app, headers no-cache do SW/HTML/manifest, regras e manifestos fora do Hosting). O site pixelcloudarchive.web.app fica intacto, nada apagado. Limite honesto: config publicada não é deploy feito — falta deploy Firebase CLI/Actions com a conta do Miguel e adicionar os dois domínios aos Authorized domains; links atuais continuam oficiais até testar site/app/login nos novos domínios. ISO continua 27.12.55.",
+   "titulo_en": "Version 27.12.63 - Firebase Hosting domains caoatrevidoos + caossssss",
+   "descricao_en": "Own Firebase Hosting domains: multi-site config in the repo for caoatrevidoos.web.app and caossssss.web.app (targets caoatrevidoos and caossssss, public site/, /app rewrite, no-cache headers for SW/HTML/manifest, rules and manifests excluded from Hosting). The pixelcloudarchive.web.app site stays untouched, nothing deleted. Honest limit: published config is not a finished deploy — Firebase CLI/Actions deploy with Miguel's account and adding both domains to Authorized domains are still needed; current links stay official until site/app/login are tested on the new domains. ISO stays 27.12.55."
+  },
   {
    "versao": "27.12.62",
    "build": 131,
