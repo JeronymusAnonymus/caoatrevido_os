@@ -1408,6 +1408,48 @@ def trash_empty(trash_dir=None):
 # pacote novo); sem WM (Xvfb/testes) cai para XQueryTree.
 # wmctrl/xdotool, se existirem, sao so fallback de ativacao.
 
+GAME_WORDS = ("minecraft", "lunar", "tlauncher", "steam", "roblox",
+              "fortnite", "valorant", "counter-strike", "cs2",
+              "game", "jogo", "pvp")
+VIDEO_WORDS = ("youtube", "netflix", "twitch", "vlc", "mpv",
+               "apresentacao", "presentation", "slides")
+
+
+def jogo_cfg():
+    """Modo Jogo/PvP (cao-jogo): {enabled, auto}."""
+    try:
+        data = json.loads((Path.home() / ".config" / "cao"
+                           / "jogo.json").read_text())
+    except Exception:
+        data = {}
+    return {"enabled": bool(data.get("enabled")),
+            "auto": data.get("auto", True) is not False}
+
+
+def game_block_reason(windows, cfg=None):
+    """Porque o screensaver/toasts ficam fora (Big Update).
+
+    Devolve texto ou None. Puro/testavel: janela externa ativa em
+    fullscreen, jogo conhecido, video/apresentacao fullscreen, ou
+    Modo Jogo manual ligado bloqueiam sempre."""
+    cfg = jogo_cfg() if cfg is None else cfg
+    if cfg.get("enabled"):
+        return "Modo Jogo/PvP ligado"
+    if cfg.get("auto", True) is False:
+        return None
+    for win in windows or []:
+        if win.get("hidden") or not win.get("active", True):
+            continue
+        hay = f"{win.get('title','')} {win.get('cls','')}".lower()
+        if any(word in hay for word in GAME_WORDS):
+            return f"jogo ativo: {win.get('title') or 'jogo'}"
+        if win.get("fullscreen"):
+            if any(word in hay for word in VIDEO_WORDS):
+                return "video/apresentacao em ecra inteiro"
+            return "app em ecra inteiro"
+    return None
+
+
 def _ext_glyph(title, cls):
     t = f"{title} {cls}".lower()
     for needle, glyph in (("minecraft", "⛏"), ("lunar", "☾"),
@@ -1497,6 +1539,7 @@ class _X11:
                           "WM_CLASS", "WM_STATE", "_NET_WM_STATE",
                           "_NET_WM_STATE_HIDDEN",
                           "_NET_WM_STATE_SKIP_TASKBAR",
+                          "_NET_WM_STATE_FULLSCREEN",
                           "_NET_WM_WINDOW_TYPE",
                           "_NET_WM_WINDOW_TYPE_DESKTOP",
                           "_NET_WM_WINDOW_TYPE_DOCK",
@@ -1553,6 +1596,34 @@ class _X11:
             state = self.ct.c_ulong.from_buffer_copy(raw[:8]).value
             return state == 3  # IconicState
         return False
+
+    def _geometry(self, win):
+        ct = self.ct
+        class Attrs(ct.Structure):
+            _fields_ = [("x", ct.c_int), ("y", ct.c_int),
+                        ("width", ct.c_int), ("height", ct.c_int),
+                        ("border_width", ct.c_int),
+                        ("depth", ct.c_int), ("visual", ct.c_void_p),
+                        ("root", ct.c_ulong), ("cls", ct.c_int),
+                        ("bit_gravity", ct.c_int),
+                        ("win_gravity", ct.c_int),
+                        ("backing_store", ct.c_int),
+                        ("backing_planes", ct.c_ulong),
+                        ("backing_pixel", ct.c_ulong),
+                        ("save_under", ct.c_int),
+                        ("colormap", ct.c_ulong),
+                        ("map_installed", ct.c_int),
+                        ("map_state", ct.c_int),
+                        ("all_event_masks", ct.c_long),
+                        ("your_event_mask", ct.c_long),
+                        ("do_not_propagate_mask", ct.c_long),
+                        ("override_redirect", ct.c_int),
+                        ("screen", ct.c_void_p)]
+        attrs = Attrs()
+        if not self.lib.XGetWindowAttributes(
+                self.dpy, win, ct.byref(attrs)):
+            return 0, 0
+        return attrs.width, attrs.height
 
     def _viewable(self, win):
         ct = self.ct
@@ -1641,9 +1712,14 @@ class _X11:
                 continue  # nao mapeada e nao minimizada: nao e app
             if not title and not cls:
                 continue
+            ww, hh = self._geometry(xid)
+            fullscreen = (
+                self.atoms["_NET_WM_STATE_FULLSCREEN"] in states)
             out.append({"xid": int(xid), "title": title,
                         "cls": cls, "hidden": bool(hidden),
-                        "active": xid == active_xid})
+                        "active": xid == active_xid,
+                        "fullscreen": bool(fullscreen),
+                        "width": ww, "height": hh})
         return out
 
     def _send(self, win, atom_name, data):
@@ -1786,7 +1862,15 @@ class Shell:
                 pass
         self._liquid_buttons()
         self.root.title("C_A OS")
-        self.root.attributes("-fullscreen", True)
+        try:
+            self.root.attributes("-fullscreen", True)
+        except Exception:
+            pass
+        # Sem WM (Xvfb/recuperacao) fullscreen e ignorado e tudo
+        # ficava cortado no canto: tamanho explicito do ecra.
+        self.root.geometry(
+            f"{self.root.winfo_screenwidth()}x"
+            f"{self.root.winfo_screenheight()}+0+0")
         self.root.configure(bg=self.bg_dark)
         # 27.12.11 primeiro desenho imediato: splash com rato
         # visivel ANTES de construir wallpaper/dock/icones, e so
@@ -1857,6 +1941,21 @@ class Shell:
         self.root.bind_all("<Mod4-d>",
                            lambda e: self.window_overview())
         self.root.bind("<Print>", lambda e: self.screenshot())
+        self.root.bind_all("<Shift-Print>",
+                           lambda e: self.screenshot(area=True))
+        self.root.bind_all("<Control-Print>",
+                           lambda e: self.screenshot(clipboard=True))
+        self.root.bind_all("<Mod4-g>", lambda e: self.toggle_jogo())
+        self.root.bind_all("<Mod4-v>",
+                           lambda e: self.open_app("clipboard"))
+        self.root.bind_all("<Mod4-Left>",
+                           lambda e: self.snap_focused("left"))
+        self.root.bind_all("<Mod4-Right>",
+                           lambda e: self.snap_focused("right"))
+        self.root.bind_all("<Mod4-Up>",
+                           lambda e: self.snap_focused("max"))
+        self.root.bind_all("<Mod4-Down>",
+                           lambda e: self.minimize_focused())
         # Fase 19: lupa / leitor de ecra basico.
         self.root.bind("<Control-Alt-z>",
                        lambda e: self._toggle_lupa())
@@ -2990,32 +3089,79 @@ class Shell:
             parent_bg = fill
         cv = tk.Canvas(parent, width=w, height=h, bg=parent_bg,
                        highlightthickness=0, bd=0)
+        cv._cao_fill, cv._cao_radius = fill, radius
         # corpo: retangulos centrais + 4 arcos (pieslice) nos cantos
-        cv.create_rectangle(r, 1, w - r, h - 1, fill=fill, outline="")
-        cv.create_rectangle(1, r, w - 1, h - r, fill=fill, outline="")
+        cv.create_rectangle(r, 1, w - r, h - 1, fill=fill, outline="", tags="glassbg")
+        cv.create_rectangle(1, r, w - 1, h - r, fill=fill, outline="", tags="glassbg")
         for (x, y, start) in [(1, 1, 90), (w - 2 * r - 1, 1, 0),
                               (w - 2 * r - 1, h - 2 * r - 1, 270),
                               (1, h - 2 * r - 1, 180)]:
             cv.create_arc(x, y, x + 2 * r, y + 2 * r, start=start,
-                          extent=90, fill=fill, outline="")
+                          extent=90, fill=fill, outline="", tags="glassbg")
         # aro de vidro a acompanhar a curva
         cv.create_arc(1, 1, 2 * r + 1, 2 * r + 1, start=90, extent=90,
-                      style="arc", outline=GLASS_RIM, width=2)
+                      style="arc", outline=GLASS_RIM, width=2, tags="glassbg")
         cv.create_arc(w - 2 * r - 1, 1, w - 1, 2 * r + 1, start=0,
-                      extent=90, style="arc", outline=GLASS_RIM, width=2)
+                      extent=90, style="arc", outline=GLASS_RIM, width=2, tags="glassbg")
         cv.create_arc(w - 2 * r - 1, h - 2 * r - 1, w - 1, h - 1,
                       start=270, extent=90, style="arc",
                       outline=GLASS_REFRACT, width=2)
         cv.create_arc(1, h - 2 * r - 1, 2 * r + 1, h - 1, start=180,
-                      extent=90, style="arc", outline=GLASS_REFRACT, width=2)
-        cv.create_line(r, 1, w - r, 1, fill=GLASS_SPECULAR, width=2)
+                      extent=90, style="arc", outline=GLASS_REFRACT, width=2, tags="glassbg")
+        cv.create_line(r, 1, w - r, 1, fill=GLASS_SPECULAR, width=2, tags="glassbg")
         # brilho especular Liquid Glass logo abaixo do aro
-        cv.create_line(r + 6, 4, w - r - 6, 4, fill=GLASS_RIM, width=1)
-        cv.create_line(r, h - 1, w - r, h - 1, fill=GLASS_REFRACT, width=2)
+        cv.create_line(r + 6, 4, w - r - 6, 4, fill=GLASS_RIM, width=1, tags="glassbg")
+        cv.create_line(r, h - 1, w - r, h - 1, fill=GLASS_REFRACT, width=2, tags="glassbg")
         inner = tk.Frame(cv, bg=fill)
         inset = max(8, int(r * 0.42))
-        cv.create_window(inset, inset, window=inner, anchor="nw",
-                         width=w - 2 * inset, height=h - 2 * inset)
+        inner_id = cv.create_window(
+            inset, inset, window=inner, anchor="nw",
+            width=max(40, w - 2 * inset),
+            height=max(40, h - 2 * inset))
+        cv._cao_inner, cv._cao_inner_id = inner, inner_id
+        cv._cao_inset = inset
+        # Big Update: vidro redimensionavel - ao mudar o tamanho
+        # da janela, o fundo/aro redesenham e o interior acompanha
+        # (antes ficava cortado no tamanho de abertura).
+        def _redraw(_e=None, c=cv):
+            try:
+                cw, ch = c.winfo_width(), c.winfo_height()
+                if cw < 60 or ch < 60:
+                    return
+                if getattr(c, "_cao_size", None) == (cw, ch):
+                    return
+                c._cao_size = (cw, ch)
+                fill2 = c._cao_fill
+                rr = min(c._cao_radius, ch // 2, cw // 2)
+                c.delete("glassbg")
+                c.create_rectangle(rr, 1, cw - rr, ch - 1,
+                                   fill=fill2, outline="",
+                                   tags="glassbg")
+                c.create_rectangle(1, rr, cw - 1, ch - rr,
+                                   fill=fill2, outline="",
+                                   tags="glassbg")
+                for (x, y, st) in [(1, 1, 90),
+                                   (cw - 2 * rr - 1, 1, 0),
+                                   (cw - 2 * rr - 1, ch - 2 * rr - 1, 270),
+                                   (1, ch - 2 * rr - 1, 180)]:
+                    c.create_arc(x, y, x + 2 * rr, y + 2 * rr,
+                                 start=st, extent=90, fill=fill2,
+                                 outline="", tags="glassbg")
+                c.create_line(rr, 1, cw - rr, 1,
+                              fill=GLASS_SPECULAR, width=2,
+                              tags="glassbg")
+                c.create_line(rr, ch - 1, cw - rr, ch - 1,
+                              fill=GLASS_REFRACT, width=2,
+                              tags="glassbg")
+                c.tag_lower("glassbg")
+                ins = c._cao_inset
+                c.coords(c._cao_inner_id, ins, ins)
+                c.itemconfig(c._cao_inner_id,
+                             width=max(40, cw - 2 * ins),
+                             height=max(40, ch - 2 * ins))
+            except Exception:
+                pass
+        cv.bind("<Configure>", _redraw, add="+")
         if parent is self.root:
             # Cantos limpos: atras da curva ve-se o wallpaper real
             # (recorte exato na posicao do cartao), nao um quadrado
@@ -3675,28 +3821,46 @@ class Shell:
         if key in self.windows and self.windows[key].winfo_exists():
             self.restore_window(key)
             return None
+        # Big Update: janela nunca maior que o ecra (cortes) e
+        # nunca minuscula; sombra suave a volta do vidro.
+        w = max(360, min(w, self.W - 24))
+        h = max(300, min(h, self.H - 140))
         win = tk.Toplevel(self.root)
         win.title(title)
-        win.geometry(f"{w}x{h}+{max(20, (self.W - w) // 2)}+{max(50, (self.H - h) // 2)}")
-        win.configure(bg=GLASS_BG)
+        win.geometry(f"{w}x{h}+{max(8, (self.W - w) // 2)}"
+                     f"+{max(44, (self.H - h) // 2)}")
+        win.configure(bg="#08080a")
         win.overrideredirect(True)
-        shell_cv, shell_in = self._rounded(win, w, h, 34, "#1c1c20")
+        win.minsize(360, 300)
+        shadow = tk.Frame(win, bg="#08080a")
+        shadow.pack(fill="both", expand=True, padx=(2, 6),
+                    pady=(2, 8))
+        shell_cv, shell_in = self._rounded(shadow, w - 8, h - 10,
+                                           34, "#1c1c20")
         shell_cv.pack(fill="both", expand=True)
-        bar_cv, bar = self._rounded(shell_in, w - 36, 52, 26, GLASS)
+        bar_cv, bar = self._rounded(shell_in, w - 44, 54, 27, GLASS)
         bar_cv.pack(fill="x", pady=(2, 6))
-        for col, action in [("#ff5f57", "close"), ("#febc2e", "min"),
-                            ("#28c840", "max")]:
-            dot = tk.Label(bar, text="●", fg=col, bg=GLASS,
-                           font=("DejaVu Sans", 13), cursor="hand2")
-            dot.pack(side="left", padx=3, pady=6)
+        for col, glyph, action in [("#ff5f57", "×", "close"),
+                                   ("#febc2e", "−", "min"),
+                                   ("#28c840", "□", "max")]:
+            dot = tk.Label(bar, text=glyph, fg="white", bg=col,
+                           font=("DejaVu Sans", 11, "bold"),
+                           cursor="hand2", width=2)
+            dot.pack(side="left", padx=3, pady=8, ipady=2)
             dot.bind("<Button-1>",
                      lambda e, a=action, wn=win, k=key: self._win_action(a, wn, k))
+            dot.bind("<Enter>", lambda e, d=dot: d.configure(
+                font=("DejaVu Sans", 13, "bold")))
+            dot.bind("<Leave>", lambda e, d=dot: d.configure(
+                font=("DejaVu Sans", 11, "bold")))
         win_icon = self._icon_image(self._app_icon_id(key), 24)
         if win_icon is not None:
             tk.Label(bar, image=win_icon, bg=GLASS).pack(
                 side="left", padx=(6, 0), pady=4)
-        tk.Label(bar, text=title, bg=GLASS, fg=TEXT,
-                 font=("DejaVu Sans", 11, "bold")).pack(side="left", padx=8)
+        tk.Label(bar, text=title, bg=GLASS, fg=TEXT, anchor="w",
+                 wraplength=max(120, w - 260),
+                 font=("DejaVu Sans", 12, "bold")).pack(
+                     side="left", padx=8, fill="x", expand=True)
         body_holder = tk.Frame(shell_in, bg=GLASS_BG)
         body_holder.pack(fill="both", expand=True, padx=14, pady=(2, 14))
         # Fase 41: TODAS as apps rolam com a roda quando o conteúdo
@@ -3708,17 +3872,77 @@ class Shell:
         def move(e):
             win.geometry(f"+{e.x_root - drag['x']}+{max(32, e.y_root - drag['y'])}")
         def release(e):
-            # Snap às metades ao largar junto aos lados.
-            if e.x_root <= 6:
-                self._snap(win, "left")
-            elif e.x_root >= self.W - 6:
-                self._snap(win, "right")
-            elif e.y_root <= 36:
+            # Snap metades/quartos/max ao largar nas bordas/cantos.
+            left, right = e.x_root <= 6, e.x_root >= self.W - 6
+            top = e.y_root <= 44
+            bottom = e.y_root >= self.H - 70
+            if top and left:
+                self._snap(win, "top-left", key)
+            elif top and right:
+                self._snap(win, "top-right", key)
+            elif bottom and left:
+                self._snap(win, "bottom-left", key)
+            elif bottom and right:
+                self._snap(win, "bottom-right", key)
+            elif left:
+                self._snap(win, "left", key)
+            elif right:
+                self._snap(win, "right", key)
+            elif top:
                 self._win_action("max", win, key)
         bar_cv.bind("<ButtonPress-1>", press)
         bar.bind("<ButtonPress-1>", press)
         bar.bind("<B1-Motion>", move)
         bar.bind("<ButtonRelease-1>", release)
+        bar.bind("<Double-Button-1>",
+                 lambda e: self._win_action("max", win, key))
+        # Resize pelas 8 bordas/cantos (Big Update).
+        def grip(edge, cursor, **place):
+            g = tk.Frame(win, bg="#08080a", cursor=cursor)
+            g.place(**place)
+            state = {}
+            def gp(e):
+                state.update(x=e.x_root, y=e.y_root,
+                             w=win.winfo_width(),
+                             h=win.winfo_height(),
+                             wx=win.winfo_x(), wy=win.winfo_y())
+            def gm(e):
+                dx, dy = e.x_root - state["x"], e.y_root - state["y"]
+                nw, nh = state["w"], state["h"]
+                nx, ny = state["wx"], state["wy"]
+                if "e" in edge:
+                    nw = max(360, state["w"] + dx)
+                if "s" in edge:
+                    nh = max(300, state["h"] + dy)
+                if "w" in edge:
+                    nw = max(360, state["w"] - dx)
+                    nx = state["wx"] + state["w"] - nw
+                if "n" in edge:
+                    nh = max(300, state["h"] - dy)
+                    ny = max(40, state["wy"] + state["h"] - nh)
+                    nh = state["wy"] + state["h"] - ny
+                nw = min(nw, self.W - 8)
+                nh = min(nh, self.H - 60)
+                win.geometry(f"{nw}x{nh}+{nx}+{ny}")
+            g.bind("<ButtonPress-1>", gp)
+            g.bind("<B1-Motion>", gm)
+            g.lift()
+        grip("e", "right_side", relx=1.0, x=-7, y=30,
+             width=7, relheight=1.0, height=-60)
+        grip("w", "left_side", x=0, y=30, width=7,
+             relheight=1.0, height=-60)
+        grip("s", "bottom_side", x=30, rely=1.0, y=-7,
+             relwidth=1.0, width=-60, height=7)
+        grip("n", "top_side", x=30, y=0, relwidth=1.0,
+             width=-60, height=7)
+        grip("se", "bottom_right_corner", relx=1.0, x=-16,
+             rely=1.0, y=-16, width=16, height=16)
+        grip("sw", "bottom_left_corner", x=0, rely=1.0, y=-16,
+             width=16, height=16)
+        grip("ne", "top_right_corner", relx=1.0, x=-16, y=0,
+             width=16, height=16)
+        grip("nw", "top_left_corner", x=0, y=0, width=16,
+             height=16)
         win.bind("<FocusIn>", lambda e, k=key: self._note_focus(k))
         win.bind("<ButtonPress-1>", lambda e, k=key:
                  self._note_focus(k), add="+")
@@ -3751,7 +3975,11 @@ class Shell:
             self._refresh_dock_dots()
             self._focus_next(exclude=key)
         elif action == "max":
-            self._snap(win, "max", key)
+            if key in self._win_geom and \
+                    win.winfo_width() >= self.W - 40:
+                self._snap(win, "restore", key)
+            else:
+                self._snap(win, "max", key)
 
     def restore_window(self, key):
         win = self.windows.get(key)
@@ -4640,7 +4868,8 @@ class Shell:
             return
 
         # ----- barra lateral: perfil, procura, categorias -----
-        sidebar = tk.Frame(body, bg=GLASS, width=248)
+        sidebar = tk.Frame(body, bg=GLASS,
+                           width=max(190, min(248, self.W // 4)))
         sidebar.pack(side="left", fill="y")
         sidebar.pack_propagate(False)
         profile = tk.Frame(sidebar, bg=GLASS)
@@ -4703,7 +4932,8 @@ class Shell:
         # ----- ajudantes de cartões (estilo Win11) -----
         def note(text):
             tk.Label(content, text=text, bg=GLASS_BG, fg=MUTED,
-                     wraplength=640, justify="left").pack(
+                     wraplength=max(280, min(640, self.W - 420)),
+                     justify="left").pack(
                          anchor="w", padx=18, pady=6)
 
         def card(title, subtitle=None):
@@ -12555,6 +12785,9 @@ class Shell:
                          "time": time.time(), "read": False})
         self._save_notifications(items)
         self._refresh_bell()
+        if not force and game_block_reason(
+                getattr(self, "_ext_wins", [])):
+            return  # guardada no centro, sem toast/som no jogo
         self._som("notificacao")
         if getattr(self, "_acess", {}).get(
                 "leitor", {}).get("ligado"):
@@ -12850,17 +13083,39 @@ class Shell:
                   borderwidth=0, padx=20, pady=9, command=unlock).pack()
 
     # ---------- captura de ecrã ----------
-    def screenshot(self):
+    def toggle_jogo(self):
+        try:
+            out = subprocess.run(["cao-jogo", "alternar"],
+                                 capture_output=True, text=True,
+                                 timeout=10).stdout.strip()
+        except Exception:
+            out = "Modo Jogo/PvP alternado."
+        self.notify("Modo Jogo/PvP", out.splitlines()[0] if out else "",
+                    force=True)
+
+    def screenshot(self, area=False, clipboard=False):
         folder = HOME / "Imagens"
         folder.mkdir(exist_ok=True)
         path = folder / time.strftime("Captura-%Y%m%d-%H%M%S.png")
-        for cmd in (["scrot", str(path)],
-                    ["import", "-window", "root", str(path)]):
+        cmds = []
+        if shutil.which("scrot"):
+            cmds.append(["scrot"] + (["-s"] if area else [])
+                        + [str(path)])
+        if shutil.which("import") and not area:
+            cmds.append(["import", "-window", "root", str(path)])
+        for cmd in cmds:
             try:
-                if subprocess.run(cmd, timeout=10).returncode == 0 \
-                        and path.exists():
-                    self.notify("Captura de ecrã guardada", str(path),
-                                "ficheiros")
+                if subprocess.run(cmd, timeout=30).returncode == 0 \
+                        and path.exists() and path.stat().st_size:
+                    if clipboard and shutil.which("xclip"):
+                        subprocess.run(
+                            ["xclip", "-selection", "clipboard",
+                             "-t", "image/png", "-i", str(path)],
+                            timeout=10)
+                    self.notify(
+                        "Captura de ecrã guardada"
+                        + (" e copiada" if clipboard else ""),
+                        str(path), "editor")
                     return
             except Exception:
                 continue
@@ -12965,7 +13220,21 @@ class Shell:
             minutes = max(1, min(120, int(cfg.get("minutes") or 5)))
             proc = self._screensaver_proc
             running = proc is not None and proc.poll() is None
-            if (enabled and not running
+            # Big Update: NUNCA em jogo/PvP/fullscreen/video. A
+            # atividade dentro de um jogo nao chega ao shell, por
+            # isso o timer antigo disparava a meio do PvP. Bloqueado
+            # = relogio de inatividade recomeca do zero.
+            blocked = game_block_reason(
+                getattr(self, "_ext_wins", []))
+            if blocked:
+                self._last_activity = time.time()
+                if running:
+                    try:
+                        proc.terminate()
+                    except Exception:
+                        pass
+                    self._screensaver_proc = None
+            if (enabled and not running and not blocked
                     and time.time() - self._last_activity >= minutes * 60):
                 self._screensaver_proc = subprocess.Popen(
                     ["cao-screensaver", "agora"])
@@ -12980,6 +13249,10 @@ class Shell:
             wins = _ext_windows(self._own_xids())
             # A propria janela fullscreen do shell nao e app.
             wins = [w for w in wins if w["title"] != "C_A OS"]
+            for w in wins:  # fullscreen mesmo sem atom EWMH
+                if w.get("width", 0) >= self.W - 4 and \
+                        w.get("height", 0) >= self.H - 4:
+                    w["fullscreen"] = True
             sig = tuple((w["xid"], w["title"], w["hidden"],
                          w["active"]) for w in wins)
             self._ext_wins = wins
@@ -13293,7 +13566,10 @@ class Shell:
     def spotlight(self):
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)
-        win.geometry(f"640x460+{(self.W - 640) // 2}+110")
+        spot_w = max(320, min(640, self.W - 32))
+        spot_h = max(300, min(460, self.H - 170))
+        win.geometry(f"{spot_w}x{spot_h}"
+                     f"+{max(8, (self.W - spot_w) // 2)}+84")
         win.configure(bg=GLASS)
         entry = tk.Entry(win, font=("DejaVu Sans", 20), bg=GLASS_LIGHT, fg=TEXT,
                          insertbackground=TEXT, borderwidth=0)
@@ -13312,7 +13588,15 @@ class Shell:
             ("suspender", "Suspender", lambda: self._power("suspend")),
             ("definicoes", "Definições", self.app_definicoes),
             ("notificacoes", "Notificações", self.notifications_centre),
-            ("captura", "Captura de ecrã", self.screenshot),
+            ("captura", "Captura de ecrã (Print)", self.screenshot),
+            ("captura area", "Captura de área (Shift+Print)",
+             lambda: self.screenshot(area=True)),
+            ("jogo pvp", "Modo Jogo/PvP ligar/desligar (Super+G)",
+             self.toggle_jogo),
+            ("diagnostico", "Diagnóstico rápido do PC",
+             lambda: self.open_app("monitor")),
+            ("busca universal", "Pesquisa universal (apps/ficheiros/"
+             "Definições)", lambda: self.open_app("ficheiros")),
             ("foco", "Foco (silenciar notificações)",
              lambda: self.open_app("foco")),
             ("clipboard", "Área de transferência (histórico)",
@@ -13590,7 +13874,9 @@ class Shell:
         win = tk.Toplevel(self.root)
         self._cc_win = win
         win.overrideredirect(True)
-        win.geometry(f"340x650+{self.W - 360}+42")
+        cc_w = max(300, min(340, self.W - 24))
+        cc_h = max(360, min(650, self.H - 96))
+        win.geometry(f"{cc_w}x{cc_h}+{max(8, self.W - cc_w - 16)}+42")
         win.configure(bg=GLASS)
         tk.Label(win, text="Centro de controlo", bg=GLASS, fg=TEXT,
                  font=("DejaVu Sans", 14, "bold")).pack(
@@ -13644,6 +13930,18 @@ class Shell:
             btn.bind("<Button-1>", flip)
         toggle_btn("Não incomodar", "do_not_disturb", False)
         toggle_btn("Avisos", "notifications_enabled", True)
+        jogo_on = jogo_cfg()["enabled"]
+        jogo_btn = tk.Label(
+            toggles,
+            text="Jogo/PvP" + (" ●" if jogo_on else " ○"),
+            bg=self.accent if jogo_on else GLASS_LIGHT,
+            fg="white" if jogo_on else TEXT, cursor="hand2",
+            font=("DejaVu Sans", 11, "bold"))
+        jogo_btn.pack(side="left", expand=True, fill="x", padx=3,
+                      ipady=9)
+        jogo_btn.bind("<Button-1>", lambda _e: (
+            self.toggle_jogo(), win.destroy(),
+            self.control_center()))
         # Fase 20: VPN WireGuard - alterna a configuracao unica/
         # ligada (cao-vpn alternar); sem config, avisa e abre as
         # Definicoes > Firewall e VPN para importar.
@@ -14512,13 +14810,17 @@ def app_config_inicial(self):
     Conta local ou Firebase, diagnosticos opt-in, jogo predefinido
     (aplica perfil cao-jogos). Depois abre logo o desktop."""
     win = tk.Toplevel(self.root)
-    win.attributes("-fullscreen", True)
+    win.overrideredirect(True)
+    win.geometry(f"{self.W}x{self.H}+0+0")
     win.configure(bg=self.bg_dark)
     win.grab_set()
     state = {"step": 0, "account": "local", "diag": False,
              "game": "minecraft", "experiencia": "normal"}
-    card_cv, card = self._rounded(win, 680, 560, 36, "#1c1c20")
-    card_cv.place(relx=0.5, rely=0.5, anchor="center")
+    card_w = max(520, min(680, self.W - 48))
+    card_h = max(480, min(560, self.H - 48))
+    card_cv, card = self._rounded(win, card_w, card_h, 36, "#1c1c20")
+    card_cv.place(x=(self.W - card_w) // 2,
+                  y=(self.H - card_h) // 2)
     title = tk.Label(card, text="", bg=GLASS_BG, fg="white",
                      font=("DejaVu Sans", 28, "bold"), wraplength=600)
     title.pack(pady=(26, 8), padx=30)
@@ -14535,8 +14837,8 @@ def app_config_inicial(self):
     nav.pack(side="bottom", pady=22)
     def option(label, key, value):
         btn = tk.Label(opts, text=label, bg=GLASS_LIGHT, fg=TEXT,
-                       font=("DejaVu Sans", 14), cursor="hand2",
-                       width=34)
+                       font=("DejaVu Sans", 13), cursor="hand2",
+                       wraplength=520, justify="center", width=46)
         btn.pack(pady=5, ipady=11)
         def pick(_e=None):
             state[key] = value

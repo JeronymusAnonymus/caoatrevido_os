@@ -1,6 +1,19 @@
 {
  "items": [
   {
+   "id": "big-update-2027-01-01",
+   "date": "2027-01-01",
+   "product": "os",
+   "icon": "🚀",
+   "title_pt": "Big Update 27.12.73: Modo Jogo/PvP, janelas novas, instalador",
+   "title_en": "Big Update 27.12.73: Game/PvP Mode, new windows, installer",
+   "body_pt": "O cao nunca mais aparece a meio do PvP, as janelas ganham resize/snap/sombra Liquid Glass, e a pen instala numa só janela escura sem sessões live.",
+   "body_en": "The dog never pops up mid-PvP again, windows gain resize/snap/Liquid Glass shadow, and the stick installs in one dark window with no live sessions.",
+   "url": "https://jeronymusanonymus.github.io/caoatrevido_os/atualizacoes.html#versao-27.12.73",
+   "label_pt": "Ver o Big Update",
+   "label_en": "See the Big Update"
+  },
+  {
    "id": "suporte-email-2027-01-01",
    "date": "2027-01-01",
    "product": "os",

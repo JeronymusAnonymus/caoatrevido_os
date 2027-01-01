@@ -14,6 +14,7 @@ Comandos:
   anotar IMG [--texto T --pos X,Y] [--seta X1,Y1,X2,Y2]
              [--retangulo X,Y,W,H] [--cor #ff7a1a] [--saida F]
   nota
+  rapida [--area] [--clipboard]  captura ja (Print/Shift+Print)
 
 Caixas: X,Y = canto superior esquerdo, W,H = largura/altura, em
 pixeis da imagem (sao recortadas aos limites da imagem).
@@ -26,7 +27,10 @@ apagares - partilha a copia desfocada, nao o original.
 """
 import argparse
 import os
+import shutil
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 HOME = Path.home()
@@ -168,6 +172,34 @@ def _save(img, src, args, what):
     return 0
 
 
+def rapida(area=False, clipboard=False):
+    """Captura rapida Big Update: guarda em ~/Imagens e, se pedido,
+    copia a imagem para a area de transferencia (xclip)."""
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    path = FOLDER / time.strftime("Captura-%Y%m%d-%H%M%S.png")
+    cmds = []
+    if shutil.which("scrot"):
+        cmds.append(["scrot"] + (["-s"] if area else []) + [str(path)])
+    if shutil.which("grim") and not area:
+        cmds.append(["grim", str(path)])
+    if shutil.which("import"):
+        cmds.append(["import", "-window", "root", str(path)])
+    for cmd in cmds:
+        try:
+            if subprocess.run(cmd, timeout=30).returncode == 0 \
+                    and path.exists() and path.stat().st_size:
+                if clipboard and shutil.which("xclip"):
+                    subprocess.run(
+                        ["xclip", "-selection", "clipboard", "-t",
+                         "image/png", "-i", str(path)], timeout=10)
+                print(path)
+                return 0
+        except Exception:
+            continue
+    print("Nao consegui capturar (instala scrot).")
+    return 1
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="cao-captura")
     sub = p.add_subparsers(dest="cmd")
@@ -193,6 +225,9 @@ def main(argv=None):
             sp.add_argument("--retangulo", help="X,Y,W,H")
             sp.add_argument("--cor", default="#ff7a1a")
     sub.add_parser("nota")
+    rp = sub.add_parser("rapida")
+    rp.add_argument("--area", action="store_true")
+    rp.add_argument("--clipboard", action="store_true")
     args = p.parse_args(argv)
     cmd = args.cmd or "estado"
 
@@ -213,6 +248,8 @@ def main(argv=None):
             return 1
         print(files[0])
         return 0
+    if cmd == "rapida":
+        return rapida(args.area, args.clipboard)
     if cmd == "nota":
         print("Editor de captura: cortar, anotar (texto/seta/"
               "retangulo) e desfocar zonas (privacidade) com "

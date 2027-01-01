@@ -68,8 +68,15 @@ def add(text):
         return False
     if len(text) > MAX_CHARS:
         text = text[:MAX_CHARS]
-    entries = [e for e in load() if e.get("text") != text]
-    entries.insert(0, {"text": text, "time": time.time()})
+    old = load()
+    pinned = [e for e in old if e.get("pinned")
+              and e.get("text") != text]
+    rest = [e for e in old if not e.get("pinned")
+            and e.get("text") != text]
+    was_pinned = any(e.get("pinned") and e.get("text") == text
+                     for e in old)
+    entries = pinned + [{"text": text, "time": time.time(),
+                         **({"pinned": True} if was_pinned else {})}] + rest
     save(entries)
     return True
 
@@ -121,11 +128,12 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("estado")
     sub.add_parser("listar")
-    for name in ("mostrar", "copiar", "apagar"):
+    for name in ("mostrar", "copiar", "apagar", "fixar", "desafixar"):
         sp = sub.add_parser(name); sp.add_argument("n", type=int)
     ad = sub.add_parser("adicionar")
     ad.add_argument("texto", nargs="*")
     sub.add_parser("capturar")
+    pr = sub.add_parser("procurar"); pr.add_argument("termo", nargs="+")
     lim = sub.add_parser("limpar")
     lim.add_argument("--confirmar", action="store_true")
     sub.add_parser("nota")
@@ -152,9 +160,18 @@ def main(argv=None):
             when = datetime.datetime.fromtimestamp(
                 entry.get("time", 0)).strftime("%d %b %H:%M")
             resumo = " ".join(entry["text"].split())[:80]
-            print(f"{i}\t{when}\t{resumo}")
+            print(f"{i}\t{'📌 ' if entry.get('pinned') else ''}{when}\t{resumo}")
         return 0
-    if cmd in ("mostrar", "copiar", "apagar"):
+    if cmd == "procurar":
+        termo = " ".join(args.termo).lower()
+        hits = [(i, e) for i, e in enumerate(entries, 1)
+                if termo in e["text"].lower()]
+        for i, e in hits:
+            print(f"{i}\t{'📌 ' if e.get('pinned') else ''}"
+                  + " ".join(e["text"].split())[:80])
+        print(f"{len(hits)} resultado(s).")
+        return 0
+    if cmd in ("mostrar", "copiar", "apagar", "fixar", "desafixar"):
         entry = entry_at(entries, args.n)
         if entry is None:
             print(f"Sem entrada {args.n} (ha {len(entries)}; "
@@ -162,6 +179,13 @@ def main(argv=None):
             return 1
         if cmd == "mostrar":
             print(entry["text"])
+            return 0
+        if cmd in ("fixar", "desafixar"):
+            entry["pinned"] = cmd == "fixar"
+            entries.sort(key=lambda e: not e.get("pinned"))
+            save(entries)
+            print("Entrada", "fixada 📌" if cmd == "fixar"
+                  else "desafixada.")
             return 0
         if cmd == "apagar":
             del entries[args.n - 1]

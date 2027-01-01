@@ -697,6 +697,30 @@ if [ "$ENCRYPT" = 1 ]; then
     fi
 fi
 
+# Big Update: escolhas do assistente grafico (idioma/teclado/
+# nome/privacidade) aplicadas ao sistema instalado.
+CAO_INSTALL_NAME="${CAO_INSTALL_NAME:-}" CAO_INSTALL_LANG="${CAO_INSTALL_LANG:-pt}" \
+CAO_INSTALL_KB="${CAO_INSTALL_KB:-pt}" CAO_INSTALL_STATS="${CAO_INSTALL_STATS:-0}" \
+TARGET_MNT="$TARGET_MNT" python3 - <<'PYEOF' || true
+import json, os
+from pathlib import Path
+home = Path(os.environ["TARGET_MNT"]) / "home" / "cao"
+cfg_path = home / ".config" / "cao-shell.json"
+try:
+    cfg = json.loads(cfg_path.read_text())
+except Exception:
+    cfg = {}
+if os.environ.get("CAO_INSTALL_NAME"):
+    cfg["profile_name"] = os.environ["CAO_INSTALL_NAME"][:40]
+cfg["keyboard_layout"] = os.environ.get("CAO_INSTALL_KB", "pt")
+cfg["stats_opt_in"] = os.environ.get("CAO_INSTALL_STATS") == "1"
+cfg_path.parent.mkdir(parents=True, exist_ok=True)
+cfg_path.write_text(json.dumps(cfg, indent=2))
+idioma = home / ".config" / "cao" / "idioma.json"
+idioma.parent.mkdir(parents=True, exist_ok=True)
+idioma.write_text(json.dumps(
+    {"codigo": os.environ.get("CAO_INSTALL_LANG", "pt")}))
+PYEOF
 date -u +%Y-%m-%dT%H:%M:%SZ > "$TARGET_MNT/etc/cao-installed"
 if ! grep -q "instalado no disco" "$TARGET_MNT/etc/motd" 2>/dev/null; then
     echo " Sistema instalado no disco (atualizar: sudo apt update && sudo apt upgrade)." \

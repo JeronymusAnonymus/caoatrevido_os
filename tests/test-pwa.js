@@ -51,7 +51,7 @@ assert.ok(sw.includes('n.startsWith(CACHE_PREFIX)'),
 
 // --- SW da app: push/2FA intactos, isolamento de caches, v56
 const appSw = read("site/app/sw.js");
-assert.ok(appSw.includes('"cao-app-v57"'));
+assert.ok(appSw.includes('"cao-app-v58"'));
 assert.ok(appSw.includes('name.startsWith("cao-app-")'),
   "app nao apaga a cache do site");
 assert.ok(appSw.includes('addEventListener("push"') &&

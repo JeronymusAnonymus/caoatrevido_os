@@ -1,22 +1,146 @@
 #!/usr/bin/env python3
-"""cao-busca - pesquisa global ficheiros+apps (fase 34)."""
-import os, sys
+"""cao-busca - pesquisa universal (Big Update 27.12.73).
+
+Procura ao mesmo tempo em apps/comandos C_A, apps .desktop,
+seccoes das Definicoes e ficheiros da pasta pessoal (sem acentos,
+sem entrar em caches/lixo). Uso:
+  cao-busca TERMO [--json] [--limite N] [pasta]
+"""
+import json
+import os
+import sys
+import unicodedata
 from pathlib import Path
-def main(a):
-    if not a: print("uso: cao-busca TERMO [pasta]"); return 2
-    termo=a[0].lower(); base=Path(a[1]) if len(a)>1 else Path.home()
-    n=0
-    for root,dirs,files in os.walk(base):
-        dirs[:]=[d for d in dirs if not d.startswith(".cache")]
-        for f in files:
-            if termo in f.lower():
-                print(Path(root)/f); n+=1
-                if n>=100: print("... (100 resultados, refina)"); return 0
-    # apps do sistema
-    bindir=Path("/usr/local/bin")
-    if bindir.exists():
-        for p in sorted(bindir.glob("cao-*")):
-            if termo in p.name: print(f"app: {p.name}")
-    if n==0: print("(sem ficheiros com esse nome)")
+
+SETTINGS = [
+    ("Sistema", "sistema ecra som bateria atualizacoes sobre"),
+    ("Bluetooth e dispositivos", "bluetooth dispositivos audio"),
+    ("Rede e Internet", "rede internet wifi vpn firewall"),
+    ("Personalização", "personalizacao tema cor papel parede dock"),
+    ("Aplicações", "aplicacoes apps arranque loja"),
+    ("Contas", "contas conta perfil premium utilizadores"),
+    ("Hora e idioma", "hora idioma teclado data"),
+    ("Acessibilidade", "acessibilidade modo normal windows facil "
+     "texto grande lupa leitor screensaver jogo"),
+    ("Controlos parentais", "parental criancas limites"),
+    ("Backup e foco", "backup foco nao incomodar notificacoes"),
+]
+SKIP_DIRS = {".cache", ".local", ".config", ".mozilla", ".var",
+             "node_modules", "__pycache__", ".git", "Trash"}
+
+
+def fold(text):
+    return unicodedata.normalize("NFKD", str(text)).encode(
+        "ascii", "ignore").decode().lower()
+
+
+def score(term, text):
+    folded = fold(text)
+    if folded == term:
+        return 100
+    if folded.startswith(term):
+        return 80
+    if any(word.startswith(term) for word in folded.split()):
+        return 60
+    if term in folded:
+        return 40
     return 0
-if __name__=="__main__": sys.exit(main(sys.argv[1:]))
+
+
+def search(term, base=None, limit=50):
+    term = fold(term).strip()
+    if not term:
+        return []
+    results = []
+
+    def add(kind, title, detail, points):
+        if points:
+            results.append({"kind": kind, "title": title,
+                            "detail": detail, "score": points})
+
+    for name, keywords in SETTINGS:
+        add("definicoes", f"Definições → {name}", name,
+            max(score(term, name), score(term, keywords),
+                score(term, "definicoes")))
+    for folder in (Path("/usr/local/bin"),
+                   Path(__file__).resolve().parent):
+        try:
+            entries = sorted(folder.glob("cao-*"))
+        except Exception:
+            entries = []
+        for path in entries:
+            add("app", path.name, str(path), score(term, path.name))
+        if entries:
+            break
+    for folder in (Path("/usr/share/applications"),
+                   Path.home() / ".local/share/applications"):
+        try:
+            desktops = sorted(folder.glob("*.desktop"))
+        except Exception:
+            desktops = []
+        for path in desktops:
+            name = path.stem
+            try:
+                for line in path.read_text(
+                        errors="ignore").splitlines():
+                    if line.startswith("Name="):
+                        name = line[5:].strip()
+                        break
+            except Exception:
+                pass
+            add("app", name, str(path),
+                max(score(term, name), score(term, path.stem)))
+    base = Path(base) if base else Path.home()
+    seen_files = 0
+    for root, dirs, files in os.walk(base):
+        dirs[:] = [d for d in dirs
+                   if d not in SKIP_DIRS and not d.startswith(".cache")]
+        for name in files:
+            points = score(term, name)
+            if points:
+                add("ficheiro", name, str(Path(root) / name), points)
+                seen_files += 1
+                if seen_files >= 300:
+                    break
+        if seen_files >= 300:
+            break
+    unique = {}
+    for item in results:
+        key = (item["kind"], item["title"], item["detail"])
+        if key not in unique or item["score"] > unique[key]["score"]:
+            unique[key] = item
+    return sorted(unique.values(),
+                  key=lambda i: (-i["score"], i["title"].lower())
+                  )[:limit]
+
+
+def main(argv=None):
+    a = list(sys.argv[1:] if argv is None else argv)
+    as_json = "--json" in a
+    a = [x for x in a if x != "--json"]
+    limit = 50
+    if "--limite" in a:
+        idx = a.index("--limite")
+        try:
+            limit = max(1, min(200, int(a[idx + 1])))
+        except Exception:
+            pass
+        del a[idx:idx + 2]
+    if not a:
+        print("uso: cao-busca TERMO [--json] [--limite N] [pasta]")
+        return 2
+    results = search(a[0], a[1] if len(a) > 1 else None, limit)
+    if as_json:
+        print(json.dumps(results, ensure_ascii=False))
+    elif not results:
+        print("(sem resultados para esse termo)")
+    else:
+        icons = {"app": "▣", "definicoes": "⚙", "ficheiro": "▤"}
+        for item in results:
+            print(icons.get(item["kind"], "•"), item["title"],
+                  "—", item["detail"])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

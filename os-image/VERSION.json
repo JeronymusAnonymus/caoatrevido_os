@@ -1,9 +1,9 @@
 {
- "build": 141,
+ "build": 142,
  "channel": "stable",
- "description": "Suporte C_A por email publicado: pagina suporte.html PT/EN (gate de manutencao como as outras paginas publicas, ligacao na navegacao do site e acao rapida na app) para ca-ai@muse.ai (caixa Suporte C_A - C_A AI), com assunto/corpo pre-preenchidos, FAQ (atualizar, conta/recuperacao oficial, pen ISO, prazos, apagar dados) e aviso anti-segredos bem visivel: nunca password, codigos 2FA, tokens ou documentos por email; recuperacao e apagar dados so nos fluxos oficiais da app/site. Gratis, resposta quando possivel, sem promessa de prazo nem 24/7. ISO continua 27.12.63; app fecha/reabre uma vez (SW v57).",
+ "description": "Big Update: Modo Jogo/PvP (cao-jogo, Super+G, Centro de controlo) - o screensaver do cao e os toasts NUNCA aparecem em jogo, video ou app em ecra inteiro (detecao automatica EWMH/fullscreen; a causa era o timer nao ver atividade dentro do jogo); notificacoes ficam guardadas no centro. Janelas Liquid Glass modernas: sombra, controlos maiores com simbolos, resize pelas 8 bordas/cantos, snap metades/quartos/maximo ao largar nas bordas, duplo clique na barra, Super+setas, janela nunca maior que o ecra. Captura rapida (Print, Shift+Print area, Ctrl+Print copia), clipboard com fixar/procurar (Super+V), pesquisa universal cao-busca (apps/ficheiros/Definicoes sem acentos), diagnostico rapido cao-diagnostico. Sem sessoes live: a pen arranca direto para o instalador numa so janela escura estilo assistente (idioma/teclado/conta/rede/privacidade/instalar, escolhas aplicadas ao sistema instalado); recuperacao continua no Shift. ISO nova disparada com esta versao.",
  "min_version": "0.1",
- "version": "27.12.72",
+ "version": "27.12.73",
  "hardware_requirements": {
   "arch": [
    "x86_64",
@@ -17,5 +17,6 @@
   "recommended_free_disk_gb": 20
  },
  "tag": "stable",
- "description_en": "C_A email support published: suporte.html page in PT/EN (maintenance gate like the other public pages, linked in the site navigation and as an app quick action) for ca-ai@muse.ai (Suporte C_A - C_A AI mailbox), with prefilled subject/body, FAQ (updating, official account recovery, ISO stick, reply times, deleting data) and a clear anti-secrets warning: never passwords, 2FA codes, tokens, or documents by email; recovery and data deletion only through official app/site flows. Free, replies when possible, no deadline promise and no 24/7. ISO stays 27.12.63; reopen the app once (SW v57)."
+ "description_en": "Big Update: Game/PvP Mode (cao-jogo, Super+G, Control Centre) - the dog screensaver and toasts NEVER appear in a game, video, or fullscreen app (automatic EWMH/fullscreen detection; the cause was the timer not seeing activity inside the game); notifications are kept in the centre. Modern Liquid Glass windows: shadow, larger symbol controls, resize from all 8 edges/corners, snap halves/quarters/max on drop at edges, double-click title bar, Super+arrows, windows never larger than the screen. Quick capture (Print, Shift+Print area, Ctrl+Print copy), clipboard pin/search (Super+V), universal search cao-busca (apps/files/Settings, accent-insensitive), quick diagnostics cao-diagnostico. No live sessions: the stick boots straight into the installer in one dark wizard window (language/keyboard/account/network/privacy/install, choices applied to the installed system); recovery stays on Shift. New ISO triggered with this version.",
+ "name": "Big Update"
 }

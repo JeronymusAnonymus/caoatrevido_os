@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""cao-jogo - Modo Jogo/PvP do C_A OS (Big Update 27.12.73).
+
+Com o Modo Jogo ligado (ou em automatico, quando um jogo/video
+esta em ecra inteiro), o shell NUNCA mostra o screensaver do cao
+nem toasts de notificacao por cima: as notificacoes ficam
+guardadas no centro e o screensaver so volta apos inatividade
+real fora de fullscreen. Sem promessas de FPS.
+
+Comandos:
+  estado            mostra ligado/automatico (JSON com --json)
+  ligar|desligar    Modo Jogo manual
+  alternar          liga/desliga
+  auto ligar|desligar  detecao automatica de fullscreen/jogo
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+CFG = Path(os.environ.get(
+    "CAO_JOGO_CFG",
+    Path.home() / ".config" / "cao" / "jogo.json"))
+
+
+def load():
+    try:
+        data = json.loads(CFG.read_text())
+    except Exception:
+        data = {}
+    return {"enabled": bool(data.get("enabled")),
+            "auto": data.get("auto", True) is not False}
+
+
+def save(cfg):
+    CFG.parent.mkdir(parents=True, exist_ok=True)
+    CFG.write_text(json.dumps(cfg, indent=2))
+    return cfg
+
+
+def main(argv=None):
+    a = list(sys.argv[1:] if argv is None else argv)
+    cfg = load()
+    cmd = a[0] if a else "estado"
+    if cmd in ("ligar", "on"):
+        cfg["enabled"] = True
+    elif cmd in ("desligar", "off"):
+        cfg["enabled"] = False
+    elif cmd in ("alternar", "toggle"):
+        cfg["enabled"] = not cfg["enabled"]
+    elif cmd == "auto":
+        if len(a) > 1:
+            cfg["auto"] = a[1] in ("ligar", "on", "sim", "true")
+    elif cmd != "estado":
+        print("Uso: cao-jogo estado|ligar|desligar|alternar|"
+              "auto ligar|auto desligar")
+        return 2
+    if cmd != "estado":
+        save(cfg)
+    if "--json" in a:
+        print(json.dumps(cfg))
+    else:
+        print("Modo Jogo/PvP:", "ligado" if cfg["enabled"] else "desligado",
+              "| automatico em fullscreen/jogo:",
+              "ligado" if cfg["auto"] else "desligado")
+        if cfg["enabled"] or cfg["auto"]:
+            print("Screensaver e toasts ficam fora do jogo; "
+                  "notificacoes guardadas no centro.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

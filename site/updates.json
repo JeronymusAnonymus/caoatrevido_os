@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.72",
-  "build": 141
+  "versao": "27.12.73",
+  "build": 142
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.73",
+   "build": 142,
+   "titulo": "Versao 27.12.73 - Big Update",
+   "descricao": "Big Update: Modo Jogo/PvP (cao-jogo, Super+G, Centro de controlo) - o screensaver do cao e os toasts NUNCA aparecem em jogo, video ou app em ecra inteiro (detecao automatica EWMH/fullscreen; a causa era o timer nao ver atividade dentro do jogo); notificacoes ficam guardadas no centro. Janelas Liquid Glass modernas: sombra, controlos maiores com simbolos, resize pelas 8 bordas/cantos, snap metades/quartos/maximo ao largar nas bordas, duplo clique na barra, Super+setas, janela nunca maior que o ecra. Captura rapida (Print, Shift+Print area, Ctrl+Print copia), clipboard com fixar/procurar (Super+V), pesquisa universal cao-busca (apps/ficheiros/Definicoes sem acentos), diagnostico rapido cao-diagnostico. Sem sessoes live: a pen arranca direto para o instalador numa so janela escura estilo assistente (idioma/teclado/conta/rede/privacidade/instalar, escolhas aplicadas ao sistema instalado); recuperacao continua no Shift. ISO nova disparada com esta versao.",
+   "titulo_en": "Version 27.12.73 - Big Update",
+   "descricao_en": "Big Update: Game/PvP Mode (cao-jogo, Super+G, Control Centre) - the dog screensaver and toasts NEVER appear in a game, video, or fullscreen app (automatic EWMH/fullscreen detection; the cause was the timer not seeing activity inside the game); notifications are kept in the centre. Modern Liquid Glass windows: shadow, larger symbol controls, resize from all 8 edges/corners, snap halves/quarters/max on drop at edges, double-click title bar, Super+arrows, windows never larger than the screen. Quick capture (Print, Shift+Print area, Ctrl+Print copy), clipboard pin/search (Super+V), universal search cao-busca (apps/files/Settings, accent-insensitive), quick diagnostics cao-diagnostico. No live sessions: the stick boots straight into the installer in one dark wizard window (language/keyboard/account/network/privacy/install, choices applied to the installed system); recovery stays on Shift. New ISO triggered with this version."
+  },
   {
    "versao": "27.12.72",
    "build": 141,

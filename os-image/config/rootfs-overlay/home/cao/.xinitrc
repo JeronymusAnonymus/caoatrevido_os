@@ -88,6 +88,15 @@ fi
 case "$CAO_KB" in pt|us) ;; *) CAO_KB="pt" ;; esac
 setxkbmap "$CAO_KB" 2>/dev/null || setxkbmap pt 2>/dev/null || true
 openbox &
+# Big Update: sem sessoes live. Arrancando da pen (boot=live) e
+# fora de recuperacao, abre SO o instalador (uma janela escura:
+# idioma/teclado/conta/rede/privacidade/instalar). O desktop
+# completo so existe depois de instalado no disco.
+if grep -q "boot=live" /proc/cmdline 2>/dev/null && \
+   ! grep -q "cao.mode=recovery" /proc/cmdline 2>/dev/null; then
+    cao-instalar-gui >>/tmp/cao-instalar-gui.log 2>&1
+    exit 0
+fi
 # 27.12.28: compositor picom (xrender, leve) para o Liquid
 # Glass transparente ser real (Launcher 2.0.2 e janelas alpha).
 # Sem picom, as janelas ficam opacas - nunca bloqueia a sessao.

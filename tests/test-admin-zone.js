@@ -51,7 +51,7 @@ assert.ok(app.includes("adminZone.setUser(user)"));
 assert.ok(app.includes("adminZone.setUser(null)"));
 const sw = readFileSync(new URL("../site/app/sw.js", import.meta.url), "utf8");
 assert.ok(sw.includes('"./admin-zone.js"'));
-assert.ok(sw.includes("cao-app-v57"));
+assert.ok(sw.includes("cao-app-v58"));
 // Sem Kapês nem segredos no modulo.
 const zone = readFileSync(new URL("../site/app/admin-zone.js", import.meta.url), "utf8");
 assert.ok(zone.includes("ownerPanelAudit"));
