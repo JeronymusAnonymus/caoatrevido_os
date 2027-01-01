@@ -36,5 +36,5 @@ const zone = readFileSync(new URL("../site/app/admin-zone.js", import.meta.url),
 assert.ok(zone.includes('rt.onValue(rt.ref(rtdb, "ownerApprovals")'));
 assert.ok(zone.includes("[s.approvals, loadApprovals]"));
 const sw = readFileSync(new URL("../site/app/sw.js", import.meta.url), "utf8");
-assert.ok(sw.includes("cao-app-v54"));
+assert.ok(sw.includes("cao-app-v57"));
 console.log("test-terminal-2fa-app OK");

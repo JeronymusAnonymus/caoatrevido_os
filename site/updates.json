@@ -1,9 +1,17 @@
 {
  "atual": {
-  "versao": "27.12.71",
-  "build": 140
+  "versao": "27.12.72",
+  "build": 141
  },
  "atualizacoes": [
+  {
+   "versao": "27.12.72",
+   "build": 141,
+   "titulo": "Versao 27.12.72 - Suporte C_A por email (ca-ai@muse.ai)",
+   "descricao": "Suporte C_A por email publicado: pagina suporte.html PT/EN (gate de manutencao como as outras paginas publicas, ligacao na navegacao do site e acao rapida na app) para ca-ai@muse.ai (caixa Suporte C_A - C_A AI), com assunto/corpo pre-preenchidos, FAQ (atualizar, conta/recuperacao oficial, pen ISO, prazos, apagar dados) e aviso anti-segredos bem visivel: nunca password, codigos 2FA, tokens ou documentos por email; recuperacao e apagar dados so nos fluxos oficiais da app/site. Gratis, resposta quando possivel, sem promessa de prazo nem 24/7. ISO continua 27.12.63; app fecha/reabre uma vez (SW v57).",
+   "titulo_en": "Version 27.12.72 - C_A email support (ca-ai@muse.ai)",
+   "descricao_en": "C_A email support published: suporte.html page in PT/EN (maintenance gate like the other public pages, linked in the site navigation and as an app quick action) for ca-ai@muse.ai (Suporte C_A - C_A AI mailbox), with prefilled subject/body, FAQ (updating, official account recovery, ISO stick, reply times, deleting data) and a clear anti-secrets warning: never passwords, 2FA codes, tokens, or documents by email; recovery and data deletion only through official app/site flows. Free, replies when possible, no deadline promise and no 24/7. ISO stays 27.12.63; reopen the app once (SW v57)."
+  },
   {
    "versao": "27.12.71",
    "build": 140,

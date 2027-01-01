@@ -23,7 +23,7 @@ assert.ok(flags.includes('"/app/"') && flags.includes("painel-dono")
   && flags.includes('"admin"'), "app/painel/admin isentos");
 
 const home = read("site/index.html");
-assert.ok(home.includes("27.12.69 build 138"));
+assert.ok(home.includes("27.12.72 build 141"));
 assert.ok(home.includes("C_A Launcher 3.1.8"));
 assert.ok(home.includes("releases/tag/v3.1.8"));
 assert.ok(home.includes("10 MB por ficheiro, 50 MB no total"));

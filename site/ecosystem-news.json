@@ -1,6 +1,19 @@
 {
  "items": [
   {
+   "id": "suporte-email-2027-01-01",
+   "date": "2027-01-01",
+   "product": "os",
+   "icon": "📧",
+   "title_pt": "Suporte C_A por email: ca-ai@muse.ai",
+   "title_en": "C_A email support: ca-ai@muse.ai",
+   "body_pt": "Agora há suporte C_A por email, grátis e em PT/EN: bugs, dúvidas de instalação, sugestões e privacidade. Nunca envies passwords, códigos ou tokens — recuperação de conta só nos fluxos oficiais.",
+   "body_en": "C_A support by email is here, free and in PT/EN: bugs, install questions, suggestions, and privacy. Never send passwords, codes, or tokens — account recovery only through official flows.",
+   "url": "https://jeronymusanonymus.github.io/caoatrevido_os/suporte.html",
+   "label_pt": "Abrir o Suporte",
+   "label_en": "Open Support"
+  },
+  {
    "id": "novidades-app-2026-12-31",
    "date": "2026-12-31",
    "product": "os",
