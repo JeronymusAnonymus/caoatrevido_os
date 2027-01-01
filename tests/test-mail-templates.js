@@ -1,0 +1,10 @@
+const fs=require('fs'),assert=require('assert');
+const p=fs.readFileSync('site/mail_templates/index.html','utf8');
+assert(p.includes('noindex,nofollow,noarchive,nosnippet'));
+assert(p.includes('Auto-resposta / Auto-response'));
+assert(p.includes('Templates gerais / General templates'));
+assert(p.includes('CONTA HACKEADA / RECOVERY'));
+assert(p.includes('HACKED ACCOUNT / RECOVERY'));
+assert(!p.includes('<nav'));
+assert(!fs.readFileSync('site/sitemap.xml','utf8').includes('mail_templates'));
+console.log('mail templates OK');

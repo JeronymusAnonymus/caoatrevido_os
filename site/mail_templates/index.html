@@ -1,0 +1,361 @@
+<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive,nosnippet"><meta name="referrer" content="no-referrer"><title>Templates internos de suporte C_A</title><style>
+body{font-family:system-ui,sans-serif;background:#10131a;color:#f4f6fb;margin:0}main{max-width:980px;margin:auto;padding:24px 16px 56px}section{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);border-radius:20px;padding:20px;margin:18px 0}pre{white-space:pre-wrap;word-break:break-word;line-height:1.5}button{background:#ff7a1a;color:#111;border:0;border-radius:999px;padding:10px 16px;font-weight:700;cursor:pointer}.warn{border-color:#ffb020}
+</style></head><body><main><h1>📧 Templates internos de suporte C_A</h1><p>PT/EN · ca-ai@muse.ai · Suporte C_A · C_A AI</p><section class="warn"><strong>Página não listada:</strong> sem navegação nem sitemap e com <code>noindex</code>. Isto não é autenticação nem segredo — quem tiver o link pode ver. Nunca colocar passwords, códigos, tokens ou dados pessoais aqui.</section><section><h2>Auto-resposta / Auto-response</h2><button type="button" data-copy="auto">Copiar / Copy</button><pre id="auto">SUPORTE C_A — AUTO-RESPOSTA / AUTO-RESPONSE
+Preparada 1 jan 2027 para ca-ai@muse.ai («Suporte C_A · C_A AI»)
+
+ESTADO DE ATIVAÇÃO
+- Caixa confirmada ativa com o nome «Suporte C_A · C_A AI».
+- O Muse Mail não expõe, nas ferramentas disponíveis, um autoresponder nativo do servidor (sem comando/setting de resposta automática). Por isso esta auto-resposta fica pronta a disparar pelo fluxo de email quando um pedido de suporte novo for tratado; não afirmar aos utilizadores que é instantânea.
+- Não prometer prazo, SLA nem suporte 24/7.
+
+REGRAS DE DISPARO (anti-loop e segurança)
+1. Só na primeira mensagem nova de um pedido de suporte; nunca repetir na mesma conversa/ticket.
+2. Nunca responder a spam, quarantine/autenticação falhada, endereços no-reply, mensagens automáticas (Auto-Submitted, Precedence: bulk/list), nem ao email verificado do Miguel.
+3. Ticket no formato CA-AAAAMMDD-NNN, gerado uma vez e reutilizado nas respostas seguintes.
+4. Idioma: PT se o email estiver em português; EN se estiver em inglês; noutros casos, versão bilingue curta abaixo.
+5. Nunca pedir nem aceitar password, códigos 2FA, tokens, chaves, documentos ou dados bancários. Se vier um segredo, usar o template 6 e não o utilizar.
+6. Conta/segurança/privacidade (P1): a auto-resposta só confirma receção; a resposta de fundo espera aprovação do Miguel.
+7. Emergência real não é este email: indicar serviços de emergência.
+
+ASSUNTO / SUBJECT
+Re: [C_A] Pedido recebido · Ticket {{ticket}} / Request received
+
+=== PT ===
+Olá! 👋
+
+Recebemos o teu pedido de suporte C_A. O teu ticket é {{ticket}} — guarda este número e responde neste mesmo email para continuarmos a conversa.
+
+Vamos ver o pedido e responder quando possível. O C_A é um projeto gratuito, por isso não prometemos prazo nem suporte 24/7.
+
+Para ajudarmos mais depressa, se ainda não incluíste, acrescenta:
+• Produto (C_A OS, Launcher, C_A Mobile, Pixlet, Pixpixelgram ou PixelCloud) e versão
+• O que aconteceu e os passos exatos até ao erro
+• Foto ou texto da mensagem de erro, se houver
+
+⚠️ Nunca envies password, códigos 2FA, tokens, chaves ou documentos — nem para nós, nem para ninguém. Não tratamos recuperação de conta por email; usa o fluxo oficial na app/site.
+
+Se for uma emergência real, contacta os serviços de emergência — este email não é um canal de emergência.
+
+Obrigado por usares o C_A!
+Suporte C_A · C_A AI
+
+=== EN ===
+Hi! 👋
+
+We received your C_A support request. Your ticket is {{ticket}} — please keep this number and reply in this same email thread so we can continue the conversation.
+
+We will review your request and reply when possible. C_A is a free project, so we do not promise a response time or 24/7 support.
+
+To help us help you faster, if you have not included it yet, please add:
+• Product (C_A OS, Launcher, C_A Mobile, Pixlet, Pixpixelgram, or PixelCloud) and version
+• What happened and the exact steps leading to the error
+• A photo or the exact text of the error message, if there is one
+
+⚠️ Never send passwords, 2FA codes, tokens, keys, or documents — not to us, not to anyone. We do not handle account recovery by email; use the official flow in the app/site.
+
+If this is a real emergency, contact emergency services — this email is not an emergency channel.
+
+Thanks for using C_A!
+C_A Support · C_A AI
+
+=== BILINGUE CURTA / SHORT BILINGUAL (idioma incerto) ===
+Olá / Hi! Recebemos o teu pedido de suporte C_A / We received your C_A support request. Ticket: {{ticket}}. Respondemos quando possível, sem prazo prometido / We will reply when possible, with no promised response time. Nunca envies password/códigos/tokens / Never send passwords/codes/tokens. — Suporte C_A · C_A AI
+</pre></section>
+<section><h2>Templates gerais / General templates</h2><button type="button" data-copy="templates">Copiar / Copy</button><pre id="templates">SUPORTE C_A — TEMPLATES PT/EN (preparados, nenhum enviado)
+Assinatura: Suporte C_A · C_A AI — projeto gratuito, resposta quando possível, sem promessa de prazo.
+Nunca pedir password/código/token em nenhum template.
+
+=== 1. Recebido / Received ===
+PT: Olá! Recebemos o teu pedido de suporte C_A (ticket {{ticket}}). Vamos ver e responder neste email. Não envies password nem códigos. Se conseguires, acrescenta: produto, versão, o que aconteceu e foto do erro.
+EN: Hi! We received your C_A support request (ticket {{ticket}}). We will review and reply to this email. Please do not send passwords or codes. If you can, add: product, version, what happened, and a photo of the error.
+
+=== 2. Pedir informação / Need more info ===
+PT: Obrigado pelo relato ({{ticket}}). Para reproduzir precisamos de: 1) produto e versão 2) passos exatos 3) mensagem/foto do erro 4) acontece sempre ou às vezes? Não envies password/códigos.
+EN: Thanks for the report ({{ticket}}). To reproduce it we need: 1) product and version 2) exact steps 3) error message/photo 4) does it happen always or sometimes? Do not send passwords/codes.
+
+=== 3. Resolvido / Solved ===
+PT: Boa notícia: {{resumo_correcao}} na versão {{versao}}. Atualiza em {{onde_atualizar}}, fecha/reabre e diz-nos se ficou resolvido ({{ticket}}).
+EN: Good news: {{fix_summary}} in version {{version}}. Update via {{where_to_update}}, close/reopen, and tell us if it is fixed ({{ticket}}).
+
+=== 4. Não conseguimos reproduzir / Cannot reproduce ===
+PT: Tentámos reproduzir ({{ticket}}) e aqui funcionou em {{ambiente}}. Pode depender do aparelho/versão. Manda foto do erro e os passos exatos; entretanto experimenta {{workaround}}.
+EN: We tried to reproduce it ({{ticket}}) and it worked here on {{environment}}. It may depend on device/version. Please send a photo of the error and exact steps; meanwhile try {{workaround}}.
+
+=== 5. Conta / Account (sem reset por email) ===
+PT: Por segurança não tratamos passwords nem recuperação de conta por email. Usa &quot;Esqueci a password&quot; na app/site oficial e a aprovação 2FA no teu aparelho. Nunca partilhes códigos connosco nem com ninguém.
+EN: For safety we do not handle passwords or account recovery by email. Use &quot;Forgot password&quot; in the official app/site and 2FA approval on your device. Never share codes with us or anyone.
+
+=== 6. Segredo enviado por engano / Secret sent by mistake ===
+PT: Parece que enviaste um dado secreto. Não o usámos. Apaga esse email, muda a password/rola a chave já e ativa 2FA. Nunca envies passwords/códigos para suporte.
+EN: It looks like you sent a secret. We did not use it. Delete that email, change the password/rotate the key now, and enable 2FA. Never send passwords/codes to support.
+
+=== 7. Segurança / Security report ===
+PT: Obrigado pelo relato responsável ({{ticket}}). Vamos verificar sem expor dados. Não testes contra contas/sites de terceiros. Diz-nos produto/versão e passos mínimos; avisamos quando estiver corrigido.
+EN: Thanks for the responsible report ({{ticket}}). We will verify without exposing data. Do not test against other people&#x27;s accounts/sites. Tell us product/version and minimal steps; we will let you know when fixed.
+
+=== 8. Privacidade/apagar dados / Privacy-delete data ===
+PT: Recebido ({{ticket}}). Para proteger a conta, confirma o pedido dentro da app com sessão iniciada (Definições → Contas) ou responde a partir do email da conta. Nunca envies password/documentos.
+EN: Received ({{ticket}}). To protect the account, confirm the request inside the signed-in app (Settings → Accounts) or reply from the account email. Never send passwords/documents.
+
+=== 9. Fora do âmbito / Out of scope ===
+PT: Isto fica fora do suporte C_A ({{motivo_curto}}). Não fazemos {{pedido_recusado}}. Alternativa segura: {{alternativa}}.
+EN: This is outside C_A support ({{short_reason}}). We do not do {{refused_request}}. Safe alternative: {{alternative}}.
+
+=== 10. Fecho por falta de resposta / Closing no reply ===
+PT: Sem resposta há 14 dias, fechamos o ticket {{ticket}}. Se voltar a acontecer, responde a este email com foto do erro e reabrimos.
+EN: With no reply for 14 days, we are closing ticket {{ticket}}. If it happens again, reply to this email with a photo of the error and we will reopen it.
+</pre></section>
+<section><h2>Formulários por assunto / Subject forms</h2><button type="button" data-copy="forms">Copiar / Copy</button><pre id="forms">SUPORTE C_A — FORMULÁRIOS POR ASSUNTO / SUBJECT FORMS PT/EN
+Preparados 1 jan 2027 para ca-ai@muse.ai («Suporte C_A · C_A AI»)
+Estado: preparados; nenhum email enviado por este ficheiro.
+
+REGRA PRINCIPAL
+- Conforme o assunto, a primeira resposta inclui SÓ o formulário desse assunto, para a pessoa copiar, preencher e responder no mesmo email/ticket.
+- Formulário por email serve para triagem. NÃO serve para recuperar conta, mudar password, aprovar 2FA, apagar dados nem provar identidade.
+- Nunca pedir nem aceitar: password, password antiga, códigos 2FA/SMS/email, recovery codes, tokens, chaves, documentos de identidade, dados bancários, morada, data de nascimento, escola ou localização exata.
+- Se a pessoa enviar um segredo: não usar, não repetir, não reencaminhar; responder com o template «Segredo enviado por engano» e mandar rodar/mudar já no fluxo oficial.
+- Conta hackeada, segurança, privacidade e abuso com risco atual = P1: confirmar receção + formulário seguro; resposta de fundo só com aprovação do Miguel.
+- Não prometer prazo, SLA, recuperação garantida nem suporte 24/7.
+- Links: dizer para abrir manualmente a app/site oficial conhecido, não clicar em links de emails inesperados. Nunca pedir para instalar APK/executável enviado por email.
+- Menores: linguagem simples e envolver adulto responsável em conta/segurança/privacidade. Nunca pedir foto pessoal.
+- Fotos do erro: só ecrã do erro, tapando email, códigos, nomes de outras pessoas e dados privados.
+
+COMO ESCOLHER O FORMULÁRIO / ROUTING
+PT palavras-chave -&gt; formulário
+- hackeada, roubada, invadida, entraram na conta, password mudada, sessão estranha -&gt; A CONTA HACKEADA / RECOVERY
+- não consigo entrar, esqueci password, 2FA, aprovação, telemóvel perdido -&gt; B LOGIN / 2FA
+- não arranca, boot, atualização OS, ecrã preto, screensaver, janelas -&gt; C C_A OS / INSTALAÇÃO
+- Launcher, Minecraft não abre, mods, Java, FPS, multiplayer -&gt; D LAUNCHER / MINECRAFT
+- Mobile, tablet, APK, Play Protect, permissões, launcher Android -&gt; E C_A MOBILE
+- Pixlet, pesquisa, Puter, API -&gt; F PIXLET
+- Pixpixelgram, post, mensagem, abuso, denúncia, bloquear -&gt; G PIXPIXELGRAM / ABUSO
+- PixelCloud, ficheiro, upload, sync, espaço -&gt; H PIXELCLOUD
+- apagar conta/dados, exportar, privacidade -&gt; I PRIVACIDADE / APAGAR DADOS
+- vulnerabilidade, falha de segurança, exploit -&gt; J SEGURANÇA RESPONSÁVEL
+- ideia, sugestão, funcionalidade -&gt; K SUGESTÃO
+- outro / não sei -&gt; L OUTRO
+
+EN keywords -&gt; form
+- hacked, stolen, compromised, someone logged in, password changed -&gt; A HACKED ACCOUNT / RECOVERY
+- cannot sign in, forgot password, 2FA, approval, lost phone -&gt; B LOGIN / 2FA
+- won&#x27;t boot, update, black screen, screensaver, windows -&gt; C C_A OS / INSTALL
+- Launcher, Minecraft won&#x27;t open, mods, Java, FPS, multiplayer -&gt; D LAUNCHER / MINECRAFT
+- Mobile, tablet, APK, Play Protect, permissions, Android launcher -&gt; E C_A MOBILE
+- Pixlet, search, Puter, API -&gt; F PIXLET
+- Pixpixelgram, post, message, abuse, report, block -&gt; G PIXPIXELGRAM / ABUSE
+- PixelCloud, file, upload, sync, storage -&gt; H PIXELCLOUD
+- delete account/data, export, privacy -&gt; I PRIVACY / DELETE DATA
+- vulnerability, security flaw, exploit -&gt; J RESPONSIBLE SECURITY
+- idea, suggestion, feature -&gt; K SUGGESTION
+- other / not sure -&gt; L OTHER
+
+Se houver vários assuntos, usar o mais urgente nesta ordem: A/J/I/G risco atual &gt; B &gt; C/D/E/F/H &gt; K/L.
+Idioma: responder no idioma da pessoa; se incerto, enviar PT primeiro e EN logo abaixo, só desse formulário.
+
+====================================================================
+A. CONTA HACKEADA / RECOVERY — PT
+Assunto: Re: [C_A] Conta — passos seguros · Ticket {{ticket}}
+
+Olá. Lamentamos — vamos ajudar com passos seguros. Ticket {{ticket}}.
+
+⚠️ Por segurança, NÃO recuperamos contas nem mudamos passwords por email, e nunca te vamos pedir password, códigos 2FA/SMS/email, recovery codes, tokens ou documentos. Quem pedir isso não somos nós.
+
+FAZ JÁ, por esta ordem, abrindo manualmente a app/site oficial que já conheces (não cliques em links de emails inesperados):
+1. Protege primeiro o email da conta: entra no fornecedor oficial do email, muda a password lá e ativa verificação em 2 passos, se ainda não tiveres.
+2. Na app/site oficial C_A, usa «Esqueci a password» / recuperação oficial. Os códigos são só para ti — não os envies a ninguém.
+3. Se conseguires entrar: muda a password C_A, revoga sessões/aparelhos desconhecidos em Definições → Contas/Segurança, confirma o modo de aprovação/2FA e sai de aparelhos que não reconheças.
+4. Se não conseguires entrar: não pagues a ninguém para «recuperar» a conta e não instales programas/APKs de recuperação. Pede ajuda a um adulto responsável e responde ao formulário abaixo.
+5. Se a mesma password era usada noutros sítios, muda-a também nesses sítios oficiais, começando pelo email e contas importantes.
+
+FORMULÁRIO — copia, preenche e responde neste email (sem segredos):
+Ticket: {{ticket}}
+@nick C_A (se souberes):
+Produto onde notaste: C_A OS / App / Pixlet / Pixpixelgram / PixelCloud / outro
+Quando notaste (data, hora aproximada e fuso horário):
+O que aconteceu? (ex.: password deixou de funcionar / sessão desconhecida / mensagens que não enviaste / perfil alterado)
+Ainda consegues entrar na conta C_A? sim / não / às vezes
+Ainda consegues entrar no email da conta? sim / não / não sei
+Já fizeste «Esqueci a password» no fluxo oficial? sim / não; resultado sem códigos:
+Vês aparelhos/sessões que não reconheces? sim / não; só diz quantos e tipo (telemóvel/PC), sem códigos:
+A password era reutilizada noutros sítios? sim / não / não sei (não escrevas a password)
+Um adulto responsável está a ajudar? sim / não
+Foto do erro/ecrã (opcional, tapando email/códigos/dados de outras pessoas): anexada sim/não
+
+Não escrevas password, códigos, tokens nem documentos neste formulário.
+Respondemos quando possível, sem prazo prometido. Emergência real = serviços de emergência.
+Suporte C_A · C_A AI
+
+--------------------------------------------------------------------
+A. HACKED ACCOUNT / RECOVERY — EN
+Subject: Re: [C_A] Account — safe steps · Ticket {{ticket}}
+
+Hi. Sorry this happened — we will help with safe steps. Ticket {{ticket}}.
+
+⚠️ For safety, we do NOT recover accounts or change passwords by email, and we will never ask for your password, 2FA/SMS/email codes, recovery codes, tokens, or documents. Anyone asking for those is not us.
+
+DO THIS NOW, in this order, by manually opening the official app/site you already know (do not click links in unexpected emails):
+1. Secure the account email first: go to the official email provider, change the password there, and turn on 2-step verification if it is not already on.
+2. In the official C_A app/site, use “Forgot password” / official recovery. Codes are only for you — do not send them to anyone.
+3. If you can sign in: change your C_A password, revoke unknown sessions/devices in Settings → Accounts/Security, check approval/2FA mode, and sign out devices you do not recognize.
+4. If you cannot sign in: do not pay anyone to “recover” the account and do not install recovery programs/APKs. Ask a responsible adult for help and reply with the form below.
+5. If the same password was used elsewhere, change it on those official sites too, starting with email and important accounts.
+
+FORM — copy, fill in, and reply in this email (no secrets):
+Ticket: {{ticket}}
+C_A @nick (if you know it):
+Product where you noticed it: C_A OS / App / Pixlet / Pixpixelgram / PixelCloud / other
+When did you notice it (date, approximate time, and time zone)?
+What happened? (e.g. password stopped working / unknown session / messages you did not send / profile changed)
+Can you still sign in to the C_A account? yes / no / sometimes
+Can you still sign in to the account email? yes / no / not sure
+Have you tried “Forgot password” in the official flow? yes / no; result without codes:
+Do you see devices/sessions you do not recognize? yes / no; only say how many and type (phone/PC), no codes:
+Was the password reused elsewhere? yes / no / not sure (do not write the password)
+Is a responsible adult helping? yes / no
+Error/screen photo (optional, hiding email/codes/other people&#x27;s data): attached yes/no
+
+Do not write passwords, codes, tokens, or documents in this form.
+We reply when possible, with no promised response time. Real emergency = emergency services.
+C_A Support · C_A AI
+
+====================================================================
+B. LOGIN / 2FA — PT
+Assunto: Re: [C_A] Login/2FA · Ticket {{ticket}}
+Não tratamos passwords nem aprovações 2FA por email e nunca pedimos códigos. Usa «Esqueci a password» e a aprovação no teu aparelho, na app/site oficial aberto manualmente.
+FORMULÁRIO: Ticket {{ticket}} | @nick: | Produto/app e versão: | Aparelho e sistema: | Erro exato/foto sem códigos: | A aprovação chega ao telemóvel? sim/não | Telemóvel perdido/trocado? sim/não | Já tentaste fechar/reabrir app e outra rede? sim/não | Adulto a ajudar? sim/não
+Nunca envies password/códigos. — Suporte C_A · C_A AI
+
+B. LOGIN / 2FA — EN
+Subject: Re: [C_A] Login/2FA · Ticket {{ticket}}
+We do not handle passwords or 2FA approvals by email and never ask for codes. Use “Forgot password” and approval on your device, in the official app/site opened manually.
+FORM: Ticket {{ticket}} | @nick: | Product/app and version: | Device and system: | Exact error/photo without codes: | Does approval reach your phone? yes/no | Phone lost/changed? yes/no | Tried close/reopen app and another network? yes/no | Adult helping? yes/no
+Never send passwords/codes. — C_A Support · C_A AI
+
+====================================================================
+C. C_A OS / INSTALAÇÃO — PT
+Assunto: Re: [C_A] C_A OS · Ticket {{ticket}}
+FORMULÁRIO: Ticket {{ticket}} | Versão/build C_A OS ou ISO: | PC modelo geral e RAM/disco (sem número de série): | Pen/UEFI/BIOS/instalado/sem pen: | O que aconteceu e passos exatos: | Acontece sempre/às vezes: | Foto/texto do erro: | Guardaste cópia dos ficheiros importantes? sim/não
+Não envies password/códigos nem apagues discos sem confirmação. — Suporte C_A · C_A AI
+
+C. C_A OS / INSTALL — EN
+Subject: Re: [C_A] C_A OS · Ticket {{ticket}}
+FORM: Ticket {{ticket}} | C_A OS or ISO version/build: | General PC model and RAM/disk (no serial number): | USB/UEFI/BIOS/installed/no-USB: | What happened and exact steps: | Always/sometimes: | Error photo/text: | Important files backed up? yes/no
+Do not send passwords/codes or erase disks without confirmation. — C_A Support · C_A AI
+
+====================================================================
+D. LAUNCHER / MINECRAFT — PT
+Assunto: Re: [C_A] Launcher · Ticket {{ticket}}
+FORMULÁRIO: Ticket {{ticket}} | Versão Launcher: | Windows/macOS/Linux e versão: | Versão Minecraft e Fabric/vanilla: | Singleplayer/LAN/servidor (sem IP privado): | Mods ativos: | Erro exato/foto e última linha do log sem tokens: | Java mostrado pelo Launcher: | Acontece sempre/às vezes:
+Nunca envies password Microsoft/Mojang, códigos ou tokens. Não fazemos bypass de autenticação. — Suporte C_A · C_A AI
+
+D. LAUNCHER / MINECRAFT — EN
+Subject: Re: [C_A] Launcher · Ticket {{ticket}}
+FORM: Ticket {{ticket}} | Launcher version: | Windows/macOS/Linux and version: | Minecraft version and Fabric/vanilla: | Singleplayer/LAN/server (no private IP): | Active mods: | Exact error/photo and last log line without tokens: | Java shown by Launcher: | Always/sometimes:
+Never send Microsoft/Mojang passwords, codes, or tokens. We do not bypass authentication. — C_A Support · C_A AI
+
+====================================================================
+E. C_A MOBILE — PT
+Assunto: Re: [C_A] C_A Mobile · Ticket {{ticket}}
+FORMULÁRIO: Ticket {{ticket}} | Versão C_A Mobile/APK: | Telemóvel/tablet e Android: | Instalou? sim/não | Play Protect/permissão que bloqueia (foto): | Home predefinida escolhida? sim/não | O que aconteceu e passos: | Acontece sempre/às vezes:
+Não desligues proteções nem envies password/códigos. — Suporte C_A · C_A AI
+
+E. C_A MOBILE — EN
+Subject: Re: [C_A] C_A Mobile · Ticket {{ticket}}
+FORM: Ticket {{ticket}} | C_A Mobile/APK version: | Phone/tablet and Android: | Installed? yes/no | Play Protect/permission blocking it (photo): | Default Home chosen? yes/no | What happened and steps: | Always/sometimes:
+Do not turn off protections or send passwords/codes. — C_A Support · C_A AI
+
+====================================================================
+F. PIXLET — PT
+Assunto: Re: [C_A] Pixlet · Ticket {{ticket}}
+FORMULÁRIO: Ticket {{ticket}} | Pesquisa/API/app e versão: | Browser/aparelho: | Termo pesquisado (se não for privado): | Resultado esperado vs obtido: | Erro exato/foto: | Conta ligada? sim/não (sem password)
+Nunca envies chaves API, tokens ou password. — Suporte C_A · C_A AI
+
+F. PIXLET — EN
+Subject: Re: [C_A] Pixlet · Ticket {{ticket}}
+FORM: Ticket {{ticket}} | Search/API/app and version: | Browser/device: | Search term (if not private): | Expected vs actual result: | Exact error/photo: | Account linked? yes/no (no password)
+Never send API keys, tokens, or passwords. — C_A Support · C_A AI
+
+====================================================================
+G. PIXPIXELGRAM / ABUSO — PT
+Assunto: Re: [C_A] Pixpixelgram · Ticket {{ticket}}
+Se houver perigo real, contacta serviços de emergência/adulto responsável. Bloqueia/denuncia na app se conseguires; não respondas a ameaças.
+FORMULÁRIO: Ticket {{ticket}} | O teu @nick: | Link/@nick do conteúdo denunciado: | Tipo: spam/abuso/ameaça/conteúdo impróprio/outro | Quando aconteceu: | Já bloqueaste/denunciaste na app? sim/não | Descrição curta sem dados privados de terceiros:
+Não envies password/códigos nem fotos pessoais. — Suporte C_A · C_A AI
+
+G. PIXPIXELGRAM / ABUSE — EN
+Subject: Re: [C_A] Pixpixelgram · Ticket {{ticket}}
+If there is real danger, contact emergency services/a responsible adult. Block/report in the app if you can; do not reply to threats.
+FORM: Ticket {{ticket}} | Your @nick: | Link/@nick of reported content: | Type: spam/abuse/threat/inappropriate content/other | When it happened: | Already blocked/reported in app? yes/no | Short description without third-party private data:
+Do not send passwords/codes or personal photos. — C_A Support · C_A AI
+
+====================================================================
+H. PIXELCLOUD — PT
+Assunto: Re: [C_A] PixelCloud · Ticket {{ticket}}
+FORMULÁRIO: Ticket {{ticket}} | @nick: | Aparelho/browser ou OS e versão: | Upload/download/sync/apagar: | Tipo e tamanho aproximado do ficheiro (não envies o ficheiro privado): | Erro exato/foto: | Acontece sempre/às vezes: | Espaço mostrado na conta:
+Nunca envies password/códigos nem ficheiros privados por email. — Suporte C_A · C_A AI
+
+H. PIXELCLOUD — EN
+Subject: Re: [C_A] PixelCloud · Ticket {{ticket}}
+FORM: Ticket {{ticket}} | @nick: | Device/browser or OS and version: | Upload/download/sync/delete: | File type and approximate size (do not send the private file): | Exact error/photo: | Always/sometimes: | Storage shown in account:
+Never send passwords/codes or private files by email. — C_A Support · C_A AI
+
+====================================================================
+I. PRIVACIDADE / APAGAR DADOS — PT
+Assunto: Re: [C_A] Privacidade · Ticket {{ticket}}
+Por segurança, apagar/exportar dados confirma-se dentro da app com sessão iniciada; email sozinho não prova identidade. Nunca envies password/documentos.
+FORMULÁRIO: Ticket {{ticket}} | @nick: | Pedido: apagar conta/apagar dados/exportar/corrigir | Produto(s): | Consegues entrar na app? sim/não | Confirmaste dentro da app? sim/não | Adulto responsável envolvido, se menor? sim/não/não aplicável
+— Suporte C_A · C_A AI
+
+I. PRIVACY / DELETE DATA — EN
+Subject: Re: [C_A] Privacy · Ticket {{ticket}}
+For safety, deleting/exporting data is confirmed inside the signed-in app; email alone does not prove identity. Never send passwords/documents.
+FORM: Ticket {{ticket}} | @nick: | Request: delete account/delete data/export/correct | Product(s): | Can you sign in to the app? yes/no | Confirmed inside the app? yes/no | Responsible adult involved, if a minor? yes/no/not applicable
+— C_A Support · C_A AI
+
+====================================================================
+J. SEGURANÇA RESPONSÁVEL — PT
+Assunto: Re: [C_A] Segurança · Ticket {{ticket}}
+Obrigado pelo relato responsável. Não testes contra contas/aparelhos/sites de terceiros, não acedas a dados de outros e não publiques detalhes antes de correção combinada.
+FORMULÁRIO: Ticket {{ticket}} | Produto/versão: | Tipo de falha em resumo: | Passos mínimos só na tua conta/aparelho de teste: | Impacto possível: | Dados de terceiros acedidos? sim/não (se sim, para e diz só sim) | Foto/log sem segredos/tokens:
+Nunca envies password/códigos/tokens/chaves. — Suporte C_A · C_A AI
+
+J. RESPONSIBLE SECURITY — EN
+Subject: Re: [C_A] Security · Ticket {{ticket}}
+Thanks for the responsible report. Do not test against other people&#x27;s accounts/devices/sites, do not access other people&#x27;s data, and do not publish details before an agreed fix.
+FORM: Ticket {{ticket}} | Product/version: | Flaw type in summary: | Minimal steps only on your own test account/device: | Possible impact: | Third-party data accessed? yes/no (if yes, stop and only say yes) | Photo/log without secrets/tokens:
+Never send passwords/codes/tokens/keys. — C_A Support · C_A AI
+
+====================================================================
+K. SUGESTÃO — PT
+Assunto: Re: [C_A] Sugestão · Ticket {{ticket}}
+FORMULÁRIO: Ticket {{ticket}} | Produto: | Ideia em 1 frase: | Problema que resolve: | Como imaginavas usar: | Para quem é útil: | Exemplo/desenho opcional sem dados privados:
+Obrigado! Sem promessa de prazo nem de implementação. — Suporte C_A · C_A AI
+
+K. SUGGESTION — EN
+Subject: Re: [C_A] Suggestion · Ticket {{ticket}}
+FORM: Ticket {{ticket}} | Product: | Idea in 1 sentence: | Problem it solves: | How you imagine using it: | Who it helps: | Optional example/sketch without private data:
+Thanks! No promise of timing or implementation. — C_A Support · C_A AI
+
+====================================================================
+L. OUTRO / NÃO SEI — PT
+Assunto: Re: [C_A] Suporte · Ticket {{ticket}}
+FORMULÁRIO: Ticket {{ticket}} | Produto: C_A OS/Launcher/Mobile/Pixlet/Pixpixelgram/PixelCloud/outro | Versão: | Aparelho/sistema: | O que aconteceu e passos: | Erro exato/foto: | Acontece sempre/às vezes:
+Nunca envies password/códigos/tokens/documentos. — Suporte C_A · C_A AI
+
+L. OTHER / NOT SURE — EN
+Subject: Re: [C_A] Support · Ticket {{ticket}}
+FORM: Ticket {{ticket}} | Product: C_A OS/Launcher/Mobile/Pixlet/Pixpixelgram/PixelCloud/other | Version: | Device/system: | What happened and steps: | Exact error/photo: | Always/sometimes:
+Never send passwords/codes/tokens/documents. — C_A Support · C_A AI
+
+====================================================================
+CHECKLIST INTERNA ANTES DE ENVIAR / INTERNAL SEND CHECKLIST
+1. Ticket único e assunto certo; idioma certo; só um formulário.
+2. Nenhum pedido de segredo/documento/dado bancário; nenhum segredo repetido.
+3. P1 conta/segurança/privacidade/abuso atual: Miguel aprova resposta de fundo.
+4. Sem promessa de prazo/recuperação/aprovação; sem link suspeito; sem anexo executável.
+5. Não abrir anexos executáveis recebidos; fotos só do erro e sem dados de terceiros.
+6. Registar só categoria/prioridade/estado; mínimo de dados pessoais.
+</pre></section>
+</main><script>
+document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{const t=document.getElementById(b.dataset.copy).innerText;try{await navigator.clipboard.writeText(t);b.textContent='Copiado ✓';}catch(e){b.textContent='Seleciona e copia manualmente';}}));
+</script></body></html>
